@@ -124,6 +124,45 @@ pub fn choice(
     value: impl Fn() -> String + Clone + 'static,
     on_change: impl Fn(String) + 'static,
 ) -> SelectElement {
+    picker(name, false, items, value, on_change)
+}
+
+/// A choice in a row of filters: it carries its own name, "Status  Active".
+pub fn filter(
+    name: impl Fn() -> String + Clone + 'static,
+    items: impl Fn() -> Vec<(String, String)> + Clone + 'static,
+    value: impl Fn() -> String + Clone + 'static,
+    on_change: impl Fn(String) + 'static,
+) -> SelectElement {
+    picker(name, true, items, value, on_change)
+}
+
+/// The search field above a list.
+pub fn search(name: impl Fn() -> String + Clone + 'static, value: Signal<String>) -> impl IntoElement {
+    let shown = name.clone();
+    view()
+        .flex_1()
+        .min_w(px(200.0))
+        .justify_center()
+        .child(text_input(name, value).placeholder(shown).pl(px(34.0)))
+        .child(
+            view()
+                .absolute()
+                .left(px(11.0))
+                .pointer_events(nsh_core::PointerEvents::None)
+                .child(quiet_icon(icons::SEARCH)),
+        )
+}
+
+fn picker(
+    name: impl Fn() -> String + 'static,
+    says_name: bool,
+    items: impl Fn() -> Vec<(String, String)> + Clone + 'static,
+    value: impl Fn() -> String + Clone + 'static,
+    on_change: impl Fn(String) + 'static,
+) -> SelectElement {
+    let name = std::rc::Rc::new(name);
+    let spoken = name.clone();
     let (all, chosen) = (items.clone(), value.clone());
     let shown = move || {
         let v = chosen();
@@ -146,7 +185,7 @@ pub fn choice(
                 on_change(next.to_string());
             }
         })
-        .accessibility_label(move || Some(SharedString::from(name())))
+        .accessibility_label(move || Some(SharedString::from(spoken())))
         .offset(px(4.0))
         .popup_style(|s| {
             s.p_1()
@@ -171,7 +210,13 @@ pub fn choice(
                 .border_color(move || theme().input)
                 .bg(move || theme().background)
                 .hover(|s| s.bg(move || theme().accent))
-                .child(super::body(shown).number_of_lines(1).flex_shrink(1.0))
+                .children(says_name.then(|| super::muted(move || name())))
+                .child(
+                    super::body(shown)
+                        .number_of_lines(1)
+                        .flex_shrink(1.0)
+                        .style_when(!says_name, |s| s.flex_1()),
+                )
                 .child(quiet_icon(icons::CHEVRON_DOWN)),
         )
         .render_item(|item: &SelectEntry| {

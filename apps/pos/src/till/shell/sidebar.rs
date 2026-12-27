@@ -117,15 +117,18 @@ pub fn tab_bar() -> impl IntoElement {
                 theme().muted_foreground
             }
         };
+        let name: std::rc::Rc<dyn Fn() -> String> = name.into();
+        let spoken = name.clone();
         nsh_base::button()
             .on_press(act)
+            .accessibility_label(move || Some(SharedString::from(spoken())))
             .flex_1()
             .items_center()
             .justify_center()
             .gap(px(2.0))
             .min_h(px(52.0))
             .child(ui::icon(src, ink))
-            .child(ui::body(name).text_xs().text_color(ink))
+            .child(ui::body(move || name()).text_xs().text_color(ink))
     };
     view()
         .flex_row()

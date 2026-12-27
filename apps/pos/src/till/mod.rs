@@ -2,11 +2,13 @@
 
 pub mod approval;
 mod bridge;
+mod catalog;
 pub mod checkout;
 pub mod errors;
 pub mod money;
 pub mod notices;
 pub mod receipts;
+mod records;
 pub mod screens;
 pub mod shell;
 pub mod start;

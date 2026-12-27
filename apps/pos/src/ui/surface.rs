@@ -99,6 +99,18 @@ pub fn empty(
         .child(muted(next).text_center())
 }
 
+/// How far a long task is, in percent.
+pub fn progress(
+    name: impl Fn() -> String + 'static,
+    percent: impl Fn() -> u32 + 'static,
+) -> impl IntoElement {
+    nsh_base::progress()
+        .value(move || f32::from(u8::try_from(percent().min(100)).unwrap_or(100)))
+        .accessibility_label(move || Some(SharedString::from(name())))
+        .track_class("h-2 w-full rounded-full bg-muted overflow-hidden")
+        .indicator_class("h-2 rounded-full bg-primary")
+}
+
 /// While something loads for the first time.
 pub fn loading() -> View {
     view().flex_1().items_center().justify_center().p_8().child(
@@ -215,6 +227,27 @@ pub fn page(
     actions: impl IntoElement,
     content: impl IntoElement,
 ) -> View {
+    frame(name, None::<View>, actions, content)
+}
+
+/// A screen under another one: with the way back before its title.
+pub fn page_under(
+    name: impl IntoReactive<SharedString>,
+    back: impl Fn() -> String + Clone + 'static,
+    on_back: impl Fn() + 'static,
+    actions: impl IntoElement,
+    content: impl IntoElement,
+) -> View {
+    let back = tool_button(icons::ARROW_LEFT, back, on_back);
+    frame(name, Some(back), actions, content)
+}
+
+fn frame(
+    name: impl IntoReactive<SharedString>,
+    back: Option<impl IntoElement>,
+    actions: impl IntoElement,
+    content: impl IntoElement,
+) -> View {
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -225,7 +258,8 @@ pub fn page(
                 .min_h(px(52.0))
                 .px_5()
                 .py_2()
-                .child(title(name).flex_1())
+                .children(back)
+                .child(title(name).flex_1().number_of_lines(1))
                 .child(actions),
         )
         .child(rule())

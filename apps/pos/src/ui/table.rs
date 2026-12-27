@@ -1,0 +1,470 @@
+//! Rows of records: a table with columns where there is room for them, two-line rows on a phone.
+//! Only what is in view is made, whatever the number of rows.
+
+use super::icons::{self, quiet_icon};
+use super::surface::{banner, loading, row};
+use super::tokens::{self, Tone, touch};
+use super::typography::{caption, figure, strong, toned};
+use nsh_base::data_table::DataTableAlign;
+use nsh_base::{
+    DataTableCell, DataTableClasses, DataTablePress, DataTableRange, DataTableRows, DataTableSelection,
+    data_table, theme,
+};
+use nsh_core::element::Renderer;
+use nsh_core::prelude::*;
+use std::rc::Rc;
+
+type Say<T> = Rc<dyn Fn(&T) -> String>;
+type Mean<T> = Rc<dyn Fn(&T) -> Tone>;
+type Open<T> = Rc<dyn Fn(&T)>;
+
+/// One column of a table: its title and what it says of a row.
+pub struct Column<T> {
+    title: Rc<dyn Fn() -> String>,
+    text: Say<T>,
+    tone: Option<Mean<T>>,
+    width: f32,
+    grow: f32,
+    end: bool,
+    shown: Rc<dyn Fn() -> bool>,
+}
+
+impl<T> Clone for Column<T> {
+    fn clone(&self) -> Self {
+        Self {
+            title: self.title.clone(),
+            text: self.text.clone(),
+            tone: self.tone.clone(),
+            width: self.width,
+            grow: self.grow,
+            end: self.end,
+            shown: self.shown.clone(),
+        }
+    }
+}
+
+pub fn column<T>(
+    title: impl Fn() -> String + 'static,
+    width: f32,
+    text: impl Fn(&T) -> String + 'static,
+) -> Column<T> {
+    Column {
+        title: Rc::new(title),
+        text: Rc::new(text),
+        tone: None,
+        width,
+        grow: 0.0,
+        end: false,
+        shown: Rc::new(|| true),
+    }
+}
+
+impl<T> Column<T> {
+    /// Takes a share of the width that is left.
+    #[must_use]
+    pub fn grow(mut self) -> Self {
+        self.grow = 1.0;
+        self
+    }
+
+    /// A column of figures: they line up at the right.
+    #[must_use]
+    pub fn figures(mut self) -> Self {
+        self.end = true;
+        self
+    }
+
+    /// What the row's text means.
+    #[must_use]
+    pub fn tone(mut self, tone: impl Fn(&T) -> Tone + 'static) -> Self {
+        self.tone = Some(Rc::new(tone));
+        self
+    }
+
+    #[must_use]
+    pub fn only_when(mut self, shown: impl Fn() -> bool + 'static) -> Self {
+        self.shown = Rc::new(shown);
+        self
+    }
+}
+
+/// A row on a phone.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Brief {
+    pub title: String,
+    pub detail: String,
+    pub value: String,
+    /// A word about its state, in its tone.
+    pub state: Option<(Tone, String)>,
+}
+
+/// What a table needs next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Need {
+    /// Rows around this one, which are not held.
+    Around(usize),
+    /// The rows after the last one held.
+    More,
+}
+
+/// The rows a table holds, of all there are. Who fills it answers its [`Need`]s.
+pub struct Rows<T: 'static> {
+    held: Signal<Vec<T>>,
+    start: Signal<usize>,
+    /// `None` before the first answer.
+    total: Signal<Option<usize>>,
+    more: Signal<bool>,
+    busy: Signal<bool>,
+    problem: Signal<Option<String>>,
+    needs: Stored<Rc<dyn Fn(Need)>>,
+}
+
+impl<T> Clone for Rows<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Rows<T> {}
+
+impl<T: Clone + PartialEq + 'static> Default for Rows<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> Rows<T> {
+    pub fn new() -> Self {
+        Self {
+            held: signal(Vec::new()),
+            start: signal(0),
+            total: signal(None),
+            more: signal(false),
+            busy: signal(false),
+            problem: signal(None),
+            needs: stored(Rc::new(|_| {})),
+        }
+    }
+
+    pub fn on_need(self, needs: impl Fn(Need) + 'static) {
+        self.needs.with(|n| *n = Rc::new(needs));
+    }
+
+    /// All rows there are.
+    pub fn all(self, rows: Vec<T>) {
+        let total = rows.len();
+        self.window(0, rows, total);
+    }
+
+    /// The rows from `start` on, of `total`.
+    pub fn window(self, start: usize, rows: Vec<T>, total: usize) {
+        batch(|| {
+            self.held.set(rows);
+            self.start.set(start);
+            self.total.set(Some(total));
+            self.more.set(false);
+            self.busy.set(false);
+            self.problem.set(None);
+        });
+    }
+
+    /// One page more, or the first with `first`; `more` when there are rows after it.
+    pub fn page(self, first: bool, rows: Vec<T>, more: bool) {
+        batch(|| {
+            self.held.update(|held| {
+                if first {
+                    held.clear();
+                }
+                held.extend(rows);
+            });
+            self.start.set(0);
+            self.total.set(Some(self.held.with_untracked(Vec::len)));
+            self.more.set(more);
+            self.busy.set(false);
+            self.problem.set(None);
+        });
+    }
+
+    pub fn asking(self) {
+        self.busy.set(true);
+    }
+
+    pub fn failed(self, why: String) {
+        batch(|| {
+            self.busy.set(false);
+            self.problem.set(Some(why));
+        });
+    }
+
+    /// How many there are: those counted, or those read so far.
+    pub fn total(self) -> Option<usize> {
+        self.total.get()
+    }
+
+    pub fn has_more(self) -> bool {
+        self.more.get()
+    }
+
+    pub fn at<R>(self, index: usize, f: impl FnOnce(&T) -> R) -> Option<R> {
+        let start = self.start.get();
+        self.held
+            .with(|rows| index.checked_sub(start).and_then(|i| rows.get(i)).map(f))
+    }
+
+    fn need(self, need: Need) {
+        let needs = self.needs.with(|n| n.clone());
+        needs(need);
+    }
+
+    /// Asks for rows when `first..end` are not all held.
+    fn seen(self, first: usize, end: usize) {
+        let (start, held, total) = untracked(|| {
+            (
+                self.start.get(),
+                self.held.with(Vec::len),
+                self.total.get().unwrap_or(0),
+            )
+        });
+        if first < start || end.min(total) > start + held {
+            self.need(Need::Around(first));
+        }
+    }
+}
+
+/// How a table looks at `rows`.
+pub struct Table<T: 'static> {
+    name: Rc<dyn Fn() -> String>,
+    rows: Rows<T>,
+    columns: Vec<Column<T>>,
+    brief: Rc<dyn Fn(&T) -> Brief>,
+    empty: Rc<dyn Fn() -> AnyElement>,
+    open: Option<Open<T>>,
+    narrow: Rc<dyn Fn() -> bool>,
+}
+
+/// A table of `rows`; `name` is what a screen reader calls it.
+pub fn table<T: Clone + PartialEq + 'static>(
+    name: impl Fn() -> String + 'static,
+    rows: Rows<T>,
+    columns: Vec<Column<T>>,
+    brief: impl Fn(&T) -> Brief + 'static,
+) -> Table<T> {
+    Table {
+        name: Rc::new(name),
+        rows,
+        columns,
+        brief: Rc::new(brief),
+        empty: Rc::new(|| view().into_element()),
+        open: None,
+        narrow: Rc::new(|| window().width.0 < 760.0),
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> Table<T> {
+    /// What shows when there are no rows.
+    #[must_use]
+    pub fn empty<E: IntoElement>(mut self, empty: impl Fn() -> E + 'static) -> Self {
+        self.empty = Rc::new(move || empty().into_element());
+        self
+    }
+
+    /// A press or Enter opens a row.
+    #[must_use]
+    pub fn on_open(mut self, open: impl Fn(&T) + 'static) -> Self {
+        self.open = Some(Rc::new(open));
+        self
+    }
+
+    pub fn show(self) -> View {
+        let rows = self.rows;
+        let this = Rc::new(self);
+        let (wide, tight) = (this.clone(), this.clone());
+        view()
+            .flex_1()
+            .min_h(px(0.0))
+            .child(dynamic(move || {
+                rows.problem
+                    .get()
+                    .map(|p| view().p_4().child(banner(Tone::Danger, p)).into_element())
+            }))
+            .child(
+                when(
+                    move || rows.total.with(Option::is_none),
+                    move || when(move || rows.problem.with(Option::is_none), loading),
+                )
+                .otherwise(move || {
+                    let (wide, tight, empty) = (wide.clone(), tight.clone(), wide.empty.clone());
+                    let narrow = tight.narrow.clone();
+                    when(move || rows.total.get() == Some(0), move || empty()).otherwise(move || {
+                        let (wide, tight, narrow) = (wide.clone(), tight.clone(), narrow.clone());
+                        when(move || narrow(), move || tight.lines()).otherwise(move || wide.columns())
+                    })
+                }),
+            )
+    }
+
+    fn columns(&self) -> impl IntoElement + use<T> {
+        let (rows, columns) = (self.rows, self.columns.clone());
+        let name = self.name.clone();
+        let opens = self.open.is_some();
+        let open = self.open.clone();
+        let press = move |row: usize| {
+            if let Some(open) = &open
+                && let Some(item) = untracked(|| rows.at(row, T::clone))
+            {
+                open(&item);
+            }
+        };
+        let activate = press.clone();
+        let heads = columns.clone();
+        let mut classes = DataTableClasses::default();
+        classes.header = Some("border-b border-border".into());
+        classes.header_cell = Some("px-3 text-xs text-muted-foreground".into());
+        classes.cell = Some("px-3 text-foreground tabular-nums".into());
+        classes.row = Some("border-b border-border/60".into());
+        classes.row_hover = Some("bg-accent".into());
+        classes.row_selected = Some("bg-selected".into());
+        classes.resize_handle = Some("bg-transparent group-hover:bg-border".into());
+        // The cells' own padding brings their text in line with the page's.
+        let table = data_table()
+            .flex_1()
+            .accessibility_label(move || Some(SharedString::from(name())))
+            .columns(move || {
+                heads
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| head(rows, i, c))
+                    .collect::<Vec<_>>()
+            })
+            .data(move || {
+                rows.held.with(|held| {
+                    let mut data = DataTableRows::new(held.len());
+                    for (i, c) in columns.iter().enumerate() {
+                        data = data.texts(&i.to_string(), held.iter().map(|r| (c.text)(r)));
+                    }
+                    data
+                })
+            })
+            .data_start(move || count(rows.start.get()))
+            .row_count(move || rows.total.get().map(count))
+            .row_height(px(40.0))
+            .header_height(Some(px(34.0)))
+            .column_selectable(false)
+            .row_selectable(true)
+            .movable_columns(false)
+            .loop_selection(false)
+            .has_more(move || rows.more.get())
+            .loading(move || rows.busy.get())
+            .classes(classes)
+            .on_load_more(move || rows.need(Need::More))
+            .on_visible_rows_change(move |r: &DataTableRange| rows.seen(r.start as usize, r.end as usize))
+            .on_row_press(move |e: &DataTablePress| press(e.row as usize))
+            .on_row_activate(move |row: &u32| activate(*row as usize))
+            .on_selection_change(|_: &Option<DataTableSelection>| {})
+            .style_when(opens, |s| s.cursor(Cursor::Pointer));
+        view().flex_1().min_h(px(0.0)).px_2().child(table)
+    }
+
+    fn lines(&self) -> impl IntoElement + use<T> {
+        let (rows, brief, open, name) = (
+            self.rows,
+            self.brief.clone(),
+            self.open.clone(),
+            self.name.clone(),
+        );
+        list(
+            move || rows.total.get().unwrap_or(0),
+            move |at| {
+                let brief = brief.clone();
+                let shown = computed(move || rows.at(at.index(), |r| brief(r)).unwrap_or_default());
+                let open = open.clone();
+                let act = open.clone();
+                nsh_base::button()
+                    .on_press(move || {
+                        if let Some(open) = &act
+                            && let Some(item) = untracked(|| rows.at(at.index(), T::clone))
+                        {
+                            open(&item);
+                        }
+                    })
+                    .disabled(open.is_none())
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .px_5()
+                    .py_2()
+                    .min_h(px(60.0))
+                    .border_b_1()
+                    .border_color(move || theme().border)
+                    .active(|s| s.bg(tokens::selected))
+                    .focus_visible(|s| s.bg(tokens::selected))
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap(px(2.0))
+                            .child(strong(move || shown.with(|b| b.title.clone())).number_of_lines(1))
+                            .child(caption(move || shown.with(|b| b.detail.clone())).number_of_lines(1)),
+                    )
+                    .child(
+                        view()
+                            .items_end()
+                            .gap(px(2.0))
+                            .child(figure(move || shown.with(|b| b.value.clone())))
+                            .child(dynamic(move || {
+                                shown
+                                    .with(|b| b.state.clone())
+                                    .map(|(tone, says)| toned(tone, says).text_xs())
+                            })),
+                    )
+                    .children(open.is_some().then(|| quiet_icon(icons::CHEVRON_RIGHT)))
+            },
+        )
+        .estimated_item_size(px(60.0))
+        .on_viewable_items_change(move |items: &nsh_core::element::ViewableItems| {
+            let seen = items.indices();
+            rows.seen(*seen.start(), *seen.end() + 1);
+        })
+        .on_load_more(move || {
+            if untracked(|| rows.more.get() && !rows.busy.get()) {
+                rows.need(Need::More);
+            }
+        })
+        .label(move || SharedString::from(name()))
+        .flex_1()
+    }
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+fn head<T: Clone + PartialEq + 'static>(rows: Rows<T>, i: usize, c: &Column<T>) -> nsh_base::DataTableColumn {
+    let mut column = nsh_base::DataTableColumn::default();
+    column.key = i.to_string().into();
+    column.title = Some((c.title)().into());
+    column.width = Some(px(c.width));
+    column.min_width = Some(px(56.0));
+    column.grow = (c.grow > 0.0).then_some(c.grow);
+    column.hidden = !(c.shown)();
+    column.resizable = Some(!touch());
+    if c.end {
+        column.align = DataTableAlign::End;
+    }
+    if let Some(tone) = c.tone.clone() {
+        let end = c.end;
+        column.render_cell = Some(Renderer::new(move |cell: &DataTableCell| {
+            let tone = untracked(|| rows.at(cell.row as usize, |r| tone(r))).unwrap_or_default();
+            let words = if tone == Tone::Neutral {
+                super::body(cell.text.clone())
+            } else {
+                toned(tone, cell.text.clone())
+            };
+            row()
+                .flex_1()
+                .style_when(end, |s| s.justify_end())
+                .child(words.number_of_lines(1).tabular_nums())
+        }));
+    }
+    column
+}

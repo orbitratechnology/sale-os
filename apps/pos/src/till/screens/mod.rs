@@ -1,14 +1,35 @@
-//! One module per screen.
+//! What each place in the till shows.
 
+use super::catalog::{self, Opening};
 use super::state::Screen;
 use crate::ui::{self, icons};
 use nsh_core::prelude::*;
 
-pub fn screen(at: Screen) -> impl IntoElement {
-    let name = at.clone();
-    ui::page(
-        move || name.title(),
-        view(),
-        ui::empty(icons::PACKAGE, move || at.title(), || t!("common.loading")),
-    )
+pub fn screen(at: Screen) -> AnyElement {
+    match at {
+        Screen::Products => catalog::products().into_element(),
+        Screen::Categories => catalog::categories().into_element(),
+        Screen::Import => catalog::import().into_element(),
+        Screen::Editor {
+            product,
+            barcode,
+            approval,
+            back,
+        } => catalog::editor(Opening {
+            product,
+            barcode,
+            approval,
+            back,
+        })
+        .into_element(),
+        at => {
+            let name = at.clone();
+            ui::page(
+                move || name.title(),
+                view(),
+                ui::empty(icons::PACKAGE, move || at.title(), || t!("common.loading")),
+            )
+            .into_element()
+        }
+    }
 }

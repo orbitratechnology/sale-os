@@ -69,11 +69,17 @@ fn open(overlays: Overlays) -> impl IntoElement {
     // The till stays under the other screens: going back to it is instant, with its cart.
     // A scan is heard wherever the keyboard is, the sidebar included; not in a text field, and
     // not under a dialog or while money is taken.
-    let paused = move || waiting() || typing.any() || !store.at_till() || cart.paying() && !cart.done();
+    let paused = move || {
+        waiting() || typing.any() || !store.hears() && (!store.at_till() || cart.paying() && !cart.done())
+    };
     scan_area(
         move || scanner(store),
         paused,
-        move |scan| cart.scanned(scan),
+        move |scan| {
+            if !store.heard(&scan.raw) {
+                cart.scanned(scan);
+            }
+        },
         move |what| cart.diagnosed(what),
     )
     .element_ref(&cart.home())
@@ -82,7 +88,7 @@ fn open(overlays: Overlays) -> impl IntoElement {
     .on_key_down(move |e: &KeyEvent| {
         touched();
         // The number pad's + and − change the chosen line; scanners send the main row's.
-        if untracked(|| paused() || cart.done()) {
+        if untracked(|| paused() || !store.at_till() || cart.done()) {
             return;
         }
         let delta = match e.code.as_ref() {
@@ -151,7 +157,10 @@ fn hear_scanners(cart: Cart, waiting: impl Fn() -> bool + Copy + 'static) {
         loop {
             match scans.recv().await {
                 Ok(scan) => {
-                    let busy = untracked(|| waiting() || !store.at_till() || cart.paying() && !cart.done());
+                    if untracked(waiting) || store.heard(&scan.raw) {
+                        continue;
+                    }
+                    let busy = untracked(|| !store.at_till() || cart.paying() && !cart.done());
                     if !busy {
                         cart.submit(scan.raw, scan.scan_event_id, ScanSourceDto::Scanner);
                     }

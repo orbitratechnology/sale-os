@@ -8,6 +8,8 @@ use pos_domain::access::Role;
 use pos_domain::{ApprovalId, ApprovalScope, ErrorCode, ProductId};
 use pos_runtime::dto::{BootstrapState, PreferencesDto, SessionDto, WorkspaceDto};
 use pos_runtime::{ApiError, AppServices, api};
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
 use std::future::Future;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -111,6 +113,8 @@ impl PartialEq for Waiting {
 }
 
 type Hook = Rc<dyn Fn()>;
+type Take = Rc<dyn Fn(String)>;
+type Check = Rc<dyn Fn() -> bool>;
 
 #[derive(Clone, Copy)]
 pub struct Till {
@@ -125,13 +129,18 @@ pub struct Till {
     preferences: Signal<PreferencesDto>,
     screen: Signal<Screen>,
     getting_started: Signal<bool>,
-    /// The open screen holds changes that are not saved.
-    unsaved: Signal<bool>,
+    /// Whether the open screen holds changes that are not saved.
+    unsaved: Stored<Option<Check>>,
     /// Where someone wanted to go while there were.
     leaving_for: Signal<Option<Screen>>,
     /// Work that needs a manager's PIN, while the approval dialog asks for it.
     waiting: Signal<Option<Waiting>>,
     asked: Stored<u64>,
+    /// The open screen takes scans, and where they go.
+    hears: Signal<bool>,
+    scans: Stored<Option<Take>>,
+    /// What screens left for the next time they open.
+    memory: Stored<HashMap<TypeId, Box<dyn Any>>>,
     /// What the till does when another screen opens over it, and when it is back.
     left: Stored<Option<Hook>>,
     returned: Stored<Option<Hook>>,
@@ -170,10 +179,13 @@ impl Till {
             }),
             screen: signal(Screen::Till),
             getting_started: signal(false),
-            unsaved: signal(false),
+            unsaved: stored(None),
             leaving_for: signal(None),
             waiting: signal(None),
             asked: stored(0),
+            hears: signal(false),
+            scans: stored(None),
+            memory: stored(HashMap::new()),
             left: stored(None),
             returned: stored(None),
             notices: Notices::new(),
@@ -181,6 +193,49 @@ impl Till {
         provide_context(store);
         store.refresh();
         store
+    }
+
+    // ---- between screens ----
+
+    /// What the screen that keeps a `T` last left, or a new one.
+    pub fn recall<T: Clone + Default + 'static>(self) -> T {
+        self.memory
+            .with(|m| {
+                m.get(&TypeId::of::<T>())
+                    .and_then(|v| v.downcast_ref::<T>())
+                    .cloned()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Keeps `what` for when its screen opens again, until someone else signs in.
+    pub fn remember<T: 'static>(self, what: T) {
+        self.memory.with(|m| m.insert(TypeId::of::<T>(), Box::new(what)));
+    }
+
+    /// Codes go to `take`, not to the cart, while the component that calls this is there.
+    pub fn take_scans(self, take: impl Fn(String) + 'static) {
+        let take: Take = Rc::new(take);
+        self.scans.with(|s| *s = Some(take.clone()));
+        self.hears.set(true);
+        cleanup(move || {
+            // The next screen may be there already.
+            let mine = self.scans.with(|s| s.take_if(|s| Rc::ptr_eq(s, &take)).is_some());
+            if mine {
+                self.hears.set(false);
+            }
+        });
+    }
+
+    /// Whether the open screen takes scans.
+    pub fn hears(self) -> bool {
+        self.hears.get()
+    }
+
+    /// Gives a code to the screen that takes them; `false` when none does.
+    pub fn heard(self, code: &str) -> bool {
+        let take = self.scans.with(|s| s.clone());
+        take.map(|take| take(code.to_owned())).is_some()
     }
 
     // ---- reading ----
@@ -272,7 +327,8 @@ impl Till {
 
     /// Opens a screen; asks first when the open one has unsaved changes.
     pub fn go(self, to: Screen) {
-        if self.unsaved.get_untracked() {
+        let unsaved = self.unsaved.with(|u| u.clone());
+        if unsaved.is_some_and(|unsaved| untracked(|| unsaved())) {
             self.leaving_for.set(Some(to));
         } else {
             self.open(to);
@@ -303,9 +359,15 @@ impl Till {
         self.returned.with(|h| *h = Some(Rc::new(returned)));
     }
 
-    /// A form says whether it holds changes.
-    pub fn set_unsaved(self, unsaved: bool) {
-        self.unsaved.set(unsaved);
+    /// Asks before leaving while `unsaved`, as long as the component that calls this is there.
+    pub fn guard(self, unsaved: impl Fn() -> bool + 'static) {
+        let check: Check = Rc::new(unsaved);
+        self.unsaved.with(|u| *u = Some(check.clone()));
+        cleanup(move || {
+            self.unsaved.with(|u| {
+                u.take_if(|u| Rc::ptr_eq(u, &check));
+            });
+        });
     }
 
     pub fn asks_to_leave(self) -> bool {
@@ -318,7 +380,7 @@ impl Till {
             let to = self.leaving_for.get_untracked();
             self.leaving_for.set(None);
             if let (true, Some(to)) = (yes, to) {
-                self.unsaved.set(false);
+                self.unsaved.with(|u| *u = None);
                 self.open(to);
             }
         });
@@ -497,11 +559,12 @@ impl Till {
     pub fn signed_out(self) {
         batch(|| {
             self.session.set(None);
-            self.unsaved.set(false);
+            self.unsaved.with(|u| *u = None);
             self.leaving_for.set(None);
             self.waiting.set(None);
             self.left.with(|h| *h = None);
             self.returned.with(|h| *h = None);
+            self.memory.with(HashMap::clear);
             self.screen.set(Screen::Till);
             self.stage.set(Stage::SignIn);
         });

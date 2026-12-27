@@ -12,9 +12,11 @@ use pos_domain::catalog::{BarcodeQualifier, ProductType, Unit};
 use pos_runtime::dto::{
     BarcodeInputDto, CreateWorkspaceInput, NewStaffInput, ProductInputDto, TaxRateInput, VariantInputDto,
 };
-use pos_runtime::{AppServices, api};
-use std::sync::Arc;
+use pos_runtime::{AppServices, FileDialog, api};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use tokio::runtime::Runtime;
+use tokio::sync::oneshot::Receiver;
 
 pub const OWNER_PIN: &str = "1234";
 pub const CASHIER_PIN: &str = "5678";
@@ -24,6 +26,38 @@ pub struct TestTill {
     pub services: Arc<AppServices>,
     pub runtime: &'static Runtime,
     pub dir: tempfile::TempDir,
+    pub files: Files,
+}
+
+/// Stands in for the system's file dialogs: answers with `next`, or cancels.
+#[derive(Clone, Default)]
+pub struct Files {
+    next: Arc<Mutex<Option<PathBuf>>>,
+}
+
+impl Files {
+    /// The next dialog chooses this file.
+    pub fn choose(&self, path: PathBuf) {
+        *self.next.lock().unwrap() = Some(path);
+    }
+
+    fn answer(&self) -> Receiver<Option<PathBuf>> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        tx.send(self.next.lock().unwrap().take()).unwrap();
+        rx
+    }
+}
+
+impl FileDialog for Files {
+    fn ask(&self, _: &str, _: (&str, &[&str])) -> Receiver<Option<PathBuf>> {
+        self.answer()
+    }
+    fn folder(&self) -> Receiver<Option<PathBuf>> {
+        self.answer()
+    }
+    fn open(&self, _: (&str, &[&str])) -> Receiver<Option<PathBuf>> {
+        self.answer()
+    }
 }
 
 /// The shell's root; its services come from the test.
@@ -80,9 +114,12 @@ impl TestTill {
         // Lives as long as the test process: the services keep tasks on it.
         let runtime: &'static Runtime = Box::leak(Box::new(Runtime::new().unwrap()));
         let dir = tempfile::tempdir().unwrap();
+        let files = Files::default();
         let services = runtime.block_on(async {
             let hasher = Arc::new(pos_application::auth::Argon2PinHasher::with_params(8, 1, 1));
-            let s = AppServices::start_with_hasher(dir.path(), None, hasher).await;
+            let s = AppServices::start_with_hasher(dir.path(), None, hasher)
+                .await
+                .with_file_dialog(Arc::new(files.clone()));
             if at != At::FirstRun {
                 let made = api::app::setup_create_workspace(&s, shop()).await.unwrap();
                 api::app::auth_login(&s, made.owner_user_id, OWNER_PIN.into())
@@ -120,6 +157,7 @@ impl TestTill {
             services,
             runtime,
             dir,
+            files,
         }
     }
 
@@ -151,6 +189,12 @@ impl TestTill {
         self.app.wait(std::time::Duration::from_millis(400)).unwrap();
         self.typed(code);
         self.keys(&["enter"]);
+    }
+
+    /// Lets notices go: while one moves, keys are timed too far apart to be a scan (see
+    /// [`Self::scan`]).
+    pub fn calm(&mut self) {
+        self.app.wait(std::time::Duration::from_secs(8)).unwrap();
     }
 
     pub fn sign_in(&mut self, name: &str, pin: &str) {
