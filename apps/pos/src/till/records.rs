@@ -227,6 +227,12 @@ impl<T: PartialEq + 'static> Loaded<T> {
         self.again.update(|n| *n = n.wrapping_add(1));
     }
 
+    /// Reads it again, and forgets what it said before.
+    pub fn afresh(self) {
+        self.value.set(None);
+        self.again();
+    }
+
     /// What it says once it is there; until then that it loads, or why it does not.
     pub fn show<E: IntoElement>(self, show: impl Fn(&T) -> E + 'static) -> View {
         view()

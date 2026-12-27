@@ -24,6 +24,8 @@ a real database, without a window:
   machine, so CI compares them on every change: a scan must not cost more in a long cart.
 - **How long** it takes on this machine: from the key press until the result is laid out and ready
   to draw. The system's own drawing comes on top (a frame at 60 Hz is 16.7 ms).
+  It gives medians: the test engine adds pauses of its own to some steps, so its slowest times
+  say nothing. The p95 of the work behind a scan is in the `pos-bench` report.
 
 ```text
 cargo test --release -p pos-app --test work -- --ignored --nocapture

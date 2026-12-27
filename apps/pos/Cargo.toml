@@ -53,7 +53,8 @@ nsh-core = { workspace = true, features = ["svg"] }
 nsh-extra = { workspace = true, features = ["share"] }
 
 [dev-dependencies]
-nsh-engine = "0.11.1"
+# Without its JavaScript engine: this app has none.
+nsh-engine = { version = "0.11.1", default-features = false }
 nsh-testing = "0.11.1"
 pos-application.workspace = true
 pos-local-db.workspace = true

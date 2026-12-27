@@ -54,7 +54,10 @@ jobs:
           version: ${{ env.NSH_VERSION }}
       - &screens
         name: The screens' tests, on this system
-        run: cargo test --locked -p pos-app -p pos-runtime -p pos-device-hw
+        # One at a time: they type as fast as a scanner does, by the clock.
+        env:
+          RUST_TEST_THREADS: 1
+        run: cargo test --locked --no-fail-fast -p pos-app -p pos-runtime -p pos-device-hw
       - name: Inno Setup (makes the installer)
         shell: pwsh
         run: |
@@ -200,6 +203,8 @@ jobs:
           targets: aarch64-linux-android, armv7-linux-androideabi
       - *cache
       - *nsh
+      # `nsh` first builds the app for this machine, to read its strings and start view.
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libdbus-1-dev clang
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
       - name: Package with the debug key (to try, not to publish)
         if: env.KEYSTORE == ''

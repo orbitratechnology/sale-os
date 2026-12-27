@@ -45,7 +45,11 @@ jobs:
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: tests
-        run: cargo test --workspace --locked
+        # The screens' tests type as fast as a scanner does, by the clock: one at a time, so that a
+        # busy runner does not stretch a scan until it looks like a person typing.
+        env:
+          RUST_TEST_THREADS: 1
+        run: cargo test --workspace --locked --no-fail-fast
       - name: dependency rules
         run: cargo xtask check-deps
       - name: generated contracts are current
@@ -109,6 +113,8 @@ jobs:
           version: ${{ env.NSH_VERSION }}
           components: web
       - run: cargo clippy -p pos-app --lib --locked --target wasm32-unknown-unknown -- -D warnings
+      # `nsh` first builds the app for this machine, to read its strings and start view.
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libdbus-1-dev clang
       - run: nsh package --target web
         working-directory: apps/pos
       - run: cargo build -p cloud-api --locked
@@ -140,6 +146,8 @@ jobs:
         with:
           version: ${{ env.NSH_VERSION }}
           components: android
+      # `nsh` first builds the app for this machine, to read its strings and start view.
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libdbus-1-dev clang
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
       - run: nsh package --target android --abi arm64-v8a
         working-directory: apps/pos

@@ -182,14 +182,14 @@ report.
 
 **2. The screens:** `pilot-tools\screen-timings.exe --ignored --nocapture` in PowerShell. It
 sells in a shop of its own in a temporary folder and touches nothing of the till's. It prints the
-median and the p95 of a scan, of opening and closing payment, and of going to Products and back.
+median time of a scan, of opening and closing payment, and of going to Products and back.
 Keep the output with the PC's name and date.
 
-| Line | Expect (p95) | If not |
+| Line | Expect (median) | If not |
 |---|---|---|
-| Scan, its line and total on screen | under 100 ms (`NFR-add-to-cart`) | Escalate with both files |
-| Payment open and closed | under 200 ms (two steps) | Escalate with both files |
-| Products and back | under 300 ms (two steps) | Note it; escalate if over 600 ms |
+| Scan, its line and total on screen | under 50 ms (`NFR-add-to-cart` allows 100 ms with the drawing) | Escalate with both files |
+| Payment open and closed | under 100 ms (two steps) | Escalate with both files |
+| Products and back | under 150 ms (two steps) | Note it; escalate if over 300 ms |
 
 Also write down, with a watch, how long Sale OS takes to start after the PC restarted (escalate if
 over 5 s), and its memory in the Task Manager after an hour of selling.

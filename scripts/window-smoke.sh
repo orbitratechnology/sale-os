@@ -30,6 +30,10 @@ xvfb-run -a -s "-screen 0 1366x768x24" dbus-run-session -- bash -euo pipefail -c
   sleep 4
   kill -0 $app || { echo "the till closed by itself"; exit 1; }
   import -window root "$SHOT"
+  # Closing keeps a backup, and has to end before the message bus of this session does.
+  kill $app
+  for _ in $(seq 60); do kill -0 $app 2>/dev/null || exit 0; sleep 0.5; done
+  echo "the till did not close within 30 seconds"; exit 1
 '
 # A page with text and buttons has many colours; an empty window has one or two.
 colours="$(identify -format %k "$SHOT")"

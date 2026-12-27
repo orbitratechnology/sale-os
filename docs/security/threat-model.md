@@ -106,7 +106,9 @@ HSTS. `scripts/web-smoke.mjs` walks every page in Chromium and fails on any viol
 - The sweep test confirms the logs hold no card number after 195 attempts.
 
 **Dependencies:**
-- `cargo deny check`: advisories, bans, licenses and sources all ok.
+- `cargo deny check` (2026-12-27): bans, licenses and sources ok; advisories ok with the dated
+  exceptions in `deny.toml` (SQLite's F-11, zbus 4 under the Linux keychain, three unmaintained
+  crates).
 
 ## 6. Offline PIN attack cost
 

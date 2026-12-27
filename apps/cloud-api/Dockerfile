@@ -6,8 +6,10 @@ COPY . .
 RUN cargo build --release --locked -p cloud-api
 
 # The back office (apps/pos in the browser). The CLI and the crates are one version of NSH.
-FROM rust:1.97-bookworm AS site
-RUN rustup target add wasm32-unknown-unknown \
+# `nsh` first builds the app for this machine, which on Linux needs GTK 4.14 or newer.
+FROM rust:1.97-trixie AS site
+RUN apt-get update && apt-get install -y --no-install-recommends libgtk-4-dev libdbus-1-dev clang \
+ && rustup target add wasm32-unknown-unknown \
  && cargo install nsh-cli --version 0.11.1 --locked
 WORKDIR /src
 COPY . .

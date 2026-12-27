@@ -97,33 +97,37 @@ impl Kind {
     }
 }
 
-/// What is connected and how it is doing.
+/// How each device is doing. Asking can take seconds: a printer that is switched off does not
+/// refuse, it just never answers. So the list of devices never waits for this.
 #[derive(PartialEq)]
-struct Here {
-    devices: Vec<DeviceDto>,
+struct Live {
     printer: PrinterStatusDto,
     scanners: Vec<ScannerStatusDto>,
     display: DisplayStatusDto,
     scale: ScaleStatusDto,
 }
 
-async fn look(s: Arc<AppServices>) -> Result<Here, ApiError> {
-    Ok(Here {
-        devices: device::devices_list(&s).await?,
-        printer: device::printer_status(&s).await?,
-        scanners: device::scanner_status(&s).await?,
-        display: device::display_status(&s).await?,
-        scale: device::scale_status(&s).await?,
+async fn look(s: Arc<AppServices>) -> Result<Live, ApiError> {
+    let (printer, scanners, display, scale) = tokio::try_join!(
+        device::printer_status(&s),
+        device::scanner_status(&s),
+        device::display_status(&s),
+        device::scale_status(&s),
+    )?;
+    Ok(Live {
+        printer,
+        scanners,
+        display,
+        scale,
     })
 }
 
-impl Here {
-    fn device(&self, kind: Kind) -> Option<&DeviceDto> {
-        self.devices.iter().find(|d| kind.is(d))
-    }
+/// The state of a device that has not answered yet.
+const ASKING: &str = "asking";
 
+impl Live {
     /// Where it is, and its state as the runtime names it, with why.
-    fn state(&self, kind: Kind) -> (Option<String>, String, Option<String>) {
+    fn state(&self, kind: Kind, device: Option<&DeviceDto>) -> (Option<String>, String, Option<String>) {
         match kind {
             Kind::Printer => (
                 self.printer.target.clone(),
@@ -140,8 +144,7 @@ impl Here {
                 self.scale.state.clone(),
                 self.scale.message.clone(),
             ),
-            Kind::Serial | Kind::Usb => self
-                .device(kind)
+            Kind::Serial | Kind::Usb => device
                 .and_then(|d| self.scanners.iter().find(|s| s.device_id == d.device_id))
                 .map(|s| (Some(s.target.clone()), s.state.clone(), s.message.clone()))
                 .unwrap_or_default(),
@@ -153,7 +156,8 @@ impl Here {
 #[derive(Clone, Copy)]
 struct Bench {
     desk: Desk,
-    here: Loaded<Here>,
+    devices: Loaded<Vec<DeviceDto>>,
+    live: Loaded<Live>,
     /// The device being set up, with what is stored of it.
     open: Signal<Option<(Kind, Option<DeviceDto>)>>,
     /// Which one a test is running for.
@@ -163,6 +167,13 @@ struct Bench {
 }
 
 impl Bench {
+    /// A device was added, changed or removed: what was known of its state is no longer true.
+    fn changed(self) {
+        self.result.set(None);
+        self.devices.again();
+        self.live.afresh();
+    }
+
     fn show(self, what: Option<(Kind, Option<DeviceDto>)>) {
         batch(|| {
             self.desk.problem.set(None);
@@ -190,8 +201,7 @@ impl Bench {
             move |answer| match answer {
                 Ok(_) => {
                     self.show(None);
-                    self.result.set(None);
-                    self.here.again();
+                    self.changed();
                     self.desk.till.notices.done(match kind {
                         Kind::Printer => t!("settings.saved_the_next_receipt_prints_here"),
                         Kind::Serial => t!("settings.saved_scans_from_this_port_go"),
@@ -214,8 +224,7 @@ impl Bench {
                 if let Err(e) = answer {
                     self.desk.till.report(&e);
                 }
-                self.result.set(None);
-                self.here.again();
+                self.changed();
             },
         );
     }
@@ -229,7 +238,7 @@ impl Bench {
             move |s| async move { try_out(&s, kind).await },
             move |answer| {
                 self.testing.set(None);
-                self.here.again();
+                self.live.again();
                 match answer {
                     Ok(said) => {
                         let (good, says) = said.says();
@@ -322,25 +331,36 @@ pub(super) fn devices() -> impl IntoElement {
     let desk = Desk::new();
     let bench = Bench {
         desk,
-        here: records::load(desk.till, || (), |s, ()| look(s)),
+        devices: records::load(
+            desk.till,
+            || (),
+            |s, ()| async move { device::devices_list(&s).await },
+        ),
+        live: records::load(desk.till, || (), |s, ()| look(s)),
         open: signal(None),
         testing: signal(None),
         result: signal(None),
     };
     set_interval(LOOK, move || {
-        if bench.testing.with_untracked(Option::is_none) {
-            bench.here.again();
+        // Asking again would throw away an answer that is still on its way.
+        if bench.testing.with_untracked(Option::is_none) && !untracked(|| bench.live.busy()) {
+            bench.live.again();
         }
     });
     view()
         .gap_3()
-        .child(bench.here.show(move |here| {
-            stack(
-                KINDS
-                    .into_iter()
-                    .filter(|k| k.offered())
-                    .map(|k| line(bench, here, k)),
-            )
+        .child(bench.devices.show(move |devices| {
+            let devices = devices.clone();
+            dynamic(move || {
+                let live = bench.live.get();
+                untracked(|| {
+                    let lines = KINDS.into_iter().filter(|k| k.offered()).map(|kind| {
+                        let device = devices.iter().find(|d| kind.is(d));
+                        line(bench, device.cloned(), live.as_deref(), kind)
+                    });
+                    Some(stack(lines).into_element())
+                })
+            })
         }))
         .child(ui::caption(|| t!("settings.scanners_that_type_need_nothing")))
         .child(dynamic(move || {
@@ -351,22 +371,24 @@ pub(super) fn devices() -> impl IntoElement {
         }))
 }
 
-fn line(bench: Bench, here: &Here, kind: Kind) -> AnyElement {
-    let device = here.device(kind).cloned();
+fn line(bench: Bench, device: Option<DeviceDto>, live: Option<&Live>, kind: Kind) -> AnyElement {
     let set = device.is_some();
-    let (target, state, why) = here.state(kind);
+    let (target, state, why) = live
+        .map(|l| l.state(kind, device.as_ref()))
+        .unwrap_or_else(|| (None, ASKING.into(), None));
     let named = device.as_ref().map(|d| d.name.clone());
     let detail = move || match (&named, &target) {
         (Some(name), Some(at)) if !name.contains(at.as_str()) => format!("{name} · {at}"),
         (Some(name), _) => name.clone(),
         (None, _) => kind.without(),
     };
-    let drawer = kind == Kind::Printer && here.printer.drawer && set;
+    let drawer = kind == Kind::Printer && set && live.is_some_and(|l| l.printer.drawer);
     let (tone, word) = match state.as_str() {
         "ready" => (Tone::Good, "settings.ready"),
         "warning" => (Tone::Warning, "settings.needs_attention"),
         "offline" => (Tone::Danger, "settings.not_working"),
         // A printer that cannot be asked prints all the same.
+        ASKING => (Tone::Neutral, "settings.waiting_for_it"),
         _ if kind == Kind::Printer => (Tone::Neutral, "settings.connected_one_way"),
         _ => (Tone::Neutral, "settings.waiting_for_it"),
     };

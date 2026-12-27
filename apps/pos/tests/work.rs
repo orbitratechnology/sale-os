@@ -76,6 +76,8 @@ fn a_long_catalogue_makes_only_the_rows_in_view() {
 #[ignore = "prints times: cargo test --release -p pos-app --test work -- --ignored --nocapture"]
 fn how_long_a_step_takes() {
     let mut till = open();
+    // No slowest: when the till answers before the test engine looks again, the engine waits
+    // 100 to 200 ms for things to calm down, and that time is its own.
     let timed = |till: &mut TestTill, name: &str, step: &mut dyn FnMut(&mut TestTill, usize)| {
         let mut took: Vec<Duration> = (0..60)
             .map(|i| {
@@ -85,7 +87,7 @@ fn how_long_a_step_takes() {
             })
             .collect();
         took.sort();
-        println!("{name}: median {:?}, p95 {:?}", took[30], took[57]);
+        println!("{name}: median {:.1?}, fastest {:.1?}", took[30], took[0]);
     };
     till.scan(TEA);
     till.see("1 item");
@@ -98,8 +100,9 @@ fn how_long_a_step_takes() {
     });
     timed(&mut till, "F9, payment open, Esc, closed", &mut |till, _| {
         till.keys(&["f9"]);
-        till.see("Cash");
+        till.see("Payment");
         till.keys(&["escape"]);
+        till.app.wait_for_gone("Payment", Duration::from_secs(5)).unwrap();
     });
     till.settle();
     timed(&mut till, "F6, products, Esc, the till", &mut |till, _| {

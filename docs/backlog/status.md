@@ -3,6 +3,11 @@
 Updated at the end of each working session. "Done" means every acceptance criterion was
 checked. Anything that could not be checked yet is listed under **Open**, with the reason.
 
+> **Reading older entries.** Until December 2026 the app was a Tauri shell around a React page.
+> Entries above the last section name files of that app (`apps/desktop-tauri`, `apps/desktop-ui`,
+> `permissions.rs`, `*.e2e.ts`). They are kept as they were written; git has the files. What
+> replaced them is in [Native port](#native-port-2026-12-27-adr-025).
+
 ## Sprint 1 (started 2026-11-05)
 
 | Task | Status | Evidence | Open |
@@ -332,3 +337,37 @@ opens only its own database. Backups from elsewhere (the second folder) are chec
 RUSTSEC-2026-0206 (`rustybuzz` unmaintained, also required by `krilla` 0.8); RUSTSEC-2026-0543 and
 -0555 (`chrono`, `chrono-tz` unmaintained; a move to `jiff` is to be planned). None is a known
 vulnerability in how the app uses it.
+
+## Native port (2026-12-27, ADR-025)
+
+The whole app was rewritten in Rust on Native Shell (NSH), and the Tauri shell and the React page
+were removed. The rules, the database, sync and the devices are the same crates as before.
+
+| Part | What there is now | Evidence |
+|---|---|---|
+| The till | Setup, sign-in, checkout, payment, returns, sales, cash, stock, products, import, reports, audit, settings | `apps/pos/tests`, on Windows, macOS and Linux; AT-01 to AT-13 (`docs/acceptance`) |
+| Rules at the edge | Role matrix, approvals, card-number guard | `crates/pos-runtime/tests/operations.rs` |
+| Native | Menus, tray, notifications, the customer's screen, reports in their own window, file dialogs, one copy at a time, backup before closing, updates (off until there is a key) | `apps/pos/tests/native.rs`, `window.rs`; the window under Xvfb |
+| Phones and tablets | A till with a tab bar and sheets, camera scanning, network printers, the key in the Keystore or Keychain | `apps/pos/tests/phone.rs`; packages |
+| Web | The owner's back office (ADR-026), served by `cloud-api` | `apps/pos/tests/office.rs`, `scripts/web-smoke.mjs` |
+| Packages | Every system from one workflow; signing when the secrets exist | [Releasing](../releasing.md) |
+
+**Better on the way:** payment sits beside the cart; every screen is reachable from a sidebar and
+by name (Ctrl+K); a removed line can be taken back; the owner can disconnect a lost till; the
+Devices page no longer waits for a printer that is switched off.
+
+**Changed for people who know the old one:** Stock is Shift+F6, since systems keep F11 for
+themselves; the stock report is on the Stock screen.
+
+**Open:**
+
+| What | Needs |
+|---|---|
+| Try it on real Windows, macOS, Android and iOS devices: keychain, tray, notifications, launch at login, camera, share sheet, screen readers | The devices (list in [Releasing](../releasing.md#before-calling-it-released)) |
+| Real scanners, printers, drawers, scales, displays (E20-T02) | The hardware |
+| Code signing, notarisation, the stores, updates (E19-T06) | Accounts, certificates and a host |
+| Hosting the cloud and the back office (D-06) | The owner's choice |
+| Sinhala and Tamil, the new texts too (D-02) | A native speaker |
+| Owners stay signed in on the web for 15 minutes; more needs a refresh cookie in the API | A decision |
+| The receipt preview is a dialog, not a window; a phone has no second backup folder; the update prompt is in English | Later, if asked for |
+| Linux: `gio` 0.22 aborts the app if the desktop's message bus goes away while it runs (at logout) | A fix in gtk-rs; sales are safe on disk |
