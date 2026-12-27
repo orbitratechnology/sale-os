@@ -87,6 +87,8 @@ pub struct WorkspaceDto {
     pub currency_code: String,
     /// Minor-unit digits of the currency, for parsing typed prices.
     pub currency_exponent: u8,
+    /// IANA name of the shop's time zone: days and times are the shop's, not the computer's.
+    pub timezone: String,
     /// `"sandbox"` until the owner goes live (PRD §7.1).
     pub mode: String,
 }

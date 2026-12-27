@@ -1,0 +1,233 @@
+//! One completed sale as it was recorded: items, discounts, tax, payments with who confirmed
+//! them, returns made since, its receipt and its tax invoice.
+
+use super::tax_invoice;
+use crate::till::receipts::{self, Paper};
+use crate::till::record::{Record, Trail};
+use crate::till::records::load;
+use crate::till::state::{Screen, Till};
+use crate::till::{money, sync_text, words};
+use crate::ui::{self, Brief, Kind, Tone, icons};
+use nsh_core::prelude::*;
+use pos_domain::SaleId;
+use pos_domain::pricing::TaxMode;
+use pos_domain::settlement::TenderKind;
+use pos_runtime::api;
+use pos_runtime::dto::{SaleDetailDto, SaleReturnDto, SaleTenderDto};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Details,
+    Receipt,
+    TaxInvoice,
+}
+
+pub fn pane(store: Till, trail: Trail, id: SaleId) -> AnyElement {
+    let sale = load(
+        store,
+        move || id,
+        |s, id| async move { api::sale::sales_get(&s, id).await },
+    );
+    let tab = signal(Tab::Details);
+    ui::pane(
+        move || {
+            let number = sale.get().map(|s| s.receipt_number.clone());
+            format!("{} {}", t!("common.sale"), number.unwrap_or_default())
+        },
+        trail.way_back(),
+        move || trail.close(),
+        sale.show(move |s| {
+            let s = s.clone();
+            let vat = s.tax_total_minor != "0";
+            view()
+                .gap_4()
+                .child(ui::segmented(
+                    move || tab.get(),
+                    vec![
+                        (
+                            Tab::Details,
+                            Box::new(|| t!("audit.details")) as Box<dyn Fn() -> String>,
+                        ),
+                        (Tab::Receipt, Box::new(|| t!("common.receipt"))),
+                        (Tab::TaxInvoice, Box::new(|| t!("common.tax_invoice"))),
+                    ],
+                    move |t| tab.set(t),
+                ))
+                .child(dynamic(move || {
+                    Some(match tab.get() {
+                        Tab::Details => untracked(|| details(store, trail, &s)).into_element(),
+                        Tab::Receipt => view()
+                            .gap_4()
+                            .child(receipts::controls(Paper::Sale(id), false))
+                            .child(receipts::preview(Paper::Sale(id)))
+                            .into_element(),
+                        Tab::TaxInvoice => untracked(|| tax_invoice::panel(store, id, vat)).into_element(),
+                    })
+                }))
+        }),
+        dynamic(move || {
+            let sale = sale.get()?;
+            let left = sale.lines.iter().any(|l| {
+                let milli = |q: &str| q.parse::<i128>().unwrap_or(0);
+                milli(&l.returned_milli) < milli(&l.quantity_milli)
+            });
+            left.then(|| {
+                let number = sale.receipt_number.clone();
+                ui::pane_actions()
+                    .child(ui::icon_button(
+                        Kind::Secondary,
+                        icons::UNDO_2,
+                        || t!("common.return_items"),
+                        move || {
+                            store.go(Screen::Returns {
+                                receipt: Some(number.clone()),
+                            });
+                        },
+                    ))
+                    .into_element()
+            })
+        }),
+    )
+    .into_element()
+}
+
+fn details(store: Till, trail: Trail, s: &SaleDetailDto) -> View {
+    let exponent = s.currency_exponent;
+    let money = move |minor: &str| money::amount(minor, exponent);
+    let items = s
+        .lines
+        .iter()
+        .map(|l| Brief {
+            title: words::item(&l.name, &l.label),
+            detail: words::joined([
+                format!(
+                    "{} × {}",
+                    money::quantity(&l.quantity_milli),
+                    money(&l.unit_price_minor)
+                ),
+                l.sku.clone().unwrap_or_default(),
+                if l.discount_minor == "0" {
+                    String::new()
+                } else {
+                    format!(
+                        "{} {}",
+                        t!("common.discount"),
+                        words::less(&money(&l.discount_minor))
+                    )
+                },
+                if l.price_overridden {
+                    t!("sales.price_changed_at_the_till")
+                } else {
+                    String::new()
+                },
+            ]),
+            value: money(&l.total_minor),
+            state: (l.returned_milli != "0").then(|| {
+                let back = money::quantity(&l.returned_milli);
+                (Tone::Danger, format!("{} {back}", t!("common.returned")))
+            }),
+        })
+        .collect();
+    let mut totals = vec![ui::fact(|| t!("common.subtotal"), money(&s.subtotal_minor))];
+    if s.line_discount_total_minor != "0" {
+        totals.push(ui::fact(
+            || t!("sales.item_discounts"),
+            words::less(&money(&s.line_discount_total_minor)),
+        ));
+    }
+    if s.order_discount_total_minor != "0" {
+        totals.push(ui::fact(
+            || t!("common.order_discount"),
+            words::less(&money(&s.order_discount_total_minor)),
+        ));
+    }
+    for tax in &s.tax_breakdown {
+        let name = if s.tax_mode == TaxMode::Inclusive {
+            t!("common.tax_included", tax = tax.name)
+        } else {
+            tax.name.clone()
+        };
+        totals.push(ui::fact(name, money(&tax.tax_minor)));
+    }
+    if s.rounding_minor != "0" {
+        totals.push(ui::fact(|| t!("sales.rounding"), money(&s.rounding_minor)));
+    }
+    let currency = s.currency_code.clone();
+    totals.push(ui::sum(
+        t!("sales.total_currency", currency = currency),
+        money(&s.total_minor),
+    ));
+    let paid = s.tenders.iter().map(|t| paid(t, &money)).collect();
+    view()
+        .gap_4()
+        .child(
+            view()
+                .gap_1()
+                .child(ui::muted(words::joined([
+                    s.local_time.clone(),
+                    t!("sales.served_by_name", name = s.cashier_name),
+                    s.approver_name
+                        .as_ref()
+                        .map(|n| t!("common.approved_by_name", name = n))
+                        .unwrap_or_default(),
+                ])))
+                .child(sync_text::mark(store, s.sale_id, s.mode == "sandbox")),
+        )
+        .child(ui::lines(|| t!("common.lines"), items))
+        .child(
+            view()
+                .role(AccessibilityRole::Group)
+                .label(|| SharedString::from(t!("sales.totals")))
+                .children(totals),
+        )
+        .child(
+            view()
+                .child(ui::heading(|| t!("common.payment")))
+                .child(ui::lines(|| t!("common.tenders"), paid)),
+        )
+        .children((!s.returns.is_empty()).then(|| {
+            view()
+                .gap_1()
+                .child(ui::heading(|| t!("common.returns")))
+                .children(s.returns.iter().map(|r| returned(trail, r, &money)))
+        }))
+}
+
+fn paid(t: &SaleTenderDto, money: &impl Fn(&str) -> String) -> Brief {
+    let cash = t.kind == TenderKind::Cash;
+    let received = t
+        .received_minor
+        .as_deref()
+        .filter(|_| cash)
+        .map(|r| t!("sales.received_amount", amount = money(r)));
+    let change = (t.change_minor != "0").then(|| t!("sales.change_amount", amount = money(&t.change_minor)));
+    let by = (!cash).then(|| {
+        if t.confirmation_source == "provider" {
+            t!("sales.confirmed_by_the_payment_provider")
+        } else {
+            t!("common.externally_confirmed_by_operator")
+        }
+    });
+    let reference = t.reference.as_ref().map(|r| format!("{} {r}", t!("common.ref")));
+    Brief {
+        title: words::tender(t.kind),
+        detail: words::joined([received, change, by, reference].into_iter().flatten()),
+        value: money(&t.amount_minor),
+        state: (t.status != "confirmed").then(|| (Tone::Warning, t.status.clone())),
+    }
+}
+
+fn returned(trail: Trail, r: &SaleReturnDto, money: &impl Fn(&str) -> String) -> impl IntoElement {
+    let id = r.return_id;
+    let what = words::joined([
+        r.return_number.clone(),
+        r.local_time.clone(),
+        words::stored_return_reason(&r.reason),
+        t!(
+            "sales.refunded_amount_tenders",
+            amount = money(&r.total_minor),
+            tenders = words::tenders(&r.refunds)
+        ),
+    ]);
+    ui::link(what, move || trail.follow(Record::Return(id)))
+}

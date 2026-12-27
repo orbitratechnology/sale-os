@@ -239,6 +239,7 @@ pub struct Table<T: 'static> {
     brief: Rc<dyn Fn(&T) -> Brief>,
     empty: Rc<dyn Fn() -> AnyElement>,
     open: Option<Open<T>>,
+    escape: Rc<dyn Fn()>,
     narrow: Rc<dyn Fn() -> bool>,
 }
 
@@ -256,6 +257,7 @@ pub fn table<T: Clone + PartialEq + 'static>(
         brief: Rc::new(brief),
         empty: Rc::new(|| view().into_element()),
         open: None,
+        escape: Rc::new(|| {}),
         narrow: Rc::new(|| window().width.0 < 760.0),
     }
 }
@@ -272,6 +274,13 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
     #[must_use]
     pub fn on_open(mut self, open: impl Fn(&T) + 'static) -> Self {
         self.open = Some(Rc::new(open));
+        self
+    }
+
+    /// Escape lets go of the chosen row, which the table keeps to itself; this follows it.
+    #[must_use]
+    pub fn on_escape(mut self, back: impl Fn() + 'static) -> Self {
+        self.escape = Rc::new(back);
         self
     }
 
@@ -316,6 +325,7 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
             }
         };
         let activate = press.clone();
+        let escape = self.escape.clone();
         let heads = columns.clone();
         let mut classes = DataTableClasses::default();
         classes.header = Some("border-b border-border".into());
@@ -360,7 +370,11 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
             .on_visible_rows_change(move |r: &DataTableRange| rows.seen(r.start as usize, r.end as usize))
             .on_row_press(move |e: &DataTablePress| press(e.row as usize))
             .on_row_activate(move |row: &u32| activate(*row as usize))
-            .on_selection_change(|_: &Option<DataTableSelection>| {})
+            .on_selection_change(move |chosen: &Option<DataTableSelection>| {
+                if chosen.is_none() {
+                    escape();
+                }
+            })
             .style_when(opens, |s| s.cursor(Cursor::Pointer));
         view().flex_1().min_h(px(0.0)).px_2().child(table)
     }
@@ -398,25 +412,8 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
                     .border_color(move || theme().border)
                     .active(|s| s.bg(tokens::selected))
                     .focus_visible(|s| s.bg(tokens::selected))
-                    .child(
-                        view()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .gap(px(2.0))
-                            .child(strong(move || shown.with(|b| b.title.clone())).number_of_lines(1))
-                            .child(caption(move || shown.with(|b| b.detail.clone())).number_of_lines(1)),
-                    )
-                    .child(
-                        view()
-                            .items_end()
-                            .gap(px(2.0))
-                            .child(figure(move || shown.with(|b| b.value.clone())))
-                            .child(dynamic(move || {
-                                shown
-                                    .with(|b| b.state.clone())
-                                    .map(|(tone, says)| toned(tone, says).text_xs())
-                            })),
-                    )
+                    .child(brief_text(shown))
+                    .child(brief_value(shown))
                     .children(open.is_some().then(|| quiet_icon(icons::CHEVRON_RIGHT)))
             },
         )
@@ -433,6 +430,134 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
         .label(move || SharedString::from(name()))
         .flex_1()
     }
+}
+
+fn brief_text(of: Memo<Brief>) -> View {
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap(px(2.0))
+        .child(strong(move || of.with(|b| b.title.clone())).number_of_lines(1))
+        .child(caption(move || of.with(|b| b.detail.clone())).number_of_lines(1))
+}
+
+fn brief_value(of: Memo<Brief>) -> View {
+    view()
+        .items_end()
+        .gap(px(2.0))
+        .child(figure(move || of.with(|b| b.value.clone())))
+        .child(dynamic(move || {
+            of.with(|b| b.state.clone())
+                .map(|(tone, says)| toned(tone, says).text_xs())
+        }))
+}
+
+/// Few rows, all of them, inside a page that scrolls: columns where there is room, two lines on
+/// a phone. `last` is set apart as the total.
+pub fn short_table<T: 'static>(
+    name: impl Fn() -> String + 'static,
+    items: Vec<T>,
+    columns: Vec<Column<T>>,
+    brief: impl Fn(&T) -> Brief + 'static,
+    total: bool,
+) -> View {
+    let items = Rc::new(items);
+    let columns = Rc::new(columns);
+    let brief = Rc::new(brief);
+    let last = items.len().saturating_sub(1);
+    let cell = |c: &Column<T>, words: Text| {
+        let words = words.number_of_lines(1);
+        let words = if c.end { words.text_right() } else { words };
+        let cell = view().px_2().child(words);
+        if c.grow > 0.0 {
+            cell.flex_1().min_w(px(c.width))
+        } else {
+            cell.w(px(c.width))
+        }
+    };
+    let tight = items.clone();
+    view()
+        .role(AccessibilityRole::Group)
+        .label(move || SharedString::from(name()))
+        .child(
+            when(
+                || window().width.0 < 760.0,
+                move || lines(String::new, tight.iter().map(|r| brief(r)).collect()),
+            )
+            .otherwise(move || {
+                let shown: Vec<_> = columns.iter().filter(|c| (c.shown)()).cloned().collect();
+                let heads = shown.clone();
+                view()
+                    .child(
+                        row()
+                            .min_h(px(34.0))
+                            .border_b_1()
+                            .border_color(move || theme().border)
+                            .children(heads.iter().map(|c| cell(c, caption((c.title)())))),
+                    )
+                    .children(items.iter().enumerate().map(|(i, r)| {
+                        let sum = total && i == last;
+                        row()
+                            .min_h(px(38.0))
+                            .style_when(i < last, |s| {
+                                s.border_b_1().border_color(move || theme().border.opacity(0.6))
+                            })
+                            .children(shown.iter().map(|c| {
+                                let says = (c.text)(r);
+                                let words = if c.end {
+                                    figure(says)
+                                } else {
+                                    super::typography::body(says)
+                                };
+                                let words = match &c.tone {
+                                    Some(tone) => {
+                                        let tone = tone(r);
+                                        words.text_color(move || tone.ink())
+                                    }
+                                    None => words,
+                                };
+                                cell(
+                                    c,
+                                    if sum {
+                                        words.font_weight(FontWeight::SEMIBOLD)
+                                    } else {
+                                        words
+                                    },
+                                )
+                            }))
+                    }))
+            }),
+        )
+}
+
+/// A few rows inside something else, such as a sale's items. Their details may take more lines.
+pub fn lines(name: impl Fn() -> String + 'static, items: Vec<Brief>) -> View {
+    let last = items.len().saturating_sub(1);
+    view()
+        .role(AccessibilityRole::Group)
+        .label(move || SharedString::from(name()))
+        .children(items.into_iter().enumerate().map(move |(i, b)| {
+            row()
+                .items_start()
+                .gap_3()
+                .py_2()
+                .style_when(i < last, |s| s.border_b_1().border_color(move || theme().border))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap(px(2.0))
+                        .child(strong(b.title))
+                        .children((!b.detail.is_empty()).then(|| caption(b.detail))),
+                )
+                .child(
+                    view()
+                        .items_end()
+                        .gap(px(2.0))
+                        .children((!b.value.is_empty()).then(|| figure(b.value)))
+                        .children(b.state.map(|(tone, says)| toned(tone, says).text_xs())),
+                )
+        }))
 }
 
 fn count(n: usize) -> u32 {

@@ -158,6 +158,18 @@ pub fn bind_keys(store: Till, waiting: impl Fn() -> bool + Clone + 'static) {
             }
         });
     }
+    // Bound only while there is a step to take: under a dialog Escape is the dialog's.
+    let inside = computed(move || !store.at_till() && !waiting());
+    effect(move || {
+        if inside.get() {
+            // Also from a text field: there is nothing else Escape does in one.
+            let always = KeyOptions {
+                when: nsh_core::keymap::When::Always,
+                ..KeyOptions::default()
+            };
+            on_key_with("escape", always, move |_| store.back());
+        }
+    });
 }
 
 #[cfg(test)]

@@ -124,6 +124,8 @@ pub fn notices(store: Notices) -> impl IntoElement {
         })
     };
     toast_stack()
+        // Escape belongs to the screen, whatever notice is up; notices leave by themselves.
+        .close_on_escape(false)
         .placement(Anchor::BottomCenter)
         .state(state)
         .w(px(400.0))

@@ -3,6 +3,7 @@
 
 use super::errors::describe;
 use super::notices::Notices;
+use crate::clock;
 use nsh_core::prelude::*;
 use pos_domain::access::Role;
 use pos_domain::{ApprovalId, ApprovalScope, ErrorCode, ProductId};
@@ -49,6 +50,16 @@ pub enum Return {
     Audit,
 }
 
+impl Return {
+    pub fn screen(self) -> Screen {
+        match self {
+            Return::Till => Screen::Till,
+            Return::Products => Screen::Products,
+            Return::Audit => Screen::Audit,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Screen {
     Till,
@@ -78,6 +89,17 @@ pub enum Screen {
 }
 
 impl Screen {
+    /// Where back goes from here.
+    fn above(&self) -> Option<Screen> {
+        match self {
+            Screen::Till => None,
+            Screen::Categories | Screen::Import => Some(Screen::Products),
+            Screen::Conflicts => Some(Screen::Settings { group: None }),
+            Screen::Editor { back, .. } => Some(back.screen()),
+            _ => Some(Screen::Till),
+        }
+    }
+
     /// Its name, for the window's title.
     pub fn title(&self) -> String {
         match self {
@@ -131,6 +153,8 @@ pub struct Till {
     getting_started: Signal<bool>,
     /// Whether the open screen holds changes that are not saved.
     unsaved: Stored<Option<Check>>,
+    /// A step back inside the open screen; `false` when it is at its start.
+    step: Stored<Option<Check>>,
     /// Where someone wanted to go while there were.
     leaving_for: Signal<Option<Screen>>,
     /// Work that needs a manager's PIN, while the approval dialog asks for it.
@@ -180,6 +204,7 @@ impl Till {
             screen: signal(Screen::Till),
             getting_started: signal(false),
             unsaved: stored(None),
+            step: stored(None),
             leaving_for: signal(None),
             waiting: signal(None),
             asked: stored(0),
@@ -256,6 +281,7 @@ impl Till {
             register_code: String::new(),
             currency_code: String::new(),
             currency_exponent: 2,
+            timezone: String::new(),
             mode: "sandbox".into(),
         })
     }
@@ -368,6 +394,30 @@ impl Till {
                 u.take_if(|u| Rc::ptr_eq(u, &check));
             });
         });
+    }
+
+    /// Escape and the system's back gesture ask `step` first, while the component that calls this
+    /// is there. It answers whether it went back.
+    pub fn on_back(self, step: impl Fn() -> bool + 'static) {
+        let step: Check = Rc::new(step);
+        self.step.with(|s| *s = Some(step.clone()));
+        cleanup(move || {
+            self.step.with(|s| {
+                s.take_if(|s| Rc::ptr_eq(s, &step));
+            });
+        });
+    }
+
+    /// One step back: inside the screen, then to the one above it, at last to the till.
+    pub fn back(self) {
+        let step = self.step.with(|s| s.clone());
+        if step.is_some_and(|step| untracked(|| step())) {
+            return;
+        }
+        let above = self.screen.with_untracked(Screen::above);
+        if let Some(above) = above {
+            self.go(above);
+        }
     }
 
     pub fn asks_to_leave(self) -> bool {
@@ -525,6 +575,9 @@ impl Till {
         batch(|| {
             let ready = state.setup_complete && state.workspace.is_some();
             self.fault.set(None);
+            if let Some(w) = &state.workspace {
+                clock::keep_to(&w.timezone);
+            }
             self.workspace.set(state.workspace);
             if !ready {
                 self.stage.set(Stage::Setup);

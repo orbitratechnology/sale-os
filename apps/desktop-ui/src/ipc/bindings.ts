@@ -3264,6 +3264,8 @@ export type WorkspaceDto = {
 	currencyCode: string,
 	/**  Minor-unit digits of the currency, for parsing typed prices. */
 	currencyExponent: number,
+	/**  IANA name of the shop's time zone: days and times are the shop's, not the computer's. */
+	timezone: string,
 	/**  `"sandbox"` until the owner goes live (PRD §7.1). */
 	mode: string,
 };

@@ -5,7 +5,6 @@
 
 use super::cart::{Cart, Exchange, cart};
 use super::find::Pace;
-use super::summary::big;
 use super::terminal::terminal;
 use crate::till::errors::describe;
 use crate::till::receipts::{self, Paper};
@@ -15,11 +14,10 @@ use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::{LiveRegion, prelude::*};
 use pos_domain::settlement::TenderKind;
-use pos_domain::{ErrorCode, PaymentAttemptId, SaleId};
+use pos_domain::{ErrorCode, PaymentAttemptId};
 use pos_runtime::api;
 use pos_runtime::api::payment::{PaymentAttemptDto, TerminalTenderDto};
 use pos_runtime::dto::{CartViewDto, CompletedReturnDto, CompletedSaleDto, TenderInputDto};
-use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Tender {
@@ -525,7 +523,7 @@ fn due(p: Pay) -> impl IntoElement {
                 t!("checkout.still_due")
             }
         }))
-        .child(big(move || {
+        .child(ui::big(move || {
             if give_back > 0 {
                 p.money(give_back)
             } else {
@@ -829,7 +827,7 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
                             .accessibility_live_region(|| LiveRegion::Assertive)
                             .label(SharedString::from(format!("{change_name} {change}")))
                             .child(ui::muted(change_name))
-                            .child(big(move || change.clone())),
+                            .child(ui::big(move || change.clone())),
                     )
                     .child(
                         view()
@@ -851,7 +849,7 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
                                     )
                                 ))
                             }))
-                            .child(synced(p.till, id))
+                            .child(sync_text::mark(p.till, id, untracked(|| p.till.sandbox())))
                             .children(
                                 (sale.drawer == "opened")
                                     .then(|| extra(Tone::Neutral, t!("checkout.cash_drawer_opened"))),
@@ -908,36 +906,6 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
             ),
         )
         .into_element()
-}
-
-/// Whether the sale has reached the cloud, until it has (AT-13).
-fn synced(till: Till, sale: SaleId) -> impl IntoElement {
-    let state = signal(None::<String>);
-    spawn(async move {
-        loop {
-            if let Ok(now) = till
-                .ask(move |s| async move { api::sync::sale_sync_state(&s, sale).await })
-                .await
-            {
-                let waiting = now.state == "pending";
-                state.set(Some(now.state));
-                if !waiting {
-                    break;
-                }
-            }
-            timer(Duration::from_secs(3)).await;
-        }
-    });
-    let sandbox = untracked(|| till.sandbox());
-    ui::muted(move || {
-        let says = state.with(|s| sync_text::sale(s.as_deref()));
-        if sandbox {
-            format!("{says} · {}", t!("common.sandbox"))
-        } else {
-            says
-        }
-    })
-    .accessibility_live_region(|| LiveRegion::Polite)
 }
 
 #[cfg(test)]

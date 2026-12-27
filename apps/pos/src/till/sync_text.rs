@@ -1,13 +1,18 @@
 //! The cloud's state in words (E17-T09).
 
-use crate::ui::Tone;
-use chrono::{DateTime, Local, NaiveDate};
+use super::state::Till;
+use crate::clock;
+use crate::ui::{self, Tone};
+use nsh_core::LiveRegion;
 use nsh_core::prelude::*;
+use pos_domain::SaleId;
+use pos_runtime::api;
 use pos_runtime::api::sync::SyncStatusDto;
+use std::time::Duration;
 
 pub fn indicator(s: &SyncStatusDto) -> String {
     match s.indicator.as_str() {
-        "synced" => match s.last_push_ok_at.as_deref().and_then(clock) {
+        "synced" => match s.last_push_ok_at.as_deref().and_then(clock::time) {
             Some(time) => t!("sync.synced_last_at_time", time = time),
             None => t!("sync.synced"),
         },
@@ -55,24 +60,31 @@ pub fn sale(state: Option<&str>) -> String {
     }
 }
 
-/// The time of day here of a moment the runtime wrote down.
-pub fn clock(iso: &str) -> Option<String> {
-    let at = DateTime::parse_from_rfc3339(iso).ok()?.with_timezone(&Local);
-    Some(at.format("%H:%M").to_string())
-}
-
-/// The time, with its date unless it was today.
-pub fn moment(iso: &str) -> String {
-    match DateTime::parse_from_rfc3339(iso) {
-        Ok(at) => {
-            let at = at.with_timezone(&Local);
-            let today: NaiveDate = Local::now().date_naive();
-            if at.date_naive() == today {
-                at.format("%H:%M").to_string()
-            } else {
-                at.format("%Y-%m-%d %H:%M").to_string()
+/// Where one sale is, followed until the cloud has it.
+pub fn mark(till: Till, id: SaleId, practice: bool) -> impl IntoElement {
+    let state = signal(None::<String>);
+    spawn(async move {
+        loop {
+            if let Ok(now) = till
+                .ask(move |s| async move { api::sync::sale_sync_state(&s, id).await })
+                .await
+            {
+                let waiting = now.state == "pending";
+                state.set(Some(now.state));
+                if !waiting {
+                    break;
+                }
             }
+            timer(Duration::from_secs(3)).await;
         }
-        Err(_) => iso.to_owned(),
-    }
+    });
+    ui::muted(move || {
+        let says = state.with(|s| sale(s.as_deref()));
+        if practice {
+            format!("{says} · {}", t!("common.sandbox"))
+        } else {
+            says
+        }
+    })
+    .accessibility_live_region(|| LiveRegion::Polite)
 }

@@ -183,16 +183,17 @@ impl TestTill {
 
     /// A scanner that types, which ends a code with Enter.
     ///
-    /// A real key carries the time it was pressed; here it is timed when the till gets to it, so
-    /// what the last scan drew (its mark goes after 150 ms) is let finish first.
+    /// The keys come as one burst, faster than the till takes them. Their times are read when the
+    /// till gets to them, so what it is still drawing or reading is let finish first.
     pub fn scan(&mut self, code: &str) {
         self.app.wait(std::time::Duration::from_millis(400)).unwrap();
-        self.typed(code);
-        self.keys(&["enter"]);
+        let mut keys: Vec<String> = code.chars().map(String::from).collect();
+        keys.push("enter".into());
+        let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+        self.app.press_keys(&keys).unwrap();
     }
 
-    /// Lets notices go: while one moves, keys are timed too far apart to be a scan (see
-    /// [`Self::scan`]).
+    /// Lets notices go.
     pub fn calm(&mut self) {
         self.app.wait(std::time::Duration::from_secs(8)).unwrap();
     }

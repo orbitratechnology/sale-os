@@ -6,7 +6,7 @@ use super::state::{Till, till};
 use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
-use pos_domain::{ReturnId, SaleId};
+use pos_domain::{CashSessionId, ReturnId, SaleId};
 use pos_runtime::api;
 use pos_runtime::dto::{PdfPaperDto, PrintJobDto, ReceiptDto};
 use pos_runtime::{ApiError, AppServices};
@@ -20,6 +20,8 @@ pub enum Paper {
     Return(ReturnId),
     /// The tax invoice of a sale.
     TaxInvoice(SaleId),
+    /// The Z summary of a drawer session; `None`: of the last one closed on this till.
+    Z(Option<CashSessionId>),
 }
 
 impl Paper {
@@ -28,6 +30,7 @@ impl Paper {
             Paper::Sale(id) => Some(api::sale::receipt_get(s, Some(id), Some(mm)).await?),
             Paper::Return(id) => Some(api::sale::return_receipt_get(s, id, Some(mm)).await?),
             Paper::TaxInvoice(id) => api::sale::tax_invoice_get(s, id, Some(mm)).await?,
+            Paper::Z(id) => Some(api::cash::cash_session_z_get(s, id, Some(mm)).await?),
         })
     }
 
@@ -36,6 +39,7 @@ impl Paper {
             Paper::Sale(id) => api::sale::receipt_print(s, Some(id)).await,
             Paper::Return(id) => api::sale::return_receipt_print(s, id).await,
             Paper::TaxInvoice(id) => api::sale::tax_invoice_print(s, id).await,
+            Paper::Z(id) => api::cash::cash_session_z_print(s, id).await,
         }
     }
 
@@ -48,6 +52,7 @@ impl Paper {
             Paper::Sale(id) => api::sale::receipt_export_pdf(s, Some(id), None, paper).await,
             Paper::Return(id) => api::sale::receipt_export_pdf(s, None, Some(id), paper).await,
             Paper::TaxInvoice(id) => api::sale::tax_invoice_export_pdf(s, id, paper).await,
+            Paper::Z(id) => api::cash::cash_session_z_export_pdf(s, id, paper).await,
         }
     }
 }

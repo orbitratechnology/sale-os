@@ -152,11 +152,7 @@ impl Editor {
     }
 
     fn close(self) {
-        self.till.go(match self.opening.with(|o| o.back) {
-            Return::Till => Screen::Till,
-            Return::Products => Screen::Products,
-            Return::Audit => Screen::Audit,
-        });
+        self.till.go(self.opening.with(|o| o.back).screen());
     }
 
     fn save(self) {

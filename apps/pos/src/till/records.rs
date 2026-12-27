@@ -2,7 +2,7 @@
 
 use super::errors::describe;
 use super::state::Till;
-use crate::ui::{Need, Rows};
+use crate::ui::{self, Need, Rows, Tone};
 use nsh_core::prelude::*;
 use pos_runtime::{ApiError, AppServices};
 use std::future::Future;
@@ -14,27 +14,6 @@ use std::time::Duration;
 const PAGE: usize = 200;
 /// Rows kept above the first one in view, so turning back shows them at once.
 const ABOVE: usize = 60;
-
-/// Rows of a list, and the way to read them again.
-pub struct Reader<T: 'static> {
-    pub rows: Rows<T>,
-    again: Signal<u32>,
-}
-
-impl<T> Clone for Reader<T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T> Copy for Reader<T> {}
-
-impl<T> Reader<T> {
-    /// Something changed: reads the list again.
-    pub fn again(self) {
-        self.again.update(|n| *n = n.wrapping_add(1));
-    }
-}
 
 /// Only the newest question's answer counts.
 #[derive(Clone, Copy)]
@@ -59,13 +38,13 @@ pub fn counted<T, Q, F>(
     till: Till,
     query: impl Fn() -> Q + 'static,
     ask: impl Fn(Arc<AppServices>, Q, u32, u32) -> F + 'static,
-) -> Reader<T>
+) -> Rows<T>
 where
     T: Clone + PartialEq + Send + 'static,
     Q: Clone + 'static,
     F: Future<Output = Result<(Vec<T>, u32), ApiError>> + Send + 'static,
 {
-    let (rows, again) = (Rows::new(), signal(0));
+    let rows = Rows::new();
     let turn = Turn(stored(0));
     let (query, ask) = (Rc::new(query), Rc::new(ask));
     let read = {
@@ -90,7 +69,6 @@ where
     };
     let first = read.clone();
     effect(move || {
-        again.get();
         query();
         untracked(|| first(0));
     });
@@ -99,7 +77,29 @@ where
             read(row.saturating_sub(ABOVE));
         }
     });
-    Reader { rows, again }
+    rows
+}
+
+/// A list the runtime gives whole.
+pub fn whole<T, Q, F>(
+    till: Till,
+    query: impl Fn() -> Q + 'static,
+    ask: impl Fn(Arc<AppServices>, Q) -> F + 'static,
+) -> Rows<T>
+where
+    T: Clone + PartialEq + Send + 'static,
+    Q: Clone + 'static,
+    F: Future<Output = Result<Vec<T>, ApiError>> + Send + 'static,
+{
+    // One page that holds everything: nothing is ever asked for again but by a new question.
+    counted(till, query, move |s, q, _, _| {
+        let all = ask(s, q);
+        async move {
+            let rows = all.await?;
+            let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+            Ok((rows, total))
+        }
+    })
 }
 
 /// A list read from its start, each page naming the next.
@@ -107,13 +107,13 @@ pub fn paged<T, Q, F>(
     till: Till,
     query: impl Fn() -> Q + 'static,
     ask: impl Fn(Arc<AppServices>, Q, Option<String>) -> F + 'static,
-) -> Reader<T>
+) -> Rows<T>
 where
     T: Clone + PartialEq + Send + 'static,
     Q: Clone + 'static,
     F: Future<Output = Result<(Vec<T>, Option<String>), ApiError>> + Send + 'static,
 {
-    let (rows, again) = (Rows::new(), signal(0));
+    let rows = Rows::new();
     let turn = Turn(stored(0));
     let next = stored(None::<String>);
     let (query, ask) = (Rc::new(query), Rc::new(ask));
@@ -141,7 +141,6 @@ where
     };
     let first = read.clone();
     effect(move || {
-        again.get();
         query();
         untracked(|| first(None));
     });
@@ -150,7 +149,101 @@ where
             read(Some(after));
         }
     });
-    Reader { rows, again }
+    rows
+}
+
+/// One thing read from the runtime, and the way to read it again.
+pub struct Loaded<T: 'static> {
+    value: Signal<Option<Rc<T>>>,
+    problem: Signal<Option<String>>,
+    busy: Signal<bool>,
+    again: Signal<u32>,
+}
+
+impl<T> Clone for Loaded<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Loaded<T> {}
+
+/// Reads what `query` says, and again when that changes. What was read stays until the next
+/// answer, so nothing flickers.
+pub fn load<T, Q, F>(
+    till: Till,
+    query: impl Fn() -> Q + 'static,
+    ask: impl Fn(Arc<AppServices>, Q) -> F + 'static,
+) -> Loaded<T>
+where
+    T: PartialEq + Send + 'static,
+    Q: 'static,
+    F: Future<Output = Result<T, ApiError>> + Send + 'static,
+{
+    let loaded = Loaded {
+        value: signal(None),
+        problem: signal(None),
+        busy: signal(true),
+        again: signal(0),
+    };
+    let turn = Turn(stored(0));
+    let ask = Rc::new(ask);
+    effect(move || {
+        loaded.again.get();
+        let q = query();
+        let (ask, mine) = (ask.clone(), turn.next());
+        spawn(async move {
+            loaded.busy.set(true);
+            let answer = till.ask(move |s| ask(s, q)).await;
+            if !turn.is(mine) {
+                return;
+            }
+            batch(|| {
+                loaded.busy.set(false);
+                match answer {
+                    Ok(value) => {
+                        loaded.value.set(Some(Rc::new(value)));
+                        loaded.problem.set(None);
+                    }
+                    Err(e) => loaded.problem.set(Some(describe(&e))),
+                }
+            });
+        });
+    });
+    loaded
+}
+
+impl<T: PartialEq + 'static> Loaded<T> {
+    pub fn get(self) -> Option<Rc<T>> {
+        self.value.get()
+    }
+
+    pub fn busy(self) -> bool {
+        self.busy.get()
+    }
+
+    /// Something changed: reads it again.
+    pub fn again(self) {
+        self.again.update(|n| *n = n.wrapping_add(1));
+    }
+
+    /// What it says once it is there; until then that it loads, or why it does not.
+    pub fn show<E: IntoElement>(self, show: impl Fn(&T) -> E + 'static) -> View {
+        view()
+            .flex_grow(1.0)
+            .child(dynamic(move || {
+                self.problem
+                    .get()
+                    .map(|p| ui::banner(Tone::Danger, p).into_element())
+            }))
+            .child(dynamic(move || match self.value.get() {
+                Some(value) => Some(untracked(|| show(&value).into_element())),
+                None => self
+                    .problem
+                    .with(Option::is_none)
+                    .then(|| ui::loading().into_element()),
+            }))
+    }
 }
 
 /// `value` once nobody has typed for a moment, so that a search runs per word and not per key.

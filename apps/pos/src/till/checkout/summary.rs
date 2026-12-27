@@ -3,7 +3,7 @@
 use super::cart::{Ask, Cart, cart};
 use crate::till::money;
 use crate::ui::{self, Kind, icons};
-use nsh_base::{menu, menu_item, theme};
+use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::pricing::TaxMode;
 
@@ -58,7 +58,7 @@ pub fn summary() -> impl IntoElement {
                                 currency = store.workspace().currency_code
                             )
                         }))
-                        .child(big(move || total(c))),
+                        .child(ui::big(move || total(c))),
                 )
                 .child(pay_button(c, empty))
                 .child(
@@ -96,20 +96,6 @@ pub fn summary() -> impl IntoElement {
 
 fn total(c: Cart) -> String {
     c.read(|v| c.till.money(&v.total_minor)).unwrap_or_default()
-}
-
-/// The largest figure on the screen; a long amount gets smaller rather than wrapping.
-pub fn big(amount: impl Fn() -> String + Clone + 'static) -> impl IntoElement {
-    let length = amount.clone();
-    ui::figure(amount)
-        .text_size(move || match length().chars().count() {
-            0..=9 => px(52.0),
-            10..=12 => px(42.0),
-            _ => px(32.0),
-        })
-        .line_height(px(60.0))
-        .number_of_lines(1)
-        .font_weight(FontWeight::SEMIBOLD)
 }
 
 fn pay_button(c: Cart, empty: Memo<bool>) -> impl IntoElement {
@@ -179,63 +165,32 @@ fn rows(c: Cart) -> impl IntoElement {
 /// What is needed now and then.
 fn more(c: Cart) -> impl IntoElement {
     let empty = computed(move || c.empty());
-    let item = move |src: ImageAsset, name: fn() -> String, off: Memo<bool>, what: Ask| {
-        menu_item()
-            .disabled(off)
-            .on_select(move || c.ask(what.clone()))
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .px_2()
-            .min_h(ui::control_height())
-            .rounded(px(6.0))
-            .focus(|s| s.bg(move || theme().accent))
-            .disabled_style(|s| s.opacity(0.45))
-            .child(ui::quiet_icon(src))
-            .child(ui::body(name))
-    };
-    let never = computed(|| false);
-    menu()
-        .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .min_w(px(200.0))
-                .rounded(px(10.0))
-                .border_1()
-                .border_color(move || theme().border)
-                .bg(move || theme().popover)
-                .shadow_lg()
-        })
-        .accessibility_label(|| SharedString::from(t!("shell.more")))
-        .trigger(
-            view()
-                .size(ui::control_height())
-                .items_center()
-                .justify_center()
-                .rounded(move || theme().radius)
-                .hover(|s| s.bg(move || theme().accent))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
-                .child(ui::quiet_icon(icons::ELLIPSIS)),
-        )
-        .child(item(
+    let ask = move |what: Ask| move || c.ask(what.clone());
+    ui::more_menu(|| t!("checkout.more_for_this_sale"))
+        .child(ui::menu_action(
             icons::HISTORY,
             || t!("checkout.parked_carts"),
-            never,
-            Ask::Parked,
+            || false,
+            ask(Ask::Parked),
         ))
-        .child(item(
+        .child(ui::menu_action(
             icons::LOCK_OPEN,
             || t!("checkout.open_drawer_no_sale"),
-            never,
-            Ask::NoSale,
+            || false,
+            ask(Ask::NoSale),
         ))
-        .child(item(
+        .child(ui::menu_action(
             icons::TRASH_2,
             || t!("checkout.clear_cart"),
-            empty,
-            Ask::Clear,
+            move || empty.get(),
+            ask(Ask::Clear),
         ))
-        .child(item(icons::BAN, || t!("checkout.void_sale"), empty, Ask::Void))
+        .child(ui::menu_action(
+            icons::BAN,
+            || t!("checkout.void_sale"),
+            move || empty.get(),
+            ask(Ask::Void),
+        ))
 }
 
 /// The phone's: the total and Pay, always in reach of a thumb.

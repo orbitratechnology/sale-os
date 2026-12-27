@@ -465,7 +465,7 @@ function add(s: FakeState, p: FakeProduct, qtyMilli: bigint): string {
 }
 
 // Typed, so a new field in the contract fails the typecheck here instead of at run time.
-const workspace: Workspace = { businessName: "Corner Shop", registerName: "Till 1", registerCode: "R01", currencyCode: "GBP", currencyExponent: 2, mode: "sandbox" };
+const workspace: Workspace = { businessName: "Corner Shop", registerName: "Till 1", registerCode: "R01", currencyCode: "GBP", currencyExponent: 2, timezone: "Europe/London", mode: "sandbox" };
 
 /** Handles one command. Throws an IpcError-shaped object for refusals, as Tauri does. */
 /** The real app's IPC card-data guard (E19-T05), simplified: any Luhn-valid 13–19 digit run. */

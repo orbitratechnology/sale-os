@@ -1,19 +1,27 @@
 //! The till: everything on a desktop, a tablet and a phone. (The web has the back office.)
 
 pub mod approval;
+mod audit;
 mod bridge;
+mod cash;
 mod catalog;
 pub mod checkout;
 pub mod errors;
 pub mod money;
 pub mod notices;
 pub mod receipts;
+mod record;
 mod records;
+mod reports;
+mod returns;
+mod sales;
 pub mod screens;
 pub mod shell;
 pub mod start;
 pub mod state;
+mod stock;
 pub mod sync_text;
+mod words;
 
 use bridge::Bridge;
 use nsh_core::element::desktop::on_app_quit;

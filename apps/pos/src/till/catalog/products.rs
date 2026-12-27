@@ -143,7 +143,7 @@ pub fn products() -> impl IntoElement {
             .child(
                 ui::table(
                     || t!("common.products"),
-                    list.rows,
+                    list,
                     vec![
                         ui::column(|| t!("common.name"), 220.0, |p: &ProductRowDto| p.name.clone()).grow(),
                         ui::column(
@@ -219,7 +219,7 @@ pub fn products() -> impl IntoElement {
                 })
                 .show(),
             )
-            .child(footer(move || list.rows.total())),
+            .child(footer(move || list.total())),
     )
 }
 

@@ -1,0 +1,88 @@
+//! A menu that opens from a button: things done now and then.
+
+use super::icons::{self, quiet_icon};
+use super::tokens;
+use super::typography::{body, muted};
+use nsh_base::{MenuElement, menu, menu_item, menu_separator, theme};
+use nsh_core::prelude::*;
+
+/// A menu's look, opened by `trigger`.
+fn frame(name: impl Fn() -> String + 'static, trigger: View) -> MenuElement {
+    menu()
+        .offset(px(4.0))
+        .popup_style(|s| {
+            s.p_1()
+                .min_w(px(200.0))
+                .rounded(px(10.0))
+                .border_1()
+                .border_color(move || theme().border)
+                .bg(move || theme().popover)
+                .shadow_lg()
+        })
+        // The menu's own name is not the button's: a screen reader needs both on the trigger.
+        .trigger(
+            trigger
+                .role(AccessibilityRole::Button)
+                .label(name)
+                .items_center()
+                .justify_center()
+                .rounded(move || theme().radius)
+                .hover(|s| s.bg(move || theme().accent))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring)),
+        )
+}
+
+/// Behind three dots.
+pub fn more_menu(name: impl Fn() -> String + 'static) -> MenuElement {
+    frame(
+        name,
+        view()
+            .size(tokens::control_height())
+            .child(quiet_icon(icons::ELLIPSIS)),
+    )
+}
+
+/// Behind its own name.
+pub fn named_menu(src: ImageAsset, name: impl Fn() -> String + Clone + 'static) -> MenuElement {
+    frame(
+        name.clone(),
+        view()
+            .flex_row()
+            .gap_2()
+            .px_3()
+            .min_h(tokens::control_height())
+            .border_1()
+            .border_color(move || theme().input)
+            .child(quiet_icon(src))
+            .child(body(name))
+            .child(quiet_icon(icons::CHEVRON_DOWN)),
+    )
+}
+
+pub fn menu_action(
+    src: ImageAsset,
+    name: impl Fn() -> String + 'static,
+    off: impl Fn() -> bool + 'static,
+    act: impl Fn() + 'static,
+) -> impl IntoElement {
+    menu_item()
+        .disabled(off)
+        .on_select(act)
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .min_h(tokens::control_height())
+        .rounded(px(6.0))
+        .focus(|s| s.bg(move || theme().accent))
+        .disabled_style(|s| s.opacity(0.45))
+        .child(quiet_icon(src))
+        .child(body(name))
+}
+
+/// Parts the items of a menu, with what the next ones are.
+pub fn menu_section(name: impl Fn() -> String + 'static) -> View {
+    view()
+        .child(menu_separator().h(px(1.0)).my_1().bg(move || theme().border))
+        .child(muted(name).text_xs().px_2().py_1())
+}

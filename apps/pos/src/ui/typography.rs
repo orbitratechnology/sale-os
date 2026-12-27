@@ -55,3 +55,17 @@ pub fn toned(tone: Tone, content: impl IntoReactive<SharedString>) -> Text {
 pub fn figure(content: impl IntoReactive<SharedString>) -> Text {
     body(content).tabular_nums().whitespace_nowrap()
 }
+
+/// The largest figure on the screen; a long amount gets smaller rather than wrapping.
+pub fn big(amount: impl Fn() -> String + Clone + 'static) -> impl IntoElement {
+    let length = amount.clone();
+    figure(amount)
+        .text_size(move || match length().chars().count() {
+            0..=9 => px(52.0),
+            10..=12 => px(42.0),
+            _ => px(32.0),
+        })
+        .line_height(px(60.0))
+        .number_of_lines(1)
+        .font_weight(FontWeight::SEMIBOLD)
+}

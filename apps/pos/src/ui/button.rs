@@ -102,6 +102,21 @@ pub fn icon_button(
         .child(text(label).text_sm().font_weight(FontWeight::MEDIUM))
 }
 
+/// Words that open something, inside other text.
+pub fn link(label: impl IntoReactive<SharedString>, on_press: impl Fn() + 'static) -> ButtonElement {
+    nsh_base::button()
+        .on_press(on_press)
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .min_h(tokens::control_height())
+        .rounded(px(6.0))
+        .hover(|s| s.bg(move || theme().accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
+        .child(super::body(label).flex_1())
+        .child(super::quiet_icon(super::icons::CHEVRON_RIGHT))
+}
+
 /// A button that is only an icon: its name shows as a tooltip and is what a screen reader says.
 pub fn tool_button(
     src: ImageAsset,

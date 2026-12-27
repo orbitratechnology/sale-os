@@ -254,12 +254,14 @@ fn frame(
         .child(
             row()
                 .flex_wrap()
+                .content_center()
                 .gap_2()
                 .min_h(px(52.0))
                 .px_5()
                 .py_2()
                 .children(back)
-                .child(title(name).flex_1().number_of_lines(1))
+                // Actions that leave no room for the name go under it, on a phone.
+                .child(title(name).flex_grow(1.0).number_of_lines(1))
                 .child(actions),
         )
         .child(rule())
@@ -274,4 +276,102 @@ pub fn focus_as_it_appears(what: ElementRef) {
         next_frame().await;
         what.focus();
     });
+}
+
+/// Wide enough to show a record beside the list it is from.
+pub fn roomy() -> bool {
+    window().width.0 >= 1120.0
+}
+
+/// A list, and what was opened from it: beside it where there is room, else in its place. The
+/// list stays as it was left.
+pub fn split(
+    list: impl IntoElement,
+    open: impl Fn() -> bool + 'static,
+    pane: impl Fn() -> Option<AnyElement> + 'static,
+) -> View {
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .flex_row()
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .style_when(move || open() && !roomy(), |s| s.hidden())
+                .child(list),
+        )
+        .child(dynamic(move || {
+            pane().map(|pane| {
+                view()
+                    .flex_row()
+                    .style_when(roomy, |s| s.w(px(440.0)))
+                    .style_when(|| !roomy(), |s| s.flex_1())
+                    .child(when(roomy, upright_rule))
+                    .child(view().flex_1().min_w(px(0.0)).child(pane))
+                    .into_element()
+            })
+        }))
+}
+
+/// A record opened from a list: its name, the way back, what it says, and what can be done.
+pub fn pane(
+    name: impl IntoReactive<SharedString>,
+    on_back: Option<Box<dyn Fn()>>,
+    on_close: impl Fn() + 'static,
+    content: impl IntoElement,
+    actions: impl IntoElement,
+) -> View {
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .child(
+            row()
+                .gap_2()
+                .min_h(px(52.0))
+                .pl_5()
+                .pr_3()
+                .py_2()
+                .children(on_back.map(|back| tool_button(icons::ARROW_LEFT, || t!("common.back"), back)))
+                .child(title(name).flex_1().number_of_lines(1))
+                .child(tool_button(icons::X, || t!("common.close"), on_close)),
+        )
+        .child(rule())
+        .child(
+            scroll()
+                .flex_1()
+                .min_h(px(0.0))
+                .child(view().gap_5().px_5().py_4().child(content)),
+        )
+        .child(actions)
+}
+
+/// What a pane's buttons stand on.
+pub fn pane_actions() -> View {
+    view()
+        .gap_2()
+        .px_5()
+        .py_3()
+        .border_t_1()
+        .border_color(move || theme().border)
+}
+
+/// A name and its value, facing each other.
+pub fn fact(name: impl IntoReactive<SharedString>, value: impl IntoReactive<SharedString>) -> View {
+    row()
+        .justify_between()
+        .gap_4()
+        .py(px(3.0))
+        .child(muted(name).flex_shrink(1.0))
+        .child(super::typography::figure(value))
+}
+
+/// The one [`fact`] that counts.
+pub fn sum(name: impl IntoReactive<SharedString>, value: impl IntoReactive<SharedString>) -> View {
+    row()
+        .justify_between()
+        .gap_4()
+        .py(px(3.0))
+        .child(strong(name).flex_shrink(1.0))
+        .child(super::typography::figure(value).font_weight(FontWeight::SEMIBOLD))
 }

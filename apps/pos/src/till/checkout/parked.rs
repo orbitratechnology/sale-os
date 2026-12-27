@@ -2,8 +2,8 @@
 
 use super::asks::items;
 use super::cart::{Cart, cart};
+use crate::clock::moment;
 use crate::till::errors::describe;
-use crate::till::sync_text::moment;
 use crate::ui::{self, Kind, Tone, Width, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;

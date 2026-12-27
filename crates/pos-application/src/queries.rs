@@ -47,6 +47,8 @@ pub struct WorkspaceSummary {
     pub currency_code: String,
     /// Minor-unit digits of the currency (ISO 4217), for parsing typed prices.
     pub currency_exponent: u8,
+    /// IANA name of the shop's time zone.
+    pub timezone: String,
     pub mode: crate::records::RegisterMode,
 }
 

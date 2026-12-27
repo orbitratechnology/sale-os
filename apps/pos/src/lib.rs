@@ -4,6 +4,7 @@
 // integer minor units in `pos-domain`, which keeps the workspace's ban).
 #![allow(clippy::disallowed_types)]
 
+pub mod clock;
 pub mod look;
 pub mod scan;
 pub mod text;

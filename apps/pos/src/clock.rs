@@ -1,0 +1,90 @@
+//! The shop's clock. Days and times on screen are the shop's, as in its records and on its
+//! receipts, wherever the computer thinks it is.
+
+use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use chrono_tz::Tz;
+use pos_domain::time::parse_time_zone;
+use std::cell::Cell;
+
+thread_local! {
+    /// The window's thread is the only one that shows times.
+    static ZONE: Cell<Option<Tz>> = const { Cell::new(None) };
+}
+
+/// Goes by the zone of this name from now on. An unknown one leaves the computer's.
+pub fn keep_to(zone: &str) {
+    ZONE.set(parse_time_zone(zone).ok());
+}
+
+pub fn today() -> NaiveDate {
+    day(Utc::now())
+}
+
+fn day(at: DateTime<Utc>) -> NaiveDate {
+    local(at, |at| at.date_naive(), |at| at.date_naive())
+}
+
+fn local<R>(
+    at: DateTime<Utc>,
+    shop: impl FnOnce(DateTime<Tz>) -> R,
+    computer: impl FnOnce(DateTime<chrono::Local>) -> R,
+) -> R {
+    match ZONE.get() {
+        Some(zone) => shop(zone.from_utc_datetime(&at.naive_utc())),
+        None => computer(at.with_timezone(&chrono::Local)),
+    }
+}
+
+/// `at` as chrono's `pattern` writes it.
+fn written(at: DateTime<Utc>, pattern: &str) -> String {
+    local(
+        at,
+        |at| at.format(pattern).to_string(),
+        |at| at.format(pattern).to_string(),
+    )
+}
+
+fn parsed(iso: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(iso).ok().map(|at| at.to_utc())
+}
+
+/// The time of day of a moment the runtime wrote down.
+pub fn time(iso: &str) -> Option<String> {
+    parsed(iso).map(|at| written(at, "%H:%M"))
+}
+
+/// The time, with its date unless it was today.
+pub fn moment(iso: &str) -> String {
+    match parsed(iso) {
+        Some(at) if day(at) == today() => written(at, "%H:%M"),
+        Some(at) => written(at, "%Y-%m-%d %H:%M"),
+        None => iso.to_owned(),
+    }
+}
+
+/// A moment in milliseconds since 1970, as its day and time.
+pub fn when(ms: &str) -> String {
+    ms.parse()
+        .ok()
+        .and_then(DateTime::from_timestamp_millis)
+        .map(|at| written(at, "%Y-%m-%d %H:%M"))
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_and_days_are_the_shops() {
+        keep_to("Asia/Colombo");
+        // 19:00 UTC is half past midnight of the next day in Sri Lanka.
+        assert_eq!(when("1766862000000"), "2025-12-28 00:30");
+        assert_eq!(time("2025-12-27T19:00:00Z").as_deref(), Some("00:30"));
+        assert_eq!(moment("2025-12-27T19:00:00Z"), "2025-12-28 00:30");
+        let at = parsed("2025-12-27T19:00:00Z").unwrap();
+        assert_eq!(day(at).to_string(), "2025-12-28");
+        assert_eq!(moment("soon"), "soon");
+        assert_eq!(when("soon"), "");
+    }
+}

@@ -47,6 +47,7 @@ pub async fn app_bootstrap_state(services: &AppServices) -> Result<BootstrapStat
             register_code: w.register_code,
             currency_code: w.currency_code,
             currency_exponent: w.currency_exponent,
+            timezone: w.timezone,
             mode: w.mode.as_str().into(),
         }),
         session: session.as_ref().map(session_dto),

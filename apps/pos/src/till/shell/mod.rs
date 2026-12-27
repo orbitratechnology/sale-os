@@ -62,8 +62,8 @@ fn open(overlays: Overlays) -> impl IntoElement {
     let typing = ui::Typing::provide();
     let cart = Cart::provide();
     let waiting = move || overlays.any() || store.waiting().is_some();
-    commands::bind_keys(store, waiting);
     checkout::bind_keys(cart, waiting);
+    commands::bind_keys(store, waiting);
     let touched = lock_when_idle(store);
     hear_scanners(cart, waiting);
     // The till stays under the other screens: going back to it is instant, with its cart.
