@@ -51,7 +51,7 @@ pub fn TillWindow() -> impl IntoElement {
         spawn(async move {
             match background(start(dir, bridge, desktop)).await {
                 Ok(s) => services.set(Some(Services(Arc::new(s)))),
-                Err(e) => log::error!("Sale OS could not start: {e}"),
+                Err(e) => tracing::error!("Sale OS could not start: {e}"),
             }
         });
     };
@@ -113,6 +113,6 @@ fn logs(dir: &Path) -> Option<LogGuard> {
         stderr: cfg!(debug_assertions),
         default_filter: "info".into(),
     })
-    .map_err(|e| log::error!("no log file: {e}"))
+    .map_err(|e| tracing::error!("no log file: {e}"))
     .ok()
 }

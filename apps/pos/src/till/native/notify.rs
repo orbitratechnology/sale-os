@@ -94,7 +94,7 @@ impl Topic {
         }
         spawn(async move {
             if !show_notification(Notification::new(self.id(), title, body)).await {
-                log::info!("the system did not take the {} notification", self.id());
+                tracing::info!("the system did not take the {} notification", self.id());
             }
         });
     }

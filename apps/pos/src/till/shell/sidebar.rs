@@ -23,7 +23,7 @@ pub fn sidebar(finding: Signal<bool>) -> impl IntoElement {
         if !fold {
             Storage::remove_item(FOLDED);
         } else if let Err(e) = Storage::set_item(FOLDED, "yes") {
-            log::warn!("the sidebar's width was not kept: {e}");
+            tracing::warn!("the sidebar's width was not kept: {e}");
         }
     };
     let find = move || {

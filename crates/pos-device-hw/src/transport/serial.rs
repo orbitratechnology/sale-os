@@ -32,12 +32,32 @@ impl SerialTransport {
     }
 }
 
+/// The rate to ask for. macOS refuses to set one on a pseudo-terminal (`/dev/ttys000`, how
+/// virtual ports are made there; real ports are `/dev/cu.*` and `/dev/tty.*`), and 0 is how
+/// `serialport` is told not to try. Tools that make virtual ports often give them a link with
+/// another name.
+fn line_rate(port: &str, baud: u32) -> u32 {
+    if cfg!(target_os = "macos") {
+        let real = std::fs::canonicalize(port);
+        if is_macos_pty(real.as_ref().map_or(port, |p| p.to_str().unwrap_or(port))) {
+            return 0;
+        }
+    }
+    baud
+}
+
+fn is_macos_pty(device: &str) -> bool {
+    device
+        .strip_prefix("/dev/ttys")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Opens a port with these settings (blocking). Shared with the scanner.
 pub(crate) fn open_port(
     s: &SerialSettings,
     timeout: Duration,
 ) -> Result<Box<dyn SerialPort>, TransportError> {
-    let builder = serialport::new(&s.port, s.baud)
+    let builder = serialport::new(&s.port, line_rate(&s.port, s.baud))
         .data_bits(match s.data_bits {
             DataBits::Five => serialport::DataBits::Five,
             DataBits::Six => serialport::DataBits::Six,
@@ -324,4 +344,22 @@ fn write_blocking(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_macos_pty;
+
+    #[test]
+    fn a_macos_pseudo_terminal_is_told_from_a_real_port() {
+        assert!(is_macos_pty("/dev/ttys012"));
+        for real in [
+            "/dev/cu.usbserial-110",
+            "/dev/tty.usbmodem1",
+            "/dev/ttys",
+            "/dev/ttysa",
+        ] {
+            assert!(!is_macos_pty(real), "{real}");
+        }
+    }
 }

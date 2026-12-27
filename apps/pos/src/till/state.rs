@@ -474,7 +474,7 @@ impl Till {
     {
         let services = self.services.with(|s| s.0.clone());
         let done = background(work(services)).await.unwrap_or_else(|e| {
-            log::error!("an operation stopped: {e}");
+            tracing::error!("an operation stopped: {e}");
             Err(ApiError {
                 code: ErrorCode::Internal,
                 message: "the operation stopped".into(),

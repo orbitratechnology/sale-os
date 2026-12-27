@@ -4310,11 +4310,14 @@ name = "pos-observability"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "log",
  "pos-domain",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
  "tracing-appender",
+ "tracing-log",
  "tracing-subscriber",
 ]
 

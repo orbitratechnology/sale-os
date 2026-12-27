@@ -12,10 +12,9 @@ use pos_domain::CartLineId;
 use pos_domain::catalog::Unit;
 use pos_runtime::dto::{CartLineDto, DiscountDto};
 
-/// Under this width the price and the discount stand under the name.
-fn narrow() -> bool {
-    window().width.0 < 1080.0
-}
+/// In a list narrower than this the price and the discount stand under the name: beside the
+/// columns a name needs 200 points, or it breaks into single words.
+const COLUMNS: f32 = 770.0;
 
 const QUANTITY: f32 = 136.0;
 const PRICE: f32 = 104.0;
@@ -25,7 +24,12 @@ const TOTAL: f32 = 116.0;
 pub fn lines() -> impl IntoElement {
     let c = cart();
     let empty = computed(move || c.empty());
-    view().flex_1().min_h(px(0.0)).child(
+    // The list's own width: the sidebar and the payment beside it take what they like. Until it
+    // is known the stacked form, which fits anywhere.
+    let room = signal(0.0_f32);
+    let narrow = computed(move || room.get() < COLUMNS);
+    let measured = move |at: &Bounds<Points>| room.set(at.size.width.0);
+    view().flex_1().min_h(px(0.0)).on_layout(measured).child(
         when(empty, move || {
             when(
                 move || c.loaded(),
@@ -43,7 +47,7 @@ pub fn lines() -> impl IntoElement {
             view()
                 .flex_1()
                 .min_h(px(0.0))
-                .child(when(|| !narrow(), header))
+                .child(when(move || !narrow.get(), header))
                 .child(
                     ui::scroller().flex_1().child(
                         view()
@@ -54,7 +58,7 @@ pub fn lines() -> impl IntoElement {
                             .child(each(
                                 move || c.lines(),
                                 |l| l.line_id,
-                                move |line, _| row(c, computed(move || line.get())),
+                                move |line, _| row(c, computed(move || line.get()), narrow),
                             )),
                     ),
                 )
@@ -87,7 +91,7 @@ fn header() -> impl IntoElement {
         .child(ui::rule().mb_1())
 }
 
-fn row(c: Cart, line: Memo<CartLineDto>) -> impl IntoElement {
+fn row(c: Cart, line: Memo<CartLineDto>, narrow: Memo<bool>) -> impl IntoElement {
     let id = untracked(|| line.with(|l| l.line_id));
     let on = computed(move || c.chosen() == Some(id));
     let flash = computed(move || c.flashes(id));
@@ -138,7 +142,7 @@ fn row(c: Cart, line: Memo<CartLineDto>) -> impl IntoElement {
         .hover(move |s| s.bg(move || if on.get() { ui::selected() } else { theme().muted }))
         .style_when(on, |s| s.bg(ui::selected))
         .style_when(flash, |s| s.bg(move || Tone::Good.soft()))
-        .child(name(c, line, id))
+        .child(name(c, line, id, narrow))
         .child(
             view()
                 .w(px(QUANTITY))
@@ -153,11 +157,11 @@ fn row(c: Cart, line: Memo<CartLineDto>) -> impl IntoElement {
                             untracked(|| line.with(|l| money::quantity(&l.quantity_milli).replace(',', ""))),
                         )
                     })
-                    .otherwise(move || quantity_cell(c, line, on, id)),
+                    .otherwise(move || quantity_cell(c, line, on, id, narrow)),
                 ),
         )
         .child(when(
-            || !narrow(),
+            move || !narrow.get(),
             move || {
                 view()
                     .w(px(PRICE))
@@ -166,7 +170,7 @@ fn row(c: Cart, line: Memo<CartLineDto>) -> impl IntoElement {
             },
         ))
         .child(when(
-            move || !narrow() || discount.get(),
+            move || !narrow.get() || discount.get(),
             move || {
                 view().w(px(DISCOUNT)).items_end().child(
                     when(discount, move || {
@@ -193,14 +197,14 @@ fn row(c: Cart, line: Memo<CartLineDto>) -> impl IntoElement {
         ))
         .child(
             ui::figure(move || line.with(|l| store.money(&l.total_minor)))
-                .w(px(if untracked(narrow) { 96.0 } else { TOTAL }))
+                .w(move || px(if narrow.get() { 96.0 } else { TOTAL }))
                 .text_right()
                 .font_weight(FontWeight::MEDIUM),
         )
 }
 
 /// The name, what is special about the line, and on narrow screens its price.
-fn name(c: Cart, line: Memo<CartLineDto>, id: CartLineId) -> impl IntoElement {
+fn name(c: Cart, line: Memo<CartLineDto>, id: CartLineId, narrow: Memo<bool>) -> impl IntoElement {
     let store = c.till;
     let short = computed(move || line.with(|l| l.only_in_stock_milli.clone()));
     let repriced = computed(move || c.read(|c| c.repriced_lines.contains(&id)).unwrap_or(false));
@@ -227,17 +231,20 @@ fn name(c: Cart, line: Memo<CartLineDto>, id: CartLineId) -> impl IntoElement {
                     || ui::badge(Tone::Neutral, || t!("checkout.scale_label")),
                 )),
         )
-        .child(when(narrow, move || {
-            ui::caption(move || {
-                line.with(|l| {
-                    let price = store.money(&l.unit_price_minor);
-                    match off(&l.line_discount, &store.money(&l.discount_minor)) {
-                        s if s.is_empty() => price,
-                        s => format!("{price} · {s}"),
-                    }
+        .child(when(
+            move || narrow.get(),
+            move || {
+                ui::caption(move || {
+                    line.with(|l| {
+                        let price = store.money(&l.unit_price_minor);
+                        match off(&l.line_discount, &store.money(&l.discount_minor)) {
+                            s if s.is_empty() => price,
+                            s => format!("{price} · {s}"),
+                        }
+                    })
                 })
-            })
-        }))
+            },
+        ))
         .child(when(
             move || short.with(Option::is_some),
             move || {
@@ -254,12 +261,18 @@ fn name(c: Cart, line: Memo<CartLineDto>, id: CartLineId) -> impl IntoElement {
         ))
 }
 
-fn quantity_cell(c: Cart, line: Memo<CartLineDto>, on: Memo<bool>, id: CartLineId) -> impl IntoElement {
+fn quantity_cell(
+    c: Cart,
+    line: Memo<CartLineDto>,
+    on: Memo<bool>,
+    id: CartLineId,
+    narrow: Memo<bool>,
+) -> impl IntoElement {
     let buttons = computed(move || on.get() && line.with(steps) && !(c.paying() || c.done()));
     let side = if ui::touch() { 44.0 } else { 32.0 };
     // The number stays in its place when the buttons come and go; on a phone the name takes it.
     let slot = move |src: ImageAsset, name: fn() -> String, delta: i64| {
-        let shown = move || buttons.get() || !narrow();
+        let shown = move || buttons.get() || !narrow.get();
         view()
             .h(px(side))
             .w(move || px(if shown() { side } else { 0.0 }))

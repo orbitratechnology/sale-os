@@ -285,7 +285,7 @@ pub fn import() -> impl IntoElement {
                     .ask(move |s| async move { imports::import_products_cancel(&s, job).await })
                     .await
                 {
-                    log::warn!("an import was not closed: {:?}", e.code);
+                    tracing::warn!("an import was not closed: {:?}", e.code);
                 }
             });
         }

@@ -21,9 +21,25 @@ fn main() -> impl std::process::Termination {
             size: (1366, 768),
             #[cfg(debug_assertions)]
             asset_base: dev_assets(),
+            data_dir: data_dir(),
             ..Default::default()
         },
     )
+}
+
+/// Where a package keeps its data; without this `cargo run` would use a folder named `default`,
+/// and miss the shop that `cargo xtask seed` made.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn data_dir() -> Option<std::path::PathBuf> {
+    let from = |name: &str| std::env::var_os(name).map(std::path::PathBuf::from);
+    let base = if cfg!(windows) {
+        from("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        from("HOME").map(|home| home.join("Library/Application Support"))
+    } else {
+        from("XDG_DATA_HOME").or_else(|| from("HOME").map(|home| home.join(".local/share")))
+    };
+    base.map(|base| base.join("dev.saleos.pos"))
 }
 
 /// A package carries the crate's assets under `@<crate>`; `cargo run` lays them out the same way.

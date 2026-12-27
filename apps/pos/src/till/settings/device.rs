@@ -56,7 +56,7 @@ fn window_and_start() -> impl IntoElement {
                         spawn(async move {
                             let done = set_launch_at_login(on).await;
                             if let Err(e) = &done {
-                                log::warn!("starting at login was not changed: {e}");
+                                tracing::warn!("starting at login was not changed: {e}");
                             }
                             // As the system has it now: it may wait for the user's approval.
                             let now = launch_at_login().await;

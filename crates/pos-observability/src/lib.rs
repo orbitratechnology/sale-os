@@ -21,7 +21,6 @@ use std::path::PathBuf;
 use std::sync::{OnceLock, RwLock};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt;
-use tracing_subscriber::util::SubscriberInitExt;
 
 static CONTEXT: OnceLock<RwLock<BTreeMap<&'static str, String>>> = OnceLock::new();
 
@@ -81,6 +80,10 @@ pub enum LogInitError {
 }
 
 /// Installs the global subscriber.
+///
+/// What libraries write with the `log` crate is taken in too, unless something else took it
+/// first: a packaged app starts with its toolkit's logger in place, and that must not cost us our
+/// own log.
 pub fn init(config: &LogConfig) -> Result<LogGuard, LogInitError> {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(&config.default_filter));
     let (file_layer, guard) = match &config.dir {
@@ -99,11 +102,11 @@ pub fn init(config: &LogConfig) -> Result<LogGuard, LogInitError> {
         None => (None, None),
     };
     let stderr_layer = config.stderr.then(|| JsonLayer::new(std::io::stderr));
-    tracing_subscriber::registry()
+    let subscriber = tracing_subscriber::registry()
         .with(filter)
         .with(file_layer)
-        .with(stderr_layer)
-        .try_init()
-        .map_err(|_| LogInitError::AlreadyInstalled)?;
+        .with(stderr_layer);
+    tracing::subscriber::set_global_default(subscriber).map_err(|_| LogInitError::AlreadyInstalled)?;
+    let _ = tracing_log::LogTracer::init();
     Ok(LogGuard { _file: guard })
 }

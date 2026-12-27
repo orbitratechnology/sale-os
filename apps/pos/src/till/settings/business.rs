@@ -92,7 +92,7 @@ impl Business {
                 .await
             {
                 Ok(picture) => self.logo.set(picture),
-                Err(e) => log::warn!("the logo could not be read: {}", e.message),
+                Err(e) => tracing::warn!("the logo could not be read: {}", e.message),
             }
         });
     }

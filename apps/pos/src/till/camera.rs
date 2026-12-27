@@ -61,7 +61,7 @@ fn scanner() -> impl Fn() + Copy + 'static {
                     return notices.problem(t!("common.sale_os_may_not_use_the_camera"));
                 }
                 Err(e) => {
-                    log::warn!("no photo to scan: {e}");
+                    tracing::warn!("no photo to scan: {e}");
                     return notices.problem(t!("common.the_camera_did_not_give_a_photo"));
                 }
             };

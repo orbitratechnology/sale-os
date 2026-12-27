@@ -17,7 +17,7 @@ pub fn play() {
                 // Dropping the sound would cut it off.
                 timer(std::time::Duration::from_millis(400)).await;
             }
-            Err(e) => log::debug!("no refusal tone: {e}"),
+            Err(e) => tracing::debug!("no refusal tone: {e}"),
         }
     });
 }

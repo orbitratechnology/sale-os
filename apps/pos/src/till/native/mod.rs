@@ -66,7 +66,7 @@ impl Choice {
 
     pub fn set(self, on: bool) {
         if let Err(e) = Storage::set_item(self.kept_as(), if on { "on" } else { "off" }) {
-            log::warn!("a choice was not kept: {e}");
+            tracing::warn!("a choice was not kept: {e}");
         }
     }
 }
@@ -316,8 +316,8 @@ impl Native {
             let backup = async move { tokio::time::timeout(PATIENCE, services.shutdown_backup()).await };
             match background(backup).await {
                 Ok(Ok(())) => {}
-                Ok(Err(_)) => log::warn!("closed before the backup was written"),
-                Err(e) => log::error!("the backup on closing stopped: {e}"),
+                Ok(Err(_)) => tracing::warn!("closed before the backup was written"),
+                Err(e) => tracing::error!("the backup on closing stopped: {e}"),
             }
             system::quit();
         });
