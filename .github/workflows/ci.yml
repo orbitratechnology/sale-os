@@ -149,6 +149,8 @@ jobs:
       # `nsh` first builds the app for this machine, to read its strings and start view.
       - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libdbus-1-dev clang
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      # OpenSSL, inside SQLCipher, is built from source and looks for this by a name the NDK lacks.
+      - run: echo "TARGET_RANLIB=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ranlib" >> "$GITHUB_ENV"
       - run: nsh package --target android --abi arm64-v8a
         working-directory: apps/pos
       - uses: actions/upload-artifact@v4

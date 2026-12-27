@@ -28,9 +28,10 @@ in encrypted SQLite on the till, and an Axum/PostgreSQL cloud keeps several till
 |---|---|---|
 | Rust | 1.97.0 | `rust-toolchain.toml` pins it; `rustup` installs it by itself |
 | Linux | Ubuntu 24.04 or newer | `sudo apt install libgtk-4-dev libdbus-1-dev clang` |
-| Windows | 10 (1809) or newer | Visual Studio Build Tools |
+| Windows | 10 (1809) or newer | Visual Studio Build Tools; [Strawberry Perl](https://strawberryperl.com) (OpenSSL is built from source; Git's Perl will not do) |
 | macOS | 14 or newer | Xcode Command Line Tools; Xcode for iOS |
 | `nsh` | 0.11 | Only to package, and for phones and the web: [installation](https://nsh.dev/docs/installation) |
+| Android | SDK 36, NDK 27 or newer | `TARGET_RANLIB` set to the NDK's `llvm-ranlib` (OpenSSL is built from source) |
 | PostgreSQL | 16 | Only for the cloud's tests |
 
 ## Every day

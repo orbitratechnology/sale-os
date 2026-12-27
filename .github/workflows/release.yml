@@ -38,6 +38,8 @@ jobs:
     runs-on: windows-latest
     env:
       CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      # For OpenSSL, inside SQLCipher: the Perl that comes with Git lacks modules it needs.
+      OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -66,7 +68,6 @@ jobs:
           }
       - name: Package
         working-directory: apps/pos
-        shell: bash
         run: nsh package --target windows --build ${{ github.run_number }}
       - name: Sign, and build the installer from the signed app
         if: env.CERTIFICATE != ''
@@ -82,7 +83,7 @@ jobs:
             & $signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:PASSWORD $file
             if ($LASTEXITCODE) { throw "signing $file failed" }
           }
-          Sign ".nsh\out\Sale OS\Sale OS.exe"
+          Get-ChildItem ".nsh\out\Sale OS\*.exe" | ForEach-Object { Sign $_.FullName }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" ".nsh\out\Sale OS.iss"
           if ($LASTEXITCODE) { throw "the installer was not built" }
           Sign ".nsh\out\Sale OS-setup.exe"
@@ -206,6 +207,8 @@ jobs:
       # `nsh` first builds the app for this machine, to read its strings and start view.
       - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libdbus-1-dev clang
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      # OpenSSL, inside SQLCipher, is built from source and looks for this by a name the NDK lacks.
+      - run: echo "TARGET_RANLIB=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ranlib" >> "$GITHUB_ENV"
       - name: Package with the debug key (to try, not to publish)
         if: env.KEYSTORE == ''
         working-directory: apps/pos
