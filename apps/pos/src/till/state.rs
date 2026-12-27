@@ -5,10 +5,11 @@ use super::errors::describe;
 use super::notices::Notices;
 use nsh_core::prelude::*;
 use pos_domain::access::Role;
-use pos_domain::{ApprovalId, ErrorCode, ProductId};
+use pos_domain::{ApprovalId, ApprovalScope, ErrorCode, ProductId};
 use pos_runtime::dto::{BootstrapState, PreferencesDto, SessionDto, WorkspaceDto};
 use pos_runtime::{ApiError, AppServices, api};
 use std::future::Future;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// The services as a component's prop: equal when they are the same ones.
@@ -95,6 +96,22 @@ impl Screen {
     }
 }
 
+/// Something a manager must allow first.
+#[derive(Clone)]
+pub struct Waiting {
+    pub scope: ApprovalScope,
+    id: u64,
+    answer: Rc<dyn Fn(Option<ApprovalId>)>,
+}
+
+impl PartialEq for Waiting {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+type Hook = Rc<dyn Fn()>;
+
 #[derive(Clone, Copy)]
 pub struct Till {
     services: Stored<Services>,
@@ -112,6 +129,12 @@ pub struct Till {
     unsaved: Signal<bool>,
     /// Where someone wanted to go while there were.
     leaving_for: Signal<Option<Screen>>,
+    /// Work that needs a manager's PIN, while the approval dialog asks for it.
+    waiting: Signal<Option<Waiting>>,
+    asked: Stored<u64>,
+    /// What the till does when another screen opens over it, and when it is back.
+    left: Stored<Option<Hook>>,
+    returned: Stored<Option<Hook>>,
     pub notices: Notices,
 }
 
@@ -149,6 +172,10 @@ impl Till {
             getting_started: signal(false),
             unsaved: signal(false),
             leaving_for: signal(None),
+            waiting: signal(None),
+            asked: stored(0),
+            left: stored(None),
+            returned: stored(None),
             notices: Notices::new(),
         };
         provide_context(store);
@@ -248,8 +275,32 @@ impl Till {
         if self.unsaved.get_untracked() {
             self.leaving_for.set(Some(to));
         } else {
-            self.screen.set(to);
+            self.open(to);
         }
+    }
+
+    fn open(self, to: Screen) {
+        let (from_till, to_till) = (
+            self.screen.with_untracked(|s| *s == Screen::Till),
+            to == Screen::Till,
+        );
+        batch(|| {
+            self.screen.set(to);
+            let hook = match (from_till, to_till) {
+                (true, false) => self.left.with(|h| h.clone()),
+                (false, true) => self.returned.with(|h| h.clone()),
+                _ => None,
+            };
+            if let Some(hook) = hook {
+                hook();
+            }
+        });
+    }
+
+    /// What the checkout does when another screen opens over it, and when it is back.
+    pub fn on_till(self, left: impl Fn() + 'static, returned: impl Fn() + 'static) {
+        self.left.with(|h| *h = Some(Rc::new(left)));
+        self.returned.with(|h| *h = Some(Rc::new(returned)));
     }
 
     /// A form says whether it holds changes.
@@ -268,7 +319,7 @@ impl Till {
             self.leaving_for.set(None);
             if let (true, Some(to)) = (yes, to) {
                 self.unsaved.set(false);
-                self.screen.set(to);
+                self.open(to);
             }
         });
     }
@@ -301,6 +352,81 @@ impl Till {
             self.signed_out();
         }
         done
+    }
+
+    /// Reads something from the services at once: only what never waits.
+    pub fn with_services<T>(self, f: impl FnOnce(&AppServices) -> T) -> T {
+        self.services.with(|s| f(&s.0))
+    }
+
+    /// Runs `work`, and when a manager must allow it, asks for their PIN and runs it again with
+    /// the approval (E05-T06). `done` hears the outcome once; cancelling the question leaves the
+    /// refusal ([`ErrorCode::ApprovalRequired`]) as the outcome.
+    pub fn approved<T, F>(
+        self,
+        work: impl Fn(Arc<AppServices>, Option<ApprovalId>) -> F + 'static,
+        done: impl Fn(Result<T, ApiError>) + 'static,
+    ) where
+        T: Send + 'static,
+        F: Future<Output = Result<T, ApiError>> + Send + 'static,
+    {
+        self.attempt(Rc::new(work), Rc::new(done), None);
+    }
+
+    fn attempt<T, F, W, D>(self, work: Rc<W>, done: Rc<D>, token: Option<ApprovalId>)
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, ApiError>> + Send + 'static,
+        W: Fn(Arc<AppServices>, Option<ApprovalId>) -> F + 'static,
+        D: Fn(Result<T, ApiError>) + 'static,
+    {
+        self.start(async move {
+            let run = work.clone();
+            let outcome = self.ask(move |s| run(s, token)).await;
+            let scope = match &outcome {
+                Err(e) if e.code == ErrorCode::ApprovalRequired => {
+                    e.details.as_ref().and_then(|d| d.scope.clone())
+                }
+                _ => None,
+            };
+            let (Some(scope), Err(refusal)) = (scope, &outcome) else {
+                done(outcome);
+                return;
+            };
+            let refusal = refusal.clone();
+            self.request(scope, move |token| match token {
+                Some(token) => self.attempt(work.clone(), done.clone(), Some(token)),
+                None => done(Err(refusal.clone())),
+            });
+        });
+    }
+
+    /// Asks a manager to allow `scope`; `answer` hears their approval, or `None` when nobody
+    /// gave it.
+    pub fn request(self, scope: ApprovalScope, answer: impl Fn(Option<ApprovalId>) + 'static) {
+        let id = self.asked.with(|n| {
+            *n += 1;
+            *n
+        });
+        self.waiting.set(Some(Waiting {
+            scope,
+            id,
+            answer: Rc::new(answer),
+        }));
+    }
+
+    /// What the approval dialog asks for.
+    pub fn waiting(self) -> Option<Waiting> {
+        self.waiting.get()
+    }
+
+    /// The approval dialog's outcome.
+    pub fn answer(self, token: Option<ApprovalId>) {
+        let waiting = self.waiting.get_untracked();
+        self.waiting.set(None);
+        if let Some(w) = waiting {
+            (w.answer)(token);
+        }
     }
 
     /// Runs `future` until it is done, also when the screen that started it closes.
@@ -373,6 +499,9 @@ impl Till {
             self.session.set(None);
             self.unsaved.set(false);
             self.leaving_for.set(None);
+            self.waiting.set(None);
+            self.left.with(|h| *h = None);
+            self.returned.with(|h| *h = None);
             self.screen.set(Screen::Till);
             self.stage.set(Stage::SignIn);
         });

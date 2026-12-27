@@ -42,9 +42,51 @@ pub fn none() -> Option<String> {
     None
 }
 
+/// Which text field has the keyboard, if any: what is typed there is never a barcode, and keys
+/// such as Delete are the field's.
+#[derive(Clone, Copy)]
+pub struct Typing {
+    field: Signal<Option<u64>>,
+    next: Stored<u64>,
+}
+
+impl Typing {
+    /// Made by the window, above every field.
+    pub fn provide() -> Self {
+        let typing = Self {
+            field: signal(None),
+            next: stored(0),
+        };
+        provide_context(typing);
+        typing
+    }
+
+    pub fn any(self) -> bool {
+        self.field.get().is_some()
+    }
+
+    fn follow(input: Input) -> Input {
+        let Some(this) = use_context::<Self>() else {
+            return input;
+        };
+        let id = this.next.with(|n| {
+            *n += 1;
+            *n
+        });
+        // A field that goes away while it has the keyboard reports no blur.
+        let release = move || {
+            if untracked(|| this.field.try_get()) == Some(Some(id)) {
+                this.field.try_set(None);
+            }
+        };
+        cleanup(release);
+        input.on_focus(move || this.field.set(Some(id))).on_blur(release)
+    }
+}
+
 /// The look every text field has.
 pub fn text_box(name: impl Fn() -> String + 'static) -> Input {
-    input()
+    Typing::follow(input())
         .label(name)
         .min_h(tokens::control_height())
         .px_3()

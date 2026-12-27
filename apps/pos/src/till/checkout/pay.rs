@@ -1,0 +1,957 @@
+//! Taking the money (E10-T03), in the panel beside the cart. Cash that covers the rest finishes
+//! the sale with one key; a card or a transfer is recorded by the person at the till and never
+//! shown as approved by a provider (PAY-003). The runtime settles; what is worked out here is a
+//! preview of the same whole-number arithmetic.
+
+use super::cart::{Cart, Exchange, cart};
+use super::find::Pace;
+use super::summary::big;
+use super::terminal::terminal;
+use crate::till::errors::describe;
+use crate::till::receipts::{self, Paper};
+use crate::till::state::Till;
+use crate::till::sync_text;
+use crate::ui::{self, Kind, Tone, icons};
+use nsh_base::theme;
+use nsh_core::{LiveRegion, prelude::*};
+use pos_domain::settlement::TenderKind;
+use pos_domain::{ErrorCode, PaymentAttemptId, SaleId};
+use pos_runtime::api;
+use pos_runtime::api::payment::{PaymentAttemptDto, TerminalTenderDto};
+use pos_runtime::dto::{CartViewDto, CompletedReturnDto, CompletedSaleDto, TenderInputDto};
+use std::time::Duration;
+
+#[derive(Debug, Clone, PartialEq)]
+struct Tender {
+    id: u32,
+    kind: TenderKind,
+    minor: i128,
+    reference: Option<String>,
+    /// Approved on the card terminal.
+    attempt: Option<PaymentAttemptId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Method {
+    External(TenderKind),
+    Terminal,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Done {
+    sale: CompletedSaleDto,
+    returned: Option<CompletedReturnDto>,
+}
+
+fn method_name(kind: TenderKind) -> String {
+    match kind {
+        TenderKind::Cash => t!("common.cash"),
+        TenderKind::CardExternal => t!("common.card_separate_terminal"),
+        TenderKind::BankTransferExternal => t!("common.bank_transfer"),
+        TenderKind::QrExternal => t!("checkout.qr_payment"),
+        TenderKind::OtherExternal => t!("common.other"),
+    }
+}
+
+fn method_icon(kind: TenderKind) -> ImageAsset {
+    match kind {
+        TenderKind::Cash => icons::BANKNOTE,
+        TenderKind::CardExternal => icons::CREDIT_CARD,
+        TenderKind::BankTransferExternal => icons::LANDMARK,
+        TenderKind::QrExternal => icons::QR_CODE,
+        TenderKind::OtherExternal => icons::WALLET,
+    }
+}
+
+/// Notes people pay with, in whole units.
+const NOTES: [i128; 10] = [1, 5, 10, 20, 50, 100, 500, 1000, 2000, 5000];
+
+/// Amounts someone is likely to hand over: the next multiples of the notes that are worth
+/// something beside the amount. Never the exact amount, which has its own button.
+fn quick_cash(due: i128, exponent: u8) -> Vec<i128> {
+    let unit = 10_i128.pow(u32::from(exponent));
+    if due <= 0 {
+        return Vec::new();
+    }
+    let up = |step: i128| (due + step - 1).div_euclid(step) * step;
+    let mut all: Vec<_> = NOTES
+        .iter()
+        .map(|n| n * unit)
+        .filter(|note| note * 50 >= due)
+        .map(up)
+        .filter(|a| *a != due)
+        .collect();
+    all.sort_unstable();
+    all.dedup();
+    all.truncate(3);
+    all
+}
+
+#[derive(Clone, Copy)]
+struct Pay {
+    cart: Cart,
+    till: Till,
+    /// The cart as it was when payment began; it does not change while paying.
+    view: Stored<CartViewDto>,
+    exchange: Stored<Option<Exchange>>,
+    total: i128,
+    credit: i128,
+    exponent: u8,
+    tenders: Signal<Vec<Tender>>,
+    next: Stored<u32>,
+    method: Signal<Option<Method>>,
+    /// An attempt on the terminal that has not ended.
+    resume: Signal<Option<PaymentAttemptDto>>,
+    has_terminal: Signal<bool>,
+    cash: Signal<String>,
+    pace: Pace,
+    problem: Signal<Option<String>>,
+    busy: Signal<bool>,
+    done: Signal<Option<Done>>,
+}
+
+impl Pay {
+    fn money(self, minor: i128) -> String {
+        self.till.money(&minor.to_string())
+    }
+
+    fn paid(self) -> i128 {
+        self.tenders.with(|t| t.iter().map(|t| t.minor).sum())
+    }
+
+    fn due(self) -> i128 {
+        (self.total - self.paid()).max(0)
+    }
+
+    fn settles_exchange(self) -> bool {
+        self.exchange.with(|e| e.is_some())
+    }
+
+    fn currency(self) -> String {
+        self.till.workspace().currency_code
+    }
+
+    fn push(
+        self,
+        kind: TenderKind,
+        minor: i128,
+        reference: Option<String>,
+        attempt: Option<PaymentAttemptId>,
+    ) {
+        let id = self.next.with(|n| {
+            *n += 1;
+            *n
+        });
+        self.tenders.update(|t| {
+            t.push(Tender {
+                id,
+                kind,
+                minor,
+                reference,
+                attempt,
+            });
+        });
+    }
+
+    fn add_cash(self) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        let typed = self.cash.get_untracked();
+        let due = untracked(|| self.due());
+        if due == 0 {
+            self.problem
+                .set(Some(t!("checkout.the_sale_is_already_paid_remove")));
+            return;
+        }
+        // A barcode read into the box would be a fortune in change.
+        let gap = untracked(|| self.till.preferences().scanner_max_key_gap_ms);
+        let digits = typed.len() >= 6 && typed.bytes().all(|b| b.is_ascii_digit());
+        if digits && self.pace.scanned(&typed, gap) {
+            self.cash.set(String::new());
+            self.problem
+                .set(Some(t!("checkout.that_was_a_barcode_not_an_amount")));
+            return;
+        }
+        let minor = if typed.trim().is_empty() {
+            Some(due)
+        } else {
+            self.till.typed_money(&typed).and_then(|m| m.parse().ok())
+        };
+        match minor.filter(|m| *m > 0) {
+            Some(minor) => self.take_cash(minor),
+            None => self.problem.set(Some(t!("checkout.enter_the_cash_received_e_g"))),
+        }
+    }
+
+    fn take_cash(self, minor: i128) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        let covers = minor >= untracked(|| self.due());
+        batch(|| {
+            self.cash.set(String::new());
+            self.problem.set(None);
+            self.push(TenderKind::Cash, minor, None, None);
+        });
+        if covers {
+            self.complete();
+        }
+    }
+
+    fn complete(self) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        let list = self.tenders.get_untracked();
+        let (on_terminal, others): (Vec<_>, Vec<_>) = list.into_iter().partition(|t| t.attempt.is_some());
+        let others: Vec<_> = others
+            .into_iter()
+            .map(|t| TenderInputDto {
+                kind: t.kind,
+                amount_minor: t.minor.to_string(),
+                reference: t.reference,
+            })
+            .collect();
+        let on_terminal: Vec<_> = on_terminal
+            .into_iter()
+            .filter_map(|t| {
+                Some(TerminalTenderDto {
+                    attempt_id: t.attempt?,
+                    amount_minor: t.minor.to_string(),
+                })
+            })
+            .collect();
+        let (cart_id, revision) = self.view.with(|v| (v.cart_id, v.revision));
+        batch(|| {
+            self.busy.set(true);
+            self.problem.set(None);
+        });
+        let Some(back) = self.exchange.with(|e| e.clone()) else {
+            let till = self.till;
+            till.start(async move {
+                let answer = till
+                    .ask(move |s| async move {
+                        let on_terminal = Some(on_terminal).filter(|t| !t.is_empty());
+                        api::sale::checkout_complete(&s, cart_id, revision, others, on_terminal).await
+                    })
+                    .await;
+                self.finish(answer.map(|sale| Done { sale, returned: None }));
+            });
+            return;
+        };
+        if !on_terminal.is_empty() {
+            batch(|| {
+                self.busy.set(false);
+                self.problem
+                    .set(Some(t!("checkout.an_exchange_cannot_be_settled_on")));
+            });
+            return;
+        }
+        self.till.approved(
+            move |s, token| {
+                let (back, others) = (back.clone(), others.clone());
+                async move {
+                    api::sale::exchange_complete(
+                        &s,
+                        back.sale,
+                        back.lines,
+                        back.reason,
+                        back.note,
+                        Vec::new(),
+                        token,
+                        cart_id,
+                        revision,
+                        others,
+                    )
+                    .await
+                }
+            },
+            move |answer| {
+                self.finish(answer.map(|x| Done {
+                    sale: x.sale,
+                    returned: Some(x.ret),
+                }));
+            },
+        );
+    }
+
+    fn finish(self, answer: Result<Done, pos_runtime::ApiError>) {
+        match answer {
+            Ok(done) => {
+                // The sale is recorded whether or not this panel is still there to show it.
+                if self.done.try_set(Some(done)) {
+                    self.busy.set(false);
+                    self.cart.sold();
+                } else {
+                    self.cart.reload();
+                }
+            }
+            Err(e) => {
+                self.busy.try_set(false);
+                if e.code == ErrorCode::CartRevisionMismatch {
+                    self.cart.reload();
+                }
+                if e.code != ErrorCode::ApprovalRequired {
+                    self.problem.try_set(Some(describe(&e)));
+                }
+            }
+        }
+    }
+
+    /// Escape and the arrow: out of a method, then back to the cart.
+    fn back(self) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        if self.method.get_untracked().is_some() {
+            batch(|| {
+                self.method.set(None);
+                self.problem.set(None);
+            });
+        } else {
+            self.cart.back_to_cart();
+        }
+    }
+
+    /// What the terminal has already approved counts; what it has not answered is taken up again.
+    fn read_terminal(self) {
+        let cart_id = self.view.with(|v| v.cart_id);
+        spawn(async move {
+            let Ok(attempts) = self
+                .till
+                .ask(move |s| async move { api::payment::payment_attempts(&s, cart_id).await })
+                .await
+            else {
+                return; // no terminal is set up
+            };
+            batch(|| {
+                self.has_terminal.set(true);
+                for a in attempts.iter().filter(|a| a.usable) {
+                    self.count_attempt(a);
+                }
+                let open = attempts
+                    .into_iter()
+                    .find(|a| matches!(a.status.as_str(), "pending" | "reconciliation_required"));
+                if let Some(open) = open {
+                    self.resume.set(Some(open));
+                    self.method.set(Some(Method::Terminal));
+                }
+            });
+        });
+    }
+
+    fn count_attempt(self, a: &PaymentAttemptDto) {
+        let known = self
+            .tenders
+            .with_untracked(|t| t.iter().any(|t| t.attempt == Some(a.attempt_id)));
+        if let (false, Ok(minor)) = (known, a.amount_minor.parse()) {
+            self.push(
+                TenderKind::CardExternal,
+                minor,
+                a.provider_ref.clone(),
+                Some(a.attempt_id),
+            );
+        }
+    }
+
+    /// The customer has just paid on the terminal.
+    fn approved(self, a: &PaymentAttemptDto) {
+        batch(|| {
+            self.count_attempt(a);
+            self.resume.set(None);
+            self.method.set(None);
+        });
+        if untracked(|| self.due()) == 0 {
+            self.complete();
+        }
+    }
+}
+
+pub fn pay() -> impl IntoElement {
+    let c = cart();
+    let Some(view_now) = untracked(|| c.view()) else {
+        return view().into_element();
+    };
+    let exchange = untracked(|| c.exchange());
+    let whole = |s: &str| s.parse::<i128>().unwrap_or_default();
+    let items = whole(&view_now.total_minor);
+    let credit = exchange.as_ref().map_or(0, |e| whole(&e.credit_minor));
+    let p = Pay {
+        cart: c,
+        till: c.till,
+        exponent: view_now.currency_exponent,
+        total: (items - credit).max(0),
+        credit,
+        view: stored(view_now),
+        exchange: stored(exchange),
+        tenders: signal(Vec::new()),
+        next: stored(0),
+        method: signal(None),
+        resume: signal(None),
+        has_terminal: signal(false),
+        cash: signal(String::new()),
+        pace: Pace::new(),
+        problem: signal(None),
+        busy: signal(false),
+        done: signal(None),
+    };
+    c.on_step_back(move || p.back());
+    p.read_terminal();
+    if !p.settles_exchange() {
+        // The customer's display. A missing or broken one never gets in the way.
+        c.till.start(async move {
+            let _ = c
+                .till
+                .ask(|s| async move { api::device::display_show_total(&s).await })
+                .await;
+        });
+    }
+    view()
+        .flex_1()
+        .role(AccessibilityRole::Region)
+        .label(|| SharedString::from(t!("common.payment")))
+        .child(
+            when(
+                move || p.done.with(Option::is_some),
+                move || dynamic(move || p.done.get().map(|d| untracked(|| completed(p, &d)))),
+            )
+            .otherwise(move || taking(p)),
+        )
+        .into_element()
+}
+
+fn taking(p: Pay) -> impl IntoElement {
+    let in_method = computed(move || p.method.with(Option::is_some));
+    view()
+        .flex_1()
+        .child(
+            ui::row()
+                .min_h(px(60.0))
+                .gap_2()
+                .px_3()
+                .child(
+                    ui::tool_button(
+                        icons::ARROW_LEFT,
+                        move || {
+                            if in_method.get() {
+                                t!("common.back")
+                            } else {
+                                t!("checkout.back_to_cart")
+                            }
+                        },
+                        move || p.back(),
+                    )
+                    .disabled(move || p.busy.get()),
+                )
+                .child(
+                    ui::heading(move || {
+                        if p.settles_exchange() {
+                            t!("checkout.settle_the_exchange")
+                        } else {
+                            t!("common.payment")
+                        }
+                    })
+                    .flex_1(),
+                )
+                .children(ui::hint("escape")),
+        )
+        .child(
+            scroll().flex_1().child(
+                view()
+                    .px_5()
+                    .pb_5()
+                    .gap_4()
+                    .children(p.settles_exchange().then(|| exchanged(p)))
+                    .child(due(p))
+                    .child(dynamic(move || {
+                        p.problem
+                            .get()
+                            .map(|says| ui::banner(Tone::Danger, says).into_element())
+                    }))
+                    .child(dynamic(move || {
+                        let method = p.method.get();
+                        Some(untracked(|| match method {
+                            Some(Method::External(kind)) => external(p, kind).into_element(),
+                            Some(Method::Terminal) => terminal(
+                                p.view.with(|v| v.cart_id),
+                                p.due(),
+                                p.currency(),
+                                p.resume.get(),
+                                move |a| p.approved(a),
+                            )
+                            .into_element(),
+                            None => ways(p).into_element(),
+                        }))
+                    })),
+            ),
+        )
+}
+
+/// What came back pays first.
+fn exchanged(p: Pay) -> impl IntoElement {
+    let row = |name: String, amount: String| {
+        ui::row()
+            .justify_between()
+            .gap_3()
+            .child(ui::muted(name).flex_shrink(1.0))
+            .child(ui::figure(amount).text_sm())
+    };
+    let items = p.view.with(|v| v.total_minor.clone());
+    let receipt = p
+        .exchange
+        .with(|e| e.as_ref().map(|e| e.receipt_number.clone()))
+        .unwrap_or_default();
+    view()
+        .gap(px(6.0))
+        .child(row(t!("checkout.new_items"), p.till.money(&items)))
+        .child(row(
+            t!("checkout.returned_receipt", receipt = receipt),
+            format!("−{}", p.money(p.credit)),
+        ))
+}
+
+fn due(p: Pay) -> impl IntoElement {
+    let left = computed(move || p.due());
+    let items = p.view.with(|v| v.total_minor.parse::<i128>().unwrap_or_default());
+    let give_back = (p.credit - items).max(0);
+    view()
+        .child(ui::muted(move || {
+            if give_back > 0 {
+                t!("checkout.give_back_cash")
+            } else if p.tenders.with(Vec::is_empty) {
+                t!("checkout.total_due_currency", currency = p.currency())
+            } else {
+                t!("checkout.still_due")
+            }
+        }))
+        .child(big(move || {
+            if give_back > 0 {
+                p.money(give_back)
+            } else {
+                p.money(left.get())
+            }
+        }))
+        .child(each(
+            move || p.tenders.get(),
+            |t| t.id,
+            move |t, _| {
+                let what = move || t.with(|t| method_name(t.kind));
+                let amount = move || t.with(|t| p.money(t.minor));
+                ui::row()
+                    .gap_2()
+                    .min_h(px(40.0))
+                    .border_t_1()
+                    .border_color(move || theme().border)
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(ui::body(what).text_sm().number_of_lines(1))
+                            .child(when(
+                                move || t.with(|t| t.kind != TenderKind::Cash),
+                                move || {
+                                    ui::caption(move || {
+                                        t.with(|t| {
+                                            let who = if t.attempt.is_some() {
+                                                t!("checkout.approved_by_terminal")
+                                            } else {
+                                                t!("common.externally_confirmed_by_operator")
+                                            };
+                                            match &t.reference {
+                                                Some(r) => format!("{who} · {r}"),
+                                                None => who,
+                                            }
+                                        })
+                                    })
+                                },
+                            )),
+                    )
+                    .child(ui::figure(amount).text_sm())
+                    .child(when(
+                        // Money already taken by the terminal is reversed there, not here.
+                        move || t.with(|t| t.attempt.is_none()),
+                        move || {
+                            ui::tool_button(
+                                icons::X,
+                                move || t!("checkout.remove_what_amount", what = what(), amount = amount()),
+                                move || {
+                                    let id = t.with_untracked(|t| t.id);
+                                    p.tenders.update(|all| all.retain(|t| t.id != id));
+                                },
+                            )
+                            .disabled(move || p.busy.get())
+                        },
+                    ))
+            },
+        ))
+}
+
+/// Cash first, because it is the most common and needs one key; then everything else.
+fn ways(p: Pay) -> impl IntoElement {
+    let covered = computed(move || p.due() == 0);
+    when(covered, move || {
+        let here = element_ref();
+        ui::focus_as_it_appears(here);
+        ui::button(
+            Kind::Pay,
+            move || {
+                if p.settles_exchange() {
+                    t!("checkout.complete_exchange")
+                } else {
+                    t!("checkout.complete_sale")
+                }
+            },
+            move || p.complete(),
+        )
+        .element_ref(&here)
+        .min_h(px(56.0))
+        .disabled(move || p.busy.get())
+    })
+    .otherwise(move || view().gap_4().child(cash(p)).child(ui::rule()).child(others(p)))
+}
+
+fn cash(p: Pay) -> impl IntoElement {
+    let label = move || t!("checkout.cash_received_currency", currency = p.currency());
+    let quick = computed(move || quick_cash(p.due(), p.exponent));
+    let note = move |amount: String, press: Box<dyn Fn()>| {
+        ui::button(Kind::Secondary, amount, press)
+            .flex_grow(1.0)
+            .w(px(88.0))
+            .min_h(px(44.0))
+            .disabled(move || p.busy.get())
+    };
+    view()
+        .gap_3()
+        .child(ui::field(
+            label,
+            || Some(t!("checkout.type_the_amount_the_customer_gave", key = "Enter")),
+            ui::none,
+            ui::text_box(label)
+                .value(move || p.cash.get())
+                .on_change(move |next: &str| {
+                    p.pace.typed(p.cash.with_untracked(String::is_empty));
+                    p.cash.set(next.to_owned());
+                })
+                .keyboard_type(KeyboardType::Decimal)
+                .auto_focus(true)
+                .on_submit(move |_: &str| p.add_cash())
+                .disabled(move || p.busy.get())
+                .min_h(px(48.0))
+                .text_right()
+                .text_2xl()
+                .tabular_nums(),
+        ))
+        .child(
+            ui::row()
+                .flex_wrap()
+                .gap_2()
+                .child(dynamic(move || {
+                    let due = p.due();
+                    Some(
+                        note(
+                            t!("checkout.exact_amount", amount = p.money(due)),
+                            Box::new(move || p.take_cash(due)),
+                        )
+                        .w(relative(1.0)),
+                    )
+                }))
+                .child(each(
+                    quick,
+                    |a| *a,
+                    move |a, _| {
+                        let amount = a.get_untracked();
+                        note(p.money(amount), Box::new(move || p.take_cash(amount)))
+                    },
+                )),
+        )
+}
+
+fn others(p: Pay) -> impl IntoElement {
+    let way = move |src: ImageAsset, name: String, to: Method| {
+        ui::icon_button(Kind::Secondary, src, name, move || {
+            batch(|| {
+                p.problem.set(None);
+                p.method.set(Some(to));
+            });
+        })
+        .justify_start()
+        .min_h(px(44.0))
+        .disabled(move || p.busy.get())
+    };
+    view()
+        .gap_2()
+        .role(AccessibilityRole::Group)
+        .label(|| SharedString::from(t!("checkout.other_payment_methods")))
+        .child(when(
+            move || p.has_terminal.get() && !p.settles_exchange(),
+            move || way(icons::SMARTPHONE, t!("checkout.card_terminal"), Method::Terminal),
+        ))
+        .children(
+            [
+                TenderKind::CardExternal,
+                TenderKind::BankTransferExternal,
+                TenderKind::QrExternal,
+                TenderKind::OtherExternal,
+            ]
+            .map(|k| way(method_icon(k), method_name(k), Method::External(k))),
+        )
+}
+
+/// Money taken somewhere else, which the person at the till has seen arrive.
+fn external(p: Pay, kind: TenderKind) -> impl IntoElement {
+    let amount = signal(String::new());
+    let reference = signal(String::new());
+    let problem = signal(None::<String>);
+    let read = move |text: &str| -> Option<i128> {
+        if text.trim().is_empty() {
+            Some(p.due())
+        } else {
+            p.till.typed_money(text).and_then(|m| m.parse().ok())
+        }
+    };
+    let covers = computed(move || amount.with(|a| read(a)) == Some(p.due()));
+    let submit = move || {
+        let due = untracked(|| p.due());
+        let minor = untracked(|| read(&amount.get()));
+        match minor.filter(|m| *m > 0) {
+            None => problem.set(Some(t!("checkout.enter_the_amount_charged"))),
+            Some(m) if m > due => problem.set(Some(t!("checkout.a_card_or_transfer_cannot_be"))),
+            Some(m) => {
+                let reference = reference.with_untracked(|r| r.trim().to_owned());
+                batch(|| {
+                    p.problem.set(None);
+                    p.method.set(None);
+                    p.push(kind, m, Some(reference).filter(|r| !r.is_empty()), None);
+                });
+                if m == due {
+                    p.complete();
+                }
+            }
+        }
+    };
+    let label = move || {
+        t!(
+            "checkout.amount_currency_empty_the_rest_amount",
+            currency = p.currency(),
+            amount = p.money(p.due())
+        )
+    };
+    let note = || t!("checkout.reference_optional_approval_code_or_transfer");
+    view()
+        .gap_4()
+        .child(
+            ui::row()
+                .gap_2()
+                .child(ui::quiet_icon(method_icon(kind)))
+                .child(ui::strong(method_name(kind)).flex_1()),
+        )
+        .child(ui::muted(move || {
+            if kind == TenderKind::CardExternal {
+                t!("checkout.take_the_payment_on_the_card")
+            } else {
+                t!("checkout.take_the_payment_on_the_customers")
+            }
+        }))
+        .child(ui::field(
+            label,
+            ui::none,
+            move || problem.get(),
+            ui::number_text(label, amount)
+                .auto_focus(true)
+                .on_submit(move |_: &str| submit()),
+        ))
+        .child(ui::field(
+            note,
+            ui::none,
+            ui::none,
+            ui::text_input(note, reference)
+                .max_length(64)
+                .auto_correct(false)
+                .on_submit(move |_: &str| submit()),
+        ))
+        .child(
+            ui::button(
+                Kind::Pay,
+                move || {
+                    if covers.get() {
+                        t!("checkout.complete_sale")
+                    } else {
+                        t!("checkout.record_what", what = method_name(kind))
+                    }
+                },
+                submit,
+            )
+            .min_h(px(48.0))
+            .disabled(move || p.busy.get()),
+        )
+}
+
+/// The change, large; the receipt; the next customer.
+fn completed(p: Pay, d: &Done) -> AnyElement {
+    let sale = d.sale.clone();
+    let id = sale.sale_id;
+    let next = element_ref();
+    ui::focus_as_it_appears(next);
+    let receipt = signal(false);
+    let change = p.till.money(&sale.change_minor);
+    let back = d.returned.clone();
+    let title = if back.is_some() {
+        t!("checkout.exchange_completed")
+    } else {
+        t!("checkout.sale_completed")
+    };
+    let change_name = if back.is_some() {
+        t!("checkout.give_back")
+    } else {
+        t!("checkout.change_due")
+    };
+    let extra = |tone: Tone, says: String| ui::toned(tone, says).text_sm();
+    view()
+        .flex_1()
+        .child(
+            ui::row()
+                .min_h(px(60.0))
+                .gap_2()
+                .px_5()
+                .child(ui::icon(icons::CIRCLE_CHECK, move || Tone::Good.ink()))
+                .child(ui::heading(title).flex_1()),
+        )
+        .child(
+            scroll().flex_1().child(
+                view()
+                    .px_5()
+                    .pb_4()
+                    .gap_4()
+                    .child(
+                        view()
+                            .accessible(true)
+                            .accessibility_live_region(|| LiveRegion::Assertive)
+                            .label(SharedString::from(format!("{change_name} {change}")))
+                            .child(ui::muted(change_name))
+                            .child(big(move || change.clone())),
+                    )
+                    .child(
+                        view()
+                            .gap_1()
+                            .child(ui::body(format!(
+                                "{} {} · {}",
+                                t!("common.receipt"),
+                                sale.receipt_number,
+                                t!("checkout.total_amount", amount = p.till.money(&sale.total_minor))
+                            )))
+                            .children(back.as_ref().map(|r| {
+                                ui::body(format!(
+                                    "{} {} · {}",
+                                    t!("common.return"),
+                                    r.return_number,
+                                    t!(
+                                        "checkout.amount_back_spent_on_the_new",
+                                        amount = p.till.money(&r.total_minor)
+                                    )
+                                ))
+                            }))
+                            .child(synced(p.till, id))
+                            .children(
+                                (sale.drawer == "opened")
+                                    .then(|| extra(Tone::Neutral, t!("checkout.cash_drawer_opened"))),
+                            )
+                            .children(sale.drawer.strip_prefix("failed:").map(|why| {
+                                extra(
+                                    Tone::Danger,
+                                    t!(
+                                        "checkout.the_cash_drawer_did_not_open",
+                                        why = why.trim().to_owned()
+                                    ),
+                                )
+                            }))
+                            .children((sale.negative_stock_items > 0).then(|| {
+                                let n = sale.negative_stock_items;
+                                extra(
+                                    Tone::Warning,
+                                    if n == 1 {
+                                        t!("checkout.1_item_went_below_zero_stock")
+                                    } else {
+                                        t!("checkout.n_items_went_below_zero_stock", n = n)
+                                    },
+                                )
+                            })),
+                    )
+                    .child(receipts::controls(Paper::Sale(id), sale.auto_print))
+                    .children(
+                        back.as_ref()
+                            .map(|r| receipts::controls(Paper::Return(r.return_id), false)),
+                    )
+                    .child(ui::button(
+                        Kind::Ghost,
+                        move || {
+                            if receipt.get() {
+                                t!("common.hide_receipt")
+                            } else {
+                                t!("common.show_receipt")
+                            }
+                        },
+                        move || receipt.update(|r| *r = !*r),
+                    ))
+                    .child(when(
+                        move || receipt.get(),
+                        move || receipts::preview(Paper::Sale(id)),
+                    )),
+            ),
+        )
+        .child(
+            view().p_5().child(
+                ui::button(Kind::Pay, || t!("checkout.new_sale"), move || p.cart.next_sale())
+                    .element_ref(&next)
+                    .min_h(px(56.0))
+                    .children(ui::hint("enter")),
+            ),
+        )
+        .into_element()
+}
+
+/// Whether the sale has reached the cloud, until it has (AT-13).
+fn synced(till: Till, sale: SaleId) -> impl IntoElement {
+    let state = signal(None::<String>);
+    spawn(async move {
+        loop {
+            if let Ok(now) = till
+                .ask(move |s| async move { api::sync::sale_sync_state(&s, sale).await })
+                .await
+            {
+                let waiting = now.state == "pending";
+                state.set(Some(now.state));
+                if !waiting {
+                    break;
+                }
+            }
+            timer(Duration::from_secs(3)).await;
+        }
+    });
+    let sandbox = untracked(|| till.sandbox());
+    ui::muted(move || {
+        let says = state.with(|s| sync_text::sale(s.as_deref()));
+        if sandbox {
+            format!("{says} · {}", t!("common.sandbox"))
+        } else {
+            says
+        }
+    })
+    .accessibility_live_region(|| LiveRegion::Polite)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quick_cash;
+
+    #[test]
+    fn quick_amounts_are_what_people_hand_over() {
+        assert_eq!(quick_cash(1_234, 2), [1_300, 1_500, 2_000]);
+        assert_eq!(quick_cash(2_050, 2), [2_100, 2_500, 3_000]);
+        assert_eq!(quick_cash(78_000, 2), [80_000, 100_000, 200_000]);
+        assert_eq!(quick_cash(114_500, 2), [115_000, 120_000, 150_000]);
+        // A currency without minor units.
+        assert_eq!(quick_cash(980, 0), [1_000, 2_000, 5_000]);
+        assert!(quick_cash(0, 2).is_empty());
+    }
+}

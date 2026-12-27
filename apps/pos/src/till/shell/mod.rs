@@ -5,9 +5,11 @@ mod sidebar;
 
 pub use commands::{Command, Group};
 
+use super::checkout::{self, cart::Cart};
 use super::start::{broken, setup, sign_in};
 use super::state::{Screen, Services, Stage, Till, till};
-use super::{notices, screens};
+use super::{approval, notices, screens};
+use crate::scan::{detector, wedge::scan_area};
 use crate::ui::{self, Kind, Overlays, Width};
 use nsh_base::theme;
 use nsh_core::desktop::WindowAttributes;
@@ -57,35 +59,108 @@ pub fn shop(services: Services) -> View {
 /// The till itself, once someone is signed in.
 fn open(overlays: Overlays) -> impl IntoElement {
     let store = till();
-    commands::bind_keys(store, move || overlays.any());
+    let typing = ui::Typing::provide();
+    let cart = Cart::provide();
+    let waiting = move || overlays.any() || store.waiting().is_some();
+    commands::bind_keys(store, waiting);
+    checkout::bind_keys(cart, waiting);
     let touched = lock_when_idle(store);
+    hear_scanners(cart, waiting);
     // The till stays under the other screens: going back to it is instant, with its cart.
-    view()
-        .flex_1()
-        .flex_row()
-        .on_key_down(move |_: &KeyEvent| touched())
-        .on_mouse_up(move |_: &MouseEvent| touched())
-        .on_touch(move |_: &nsh_core::TouchEvent| touched())
-        .on_wheel(move |_: &WheelEvent| touched())
-        .child(when(|| !phone(), sidebar::sidebar))
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .child(
-                    view()
-                        .flex_1()
-                        .min_h(px(0.0))
-                        .style_when(move || !store.at_till(), |s| s.hidden())
-                        .child(screens::till_screen()),
-                )
-                .child(dynamic(move || {
-                    let screen = store.screen();
-                    (screen != Screen::Till).then(|| untracked(|| screens::screen(screen)))
-                }))
-                .child(when(phone, sidebar::tab_bar)),
-        )
-        .child(when(move || store.asks_to_leave(), leave_dialog))
+    // A scan is heard wherever the keyboard is, the sidebar included; not in a text field, and
+    // not under a dialog or while money is taken.
+    let paused = move || waiting() || typing.any() || !store.at_till() || cart.paying() && !cart.done();
+    scan_area(
+        move || scanner(store),
+        paused,
+        move |scan| cart.scanned(scan),
+        move |what| cart.diagnosed(what),
+    )
+    .element_ref(&cart.home())
+    .flex_1()
+    .flex_row()
+    .on_key_down(move |e: &KeyEvent| {
+        touched();
+        // The number pad's + and − change the chosen line; scanners send the main row's.
+        if untracked(|| paused() || cart.done()) {
+            return;
+        }
+        let delta = match e.code.as_ref() {
+            "NumpadAdd" => 1,
+            "NumpadSubtract" => -1,
+            _ => return,
+        };
+        if let Some(line) = untracked(|| cart.chosen()) {
+            cart.step(line, delta);
+        }
+    })
+    .on_mouse_up(move |_: &MouseEvent| touched())
+    .on_touch(move |_: &nsh_core::TouchEvent| touched())
+    .on_wheel(move |_: &WheelEvent| touched())
+    .child(when(|| !phone(), sidebar::sidebar))
+    .child(
+        view()
+            .flex_1()
+            .min_w(px(0.0))
+            .child(
+                view()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .style_when(move || !store.at_till(), |s| s.hidden())
+                    .child(checkout::checkout()),
+            )
+            .child(dynamic(move || {
+                let screen = store.screen();
+                (screen != Screen::Till).then(|| untracked(|| screens::screen(screen)))
+            }))
+            .child(when(phone, sidebar::tab_bar)),
+    )
+    .child(when(move || store.asks_to_leave(), leave_dialog))
+    .child(checkout::ask())
+    // Last, so it is over whatever asked for it.
+    .child(dynamic(move || {
+        store
+            .waiting()
+            .map(|w| untracked(|| approval::approval(&w).into_element()))
+    }))
+}
+
+/// How the scanner that types was set up.
+fn scanner(store: Till) -> detector::Config {
+    let p = store.preferences();
+    detector::Config {
+        max_inter_key_ms: i64::from(p.scanner_max_key_gap_ms),
+        suffix: match p.scanner_suffix.as_str() {
+            "tab" => detector::Suffix::Tab,
+            "none" => detector::Suffix::None,
+            _ => detector::Suffix::Enter,
+        },
+        ..detector::Config::default()
+    }
+}
+
+/// Scanners on a serial port or as a USB device: their scans go where typed ones go.
+fn hear_scanners(cart: Cart, waiting: impl Fn() -> bool + Copy + 'static) {
+    use pos_runtime::dto::ScanSourceDto;
+    use tokio::sync::broadcast::error::RecvError;
+    let store = cart.till;
+    let Some((mut scans, _)) = store.with_services(pos_runtime::AppServices::scanner_events) else {
+        return;
+    };
+    spawn(async move {
+        loop {
+            match scans.recv().await {
+                Ok(scan) => {
+                    let busy = untracked(|| waiting() || !store.at_till() || cart.paying() && !cart.done());
+                    if !busy {
+                        cart.submit(scan.raw, scan.scan_event_id, ScanSourceDto::Scanner);
+                    }
+                }
+                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => break,
+            }
+        }
+    });
 }
 
 fn leave_dialog() -> impl IntoElement {

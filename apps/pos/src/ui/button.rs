@@ -76,7 +76,7 @@ fn frame(kind: Kind, on_press: impl Fn() + 'static) -> ButtonElement {
     }
 }
 
-/// A button with a label. Add [`kbd`] after it for its key.
+/// A button with a label. Add [`hint`] after it for its key.
 pub fn button(
     kind: Kind,
     label: impl IntoReactive<SharedString>,
@@ -126,7 +126,8 @@ pub fn tip(label: impl Fn() -> String + 'static) -> nsh_base::TooltipElement {
         .child(text(label).text_xs().text_color(move || theme().background))
 }
 
-/// The key that does the same as the button it is in.
-pub fn kbd(keys: impl IntoReactive<SharedString>) -> impl IntoElement {
-    text(keys).text_xs().opacity(0.65)
+/// The key that does the same as the button it is in, written as this system writes it. Nothing
+/// where there is no keyboard to press it on.
+pub fn hint(key: &str) -> Option<impl IntoElement + use<>> {
+    (!tokens::touch()).then(|| text(key_label(key)).text_xs().opacity(0.65))
 }

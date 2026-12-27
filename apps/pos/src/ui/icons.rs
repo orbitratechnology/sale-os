@@ -80,6 +80,7 @@ icons! {
     POWER = "icons/power.svg",
     PRINTER = "icons/printer.svg",
     RECEIPT = "icons/receipt.svg",
+    QR_CODE = "icons/qr-code.svg",
     REFRESH_CW = "icons/refresh-cw.svg",
     ROTATE_CCW = "icons/rotate-ccw.svg",
     SAVE = "icons/save.svg",
@@ -100,6 +101,7 @@ icons! {
     USER_PLUS = "icons/user-plus.svg",
     USER = "icons/user.svg",
     USERS = "icons/users.svg",
+    WALLET = "icons/wallet.svg",
     WIFI = "icons/wifi.svg",
     X = "icons/x.svg",
 }

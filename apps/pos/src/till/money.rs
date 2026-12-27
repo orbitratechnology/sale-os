@@ -83,6 +83,11 @@ pub fn quantity(milli: &str) -> String {
     trimmed(&amount(milli, 3))
 }
 
+/// Nothing is left: zero, or sold below it.
+pub fn none_left(milli: &str) -> bool {
+    milli.starts_with('-') || milli.bytes().all(|b| b == b'0')
+}
+
 /// One whole unit more or fewer, never below one.
 pub fn step(milli: &str, delta: i64) -> Option<String> {
     let next = milli.parse::<i64>().ok()?.checked_add(delta.checked_mul(1000)?)?;

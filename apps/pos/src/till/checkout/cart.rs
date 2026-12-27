@@ -1,0 +1,1038 @@
+//! The cart as the runtime last reported it, what is chosen in it, and everything the checkout
+//! can do with it. Totals are the runtime's; nothing is added up here.
+
+use super::beep;
+use crate::scan::detector::{Diagnostic, Scan};
+use crate::till::money;
+use crate::till::state::{Till, till};
+use crate::ui;
+use nsh_core::prelude::*;
+use pos_domain::catalog::Unit;
+use pos_domain::{
+    ApprovalId, CartId, CartLineId, ErrorCode, IdGenerator, SaleId, ScanEventId, UuidV7Generator, VariantId,
+};
+use pos_runtime::api::sale::RecoveredCartDto;
+use pos_runtime::dto::{
+    AddViaDto, CartLineDto, CartViewDto, CashStateDto, DiscountDto, ReturnLineInputDto, ScanOutcomeDto,
+    ScanSourceDto, WeighOutcomeDto, WeighViaDto,
+};
+use pos_runtime::{ApiError, AppServices, api};
+use std::cell::Cell;
+use std::future::Future;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// What the checkout says until something else happens.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Message {
+    NotFound { code: String, hint: Option<String> },
+    Problem(ApiError),
+    Info(String),
+}
+
+/// An item sold by weight to put on the scale: a new line, or `line` weighed again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Weigh {
+    pub variant: VariantId,
+    pub name: String,
+    pub unit: Unit,
+    pub via: WeighViaDto,
+    pub scan: Option<ScanEventId>,
+    pub line: Option<CartLineId>,
+}
+
+/// A return whose value pays for new items. Nothing is recorded until the cashier settles.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Exchange {
+    pub sale: SaleId,
+    pub receipt_number: String,
+    pub lines: Vec<ReturnLineInputDto>,
+    pub reason: pos_domain::returns::ReturnReason,
+    pub note: Option<String>,
+    /// The returned value, as the runtime planned it.
+    pub credit_minor: String,
+    /// What comes back, in words: "Tea ×1, Mug ×2".
+    pub items: String,
+}
+
+/// The dialogs of the checkout. One at a time.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ask {
+    Quick,
+    /// A discount on a line, or on the whole sale. `ppm`: what was typed already.
+    Discount {
+        line: Option<CartLineId>,
+        ppm: Option<u32>,
+    },
+    Price(CartLineId),
+    Weigh(Weigh),
+    Park,
+    Parked,
+    Recovered(RecoveredCartDto),
+    Clear,
+    Void,
+    NoSale,
+    GettingStarted,
+    GoLive,
+}
+
+/// The cell of a row that is a text field for the moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Quantity,
+    Discount,
+}
+
+/// How long a line that was added or changed stays marked.
+const FLASH: Duration = Duration::from_millis(150);
+
+#[derive(Clone, Copy)]
+struct Applied {
+    cart: Option<CartId>,
+    revision: u32,
+    turn: u64,
+}
+
+#[derive(Clone, Copy)]
+pub struct Cart {
+    pub till: Till,
+    view: Signal<Option<CartViewDto>>,
+    applied: Stored<Applied>,
+    turn: Stored<u64>,
+    chosen: Signal<Option<CartLineId>>,
+    flash: Signal<Option<CartLineId>>,
+    message: Signal<Option<Message>>,
+    asking: Signal<Option<Ask>>,
+    editing: Signal<Option<(CartLineId, Field)>>,
+    paying: Signal<bool>,
+    /// A sale is done and its change is still on screen.
+    done: Signal<bool>,
+    exchange: Signal<Option<Exchange>>,
+    parked: Signal<usize>,
+    scale: Signal<bool>,
+    drawer: Signal<Option<CashStateDto>>,
+    /// Counts the times someone asked for the search field.
+    find: Signal<u32>,
+    found_text: Signal<String>,
+    /// Hears the scanner; has the keyboard when nothing else does.
+    home: ElementRef,
+    /// One step back inside payment.
+    step_back: Stored<Option<Rc<dyn Fn()>>>,
+}
+
+impl std::fmt::Debug for Cart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Cart")
+    }
+}
+
+/// The checkout's store, from anywhere in the open till.
+///
+/// # Panics
+/// Outside the component that provides it.
+pub fn cart() -> Cart {
+    use_context().unwrap_or_else(|| panic!("no Cart above this component"))
+}
+
+impl Cart {
+    /// Provides the store to the open till, and loads what the last person left.
+    pub fn provide() -> Cart {
+        let cart = Cart {
+            till: till(),
+            view: signal(None),
+            applied: stored(Applied {
+                cart: None,
+                revision: 0,
+                turn: 0,
+            }),
+            turn: stored(0),
+            chosen: signal(None),
+            flash: signal(None),
+            message: signal(None),
+            asking: signal(None),
+            editing: signal(None),
+            paying: signal(false),
+            done: signal(false),
+            exchange: signal(None),
+            parked: signal(0),
+            scale: signal(false),
+            drawer: signal(None),
+            find: signal(0),
+            found_text: signal(String::new()),
+            home: element_ref(),
+            step_back: stored(None),
+        };
+        provide_context(cart);
+        if untracked(|| cart.till.getting_started() && cart.till.owns()) {
+            cart.asking.set(Some(Ask::GettingStarted));
+        }
+        cart.reload();
+        cart.recover();
+        // What was open on the till closes with it; what another screen changed is read again.
+        cart.till.on_till(
+            move || {
+                cart.asking.set(None);
+                cart.editing.set(None);
+                cart.message.set(None);
+                cart.paying.set(false);
+                cart.done.set(false);
+            },
+            move || cart.reload(),
+        );
+        cart
+    }
+
+    // ---- reading ----
+
+    pub fn view(self) -> Option<CartViewDto> {
+        self.view.get()
+    }
+
+    /// Reads a part of the cart without copying all of it. `None` while it loads.
+    pub fn read<T>(self, f: impl FnOnce(&CartViewDto) -> T) -> Option<T> {
+        self.view.with(|v| v.as_ref().map(f))
+    }
+
+    pub fn loaded(self) -> bool {
+        self.view.with(Option::is_some)
+    }
+
+    pub fn lines(self) -> Vec<CartLineDto> {
+        self.read(|c| c.lines.clone()).unwrap_or_default()
+    }
+
+    pub fn empty(self) -> bool {
+        self.read(|c| c.lines.is_empty()).unwrap_or(true)
+    }
+
+    pub fn line(self, id: CartLineId) -> Option<CartLineDto> {
+        self.read(|c| c.lines.iter().find(|l| l.line_id == id).cloned())
+            .flatten()
+    }
+
+    pub fn chosen(self) -> Option<CartLineId> {
+        self.chosen.get()
+    }
+
+    pub fn chosen_line(self) -> Option<CartLineDto> {
+        self.chosen.get().and_then(|id| self.line(id))
+    }
+
+    /// The line that changed a moment ago.
+    pub fn flashes(self, id: CartLineId) -> bool {
+        self.flash.get() == Some(id)
+    }
+
+    pub fn message(self) -> Option<Message> {
+        self.message.get()
+    }
+
+    pub fn asking(self) -> Option<Ask> {
+        self.asking.get()
+    }
+
+    pub fn editing(self) -> Option<(CartLineId, Field)> {
+        self.editing.get()
+    }
+
+    pub fn paying(self) -> bool {
+        self.paying.get()
+    }
+
+    /// A completed sale is on screen; the next scan starts the next sale.
+    pub fn done(self) -> bool {
+        self.done.get()
+    }
+
+    pub fn exchange(self) -> Option<Exchange> {
+        self.exchange.get()
+    }
+
+    pub fn parked(self) -> usize {
+        self.parked.get()
+    }
+
+    pub fn weighs(self) -> bool {
+        self.scale.get()
+    }
+
+    pub fn drawer(self) -> Option<CashStateDto> {
+        self.drawer.get()
+    }
+
+    /// Selling needs an open drawer and there is none.
+    pub fn needs_drawer(self) -> bool {
+        self.drawer
+            .with(|d| d.as_ref().is_some_and(|d| d.required && d.session.is_none()))
+    }
+
+    /// Changes each time the search field should take the keyboard.
+    pub fn find_asked(self) -> u32 {
+        self.find.get()
+    }
+
+    /// What the search field should hold when it does.
+    pub fn take_find_text(self) -> String {
+        let text = self.found_text.get_untracked();
+        self.found_text.set(String::new());
+        text
+    }
+
+    /// Whether a discount is above what a cashier gives without a reason.
+    pub fn needs_reason(self, ppm: u32) -> bool {
+        self.read(|c| ppm > c.discount_limit_ppm).unwrap_or(false)
+    }
+
+    // ---- small state ----
+
+    pub fn choose(self, id: CartLineId) {
+        self.chosen.set(Some(id));
+        if self.editing.get_untracked().is_some_and(|(line, _)| line != id) {
+            self.editing.set(None);
+        }
+        self.say_chosen();
+    }
+
+    /// The line above or below the chosen one.
+    pub fn move_choice(self, down: bool) {
+        let next = untracked(|| {
+            self.read(|c| {
+                let at = c
+                    .lines
+                    .iter()
+                    .position(|l| Some(l.line_id) == self.chosen.get())?;
+                let to = if down { at + 1 } else { at.checked_sub(1)? };
+                c.lines.get(to).map(|l| l.line_id)
+            })
+            .flatten()
+        });
+        if let Some(id) = next {
+            self.choose(id);
+        }
+    }
+
+    /// The keyboard stays with the till when the choice moves, so a screen reader is told.
+    fn say_chosen(self) {
+        if let Some(l) = untracked(|| self.chosen_line()) {
+            announce_for_accessibility(t!(
+                "checkout.selected_name_quantity_qty_total",
+                name = l.name,
+                qty = money::quantity(&l.quantity_milli),
+                total = untracked(|| self.till.money(&l.total_minor))
+            ));
+        }
+    }
+
+    pub fn ask(self, what: Ask) {
+        self.editing.set(None);
+        self.asking.set(Some(what));
+    }
+
+    pub fn close(self) {
+        self.asking.set(None);
+        self.rest();
+    }
+
+    pub fn say(self, message: Message) {
+        let wrong = !matches!(message, Message::Info(_));
+        self.message.set(Some(message));
+        if wrong && untracked(|| self.till.preferences().error_sound) {
+            beep::play();
+        }
+    }
+
+    pub fn inform(self, text: String) {
+        self.say(Message::Info(text));
+    }
+
+    pub fn hush(self) {
+        self.message.set(None);
+    }
+
+    pub fn stop_editing(self) {
+        self.editing.set(None);
+    }
+
+    pub fn find(self, text: String) {
+        self.found_text.set(text);
+        self.find.update(|n| *n += 1);
+    }
+
+    /// The view that hears the scanner.
+    pub fn home(self) -> ElementRef {
+        self.home
+    }
+
+    /// Gives the keyboard back to the till, so the next scan is heard.
+    pub fn rest(self) {
+        ui::focus_as_it_appears(self.home);
+    }
+
+    /// Escape: one step back, whatever is open.
+    pub fn escape(self) {
+        if self.done.get_untracked() {
+            self.next_sale();
+        } else if self.paying.get_untracked() {
+            if let Some(back) = self.step_back.with(|b| b.clone()) {
+                back();
+            }
+        } else {
+            batch(|| {
+                self.editing.set(None);
+                self.message.set(None);
+            });
+            self.rest();
+        }
+    }
+
+    pub fn on_step_back(self, back: impl Fn() + 'static) {
+        self.step_back.with(|b| *b = Some(Rc::new(back)));
+    }
+
+    pub fn pay(self) {
+        if untracked(|| !self.empty()) && !self.paying.get_untracked() {
+            batch(|| {
+                self.editing.set(None);
+                self.message.set(None);
+                self.done.set(false);
+                self.paying.set(true);
+            });
+        }
+    }
+
+    pub fn back_to_cart(self) {
+        self.paying.set(false);
+        self.rest();
+    }
+
+    /// The sale is recorded: the next cart opens behind its receipt.
+    pub fn sold(self) {
+        batch(|| {
+            self.exchange.set(None);
+            self.done.set(true);
+        });
+        self.reload();
+    }
+
+    /// The cashier is done with the receipt.
+    pub fn next_sale(self) {
+        batch(|| {
+            self.done.set(false);
+            self.paying.set(false);
+        });
+        self.rest();
+    }
+
+    pub fn begin_exchange(self, exchange: Exchange) {
+        self.exchange.set(Some(exchange));
+    }
+
+    pub fn cancel_exchange(self) {
+        self.exchange.set(None);
+        self.paying.set(false);
+    }
+
+    // ---- what the runtime does ----
+
+    fn next_turn(self) -> u64 {
+        self.turn.with(|t| {
+            *t += 1;
+            *t
+        })
+    }
+
+    /// Answers can come out of order: one counts only when it is newer.
+    fn apply(self, view: CartViewDto, turn: u64, touched: Option<CartLineId>) {
+        let newer = self.applied.with(|a| {
+            let newer = if a.cart == Some(view.cart_id) {
+                view.revision >= a.revision
+            } else {
+                turn > a.turn
+            };
+            if newer {
+                *a = Applied {
+                    cart: Some(view.cart_id),
+                    revision: view.revision,
+                    turn,
+                };
+            }
+            newer
+        });
+        if !newer {
+            return;
+        }
+        batch(|| {
+            let still = |id: &CartLineId| view.lines.iter().any(|l| l.line_id == *id);
+            let chosen = touched
+                .filter(still)
+                .or_else(|| self.chosen.get_untracked().filter(still))
+                .or_else(|| view.lines.last().map(|l| l.line_id));
+            self.chosen.set(chosen);
+            if self
+                .editing
+                .get_untracked()
+                .is_some_and(|(line, _)| !still(&line))
+            {
+                self.editing.set(None);
+            }
+            self.view.set(Some(view));
+        });
+        if touched.is_some() {
+            self.flash.set(touched);
+            set_timeout(FLASH, move || {
+                if self.flash.try_get() == Some(touched) {
+                    self.flash.try_set(None);
+                }
+            });
+        }
+    }
+
+    pub fn failed(self, e: ApiError) {
+        match e.code {
+            // The till is at sign-in already, or nobody gave the approval.
+            ErrorCode::SessionLocked | ErrorCode::ApprovalRequired => return,
+            // What is on screen is behind.
+            ErrorCode::CartRevisionMismatch => self.refresh(),
+            _ => {}
+        }
+        self.say(Message::Problem(e));
+    }
+
+    /// Runs an operation that answers with the cart. `then` hears whether it worked.
+    fn change<F>(
+        self,
+        touched: Option<CartLineId>,
+        work: impl Fn(Arc<AppServices>, Option<ApprovalId>) -> F + 'static,
+        then: impl Fn(bool) + 'static,
+    ) where
+        F: Future<Output = Result<CartViewDto, ApiError>> + Send + 'static,
+    {
+        // Not a signal: the dialog or cell that asked for this is often gone before it is done.
+        let turn = Rc::new(Cell::new(0));
+        let began = turn.clone();
+        self.till.approved(
+            move |s, token| {
+                began.set(self.next_turn());
+                work(s, token)
+            },
+            move |outcome| match outcome {
+                Ok(view) => {
+                    self.apply(view, turn.get(), touched);
+                    self.hush();
+                    then(true);
+                }
+                Err(e) => {
+                    self.failed(e);
+                    then(false);
+                }
+            },
+        );
+    }
+
+    fn refresh(self) {
+        self.change(
+            None,
+            |s, _| async move { api::sale::cart_current(&s).await },
+            |_| (),
+        );
+    }
+
+    /// Reads everything the checkout shows.
+    pub fn reload(self) {
+        let turn = self.next_turn();
+        self.till.start(async move {
+            match self
+                .till
+                .ask(|s| async move { api::sale::cart_current(&s).await })
+                .await
+            {
+                Ok(view) => self.apply(view, turn, None),
+                Err(e) => self.failed(e),
+            }
+        });
+        self.count_parked();
+        self.till.start(async move {
+            if let Ok(scale) = self
+                .till
+                .ask(|s| async move { api::device::scale_status(&s).await })
+                .await
+            {
+                self.scale.set(scale.configured);
+            }
+        });
+        self.till.start(async move {
+            if let Ok(drawer) = self
+                .till
+                .ask(|s| async move { api::cash::cash_session_current(&s).await })
+                .await
+            {
+                self.drawer.set(Some(drawer));
+            }
+        });
+    }
+
+    pub fn count_parked(self) {
+        self.till.start(async move {
+            if let Ok(list) = self
+                .till
+                .ask(|s| async move { api::sale::cart_parked_list(&s).await })
+                .await
+            {
+                self.parked.set(list.len());
+            }
+        });
+    }
+
+    pub fn set_parked(self, n: usize) {
+        self.parked.set(n);
+    }
+
+    /// A sale left open when the till was closed is offered back once, after sign-in.
+    fn recover(self) {
+        self.till.start(async move {
+            if let Ok(Some(left)) = self
+                .till
+                .ask(|s| async move { api::sale::cart_recovery(&s).await })
+                .await
+            {
+                self.ask(Ask::Recovered(left));
+            }
+        });
+    }
+
+    pub fn resume_recovered(self) {
+        self.close();
+        self.change(
+            None,
+            |s, _| async move { api::sale::cart_recovery_resume(&s).await },
+            |_| (),
+        );
+    }
+
+    pub fn discard_recovered(self, revision: u32) {
+        self.close();
+        self.change(
+            None,
+            move |s, _| async move { api::sale::cart_recovery_discard(&s, revision).await },
+            |_| (),
+        );
+    }
+
+    /// A scan from the scanner that types.
+    pub fn scanned(self, scan: Scan) {
+        self.submit(scan.raw, new_scan(), ScanSourceDto::Scanner);
+    }
+
+    pub fn diagnosed(self, what: Diagnostic) {
+        match what {
+            Diagnostic::MissingSuffix => self.inform(t!("checkout.that_looked_like_a_scan_but")),
+            Diagnostic::Interrupted => self.inform(t!("checkout.a_scan_was_interrupted_part_way")),
+        }
+    }
+
+    /// One code, scanned or typed: its product goes into the cart.
+    pub fn submit(self, raw: String, scan: ScanEventId, source: ScanSourceDto) {
+        if self.done.get_untracked() {
+            self.next_sale();
+        }
+        let turn = self.next_turn();
+        self.till.start(async move {
+            let outcome = self
+                .till
+                .ask(move |s| async move { api::sale::scan_submit(&s, scan, raw, source).await })
+                .await;
+            match outcome {
+                Err(e) => self.failed(e),
+                Ok(ScanOutcomeDto::NotFound { code, hint }) => self.say(Message::NotFound { code, hint }),
+                Ok(ScanOutcomeDto::Weigh {
+                    variant_id,
+                    name,
+                    unit,
+                }) => {
+                    self.hush();
+                    self.ask(Ask::Weigh(Weigh {
+                        variant: variant_id,
+                        name,
+                        unit,
+                        via: if matches!(source, ScanSourceDto::Manual) {
+                            WeighViaDto::Manual
+                        } else {
+                            WeighViaDto::Scanner
+                        },
+                        scan: Some(scan),
+                        line: None,
+                    }));
+                }
+                Ok(ScanOutcomeDto::Duplicate { cart }) => self.apply(cart, turn, None),
+                Ok(
+                    ScanOutcomeDto::Added { cart, line_id, hint }
+                    | ScanOutcomeDto::Incremented { cart, line_id, hint },
+                ) => {
+                    // Found, but only by working around the scanner's set-up: say how to fix it.
+                    match hint {
+                        Some(hint) => self.inform(scan_hint(&hint)),
+                        None => self.hush(),
+                    }
+                    self.apply(cart, turn, Some(line_id));
+                }
+            }
+        });
+    }
+
+    /// Adds one of a product found by name or on the quick grid; weighs it when it is sold by
+    /// weight and there is a scale.
+    pub fn add(self, variant: VariantId, name: String, unit: Unit, via: AddViaDto) {
+        if by_weight(unit) && self.scale.get_untracked() {
+            self.ask(Ask::Weigh(Weigh {
+                variant,
+                name,
+                unit,
+                via: match via {
+                    AddViaDto::Search => WeighViaDto::Search,
+                    AddViaDto::QuickSelect => WeighViaDto::QuickSelect,
+                },
+                scan: None,
+                line: None,
+            }));
+            return;
+        }
+        self.change(
+            None,
+            move |s, _| async move { api::sale::cart_add_variant(&s, variant, None, via).await },
+            move |worked| {
+                // The runtime says which line it was only for scans; the product tells here.
+                let line = untracked(|| {
+                    self.read(|c| {
+                        c.lines
+                            .iter()
+                            .rfind(|l| l.variant_id == variant)
+                            .map(|l| l.line_id)
+                    })
+                    .flatten()
+                });
+                if let (true, Some(line)) = (worked, line) {
+                    self.choose(line);
+                }
+            },
+        );
+    }
+
+    /// Weighs. `Ok(None)`: it is in the cart. `Ok(Some(..))`: why there is no weight. `typed`:
+    /// the weight by hand, in thousandths of the unit.
+    pub async fn weigh(
+        self,
+        what: &Weigh,
+        typed: Option<String>,
+    ) -> Result<Option<(String, String)>, ApiError> {
+        let turn = self.next_turn();
+        let Weigh {
+            variant,
+            via,
+            scan,
+            line,
+            ..
+        } = what.clone();
+        if let (Some(line), Some(milli)) = (line, &typed) {
+            self.set_quantity(line, milli.clone());
+            return Ok(None);
+        }
+        let outcome = self
+            .till
+            .ask(move |s| async move {
+                match line {
+                    Some(line) => api::sale::cart_weigh_line(&s, line).await,
+                    None => api::sale::cart_add_weighed(&s, variant, via, scan, typed).await,
+                }
+            })
+            .await?;
+        Ok(match outcome {
+            WeighOutcomeDto::Weighed { cart, line_id, .. } => {
+                self.apply(*cart, turn, Some(line_id));
+                self.hush();
+                None
+            }
+            WeighOutcomeDto::Refused { reason, message } => Some((reason, message)),
+        })
+    }
+
+    /// Begins changing the quantity where it stands.
+    pub fn edit_quantity(self, id: CartLineId) {
+        let Some(line) = untracked(|| self.line(id)) else {
+            return;
+        };
+        self.choose(id);
+        if line.scale_label.is_some() {
+            self.inform(t!("checkout.this_items_weight_or_price_comes"));
+        } else {
+            self.editing.set(Some((id, Field::Quantity)));
+        }
+    }
+
+    pub fn edit_discount(self, id: CartLineId) {
+        self.choose(id);
+        self.editing.set(Some((id, Field::Discount)));
+    }
+
+    /// What was typed into the cell being edited.
+    pub fn finish_editing(self, typed: &str) {
+        let Some((id, field)) = self.editing.get_untracked() else {
+            return;
+        };
+        self.editing.set(None);
+        match field {
+            Field::Quantity => match money::scaled(typed, 3).filter(|q| q != "0") {
+                Some(milli) => self.set_quantity(id, milli),
+                None => self.inform(t!("checkout.enter_a_quantity_above_zero_to")),
+            },
+            Field::Discount => {
+                let typed = typed.trim().trim_end_matches('%').trim();
+                if typed.is_empty() {
+                    return self.discount(Some(id), None);
+                }
+                match money::percent_to_ppm(typed) {
+                    None => self.inform(t!("checkout.enter_the_discount_as_a_percentage")),
+                    Some(ppm) if untracked(|| self.needs_reason(ppm)) => self.ask(Ask::Discount {
+                        line: Some(id),
+                        ppm: Some(ppm),
+                    }),
+                    Some(ppm) => self.discount(Some(id), Some((ppm, None))),
+                }
+            }
+        }
+    }
+
+    pub fn set_quantity(self, line: CartLineId, milli: String) {
+        self.change(
+            Some(line),
+            move |s, _| {
+                let milli = milli.clone();
+                async move { api::sale::cart_set_quantity(&s, line, milli).await }
+            },
+            |_| (),
+        );
+    }
+
+    /// One more or one fewer of something sold by the piece.
+    pub fn step(self, line: CartLineId, delta: i64) {
+        let next = untracked(|| self.line(line))
+            .filter(steps)
+            .and_then(|l| money::step(&l.quantity_milli, delta).filter(|n| *n != l.quantity_milli));
+        if let Some(milli) = next {
+            self.set_quantity(line, milli);
+        }
+    }
+
+    /// Takes a line off, with the way back.
+    pub fn remove(self, id: CartLineId) {
+        let Some(line) = untracked(|| self.line(id)) else {
+            return;
+        };
+        self.change(
+            None,
+            move |s, _| async move { api::sale::cart_remove_line(&s, id).await },
+            move |worked| {
+                // A label's weight, a changed price or an approved discount cannot be put back
+                // without what allowed it.
+                let plain = line.scale_label.is_none()
+                    && !line.price_overridden
+                    && match &line.line_discount {
+                        None => true,
+                        Some(DiscountDto::Percent { rate_ppm, reason }) => {
+                            reason.is_none() && untracked(|| !self.needs_reason(*rate_ppm))
+                        }
+                        Some(DiscountDto::Fixed { .. }) => false,
+                    };
+                if worked && plain {
+                    let back = line.clone();
+                    self.till
+                        .notices
+                        .undo(t!("checkout.name_removed", name = line.name.clone()), move || {
+                            self.put_back(&back)
+                        });
+                }
+            },
+        );
+    }
+
+    fn put_back(self, line: &CartLineDto) {
+        let (variant, qty, discount) = (
+            line.variant_id,
+            line.quantity_milli.clone(),
+            line.line_discount.clone(),
+        );
+        self.change(
+            None,
+            move |s, _| {
+                let (qty, discount) = (qty.clone(), discount.clone());
+                async move {
+                    let view = api::sale::cart_add_variant(&s, variant, Some(qty), AddViaDto::Search).await?;
+                    let line = view
+                        .lines
+                        .iter()
+                        .rfind(|l| l.variant_id == variant)
+                        .map(|l| l.line_id);
+                    match (line, discount) {
+                        (Some(line), Some(discount)) => {
+                            api::sale::cart_set_line_discount(&s, line, Some(discount), None).await
+                        }
+                        _ => Ok(view),
+                    }
+                }
+            },
+            |_| (),
+        );
+    }
+
+    /// A percentage off a line, or off the whole sale; `None` takes it away.
+    pub fn discount(self, line: Option<CartLineId>, off: Option<(u32, Option<String>)>) {
+        let off = off
+            .filter(|(ppm, _)| *ppm > 0)
+            .map(|(rate_ppm, reason)| DiscountDto::Percent { rate_ppm, reason });
+        self.change(
+            line,
+            move |s, token| {
+                let off = off.clone();
+                async move {
+                    match line {
+                        Some(line) => api::sale::cart_set_line_discount(&s, line, off, token).await,
+                        None => api::sale::cart_set_order_discount(&s, off, token).await,
+                    }
+                }
+            },
+            |_| (),
+        );
+    }
+
+    pub fn override_price(self, line: CartLineId, minor: String, reason: String) {
+        self.change(
+            Some(line),
+            move |s, token| {
+                let (minor, reason) = (minor.clone(), reason.clone());
+                async move { api::sale::cart_override_price(&s, line, minor, reason, token).await }
+            },
+            |_| (),
+        );
+    }
+
+    fn revision(self) -> u32 {
+        untracked(|| self.read(|c| c.revision)).unwrap_or_default()
+    }
+
+    pub fn clear(self) {
+        let revision = self.revision();
+        self.change(
+            None,
+            move |s, _| async move { api::sale::cart_clear(&s, revision).await },
+            |_| (),
+        );
+    }
+
+    pub fn void(self, reason: String) {
+        let revision = self.revision();
+        self.change(
+            None,
+            move |s, token| {
+                let reason = reason.clone();
+                async move { api::sale::cart_void(&s, revision, reason, token).await }
+            },
+            |_| (),
+        );
+    }
+
+    pub fn park(self, label: Option<String>) {
+        let revision = self.revision();
+        self.change(
+            None,
+            move |s, _| {
+                let label = label.clone();
+                async move { api::sale::cart_park(&s, revision, label).await }
+            },
+            move |worked| {
+                if worked {
+                    self.count_parked();
+                }
+            },
+        );
+    }
+
+    pub fn resume(self, parked: CartId) {
+        self.close();
+        self.change(
+            None,
+            move |s, _| async move { api::sale::cart_resume(&s, parked).await },
+            move |worked| {
+                if worked {
+                    self.count_parked();
+                }
+            },
+        );
+    }
+
+    /// Weighs the chosen line again.
+    pub fn weigh_again(self, id: CartLineId) {
+        let Some(line) = untracked(|| self.line(id)) else {
+            return;
+        };
+        if !self.scale.get_untracked() {
+            self.inform(t!("checkout.no_scale_is_set_up_on_this_till"));
+        } else if !by_weight(line.unit) || line.scale_label.is_some() {
+            self.inform(t!("checkout.only_items_sold_by_weight_kg"));
+        } else {
+            self.ask(Ask::Weigh(Weigh {
+                variant: line.variant_id,
+                name: line.name,
+                unit: line.unit,
+                via: WeighViaDto::Search,
+                scan: None,
+                line: Some(id),
+            }));
+        }
+    }
+
+    /// Opens the cash drawer without a sale; a cashier needs a manager.
+    pub fn no_sale(self, reason: String) {
+        self.till.approved(
+            move |s, token| {
+                let reason = reason.clone();
+                async move { api::device::drawer_open(&s, reason, token).await }
+            },
+            move |outcome| match outcome {
+                Ok(()) => self.inform(t!("checkout.cash_drawer_opened")),
+                Err(e) => self.failed(e),
+            },
+        );
+    }
+}
+
+/// A new scan's identity: the same delivery twice counts once (BAR-007).
+pub fn new_scan() -> ScanEventId {
+    ScanEventId::generate(&UuidV7Generator as &dyn IdGenerator)
+}
+
+/// Sold by weight: a scale can weigh it.
+pub fn by_weight(unit: Unit) -> bool {
+    matches!(unit, Unit::Kg | Unit::G)
+}
+
+/// Sold by the piece, so one more or fewer makes sense.
+pub fn steps(line: &CartLineDto) -> bool {
+    line.unit == Unit::Ea && line.scale_label.is_none()
+}
+
+/// What a scanner hint means for the cashier (E21-T01, E21-T03).
+pub fn scan_hint(hint: &str) -> String {
+    if let Some(layout) = hint.strip_prefix("keyboard_layout:") {
+        let layout = match layout {
+            "azerty_fr" => "French AZERTY",
+            "azerty_be" => "Belgian AZERTY",
+            "qwertz_de" => "German QWERTZ",
+            other => other,
+        };
+        return t!("checkout.the_scanner_types_as_if_the", layout = layout);
+    }
+    if hint == "check_digit" {
+        return t!("checkout.that_barcodes_check_digit_is_wrong");
+    }
+    hint.to_owned()
+}

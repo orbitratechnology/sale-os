@@ -8,7 +8,10 @@ use nsh_core::prelude::*;
 use nsh_engine::EngineConfig;
 use nsh_testing::{Headless, windowed_root_with};
 use pos_app::till::state::Services;
-use pos_runtime::dto::{CreateWorkspaceInput, NewStaffInput, TaxRateInput};
+use pos_domain::catalog::{BarcodeQualifier, ProductType, Unit};
+use pos_runtime::dto::{
+    BarcodeInputDto, CreateWorkspaceInput, NewStaffInput, ProductInputDto, TaxRateInput, VariantInputDto,
+};
 use pos_runtime::{AppServices, api};
 use std::sync::Arc;
 use tokio::runtime::Runtime;
@@ -70,6 +73,10 @@ impl TestTill {
     }
 
     pub fn start_with(at: At, configure: impl FnOnce(&mut EngineConfig)) -> Self {
+        Self::open(at, false, configure)
+    }
+
+    fn open(at: At, goods: bool, configure: impl FnOnce(&mut EngineConfig)) -> Self {
         // Lives as long as the test process: the services keep tasks on it.
         let runtime: &'static Runtime = Box::leak(Box::new(Runtime::new().unwrap()));
         let dir = tempfile::tempdir().unwrap();
@@ -81,6 +88,9 @@ impl TestTill {
                 api::app::auth_login(&s, made.owner_user_id, OWNER_PIN.into())
                     .await
                     .unwrap();
+                if goods {
+                    stock(&s).await;
+                }
                 if at == At::SignIn {
                     let cashier = NewStaffInput {
                         display_name: "Kamala".into(),
@@ -111,6 +121,50 @@ impl TestTill {
             runtime,
             dir,
         }
+    }
+
+    /// A till with a small range of goods: tea 4791234567891 at 250.00, mugs (SKU MUG) at
+    /// 1,200.00, loose rice (SKU RICE) at 320.00 a kilogram, and rice cakes on the quick grid.
+    pub fn stocked(at: At) -> Self {
+        let mut till = Self::open(at, true, |_| {});
+        till.settle();
+        till
+    }
+
+    /// The same goods in a window the size of a phone.
+    pub fn on_a_phone() -> Self {
+        let mut till = Self::open(At::Till, true, |config| {
+            config.viewport = Size {
+                width: px(390.0),
+                height: px(844.0),
+            };
+        });
+        till.settle();
+        till
+    }
+
+    /// A scanner that types, which ends a code with Enter.
+    ///
+    /// A real key carries the time it was pressed; here it is timed when the till gets to it, so
+    /// what the last scan drew (its mark goes after 150 ms) is let finish first.
+    pub fn scan(&mut self, code: &str) {
+        self.app.wait(std::time::Duration::from_millis(400)).unwrap();
+        self.typed(code);
+        self.keys(&["enter"]);
+    }
+
+    pub fn sign_in(&mut self, name: &str, pin: &str) {
+        self.press(name);
+        self.see(&format!("role:group[PIN for {name}]"));
+        self.settle();
+        self.typed(pin);
+        self.keys(&["enter"]);
+        self.see("label:Scan, or type a name, SKU or code");
+        self.settle();
+    }
+
+    pub fn cart(&self) -> pos_runtime::dto::CartViewDto {
+        self.run(api::sale::cart_current(&self.services)).unwrap()
     }
 
     /// Runs one operation of the runtime, as another part of the shop would.
@@ -161,6 +215,65 @@ impl TestTill {
             .into_iter()
             .map(|t| t.to_string())
             .collect()
+    }
+}
+
+async fn stock(s: &AppServices) {
+    for (name, sku, price, unit, barcode, quick) in [
+        (
+            "Ceylon tea 100 g",
+            "TEA",
+            "25000",
+            Unit::Ea,
+            Some("4791234567891"),
+            false,
+        ),
+        ("Mug", "MUG", "120000", Unit::Ea, None, false),
+        ("Loose rice", "RICE", "32000", Unit::Kg, None, false),
+        ("Rice cake", "CAKE", "1500", Unit::Ea, None, true),
+    ] {
+        let goods = product(s, name, sku, price, unit, barcode, quick).await;
+        api::sale::product_create(s, goods).await.unwrap();
+    }
+}
+
+async fn product(
+    s: &AppServices,
+    name: &str,
+    sku: &str,
+    price: &str,
+    unit: Unit,
+    barcode: Option<&str>,
+    quick: bool,
+) -> ProductInputDto {
+    let taxes = api::sale::tax_list(s).await.unwrap();
+    ProductInputDto {
+        name: name.into(),
+        description: None,
+        category_id: None,
+        product_type: ProductType::Stock,
+        unit,
+        tax_category_id: taxes[0].tax_category_id,
+        quick_select: quick,
+        variants: vec![VariantInputDto {
+            variant_id: None,
+            sku: Some(sku.into()),
+            options: std::collections::BTreeMap::new(),
+            price_minor: price.into(),
+            cost_minor: None,
+            track_stock: true,
+            low_stock_threshold_milli: None,
+            scan_qty_milli: None,
+            barcodes: barcode
+                .map(|raw| BarcodeInputDto {
+                    raw: raw.into(),
+                    symbology: None,
+                    qualifier: BarcodeQualifier::Primary,
+                    pack_qty_milli: None,
+                })
+                .into_iter()
+                .collect(),
+        }],
     }
 }
 

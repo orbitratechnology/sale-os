@@ -28,7 +28,7 @@ fn specimens() -> impl IntoElement {
             .child(
                 icon_button(Kind::Pay, icons::BANKNOTE, "Pay", || ())
                     .disabled(disabled)
-                    .child(kbd("F9")),
+                    .child(hint("F9")),
             )
             .child(tool_button(icons::SETTINGS, || "Settings".into(), || ()).disabled(disabled))
     };

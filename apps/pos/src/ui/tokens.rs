@@ -69,6 +69,11 @@ pub fn touch() -> bool {
     !os().is_desktop()
 }
 
+/// A control people aim at all day: the search field and what stands beside it.
+pub fn tall_height() -> Points {
+    if touch() { control_height() } else { px(40.0) }
+}
+
 /// The least height of a control: 32 with a mouse, 44 (Apple) or 48 (Android) with a finger.
 pub fn control_height() -> Points {
     match os() {

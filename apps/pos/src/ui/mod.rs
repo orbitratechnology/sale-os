@@ -9,12 +9,12 @@ mod surface;
 mod tokens;
 mod typography;
 
-pub use button::{Kind, button, icon_button, kbd, tip, tool_button};
-pub use field::{choice, field, none, number_text, segmented, text_box, text_input, toggle_row};
+pub use button::{Kind, button, hint, icon_button, tip, tool_button};
+pub use field::{Typing, choice, field, none, number_text, segmented, text_box, text_input, toggle_row};
 pub use icons::{icon, quiet_icon};
 pub use surface::{
     Overlays, Width, badge, banner, card, dialog_actions, empty, focus_as_it_appears, loading, modal, page,
-    row, rule, spacer,
+    row, rule, spacer, upright_rule,
 };
-pub use tokens::{Tone, control_height, row_height, scrim, selected, touch};
+pub use tokens::{Tone, control_height, row_height, scrim, selected, tall_height, touch};
 pub use typography::{body, caption, figure, heading, muted, strong, title, toned};

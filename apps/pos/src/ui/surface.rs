@@ -21,6 +21,11 @@ pub fn rule() -> View {
     view().h(px(1.0)).bg(move || theme().border)
 }
 
+pub fn upright_rule() -> View {
+    view().w(px(1.0)).bg(move || theme().border)
+}
+
+/// Things beside each other, in the middle of the row.
 pub fn row() -> View {
     view().flex_row().items_center()
 }
@@ -158,12 +163,13 @@ pub fn modal(
         .animation(ModalAnimation::Fade)
         .on_cancel(cancel)
         .flex_1()
+        .pt_safe_area_plus(px(16.0))
+        .pb_safe_area_plus(px(16.0))
         .child(view().absolute().inset_0().bg(tokens::scrim).on_press(outside))
         .child(
             view()
-                .m(auto())
-                .mt_safe_area_plus(px(16.0))
-                .mb_safe_area_plus(px(16.0))
+                .mx(auto())
+                .my(auto())
                 .max_h(relative(1.0))
                 .flex_shrink(1.0)
                 .w(relative(0.94))
