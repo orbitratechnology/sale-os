@@ -3,7 +3,7 @@
 //! shown as approved by a provider (PAY-003). The runtime settles; what is worked out here is a
 //! preview of the same whole-number arithmetic.
 
-use super::cart::{Cart, Exchange, cart};
+use super::cart::{Cart, Exchange, Paid, cart};
 use super::find::Pace;
 use super::terminal::terminal;
 use crate::till::errors::describe;
@@ -277,10 +277,14 @@ impl Pay {
     fn finish(self, answer: Result<Done, pos_runtime::ApiError>) {
         match answer {
             Ok(done) => {
+                let paid = Paid {
+                    total_minor: done.sale.total_minor.clone(),
+                    change_minor: done.sale.change_minor.clone(),
+                };
                 // The sale is recorded whether or not this panel is still there to show it.
                 if self.done.try_set(Some(done)) {
                     self.busy.set(false);
-                    self.cart.sold();
+                    self.cart.sold(paid);
                 } else {
                     self.cart.reload();
                 }

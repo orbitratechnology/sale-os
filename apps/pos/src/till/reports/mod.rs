@@ -6,11 +6,12 @@
 mod cloud;
 
 use super::errors::describe;
+use super::native::native;
 use super::records::{Loaded, load};
 use super::state::{Till, till};
 use super::{money, words};
 use crate::clock;
-use crate::ui::{self, Brief, Period, icons};
+use crate::ui::{self, Brief, Kind, Period, icons};
 use nsh_core::prelude::*;
 use pos_runtime::api;
 use pos_runtime::dto::{
@@ -40,6 +41,15 @@ struct Asked {
 type Named<T> = (T, Box<dyn Fn() -> String>);
 
 pub fn reports() -> impl IntoElement {
+    screen(false)
+}
+
+/// The same in a window of its own.
+pub fn apart() -> impl IntoElement {
+    screen(true)
+}
+
+fn screen(apart: bool) -> impl IntoElement {
     let store = till();
     let before: Option<Asked> = store.recall();
     let before = before.unwrap_or(Asked {
@@ -94,7 +104,18 @@ pub fn reports() -> impl IntoElement {
                     ui::segmented(move || everywhere.get(), parts, move |e| everywhere.set(e))
                 },
             ))
-            .child(when(move || !cloud.get(), move || exports(store, report, period))),
+            .child(when(move || !cloud.get(), move || exports(store, report, period)))
+            .child(when(
+                move || !apart && os().is_desktop(),
+                || {
+                    ui::icon_button(
+                        Kind::Ghost,
+                        icons::EXTERNAL_LINK,
+                        || t!("reports.open_in_a_window"),
+                        || native().show_reports(),
+                    )
+                },
+            )),
         view().flex_1().min_h(px(0.0)).child(dynamic(move || {
             let cloud = cloud.get();
             let days = days.clone();

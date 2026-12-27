@@ -1,0 +1,317 @@
+//! What the system around the window does for the till: its menu, the tray, notifications, the
+//! customer's screen, and closing without losing a backup. A platform that lacks one of them goes
+//! without; nothing here is the only way to do something.
+
+mod apart;
+mod customer;
+mod menu;
+pub mod notify;
+mod tray;
+
+use super::checkout::cart::Cart;
+use super::state::{Services, Till};
+use crate::ui;
+use nsh_core::desktop::{QuitMode, QuitRequestOptions, WindowAttributes};
+use nsh_core::element::desktop as system;
+use nsh_core::platform::Os;
+use nsh_core::prelude::*;
+use nsh_core::storage::Storage;
+use pos_domain::ProductId;
+use pos_runtime::api::device::PrinterStatusDto;
+use pos_runtime::api::sync::SyncStatusDto;
+use pos_runtime::{AppServices, api};
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+const SYNC: Duration = Duration::from_secs(10);
+/// A printer that reports by itself is only asked now and then.
+const PRINTER: Duration = Duration::from_secs(15);
+const PRINTER_THAT_TELLS: Duration = Duration::from_secs(60);
+/// The backup on closing does not keep a till open longer than this.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// Something this device does or leaves. Kept here, not in the shop's data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Choice {
+    /// Closing the window leaves the till running, in the tray or the Dock.
+    KeepRunning,
+    /// The cart on a second screen.
+    CustomerScreen,
+    Tell(notify::Topic),
+}
+
+impl Choice {
+    fn kept_as(self) -> &'static str {
+        match self {
+            Choice::KeepRunning => "keep-running",
+            Choice::CustomerScreen => "customer-screen",
+            Choice::Tell(topic) => topic.kept_as(),
+        }
+    }
+
+    pub fn on(self) -> bool {
+        match Storage::get_item(self.kept_as()).as_deref() {
+            Some("on") => true,
+            Some("off") => false,
+            _ => match self {
+                // As apps do on each system.
+                Choice::KeepRunning => os() == Os::MacOs,
+                Choice::CustomerScreen => false,
+                Choice::Tell(_) => true,
+            },
+        }
+    }
+
+    pub fn set(self, on: bool) {
+        if let Err(e) = Storage::set_item(self.kept_as(), if on { "on" } else { "off" }) {
+            log::warn!("a choice was not kept: {e}");
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Native {
+    till: Till,
+    services: Stored<Services>,
+    /// The till's own window, on a desktop.
+    front: Stored<Option<system::WindowRef>>,
+    /// How the printer and the cloud are, while someone is signed in.
+    pub printer: Signal<Option<PrinterStatusDto>>,
+    pub sync: Signal<Option<SyncStatusDto>>,
+    /// The customer's screen is open, and what it shows.
+    customer: Signal<bool>,
+    face: Memo<customer::Face>,
+    /// The cart, while someone is signed in.
+    cart: Signal<Option<Cart>>,
+    /// Reports are open in a window of their own.
+    reports: Signal<bool>,
+    beside: Stored<Option<system::WindowRef>>,
+    /// Products known to be low: only a new one is worth a notification.
+    low: Stored<Option<HashSet<ProductId>>>,
+    /// The app closes as soon as its backup is written.
+    closing: Signal<bool>,
+}
+
+/// The system around the window, from anywhere inside it.
+///
+/// # Panics
+/// Outside the shop.
+pub fn native() -> Native {
+    use_context().unwrap_or_else(|| panic!("no Native above this component"))
+}
+
+impl Native {
+    /// Sets up what lasts as long as the window.
+    pub fn provide(till: Till, services: Services) -> Native {
+        let cart = signal(None);
+        let native = Native {
+            till,
+            services: stored(services),
+            front: stored(None),
+            printer: signal(None),
+            sync: signal(None),
+            customer: signal(Choice::CustomerScreen.on()),
+            face: computed(move || customer::face(till, cart.get())),
+            cart,
+            reports: signal(false),
+            beside: stored(None),
+            low: stored(None),
+            closing: signal(false),
+        };
+        provide_context(native);
+        if os().is_desktop() {
+            native.live_with_the_system();
+            menu::follow(native);
+            tray::follow(native);
+        }
+        notify::open_pressed(native);
+        native
+    }
+
+    fn live_with_the_system(self) {
+        let window = system::current_window();
+        let mut attributes = WindowAttributes::default();
+        attributes.close_on_press = Some(false);
+        window.set(attributes);
+        window.on_close_press(move |_| {
+            if Choice::KeepRunning.on() {
+                self.hide();
+            } else {
+                self.quit();
+            }
+        });
+        self.front.with(|f| *f = Some(window));
+        // The window hides or the app quits; the customer's screen alone does not keep it going.
+        system::set_quit_mode(QuitMode::LastWindowClosed);
+        // Also when the computer shuts down, so that the backup is there first.
+        system::set_quit_request_options(QuitRequestOptions::default().system(true));
+        system::on_quit_request(move || self.quit());
+        // The Dock's icon, or Sale OS started again.
+        system::on_reopen(move || self.show());
+    }
+
+    /// Starts watching what the shop depends on; ends when the caller's component does.
+    pub fn watch(self, cart: Cart) {
+        self.watch_printer();
+        self.watch_sync();
+        notify::watch(self, cart);
+        spawn(async move { self.cart.set(Some(cart)) });
+        cleanup(move || {
+            // The next person is not shown what was for this one.
+            batch(|| {
+                self.printer.try_set(None);
+                self.sync.try_set(None);
+                self.reports.try_set(false);
+                self.cart.try_set(None);
+            });
+            close_all_notifications();
+        });
+    }
+
+    fn watch_printer(self) {
+        spawn(async move {
+            loop {
+                if let Ok(now) = self
+                    .till
+                    .ask(|s| async move { api::device::printer_status(&s).await })
+                    .await
+                {
+                    self.printer.set(Some(now));
+                }
+                let tells = self
+                    .printer
+                    .with_untracked(|p| p.as_ref().is_some_and(|p| p.push));
+                timer(if tells { PRINTER_THAT_TELLS } else { PRINTER }).await;
+            }
+        });
+        let Some(mut events) = self.till.with_services(AppServices::printer_events) else {
+            return;
+        };
+        spawn(async move {
+            use tokio::sync::broadcast::error::RecvError;
+            loop {
+                match events.recv().await {
+                    Ok(now) => self.printer.set(Some(now)),
+                    Err(RecvError::Lagged(_)) => {}
+                    Err(RecvError::Closed) => break,
+                }
+            }
+        });
+    }
+
+    fn watch_sync(self) {
+        spawn(async move {
+            loop {
+                if let Ok(now) = self
+                    .till
+                    .ask(|s| async move { api::sync::sync_status(&s).await })
+                    .await
+                {
+                    self.sync.set(Some(now));
+                }
+                timer(SYNC).await;
+            }
+        });
+    }
+
+    // ---- the window ----
+
+    /// Brings the till in front of the other apps.
+    pub fn show(self) {
+        if let Some(window) = self.front.with(|f| f.clone()) {
+            window.show();
+            window.focus();
+        }
+    }
+
+    /// Gives the till the keyboard, unless it is hidden or minimized.
+    fn take_the_keys(self) {
+        if let Some(window) = self.front.with(|f| f.clone())
+            && untracked(|| window.state()).is_some_and(|s| s.visible)
+        {
+            window.focus();
+        }
+    }
+
+    fn hide(self) {
+        if let Some(window) = self.front.with(|f| f.clone()) {
+            window.hide();
+        }
+    }
+
+    pub fn customer_screen(self) -> bool {
+        self.customer.get()
+    }
+
+    pub fn show_customer_screen(self, on: bool) {
+        self.customer.set(on);
+        Choice::CustomerScreen.set(on);
+    }
+
+    /// Opens reports beside the till, or brings them to the front.
+    pub fn show_reports(self) {
+        if self.reports.get_untracked() {
+            if let Some(window) = self.beside.with(|b| b.clone()) {
+                window.focus();
+            }
+        } else {
+            self.reports.set(true);
+        }
+        self.till.go(super::state::Screen::Till);
+    }
+
+    // ---- closing ----
+
+    /// Writes the backup, then quits (E19-T03). The system gives an app that quits only a moment,
+    /// too little for the backup of a large shop.
+    pub fn quit(self) {
+        if self.closing.get_untracked() {
+            return;
+        }
+        self.closing.set(true);
+        // It may be hidden: show why it is still there.
+        self.show();
+        let services: Arc<AppServices> = self.services.with(|s| s.0.clone());
+        self.till.start(async move {
+            let backup = async move { tokio::time::timeout(PATIENCE, services.shutdown_backup()).await };
+            match background(backup).await {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => log::warn!("closed before the backup was written"),
+                Err(e) => log::error!("the backup on closing stopped: {e}"),
+            }
+            system::quit();
+        });
+    }
+
+    /// Says why the app is still there while it writes its backup.
+    pub fn farewell(self) -> impl IntoElement {
+        when(self.closing, || {
+            ui::cover()
+                .child(ui::loading().flex_none())
+                .child(ui::muted(|| t!("native.backing_up_before_closing")))
+        })
+    }
+
+    pub fn reports_window(self, touched: impl Fn() + Copy + 'static) -> Option<AnyElement> {
+        os().is_desktop()
+            .then(|| apart::reports_window(self, touched).into_element())
+    }
+
+    pub fn customer_window(self) -> Option<View> {
+        os().is_desktop().then(|| customer::window(self))
+    }
+}
+
+/// A backup because someone asked for one. The runtime allows it to the owner.
+pub(super) fn back_up(till: Till) {
+    till.start(async move {
+        match till
+            .ask(|s| async move { api::backup::backup_now(&s).await })
+            .await
+        {
+            Ok(_) => till.notices.done(t!("native.backed_up")),
+            Err(e) => till.report(&e),
+        }
+    });
+}

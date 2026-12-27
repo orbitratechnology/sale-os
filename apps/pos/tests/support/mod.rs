@@ -181,7 +181,11 @@ impl TestTill {
     /// A till with a small range of goods: tea 4791234567891 at 250.00, mugs (SKU MUG) at
     /// 1,200.00, loose rice (SKU RICE) at 320.00 a kilogram, and rice cakes on the quick grid.
     pub fn stocked(at: At) -> Self {
-        let mut till = Self::open(at, true, |_| {});
+        Self::stocked_with(at, |_| {})
+    }
+
+    pub fn stocked_with(at: At, configure: impl FnOnce(&mut EngineConfig)) -> Self {
+        let mut till = Self::open(at, true, configure);
         till.settle();
         till
     }

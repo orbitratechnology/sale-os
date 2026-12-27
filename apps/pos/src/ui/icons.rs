@@ -41,6 +41,7 @@ icons! {
     DELETE = "icons/delete.svg",
     DOWNLOAD = "icons/download.svg",
     ELLIPSIS = "icons/ellipsis.svg",
+    EXTERNAL_LINK = "icons/external-link.svg",
     FILE_DOWN = "icons/file-down.svg",
     FILE_SPREADSHEET = "icons/file-spreadsheet.svg",
     FILE_TEXT = "icons/file-text.svg",

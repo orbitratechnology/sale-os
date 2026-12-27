@@ -21,8 +21,9 @@ pub use icons::{icon, quiet_icon};
 pub use menu::{menu_action, menu_section, more_menu, named_menu};
 pub use period::{Period, day, period};
 pub use surface::{
-    Overlays, Width, badge, banner, card, dialog_actions, empty, fact, focus_as_it_appears, loading, modal,
-    page, page_under, pane, pane_actions, progress, roomy, row, rule, spacer, split, sum, upright_rule,
+    Overlays, Width, badge, banner, card, cover, dialog_actions, empty, fact, focus_as_it_appears, loading,
+    modal, page, page_under, pane, pane_actions, progress, roomy, row, rule, spacer, split, sum,
+    upright_rule,
 };
 pub use table::{Brief, Column, Need, Rows, Table, column, lines, short_table, table};
 pub use tokens::{Tone, control_height, row_height, scrim, selected, tall_height, touch};

@@ -94,6 +94,13 @@ struct Applied {
     turn: u64,
 }
 
+/// What a completed sale came to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Paid {
+    pub total_minor: String,
+    pub change_minor: String,
+}
+
 #[derive(Clone, Copy)]
 pub struct Cart {
     pub till: Till,
@@ -107,7 +114,7 @@ pub struct Cart {
     editing: Signal<Option<(CartLineId, Field)>>,
     paying: Signal<bool>,
     /// A sale is done and its change is still on screen.
-    done: Signal<bool>,
+    paid: Signal<Option<Paid>>,
     exchange: Signal<Option<Exchange>>,
     parked: Signal<usize>,
     scale: Signal<bool>,
@@ -135,6 +142,13 @@ pub fn cart() -> Cart {
     use_context().unwrap_or_else(|| panic!("no Cart above this component"))
 }
 
+/// The same cart, not one that holds the same.
+impl PartialEq for Cart {
+    fn eq(&self, other: &Self) -> bool {
+        self.view == other.view
+    }
+}
+
 impl Cart {
     /// Provides the store to the open till, and loads what the last person left.
     pub fn provide() -> Cart {
@@ -153,7 +167,7 @@ impl Cart {
             asking: signal(None),
             editing: signal(None),
             paying: signal(false),
-            done: signal(false),
+            paid: signal(None),
             exchange: signal(None),
             parked: signal(0),
             scale: signal(false),
@@ -176,7 +190,7 @@ impl Cart {
                 cart.editing.set(None);
                 cart.message.set(None);
                 cart.paying.set(false);
-                cart.done.set(false);
+                cart.paid.set(None);
             },
             move || cart.reload(),
         );
@@ -242,7 +256,12 @@ impl Cart {
 
     /// A completed sale is on screen; the next scan starts the next sale.
     pub fn done(self) -> bool {
-        self.done.get()
+        self.paid.with(Option::is_some)
+    }
+
+    /// What the completed sale on screen came to.
+    pub fn paid(self) -> Option<Paid> {
+        self.paid.get()
     }
 
     pub fn exchange(self) -> Option<Exchange> {
@@ -371,7 +390,7 @@ impl Cart {
 
     /// Escape: one step back, whatever is open.
     pub fn escape(self) {
-        if self.done.get_untracked() {
+        if self.paid.with_untracked(Option::is_some) {
             self.next_sale();
         } else if self.paying.get_untracked() {
             if let Some(back) = self.step_back.with(|b| b.clone()) {
@@ -395,7 +414,7 @@ impl Cart {
             batch(|| {
                 self.editing.set(None);
                 self.message.set(None);
-                self.done.set(false);
+                self.paid.set(None);
                 self.paying.set(true);
             });
         }
@@ -407,10 +426,10 @@ impl Cart {
     }
 
     /// The sale is recorded: the next cart opens behind its receipt.
-    pub fn sold(self) {
+    pub fn sold(self, paid: Paid) {
         batch(|| {
             self.exchange.set(None);
-            self.done.set(true);
+            self.paid.set(Some(paid));
         });
         self.reload();
     }
@@ -418,7 +437,7 @@ impl Cart {
     /// The cashier is done with the receipt.
     pub fn next_sale(self) {
         batch(|| {
-            self.done.set(false);
+            self.paid.set(None);
             self.paying.set(false);
         });
         self.rest();
@@ -633,7 +652,7 @@ impl Cart {
 
     /// One code, scanned or typed: its product goes into the cart.
     pub fn submit(self, raw: String, scan: ScanEventId, source: ScanSourceDto) {
-        if self.done.get_untracked() {
+        if self.paid.with_untracked(Option::is_some) {
             self.next_sale();
         }
         let turn = self.next_turn();

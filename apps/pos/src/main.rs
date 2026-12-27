@@ -41,6 +41,7 @@ fn dev_assets() -> Option<nsh_core::image::AssetBase> {
             std::fs::copy(file.path(), to.join(file.file_name())).ok()?;
         }
     }
+    std::fs::copy(here.join("assets/tray.png"), base.join("@pos-app/tray.png")).ok()?;
     Some(nsh_core::image::AssetBase::Directory(base))
 }
 

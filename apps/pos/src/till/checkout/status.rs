@@ -2,39 +2,20 @@
 //! printer and the cloud.
 
 use super::cart::cart;
-use crate::till::state::{Screen, Till};
+use crate::till::native::native;
+use crate::till::state::Screen;
 use crate::till::sync_text;
 use crate::ui::{self, Tone, icons};
 use nsh_core::prelude::*;
-use pos_runtime::api;
 use pos_runtime::api::device::PrinterStatusDto;
-use pos_runtime::api::sync::SyncStatusDto;
-use std::time::Duration;
-
-const SYNC: Duration = Duration::from_secs(10);
-/// A printer that reports by itself is only asked now and then.
-const PRINTER: Duration = Duration::from_secs(15);
-const PRINTER_THAT_TELLS: Duration = Duration::from_secs(60);
 
 pub fn status() -> impl IntoElement {
     let c = cart();
     let store = c.till;
     let typing = use_context::<ui::Typing>();
     let ready = computed(move || !typing.is_some_and(ui::Typing::any));
-    let printer = signal(None::<PrinterStatusDto>);
-    let sync = signal(None::<SyncStatusDto>);
-    watch_printer(store, printer);
-    spawn(async move {
-        loop {
-            if let Ok(now) = store
-                .ask(|s| async move { api::sync::sync_status(&s).await })
-                .await
-            {
-                sync.set(Some(now));
-            }
-            timer(SYNC).await;
-        }
-    });
+    let native = native();
+    let (printer, sync) = (native.printer, native.sync);
 
     view().child(ui::rule()).child(
         ui::row()
@@ -142,33 +123,5 @@ fn printer_text(p: &PrinterStatusDto) -> String {
         "warning" => t!("checkout.printer_state", state = or(t!("checkout.check_it"))),
         "offline" => t!("checkout.printer_state", state = or(t!("common.offline"))),
         _ => t!("checkout.printer_set_up"),
-    }
-}
-
-/// Asks how the printer is, and hears what it tells by itself.
-fn watch_printer(store: Till, printer: Signal<Option<PrinterStatusDto>>) {
-    spawn(async move {
-        loop {
-            if let Ok(now) = store
-                .ask(|s| async move { api::device::printer_status(&s).await })
-                .await
-            {
-                printer.set(Some(now));
-            }
-            let tells = printer.with_untracked(|p| p.as_ref().is_some_and(|p| p.push));
-            timer(if tells { PRINTER_THAT_TELLS } else { PRINTER }).await;
-        }
-    });
-    if let Some(mut events) = store.with_services(pos_runtime::AppServices::printer_events) {
-        spawn(async move {
-            use tokio::sync::broadcast::error::RecvError;
-            loop {
-                match events.recv().await {
-                    Ok(now) => printer.set(Some(now)),
-                    Err(RecvError::Lagged(_)) => {}
-                    Err(RecvError::Closed) => break,
-                }
-            }
-        });
     }
 }

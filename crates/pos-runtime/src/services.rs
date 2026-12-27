@@ -53,6 +53,8 @@ pub struct AppServices {
     pub(crate) cloud: Option<Cloud>,
     /// Automatic backups (E19-T03). `None` when the database failed to open.
     pub(crate) backups: Option<Arc<crate::backups::Backups>>,
+    /// The backup on closing was asked for.
+    closing: std::sync::atomic::AtomicBool,
     /// Restarts the app (after a restore). Set by the app; does nothing in tests.
     pub(crate) restart: Arc<dyn Fn() + Send + Sync>,
     /// Where the database key is kept, and whether the data is encrypted (ADR-023).
@@ -475,6 +477,7 @@ impl AppServices {
             session: RwLock::new(None),
             file_dialog: Arc::new(NoDialog),
             backups,
+            closing: std::sync::atomic::AtomicBool::new(false),
             restart: Arc::new(|| tracing::warn!("restart requested; no app to restart")),
             db_keys,
             encryption,
@@ -486,9 +489,19 @@ impl AppServices {
         services
     }
 
-    /// The backup made each time the app closes normally (E19-T03). Never fatal.
+    /// Whether the last backup failed, here or in the second folder. What went wrong is the
+    /// owner's to read (`backup_status`).
+    pub fn backup_trouble(&self) -> bool {
+        self.backups.as_ref().is_some_and(|b| b.trouble())
+    }
+
+    /// The backup made each time the app closes normally (E19-T03). Never fatal, and made once
+    /// however many ways the app hears that it closes.
     pub async fn shutdown_backup(&self) {
         let Some(backups) = &self.backups else { return };
+        if self.closing.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
         match backups.make(pos_local_db::backup::BackupKind::Shutdown).await {
             Ok(b) => tracing::info!(file = %b.id, "shutdown backup written"),
             Err(e) => tracing::warn!(error = %e, "shutdown backup failed"),

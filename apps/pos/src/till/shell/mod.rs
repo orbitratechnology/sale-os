@@ -6,6 +6,7 @@ mod sidebar;
 pub use commands::{Command, Group};
 
 use super::checkout::{self, cart::Cart};
+use super::native::{Native, native};
 use super::start::{broken, setup, sign_in};
 use super::state::{Screen, Services, Stage, Till, till};
 use super::{approval, notices, screens};
@@ -24,8 +25,9 @@ pub fn phone() -> bool {
 
 /// Everything inside the window once the runtime is up.
 pub fn shop(services: Services) -> View {
-    let store = Till::provide(services);
+    let store = Till::provide(services.clone());
     let overlays = Overlays::provide();
+    let native = Native::provide(store, services);
     // The window's title names the screen, for the taskbar and for screen readers.
     if os().is_desktop() {
         let window = current_window();
@@ -54,6 +56,8 @@ pub fn shop(services: Services) -> View {
             })
         }))
         .child(notices::notices(store.notices))
+        .children(native.customer_window())
+        .child(native.farewell())
 }
 
 /// The till itself, once someone is signed in.
@@ -61,6 +65,7 @@ fn open(overlays: Overlays) -> impl IntoElement {
     let store = till();
     let typing = ui::Typing::provide();
     let cart = Cart::provide();
+    native().watch(cart);
     let waiting = move || overlays.any() || store.waiting().is_some();
     checkout::bind_keys(cart, waiting);
     commands::bind_keys(store, waiting);
@@ -123,6 +128,7 @@ fn open(overlays: Overlays) -> impl IntoElement {
     )
     .child(when(move || store.asks_to_leave(), leave_dialog))
     .child(checkout::ask())
+    .children(native().reports_window(touched))
     // Last, so it is over whatever asked for it.
     .child(dynamic(move || {
         store

@@ -121,6 +121,16 @@ pub fn loading() -> View {
     )
 }
 
+/// Over everything in the window, while nothing else can be done.
+pub fn cover() -> View {
+    view()
+        .absolute()
+        .inset_0()
+        .items_center()
+        .justify_center()
+        .bg(move || theme().background)
+}
+
 /// How wide a dialog is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Width {

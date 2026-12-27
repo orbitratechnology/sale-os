@@ -9,6 +9,7 @@ pub mod checkout;
 mod conflicts;
 pub mod errors;
 pub mod money;
+pub mod native;
 pub mod notices;
 pub mod receipts;
 mod record;
@@ -50,7 +51,8 @@ pub fn TillWindow() -> impl IntoElement {
             Err(e) => log::error!("Sale OS could not start: {e}"),
         }
     });
-    // E19-T03: a backup each time the app closes normally.
+    // E19-T03: a backup each time the app closes normally. The shop writes it before it quits; this
+    // is for ways of closing that do not ask it first, and does nothing when it is there.
     on_app_quit(move || {
         let running = services.get_untracked();
         async move {

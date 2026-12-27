@@ -9,6 +9,7 @@ use pos_local_db::LocalDb;
 use pos_local_db::backup::{self, BackupInfo, BackupKind};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -37,6 +38,8 @@ pub(crate) struct Backups {
     db: LocalDb,
     config_path: PathBuf,
     secondary: Mutex<SecondaryState>,
+    /// The last attempt made no backup.
+    failed: AtomicBool,
     /// One backup at a time (the worker, "Back up now" and shutdown never overlap).
     running: tokio::sync::Mutex<()>,
 }
@@ -77,6 +80,7 @@ impl Backups {
             db,
             config_path: data_dir.join("backup-config.json"),
             secondary: Mutex::new(SecondaryState::default()),
+            failed: AtomicBool::new(false),
             running: tokio::sync::Mutex::new(()),
         })
     }
@@ -108,7 +112,9 @@ impl Backups {
     /// is reported on the settings page; the backup itself still stands.
     pub(crate) async fn make(&self, kind: BackupKind) -> Result<BackupInfo, pos_local_db::StoreError> {
         let _one = self.running.lock().await;
-        let made = self.db.backup(kind).await?;
+        let made = self.db.backup(kind).await;
+        self.failed.store(made.is_err(), Ordering::Relaxed);
+        let made = made?;
         if let Some(folder) = self.secondary_folder() {
             let result = backup::copy_to(&made, &folder);
             let mut s = self
@@ -149,6 +155,11 @@ impl Backups {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Whether the last attempt failed, here or in the second folder.
+    pub(crate) fn trouble(&self) -> bool {
+        self.failed.load(Ordering::Relaxed) || self.secondary_state().problem.is_some()
     }
 
     /// Sets (or with `None` clears) the second folder.
