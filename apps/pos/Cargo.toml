@@ -45,6 +45,8 @@ nsh-core = { workspace = true, features = ["svg"] }
 nsh-engine = "0.11.1"
 nsh-testing = "0.11.1"
 pos-application.workspace = true
+pos-local-db.workspace = true
+pos-sync.workspace = true
 tempfile.workspace = true
 
 [lints]

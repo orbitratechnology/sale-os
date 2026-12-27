@@ -5,7 +5,10 @@ use super::tokens;
 use super::typography::{body, caption, muted, strong};
 use crate::clock;
 use chrono::{Datelike, Days, NaiveDate};
-use nsh_base::{CalendarEntry, CalendarItemKind, DateRangePreset, DateTime, PickedDate, date_picker, theme};
+use nsh_base::{
+    CalendarEntry, CalendarItemKind, DatePickerElement, DateRangePreset, DateTime, PickedDate, date_picker,
+    theme,
+};
 use nsh_core::prelude::*;
 
 /// Both ends are included. No ends: any day.
@@ -101,41 +104,11 @@ fn entry(item: &CalendarEntry) -> AnyElement {
     }
 }
 
-/// Picks a period: a name such as "Today", or a first and a last day. `any` offers no limit too.
-pub fn period(
-    name: impl Fn() -> String + Clone + 'static,
-    any: bool,
-    value: impl Fn() -> Period + Clone + 'static,
-    on_change: impl Fn(Period) + 'static,
-) -> impl IntoElement {
-    let today = clock::today;
-    let (spoken, shown) = (name.clone(), value.clone());
-    date_picker()
-        .range(true)
-        .value(move || {
-            let p = value();
-            DateTime::Range(
-                p.from.map(|d| d.and_time(chrono::NaiveTime::MIN)),
-                p.to.map(|d| d.and_time(chrono::NaiveTime::MIN)),
-            )
-        })
-        .on_change(move |next: &PickedDate| {
-            on_change(Period {
-                from: next.value.start().map(|d| d.date()),
-                to: next.value.end().map(|d| d.date()),
-            });
-        })
-        .presets(move || {
-            named(any, today())
-                .into_iter()
-                .map(|(name, p)| match (p.from, p.to) {
-                    (Some(a), Some(b)) => DateRangePreset::range(name, a, b),
-                    _ => DateRangePreset::date_time(name, DateTime::Range(None, None)),
-                })
-                .collect::<Vec<_>>()
-        })
+/// How every calendar looks, and what it is called.
+fn dressed(picker: DatePickerElement, name: impl Fn() -> String + 'static) -> DatePickerElement {
+    picker
         .first_day_of_week(1_u32)
-        .accessibility_label(move || Some(SharedString::from(spoken())))
+        .accessibility_label(move || Some(SharedString::from(name())))
         .previous_accessibility_label(|| Some(SharedString::from(t!("ui.earlier"))))
         .next_accessibility_label(|| Some(SharedString::from(t!("ui.later"))))
         .offset(px(4.0))
@@ -163,23 +136,91 @@ pub fn period(
              data-range-preview-middle:rounded-none data-range-preview-middle:bg-accent",
         )
         .render_item(entry)
-        .trigger(
-            view()
-                .min_h(tokens::control_height())
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .rounded(move || theme().radius)
-                .border_1()
-                .border_color(move || theme().input)
-                .bg(move || theme().background)
-                .hover(|s| s.bg(move || theme().accent))
-                .child(quiet_icon(icons::CALENDAR))
-                .child(muted(name))
-                .child(body(move || shown().says(any, today())).number_of_lines(1))
-                .child(quiet_icon(icons::CHEVRON_DOWN)),
-        )
+}
+
+/// What opens a calendar.
+fn face(inside: impl IntoIterator<Item = AnyElement>) -> View {
+    view()
+        .min_h(tokens::control_height())
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_3()
+        .rounded(move || theme().radius)
+        .border_1()
+        .border_color(move || theme().input)
+        .bg(move || theme().background)
+        .hover(|s| s.bg(move || theme().accent))
+        .child(quiet_icon(icons::CALENDAR))
+        .children(inside)
+}
+
+/// Picks one day in a form; `none` is what no day is called.
+pub fn day(
+    name: impl Fn() -> String + Clone + 'static,
+    none: impl Fn() -> String + Clone + 'static,
+    value: Signal<Option<NaiveDate>>,
+) -> impl IntoElement {
+    let empty = none.clone();
+    dressed(
+        date_picker()
+            .value(move || DateTime::Single(value.get().map(|d| d.and_time(chrono::NaiveTime::MIN))))
+            .on_change(move |next: &PickedDate| value.set(next.value.start().map(|d| d.date())))
+            .presets(move || vec![DateRangePreset::date_time(empty(), DateTime::Single(None))]),
+        name,
+    )
+    .trigger(face([
+        body(move || value.get().map_or_else(&none, |d| d.to_string()))
+            .flex_1()
+            .number_of_lines(1)
+            .into_element(),
+        quiet_icon(icons::CHEVRON_DOWN).into_element(),
+    ]))
+}
+
+/// Picks a period: a name such as "Today", or a first and a last day. `any` offers no limit too.
+pub fn period(
+    name: impl Fn() -> String + Clone + 'static,
+    any: bool,
+    value: impl Fn() -> Period + Clone + 'static,
+    on_change: impl Fn(Period) + 'static,
+) -> impl IntoElement {
+    let today = clock::today;
+    let (spoken, shown) = (name.clone(), value.clone());
+    dressed(
+        date_picker()
+            .range(true)
+            .value(move || {
+                let p = value();
+                DateTime::Range(
+                    p.from.map(|d| d.and_time(chrono::NaiveTime::MIN)),
+                    p.to.map(|d| d.and_time(chrono::NaiveTime::MIN)),
+                )
+            })
+            .on_change(move |next: &PickedDate| {
+                on_change(Period {
+                    from: next.value.start().map(|d| d.date()),
+                    to: next.value.end().map(|d| d.date()),
+                });
+            })
+            .presets(move || {
+                named(any, today())
+                    .into_iter()
+                    .map(|(name, p)| match (p.from, p.to) {
+                        (Some(a), Some(b)) => DateRangePreset::range(name, a, b),
+                        _ => DateRangePreset::date_time(name, DateTime::Range(None, None)),
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        spoken,
+    )
+    .trigger(face([
+        muted(name).into_element(),
+        body(move || shown().says(any, today()))
+            .number_of_lines(1)
+            .into_element(),
+        quiet_icon(icons::CHEVRON_DOWN).into_element(),
+    ]))
 }
 
 #[cfg(test)]

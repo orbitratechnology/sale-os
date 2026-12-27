@@ -53,34 +53,13 @@ fn entry(command: Command) -> impl IntoElement {
     when(
         move || command.offered(store),
         move || {
-            let current = computed(move || command.current(store));
-            nsh_base::button()
-                .on_press(move || command.run(store))
-                .accessibility_label(move || Some(SharedString::from(command.name())))
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .min_h(ui::control_height())
-                .rounded(px(6.0))
-                .style_when(current, |s| s.bg(move || theme().accent))
-                .hover(|s| s.bg(move || theme().accent))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
-                .child(ui::icon(command.icon(), move || {
-                    if current.get() {
-                        theme().foreground
-                    } else {
-                        theme().muted_foreground
-                    }
-                }))
-                .child(
-                    ui::body(move || command.name())
-                        .text_sm()
-                        .flex_1()
-                        .number_of_lines(1)
-                        .style_when(current, |s| s.font_weight(FontWeight::MEDIUM)),
-                )
-                .children(command.key().map(|k| ui::caption(key_label(k))))
+            ui::nav_item(
+                command.icon(),
+                move || command.name(),
+                computed(move || command.current(store)),
+                command.key(),
+                move || command.run(store),
+            )
         },
     )
 }

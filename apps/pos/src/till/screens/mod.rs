@@ -2,8 +2,7 @@
 
 use super::catalog::{self, Opening};
 use super::state::Screen;
-use super::{audit, cash, reports, returns, sales, stock};
-use crate::ui::{self, icons};
+use super::{audit, cash, conflicts, reports, returns, sales, settings, stock};
 use nsh_core::prelude::*;
 
 pub fn screen(at: Screen) -> AnyElement {
@@ -29,14 +28,9 @@ pub fn screen(at: Screen) -> AnyElement {
         Screen::Drawer => cash::drawer().into_element(),
         Screen::Reports => reports::reports().into_element(),
         Screen::Audit => audit::audit().into_element(),
-        at => {
-            let name = at.clone();
-            ui::page(
-                move || name.title(),
-                view(),
-                ui::empty(icons::PACKAGE, move || at.title(), || t!("common.loading")),
-            )
-            .into_element()
-        }
+        Screen::Settings { group } => settings::settings(group.as_deref()).into_element(),
+        Screen::Conflicts => conflicts::conflicts().into_element(),
+        // The till is under every screen, not one of them.
+        Screen::Till => view().into_element(),
     }
 }

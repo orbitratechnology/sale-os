@@ -555,6 +555,22 @@ impl Till {
         }
     }
 
+    /// A file for support: the till's state and logs, without business records or secrets.
+    pub fn save_diagnostics(self) {
+        self.start(async move {
+            match self
+                .ask(|s| async move { api::diagnostics::diagnostics_export(&s).await })
+                .await
+            {
+                Ok(Some(file)) => self
+                    .notices
+                    .done(t!("checkout.diagnostics_saved_to_path", path = file.path)),
+                Ok(None) => {}
+                Err(e) => self.report(&e),
+            }
+        });
+    }
+
     /// Reads again where the shop is up to.
     pub fn refresh(self) {
         self.start(async move {

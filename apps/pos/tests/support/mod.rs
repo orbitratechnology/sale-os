@@ -140,6 +140,23 @@ impl TestTill {
             }
             Arc::new(s)
         });
+        Self::window(runtime, dir, files, services, configure)
+    }
+
+    /// The same shop after a restart of the window, still signed in.
+    pub fn reopened(self) -> Self {
+        let mut till = Self::window(self.runtime, self.dir, self.files, self.services, |_| {});
+        till.settle();
+        till
+    }
+
+    fn window(
+        runtime: &'static Runtime,
+        dir: tempfile::TempDir,
+        files: Files,
+        services: Arc<AppServices>,
+        configure: impl FnOnce(&mut EngineConfig),
+    ) -> Self {
         let given = Services(services.clone());
         let root = pos_app::dress(windowed_root_with::<Shop>(move || ShopProps(Some(given.clone()))));
         let mut config = EngineConfig::new(root);
@@ -260,6 +277,34 @@ impl TestTill {
             .into_iter()
             .map(|t| t.to_string())
             .collect()
+    }
+}
+
+/// What a product is now, ready to be changed and sent back.
+pub fn edited(p: &pos_runtime::dto::ProductDto) -> ProductInputDto {
+    ProductInputDto {
+        name: p.name.clone(),
+        description: p.description.clone(),
+        category_id: p.category_id,
+        product_type: p.product_type,
+        unit: p.unit,
+        tax_category_id: p.tax_category_id,
+        quick_select: p.quick_select,
+        variants: p
+            .variants
+            .iter()
+            .map(|v| VariantInputDto {
+                variant_id: Some(v.variant_id),
+                sku: v.sku.clone(),
+                options: v.options.clone(),
+                price_minor: v.price_minor.clone(),
+                cost_minor: v.cost_minor.clone(),
+                track_stock: v.track_stock,
+                low_stock_threshold_milli: v.low_stock_threshold_milli.clone(),
+                scan_qty_milli: Some(v.scan_qty_milli.clone()),
+                barcodes: Vec::new(),
+            })
+            .collect(),
     }
 }
 

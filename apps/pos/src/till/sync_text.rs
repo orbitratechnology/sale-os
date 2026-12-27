@@ -49,6 +49,17 @@ pub fn tone(s: &SyncStatusDto) -> Tone {
     }
 }
 
+/// Why the cloud refused a record, and what happens now.
+pub fn refusal(code: Option<&str>) -> String {
+    match code {
+        Some("SNAPSHOT_MISMATCH") => t!("sync.the_cloud_checked_the_totals_of"),
+        Some("EVENT_INVALID") => t!("sync.the_cloud_could_not_accept_this"),
+        Some("EVENT_VERSION_UNSUPPORTED") => t!("sync.the_cloud_does_not_understand_this"),
+        Some("EVENT_ID_REUSED") => t!("sync.this_record_has_the_same_identity"),
+        _ => t!("sync.the_cloud_refused_this_record_it"),
+    }
+}
+
 /// Where one sale is (AT-13).
 pub fn sale(state: Option<&str>) -> String {
     match state {

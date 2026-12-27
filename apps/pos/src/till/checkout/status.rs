@@ -105,7 +105,7 @@ pub fn status() -> impl IntoElement {
                 ui::tool_button(
                     icons::LIFE_BUOY,
                     || t!("checkout.save_diagnostics"),
-                    move || save_diagnostics(store),
+                    move || store.save_diagnostics(),
                 )
                 .min_h(px(28.0)),
             ),
@@ -171,20 +171,4 @@ fn watch_printer(store: Till, printer: Signal<Option<PrinterStatusDto>>) {
             }
         });
     }
-}
-
-/// A file for support: the till's state and logs, without business records or secrets.
-fn save_diagnostics(store: Till) {
-    store.start(async move {
-        match store
-            .ask(|s| async move { api::diagnostics::diagnostics_export(&s).await })
-            .await
-        {
-            Ok(Some(file)) => store
-                .notices
-                .done(t!("checkout.diagnostics_saved_to_path", path = file.path)),
-            Ok(None) => {}
-            Err(e) => store.report(&e),
-        }
-    });
 }

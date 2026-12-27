@@ -1,0 +1,385 @@
+//! Settings that are one value each, as the runtime lists them. A switch or a choice is kept at
+//! once; what is typed, when it is saved.
+
+use super::{Desk, stack};
+use crate::till::errors::describe;
+use crate::till::money;
+use crate::till::records::{self, Loaded};
+use crate::ui::{self, Kind};
+use nsh_core::prelude::*;
+use pos_domain::ErrorCode;
+use pos_runtime::api::app;
+use pos_runtime::dto::{SettingDto, SettingKindDto};
+
+type All = Loaded<Vec<SettingDto>>;
+
+/// Every setting of these groups of the runtime's.
+pub(super) fn group(names: &'static [&'static str]) -> impl IntoElement {
+    let desk = Desk::new();
+    let all = records::load(
+        desk.till,
+        || (),
+        |s, ()| async move { app::settings_get(&s).await },
+    );
+    all.show(move |settings| {
+        stack(
+            names
+                .iter()
+                .flat_map(|name| settings.iter().filter(move |s| s.group == **name))
+                .map(|s| row(desk, all, s.clone())),
+        )
+    })
+}
+
+#[derive(Clone, Copy)]
+struct One {
+    desk: Desk,
+    all: All,
+    now: Signal<SettingDto>,
+    problem: Signal<Option<String>>,
+}
+
+impl One {
+    fn value(self) -> serde_json::Value {
+        self.now
+            .with(|s| serde_json::from_str(&s.value_json).unwrap_or_default())
+    }
+
+    fn save(self, json: String, said: bool) {
+        let (key, version) = self.now.with_untracked(|s| (s.key.clone(), s.version));
+        self.desk.run(
+            move |s| async move { app::settings_update(&s, key, json, version).await },
+            move |answer| match answer {
+                Ok(next) => {
+                    batch(|| {
+                        self.now.set(next);
+                        self.problem.set(None);
+                    });
+                    self.desk.till.load_preferences();
+                    if said {
+                        self.desk.till.notices.done(t!("settings.saved"));
+                    }
+                }
+                Err(e) if e.code == ErrorCode::ConflictVersion => {
+                    self.desk
+                        .till
+                        .notices
+                        .problem(t!("settings.someone_changed_this_meanwhile_the_current"));
+                    self.all.again();
+                }
+                Err(e) => self.problem.set(Some(describe(&e))),
+            },
+        );
+    }
+}
+
+fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
+    let kind = setting.kind.clone();
+    let key = setting.key.clone();
+    let texts = says(&key);
+    let (label, help) = (setting.label.clone(), setting.help.clone());
+    let name = move || texts.map_or_else(|| label.clone(), |(name, _)| t!(name));
+    let about = move || texts.map_or_else(|| help.clone(), |(_, help)| t!(help));
+    let one = One {
+        desk,
+        all,
+        now: signal(setting),
+        problem: signal(None),
+    };
+    match kind {
+        SettingKindDto::Bool => view()
+            .px_4()
+            .py_2()
+            .child(ui::toggle_row(
+                name,
+                about,
+                move || one.value().as_bool().unwrap_or(false),
+                move |on| one.save(on.to_string(), false),
+            ))
+            .into_element(),
+        SettingKindDto::Choice { options } => pick(one, name, about, move || options.clone()),
+        SettingKindDto::Int { .. } if key == LOCK => pick(one, name, about, move || {
+            // A time someone set elsewhere is offered too.
+            let mut all: Vec<u64> = LOCKS.to_vec();
+            all.extend(one.value().as_u64().filter(|s| !LOCKS.contains(s)));
+            all.iter().map(u64::to_string).collect()
+        }),
+        SettingKindDto::Int { min, max } => typed(
+            one,
+            name,
+            about,
+            || t!("settings.ms"),
+            |v| v.as_i64().map(|n| n.to_string()).unwrap_or_default(),
+            move |typed| match typed.trim().parse::<i32>() {
+                Ok(n) if (min..=max).contains(&n) => Ok(n.to_string()),
+                _ => Err(t!("settings.enter_a_whole_number_from_min", min = min, max = max)),
+            },
+        ),
+        SettingKindDto::Ppm => typed(
+            one,
+            name,
+            about,
+            || "%".to_owned(),
+            |v| {
+                v.as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .map(money::ppm_to_percent)
+                    .unwrap_or_default()
+            },
+            |typed| {
+                money::percent_to_ppm(typed.trim().trim_end_matches('%'))
+                    .map(|ppm| ppm.to_string())
+                    .ok_or_else(|| t!("settings.enter_a_percentage_from_0_to"))
+            },
+        ),
+        SettingKindDto::Lines { max_lines, max_chars } => lines(one, name, about, max_lines, max_chars),
+    }
+}
+
+const LOCK: &str = "security.lock_timeout_secs";
+const LOCKS: [u64; 8] = [0, 60, 120, 300, 600, 900, 1800, 3600];
+
+fn pick(
+    one: One,
+    name: impl Fn() -> String + Clone + 'static,
+    about: impl Fn() -> String + 'static,
+    options: impl Fn() -> Vec<String> + Clone + 'static,
+) -> AnyElement {
+    let spoken = name.clone();
+    super::setting(
+        name,
+        about,
+        ui::choice(
+            spoken,
+            move || {
+                let key = one.now.with(|s| s.key.clone());
+                options()
+                    .into_iter()
+                    .map(|json| (json.clone(), option(&key, &json)))
+                    .collect()
+            },
+            move || one.now.with(|s| s.value_json.clone()),
+            move |json| one.save(json, false),
+        )
+        .w(px(220.0)),
+    )
+    .into_element()
+}
+
+/// What an option is called.
+fn option(key: &str, json: &str) -> String {
+    if key == LOCK {
+        return match json.parse::<u64>() {
+            Ok(0) => t!("settings.never"),
+            Ok(60) => t!("settings.after_1_minute"),
+            Ok(s) if s.is_multiple_of(60) => t!("settings.after_n_minutes", n = s / 60),
+            _ => t!("settings.after_n_seconds", n = json),
+        };
+    }
+    match json {
+        "\"ea\"" => t!("common.each_ea"),
+        "\"kg\"" => t!("common.kilogram_kg"),
+        "\"g\"" => t!("common.gram_g"),
+        "\"l\"" => t!("common.litre_l"),
+        "\"ml\"" => t!("common.millilitre_ml"),
+        "\"m\"" => t!("common.metre_m"),
+        "\"cm\"" => t!("common.centimetre_cm"),
+        "\"box\"" => t!("common.box"),
+        "\"pack\"" => t!("common.pack"),
+        "\"none\"" => t!("settings.nothing_a_short_pause_ends_the"),
+        "58" => t!("settings.58_mm_narrow"),
+        "80" => t!("settings.80_mm_standard"),
+        other => other.trim_matches('"').to_owned(),
+    }
+}
+
+/// A value to type. Its save button is there once it differs from what is kept.
+fn typed(
+    one: One,
+    name: impl Fn() -> String + Clone + 'static,
+    about: impl Fn() -> String + 'static,
+    unit: impl Fn() -> String + 'static,
+    shown: impl Fn(&serde_json::Value) -> String + Clone + 'static,
+    read: impl Fn(&str) -> Result<String, String> + Clone + 'static,
+) -> AnyElement {
+    let kept = {
+        let shown = shown.clone();
+        computed(move || shown(&one.value()))
+    };
+    let text = signal(kept.get_untracked());
+    let save = move || {
+        if text.get_untracked() == kept.get_untracked() {
+            return;
+        }
+        match read(&text.get_untracked()) {
+            Ok(json) => one.save(json, true),
+            Err(why) => one.problem.set(Some(why)),
+        }
+    };
+    let enter = save.clone();
+    let spoken = name.clone();
+    view()
+        .child(super::setting(
+            name,
+            about,
+            ui::row()
+                .gap_2()
+                .child(when(move || text.get() != kept.get(), {
+                    move || ui::button(Kind::Secondary, || t!("common.save"), save.clone())
+                }))
+                .child(
+                    ui::number_text(spoken, text)
+                        .w(px(84.0))
+                        .on_submit(move |_: &str| enter()),
+                )
+                .child(ui::muted(unit)),
+        ))
+        .child(complaint(one))
+        .into_element()
+}
+
+fn complaint(one: One) -> impl IntoElement {
+    dynamic(move || {
+        one.problem.get().map(|p| {
+            view()
+                .px_4()
+                .pb_3()
+                .child(ui::toned(ui::Tone::Danger, p))
+                .into_element()
+        })
+    })
+}
+
+fn lines(
+    one: One,
+    name: impl Fn() -> String + Clone + 'static,
+    about: impl Fn() -> String + 'static,
+    most: u32,
+    longest: u32,
+) -> AnyElement {
+    let kept = computed(move || {
+        one.value()
+            .as_array()
+            .map(|a| a.iter().filter_map(|l| l.as_str()).collect::<Vec<_>>().join("\n"))
+            .unwrap_or_default()
+    });
+    let text = signal(kept.get_untracked());
+    let save = move || {
+        let all: Vec<String> = text
+            .get_untracked()
+            .lines()
+            .map(|l| l.trim_end().to_owned())
+            .filter(|l| !l.is_empty())
+            .collect();
+        if all.len() > most as usize {
+            one.problem.set(Some(t!("settings.at_most_n_lines", n = most)));
+            return;
+        }
+        if all.iter().any(|l| l.chars().count() > longest as usize) {
+            one.problem
+                .set(Some(t!("settings.a_line_has_at_most_n", n = longest)));
+            return;
+        }
+        text.set(all.join("\n"));
+        one.save(serde_json::json!(all).to_string(), true);
+    };
+    let spoken = name.clone();
+    view()
+        .px_4()
+        .py_3()
+        .gap_2()
+        .child(view().child(ui::strong(name)).child(ui::caption(about)))
+        .child(
+            ui::text_input(spoken, text)
+                .multiline(true)
+                .min_h(px(76.0))
+                .items_start(),
+        )
+        .child(when(
+            move || text.get() != kept.get(),
+            move || {
+                ui::row().gap_2().child(ui::spacer()).child(ui::button(
+                    Kind::Secondary,
+                    || t!("common.save"),
+                    save,
+                ))
+            },
+        ))
+        .child(dynamic(move || {
+            one.problem
+                .get()
+                .map(|p| ui::toned(ui::Tone::Danger, p).into_element())
+        }))
+        .into_element()
+}
+
+/// The runtime names its settings in English; these are its texts in the till's languages. One
+/// it adds later shows in English until it is here.
+fn says(key: &str) -> Option<(&'static str, &'static str)> {
+    Some(match key {
+        "inventory.allow_negative" => (
+            "server.allow_selling_below_zero_stock",
+            "server.on_sell_anyway_and_flag_the",
+        ),
+        "catalog.default_unit" => (
+            "server.unit_for_new_products",
+            "server.what_a_new_product_is_sold",
+        ),
+        "catalog.default_track_stock" => (
+            "server.track_stock_for_new_products",
+            "server.off_new_products_are_not_stock",
+        ),
+        "cash.require_session_for_sale" => (
+            "server.sales_need_an_open_drawer",
+            "server.in_live_mode_a_sale_or",
+        ),
+        "drawer.open_on_cash_sale" => (
+            "server.open_the_drawer_after_a_cash",
+            "server.sends_the_opening_pulse_through_the",
+        ),
+        "discount.cashier_max_ppm" => (
+            "server.largest_discount_a_cashier_may_give",
+            "server.above_this_a_cashier_needs_a",
+        ),
+        "returns.cashier_requires_approval" => (
+            "server.cashier_returns_need_a_manager",
+            "server.on_a_cashiers_return_asks_for",
+        ),
+        "payments.cashier_external_tender" => (
+            "server.cashiers_may_record_card_and_other",
+            "server.off_only_managers_and_owners_can",
+        ),
+        LOCK => (
+            "settings.lock_the_till_when_nobody_uses",
+            "settings.the_cart_is_kept_for_the",
+        ),
+        "receipt.paper_width_mm" => ("server.paper_width_mm", "server.58_mm_prints_32_characters_a"),
+        "receipt.auto_print" => (
+            "server.print_the_receipt_after_every_sale",
+            "server.off_the_cashier_prints_when_asked",
+        ),
+        "receipt.header_lines" => ("server.extra_lines_at_the_top_of", "server.up_to_5_lines_e_g"),
+        "receipt.footer_lines" => (
+            "server.lines_at_the_bottom_of_receipts",
+            "server.up_to_5_lines_e_g_the_returns",
+        ),
+        "scanner.variable_measure_rules" => (
+            "server.scale_and_price_labels",
+            "server.one_rule_per_line_prefixes_layout",
+        ),
+        "scanner.suffix" => (
+            "server.key_the_scanner_sends_after_a",
+            "server.match_the_scanners_setting_none_ends",
+        ),
+        "scanner.max_key_gap_ms" => (
+            "server.fastest_typing_that_counts_as_a",
+            "server.raise_it_for_slow_wireless_scanners",
+        ),
+        "scanner.error_sound" => (
+            "server.beep_when_a_code_is_not",
+            "server.a_short_low_tone_the_message",
+        ),
+        "tax.registered" => ("settings.registered_for_vat", "server.off_sales_carry_no_tax_and"),
+        _ => return None,
+    })
+}

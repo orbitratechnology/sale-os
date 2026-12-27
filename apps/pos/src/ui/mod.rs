@@ -12,13 +12,14 @@ mod table;
 mod tokens;
 mod typography;
 
-pub use button::{Kind, button, hint, icon_button, link, tip, tool_button};
+pub use button::{Kind, button, hint, icon_button, link, nav_item, tip, tool_button};
 pub use field::{
-    Typing, choice, field, filter, none, number_text, search, segmented, text_box, text_input, toggle_row,
+    Typing, choice, field, filter, none, number_text, option_card, search, segmented, text_box, text_input,
+    tick, toggle_row,
 };
 pub use icons::{icon, quiet_icon};
 pub use menu::{menu_action, menu_section, more_menu, named_menu};
-pub use period::{Period, period};
+pub use period::{Period, day, period};
 pub use surface::{
     Overlays, Width, badge, banner, card, dialog_actions, empty, fact, focus_as_it_appears, loading, modal,
     page, page_under, pane, pane_actions, progress, roomy, row, rule, spacer, split, sum, upright_rule,

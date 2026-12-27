@@ -8,6 +8,7 @@ mod unlock;
 pub use pin_pad::pin_pad;
 pub use setup::setup;
 pub use sign_in::sign_in;
+pub(super) use sign_in::{is_pin, pin_field};
 pub use unlock::unlock;
 
 use super::errors::describe;

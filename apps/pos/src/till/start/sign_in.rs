@@ -317,12 +317,12 @@ fn ChangePin() -> impl IntoElement {
         )
 }
 
-pub(super) fn is_pin(s: &str) -> bool {
+pub fn is_pin(s: &str) -> bool {
     (LEAST..=MOST).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// A field for a PIN being chosen. `first`: it has the keyboard when it appears.
-pub(super) fn pin_field(
+pub fn pin_field(
     label: impl Fn() -> String + Clone + 'static,
     value: Signal<String>,
     error: impl Fn() -> Option<String> + Clone + 'static,

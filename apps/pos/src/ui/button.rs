@@ -117,6 +117,44 @@ pub fn link(label: impl IntoReactive<SharedString>, on_press: impl Fn() + 'stati
         .child(super::quiet_icon(super::icons::CHEVRON_RIGHT))
 }
 
+/// A place to go, in a list of them. `key` is the one that goes there too.
+pub fn nav_item(
+    src: ImageAsset,
+    label: impl Fn() -> String + Clone + 'static,
+    current: Memo<bool>,
+    key: Option<&str>,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    let name = label.clone();
+    nsh_base::button()
+        .on_press(on_press)
+        .accessibility_label(move || Some(SharedString::from(name())))
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .min_h(tokens::control_height())
+        .rounded(px(6.0))
+        .style_when(current, |s| s.bg(move || theme().accent))
+        .hover(|s| s.bg(move || theme().accent))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
+        .child(icon(src, move || {
+            if current.get() {
+                theme().foreground
+            } else {
+                theme().muted_foreground
+            }
+        }))
+        .child(
+            super::body(label)
+                .text_sm()
+                .flex_1()
+                .number_of_lines(1)
+                .style_when(current, |s| s.font_weight(FontWeight::MEDIUM)),
+        )
+        .children(key.map(|k| super::caption(key_label(k))))
+}
+
 /// A button that is only an icon: its name shows as a tooltip and is what a screen reader says.
 pub fn tool_button(
     src: ImageAsset,

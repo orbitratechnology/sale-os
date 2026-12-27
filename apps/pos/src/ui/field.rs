@@ -4,7 +4,8 @@ use super::icons::{self, quiet_icon};
 use super::tokens::{self, Tone};
 use super::typography::{caption, strong, toned};
 use nsh_base::{
-    SelectElement, SelectEntry, SelectItem, TabsElement, input, select, switch, tab, tabs, theme,
+    SelectElement, SelectEntry, SelectItem, TabsElement, checkbox, input, radio, select, switch, tab, tabs,
+    theme,
 };
 use nsh_core::{LiveRegion, prelude::*};
 
@@ -273,6 +274,80 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
         );
     }
     row
+}
+
+/// Something to tick, with its words.
+pub fn tick(
+    label: impl Fn() -> String + Clone + 'static,
+    on: impl Fn() -> bool + 'static,
+    on_change: impl Fn(bool) + 'static,
+) -> impl IntoElement {
+    let name = label.clone();
+    checkbox()
+        .checked(on)
+        .accessibility_label(move || Some(SharedString::from(name())))
+        .on_change(move |next: &bool| on_change(*next))
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .min_h(tokens::control_height())
+        .rounded(px(6.0))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
+        .indicator_style(|s| {
+            s.size(px(16.0))
+                .flex_shrink(0.0)
+                .items_center()
+                .justify_center()
+                .rounded(px(4.0))
+                .border_1()
+                .border_color(move || theme().muted_foreground)
+                .checked(|s| {
+                    s.bg(move || theme().primary)
+                        .border_color(move || theme().primary)
+                })
+        })
+        .indicator(
+            image(icons::CHECK)
+                .size(px(12.0))
+                .tint_color(move || theme().primary_foreground),
+        )
+        .child(super::body(label).flex_shrink(1.0))
+}
+
+/// One of a few answers that need more than a word each: its name over what it means. They
+/// stand in a `radio_group`.
+pub fn option_card(
+    name: impl Fn() -> String + 'static,
+    says: impl IntoReactive<SharedString>,
+    chosen: Memo<bool>,
+    on_choose: impl Fn() + 'static,
+) -> impl IntoElement {
+    radio()
+        .checked(chosen)
+        .on_change(move |_: &bool| on_choose())
+        .flex_1()
+        .min_w(px(140.0))
+        .px_3()
+        .py_2()
+        .rounded(move || theme().radius)
+        .border_1()
+        .border_color(move || {
+            if chosen.get() {
+                theme().primary
+            } else {
+                theme().input
+            }
+        })
+        .bg(move || {
+            if chosen.get() {
+                tokens::selected()
+            } else {
+                theme().background
+            }
+        })
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
+        .child(caption(name))
+        .child(super::body(says))
 }
 
 /// A setting that is on or off, with its explanation. Pressing the words works too.
