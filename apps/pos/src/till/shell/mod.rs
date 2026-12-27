@@ -1,6 +1,7 @@
 //! The open till's frame: the sidebar on a desktop or tablet, tabs on a phone, and the screen.
 
 mod commands;
+mod find;
 mod sidebar;
 
 pub use commands::{Command, Group};
@@ -69,6 +70,7 @@ fn open(overlays: Overlays) -> impl IntoElement {
     let waiting = move || overlays.any() || store.waiting().is_some();
     checkout::bind_keys(cart, waiting);
     commands::bind_keys(store, waiting);
+    let finding = signal(false);
     let touched = lock_when_idle(store);
     hear_scanners(cart, waiting);
     // The till stays under the other screens: going back to it is instant, with its cart.
@@ -108,7 +110,7 @@ fn open(overlays: Overlays) -> impl IntoElement {
     .on_mouse_up(move |_: &MouseEvent| touched())
     .on_touch(move |_: &nsh_core::TouchEvent| touched())
     .on_wheel(move |_: &WheelEvent| touched())
-    .child(when(|| !phone(), sidebar::sidebar))
+    .child(when(|| !phone(), move || sidebar::sidebar(finding)))
     .child(
         view()
             .flex_1()
@@ -128,6 +130,7 @@ fn open(overlays: Overlays) -> impl IntoElement {
     )
     .child(when(move || store.asks_to_leave(), leave_dialog))
     .child(checkout::ask())
+    .child(find::find(cart, finding, waiting))
     .children(native().reports_window(touched))
     // Last, so it is over whatever asked for it.
     .child(dynamic(move || {

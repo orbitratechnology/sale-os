@@ -15,7 +15,7 @@ pub fn summary() -> impl IntoElement {
         .flex_1()
         .role(AccessibilityRole::Region)
         .label(|| SharedString::from(t!("checkout.totals_and_actions")))
-        .child(
+        .child(ui::bar(
             ui::row()
                 .min_h(px(60.0))
                 .pl_5()
@@ -32,7 +32,7 @@ pub fn summary() -> impl IntoElement {
                     .flex_1(),
                 )
                 .child(more(c)),
-        )
+        ))
         .child(scroll().flex_1().child(view().px_5().gap(px(6.0)).child(rows(c))))
         .child(
             view()

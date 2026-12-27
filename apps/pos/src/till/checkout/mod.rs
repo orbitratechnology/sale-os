@@ -73,30 +73,32 @@ fn panel() -> impl IntoElement {
 /// Where things come in: the search field, the quick grid and the parked sales.
 fn entry() -> impl IntoElement {
     let c = cart();
-    ui::row()
-        .gap_2()
-        .px_4()
-        .py_3()
-        .role(AccessibilityRole::Group)
-        .label(|| SharedString::from(t!("checkout.add_items")))
-        .child(view().flex_1().min_w(px(0.0)).child(find::find()))
-        .child(way(
-            icons::LAYOUT_GRID,
-            || t!("checkout.quick_items"),
-            "shift+f2",
-            move || c.ask(Ask::Quick),
-        ))
-        .child(when(
-            move || c.parked() > 0,
-            move || {
-                way(
-                    icons::CIRCLE_PAUSE,
-                    move || t!("checkout.parked_n", n = c.parked()),
-                    "shift+f5",
-                    move || c.ask(Ask::Parked),
-                )
-            },
-        ))
+    ui::bar(
+        ui::row()
+            .gap_2()
+            .px_4()
+            .py_3()
+            .role(AccessibilityRole::Group)
+            .label(|| SharedString::from(t!("checkout.add_items")))
+            .child(view().flex_1().min_w(px(0.0)).child(find::find()))
+            .child(way(
+                icons::LAYOUT_GRID,
+                || t!("checkout.quick_items"),
+                "shift+f2",
+                move || c.ask(Ask::Quick),
+            ))
+            .child(when(
+                move || c.parked() > 0,
+                move || {
+                    way(
+                        icons::CIRCLE_PAUSE,
+                        move || t!("checkout.parked_n", n = c.parked()),
+                        "shift+f5",
+                        move || c.ask(Ask::Parked),
+                    )
+                },
+            )),
+    )
 }
 
 /// A button beside the search field; on a phone only its icon, so the field keeps its room.

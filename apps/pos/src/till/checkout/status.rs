@@ -36,6 +36,18 @@ pub fn status() -> impl IntoElement {
                 },
             ))
             .child(when(
+                move || native.scanner_down.with(Option::is_some),
+                move || {
+                    item(
+                        || Tone::Danger,
+                        move || {
+                            let name = native.scanner_down.get().unwrap_or_default();
+                            t!("checkout.scanner_is_not_answering", name = name)
+                        },
+                    )
+                },
+            ))
+            .child(when(
                 move || c.drawer().is_some(),
                 move || {
                     let open = move || c.drawer().and_then(|d| d.session);

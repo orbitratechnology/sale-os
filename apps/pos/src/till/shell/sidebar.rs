@@ -5,35 +5,61 @@ use crate::till::state::{role_name, till};
 use crate::ui::{self, icons};
 use nsh_base::{theme, title_bar};
 use nsh_core::prelude::*;
+use nsh_core::storage::Storage;
 
-pub fn sidebar() -> impl IntoElement {
-    let store = till();
+/// Under this width the sidebar is its icons alone, whatever was chosen: the till needs the room.
+const FOLDS_UNDER: f32 = 1000.0;
+/// Where this device keeps that the sidebar was folded.
+const FOLDED: &str = "sidebar-folded";
+
+/// `finding`: opens the palette.
+pub fn sidebar(finding: Signal<bool>) -> impl IntoElement {
+    let chosen = signal(Storage::get_item(FOLDED).is_some());
+    let narrow = computed(|| window().width.0 < FOLDS_UNDER);
+    let folded = computed(move || narrow.get() || chosen.get());
+    let fold = move || {
+        let fold = !chosen.get_untracked();
+        chosen.set(fold);
+        if !fold {
+            Storage::remove_item(FOLDED);
+        } else if let Err(e) = Storage::set_item(FOLDED, "yes") {
+            log::warn!("the sidebar's width was not kept: {e}");
+        }
+    };
+    let find = move || {
+        item(
+            folded,
+            icons::SEARCH,
+            || t!("shell.commands"),
+            computed(|| false),
+            Some(super::find::KEY),
+            move || finding.set(true),
+        )
+    };
     view()
-        .w(px(200.0))
+        .w(move || if folded.get() { px(56.0) } else { px(200.0) })
         .flex_shrink(0.0)
         .bg(move || theme().card)
         .border_r_1()
         .border_color(move || theme().border)
-        .child(
-            title_bar().min_h(px(52.0)).items_center().child(
-                ui::strong(move || store.workspace().business_name)
-                    .number_of_lines(1)
-                    .flex_1()
-                    .px_4(),
-            ),
-        )
+        .child(top(folded, narrow, fold))
         .child(
             scroll().flex_1().child(
                 view()
                     .role(AccessibilityRole::Navigation)
                     .label(|| SharedString::from(t!("shell.go_to")))
                     .px_2()
+                    .pb_2()
                     .gap_4()
+                    .child(find())
                     .children(Group::ALL.map(|group| {
                         view()
                             .gap(px(2.0))
-                            .child(ui::caption(move || group.name()).px_2().pb_1())
-                            .children(group.commands().iter().map(|c| entry(*c)))
+                            .child(
+                                when(folded, || ui::rule().mb_2())
+                                    .otherwise(move || ui::caption(move || group.name()).px_2().pb_1()),
+                            )
+                            .children(group.commands().iter().map(|c| entry(folded, *c)))
                     })),
             ),
         )
@@ -43,17 +69,77 @@ pub fn sidebar() -> impl IntoElement {
                 .gap(px(2.0))
                 .border_t_1()
                 .border_color(move || theme().border)
-                .child(entry(Command::Settings))
-                .child(who()),
+                .child(entry(folded, Command::Settings))
+                .child(when(folded, move || entry(folded, Command::Lock)).otherwise(who)),
         )
 }
 
-fn entry(command: Command) -> impl IntoElement {
+/// The shop's name and the fold. Folded, the fold stands under the system's window buttons,
+/// which take the corner on macOS.
+fn top(folded: Memo<bool>, narrow: Memo<bool>, fold: impl Fn() + Copy + 'static) -> impl IntoElement {
+    let store = till();
+    let toggle = move || {
+        ui::tool_button(
+            icons::PANEL_LEFT,
+            move || {
+                if folded.get() {
+                    t!("shell.show_the_names")
+                } else {
+                    t!("shell.show_only_icons")
+                }
+            },
+            fold,
+        )
+    };
+    when(folded, move || {
+        view().child(title_bar()).child(
+            view()
+                .items_center()
+                .py_2()
+                .child(when(move || !narrow.get(), toggle)),
+        )
+    })
+    .otherwise(move || {
+        ui::bar(
+            ui::row()
+                .min_h(px(52.0))
+                .pl_4()
+                .pr_2()
+                .gap_1()
+                .child(
+                    ui::strong(move || store.workspace().business_name)
+                        .number_of_lines(1)
+                        .flex_1(),
+                )
+                .child(toggle()),
+        )
+    })
+}
+
+/// One line of the sidebar, or its icon alone.
+fn item(
+    folded: Memo<bool>,
+    src: ImageAsset,
+    name: impl Fn() -> String + Copy + 'static,
+    current: Memo<bool>,
+    key: Option<&'static str>,
+    act: impl Fn() + Copy + 'static,
+) -> impl IntoElement {
+    when(folded, move || {
+        view()
+            .items_center()
+            .child(ui::nav_icon(src, name, current, key, act))
+    })
+    .otherwise(move || ui::nav_item(src, name, current, key, act))
+}
+
+fn entry(folded: Memo<bool>, command: Command) -> impl IntoElement {
     let store = till();
     when(
         move || command.offered(store),
         move || {
-            ui::nav_item(
+            item(
+                folded,
                 command.icon(),
                 move || command.name(),
                 computed(move || command.current(store)),

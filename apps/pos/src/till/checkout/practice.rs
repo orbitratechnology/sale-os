@@ -13,45 +13,47 @@ use pos_runtime::api;
 pub fn banner() -> impl IntoElement {
     let c = cart();
     let store = c.till;
-    ui::row()
-        .flex_wrap()
-        .justify_between()
-        .gap_x_2()
-        .pl_4()
-        .pr_3()
-        .py_1()
-        .min_h(px(36.0))
-        .bg(move || Tone::Warning.soft())
-        .child(
-            ui::row()
-                .gap_2()
-                .flex_shrink(1.0)
-                .child(ui::icon(icons::FLASK_CONICAL, move || Tone::Warning.ink()))
-                .child(
-                    ui::body(|| t!("shell.practice_banner"))
-                        .text_sm()
-                        .flex_shrink(1.0),
-                ),
-        )
-        .child(when(
-            move || store.owns(),
-            move || {
+    ui::bar(
+        ui::row()
+            .flex_wrap()
+            .justify_between()
+            .gap_x_2()
+            .pl_4()
+            .pr_3()
+            .py_1()
+            .min_h(px(36.0))
+            .child(
                 ui::row()
-                    .gap_1()
+                    .gap_2()
+                    .flex_shrink(1.0)
+                    .child(ui::icon(icons::FLASK_CONICAL, move || Tone::Warning.ink()))
                     .child(
-                        ui::button(
-                            Kind::Ghost,
-                            || t!("common.getting_started"),
-                            move || c.ask(Ask::GettingStarted),
-                        )
-                        .min_h(px(28.0)),
-                    )
-                    .child(
-                        ui::button(Kind::Ghost, || t!("common.go_live_2"), move || c.ask(Ask::GoLive))
+                        ui::body(|| t!("shell.practice_banner"))
+                            .text_sm()
+                            .flex_shrink(1.0),
+                    ),
+            )
+            .child(when(
+                move || store.owns(),
+                move || {
+                    ui::row()
+                        .gap_1()
+                        .child(
+                            ui::button(
+                                Kind::Ghost,
+                                || t!("common.getting_started"),
+                                move || c.ask(Ask::GettingStarted),
+                            )
                             .min_h(px(28.0)),
-                    )
-            },
-        ))
+                        )
+                        .child(
+                            ui::button(Kind::Ghost, || t!("common.go_live_2"), move || c.ask(Ask::GoLive))
+                                .min_h(px(28.0)),
+                        )
+                },
+            )),
+    )
+    .bg(move || Tone::Warning.soft())
 }
 
 pub fn getting_started() -> impl IntoElement {

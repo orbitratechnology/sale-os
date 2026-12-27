@@ -427,7 +427,7 @@ fn taking(p: Pay) -> impl IntoElement {
     let in_method = computed(move || p.method.with(Option::is_some));
     view()
         .flex_1()
-        .child(
+        .child(ui::bar(
             ui::row()
                 .min_h(px(60.0))
                 .gap_2()
@@ -457,7 +457,7 @@ fn taking(p: Pay) -> impl IntoElement {
                     .flex_1(),
                 )
                 .children(ui::hint("escape")),
-        )
+        ))
         .child(
             scroll().flex_1().child(
                 view()
@@ -811,14 +811,14 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
     let extra = |tone: Tone, says: String| ui::toned(tone, says).text_sm();
     view()
         .flex_1()
-        .child(
+        .child(ui::bar(
             ui::row()
                 .min_h(px(60.0))
                 .gap_2()
                 .px_5()
                 .child(ui::icon(icons::CIRCLE_CHECK, move || Tone::Good.ink()))
                 .child(ui::heading(title).flex_1()),
-        )
+        ))
         .child(
             scroll().flex_1().child(
                 view()

@@ -137,6 +137,7 @@ impl PartialEq for Waiting {
 type Hook = Rc<dyn Fn()>;
 type Take = Rc<dyn Fn(String)>;
 type Check = Rc<dyn Fn() -> bool>;
+type Turn = Rc<dyn Fn(&str)>;
 
 #[derive(Clone, Copy)]
 pub struct Till {
@@ -155,6 +156,8 @@ pub struct Till {
     unsaved: Stored<Option<Check>>,
     /// A step back inside the open screen; `false` when it is at its start.
     step: Stored<Option<Check>>,
+    /// Turns the page of the settings while they are open.
+    turn: Stored<Option<Turn>>,
     /// Where someone wanted to go while there were.
     leaving_for: Signal<Option<Screen>>,
     /// Work that needs a manager's PIN, while the approval dialog asks for it.
@@ -205,6 +208,7 @@ impl Till {
             getting_started: signal(false),
             unsaved: stored(None),
             step: stored(None),
+            turn: stored(None),
             leaving_for: signal(None),
             waiting: signal(None),
             asked: stored(0),
@@ -353,6 +357,16 @@ impl Till {
 
     /// Opens a screen; asks first when the open one has unsaved changes.
     pub fn go(self, to: Screen) {
+        // Another page of the settings that are open: what was typed on this one stays.
+        if let Screen::Settings { group: Some(page) } = &to
+            && self
+                .screen
+                .with_untracked(|s| matches!(s, Screen::Settings { .. }))
+            && let Some(turn) = self.turn.with(|t| t.clone())
+        {
+            turn(page);
+            return;
+        }
         let unsaved = self.unsaved.with(|u| u.clone());
         if unsaved.is_some_and(|unsaved| untracked(|| unsaved())) {
             self.leaving_for.set(Some(to));
@@ -404,6 +418,17 @@ impl Till {
         cleanup(move || {
             self.step.with(|s| {
                 s.take_if(|s| Rc::ptr_eq(s, &step));
+            });
+        });
+    }
+
+    /// How [`Self::go`] turns the page while the component that calls this is there.
+    pub fn on_page(self, turn: impl Fn(&str) + 'static) {
+        let turn: Turn = Rc::new(turn);
+        self.turn.with(|s| *s = Some(turn.clone()));
+        cleanup(move || {
+            self.turn.with(|s| {
+                s.take_if(|s| Rc::ptr_eq(s, &turn));
             });
         });
     }

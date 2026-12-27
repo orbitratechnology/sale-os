@@ -155,6 +155,25 @@ pub fn nav_item(
         .children(key.map(|k| super::caption(key_label(k))))
 }
 
+/// [`nav_item`] in a sidebar folded to its icons: the name and the key are its tooltip.
+pub fn nav_icon(
+    src: ImageAsset,
+    label: impl Fn() -> String + Clone + 'static,
+    current: Memo<bool>,
+    key: Option<&str>,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    let name = label.clone();
+    let key = key.map(key_label);
+    let says = move || match &key {
+        Some(key) => format!("{} · {key}", label()),
+        None => label(),
+    };
+    tool_button(src, says, on_press)
+        .accessibility_label(move || Some(SharedString::from(name())))
+        .style_when(current, |s| s.bg(move || theme().accent))
+}
+
 /// A button that is only an icon: its name shows as a tooltip and is what a screen reader says.
 pub fn tool_button(
     src: ImageAsset,

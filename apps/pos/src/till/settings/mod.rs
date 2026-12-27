@@ -70,7 +70,7 @@ impl Place {
         }
     }
 
-    fn all() -> impl Iterator<Item = Place> {
+    pub fn all() -> impl Iterator<Item = Place> {
         SHOP.into_iter().chain(SELLING).chain(TILL)
     }
 
@@ -78,7 +78,7 @@ impl Place {
         Self::all().find(|p| p.tag() == tag)
     }
 
-    fn name(self) -> String {
+    pub fn name(self) -> String {
         match self {
             Place::Business => t!("common.business"),
             Place::Staff => t!("common.staff"),
@@ -114,7 +114,7 @@ impl Place {
         }
     }
 
-    fn icon(self) -> ImageAsset {
+    pub fn icon(self) -> ImageAsset {
         match self {
             Place::Business => icons::STORE,
             Place::Staff => icons::USERS,
@@ -133,7 +133,7 @@ impl Place {
     }
 
     /// Whether this person may change what is on it. The runtime decides again.
-    fn offered(self, store: Till) -> bool {
+    pub fn offered(self, store: Till) -> bool {
         store.owns() || matches!(self, Place::Devices | Place::Device | Place::About)
     }
 }
@@ -221,6 +221,11 @@ pub fn settings(at: Option<&str>) -> impl IntoElement {
                 .then(|| Place::all().find(|p| p.offered(store)))
                 .flatten()
         })
+    });
+    store.on_page(move |page| {
+        if let Some(page) = Place::named(page).filter(|p| p.offered(store)) {
+            chosen.set(Some(page));
+        }
     });
     store.on_back(move || {
         let inside = phone() && chosen.get_untracked().is_some();

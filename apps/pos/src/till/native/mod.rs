@@ -79,6 +79,8 @@ pub struct Native {
     /// How the printer and the cloud are, while someone is signed in.
     pub printer: Signal<Option<PrinterStatusDto>>,
     pub sync: Signal<Option<SyncStatusDto>>,
+    /// The name of a scanner that is not answering.
+    pub scanner_down: Signal<Option<String>>,
     /// The customer's screen is open, and what it shows.
     customer: Signal<bool>,
     face: Memo<customer::Face>,
@@ -111,6 +113,7 @@ impl Native {
             front: stored(None),
             printer: signal(None),
             sync: signal(None),
+            scanner_down: signal(None),
             customer: signal(Choice::CustomerScreen.on()),
             face: computed(move || customer::face(till, cart.get())),
             cart,
@@ -155,6 +158,7 @@ impl Native {
     pub fn watch(self, cart: Cart) {
         self.watch_printer();
         self.watch_sync();
+        self.watch_scanners();
         notify::watch(self, cart);
         spawn(async move { self.cart.set(Some(cart)) });
         cleanup(move || {
@@ -162,6 +166,7 @@ impl Native {
             batch(|| {
                 self.printer.try_set(None);
                 self.sync.try_set(None);
+                self.scanner_down.try_set(None);
                 self.reports.try_set(false);
                 self.cart.try_set(None);
             });
@@ -195,6 +200,29 @@ impl Native {
                     Ok(now) => self.printer.set(Some(now)),
                     Err(RecvError::Lagged(_)) => {}
                     Err(RecvError::Closed) => break,
+                }
+            }
+        });
+    }
+
+    /// Scanners on a port or as a USB device; one that types cannot be asked.
+    fn watch_scanners(self) {
+        let Some((_, mut health)) = self.till.with_services(AppServices::scanner_events) else {
+            return;
+        };
+        spawn(async move {
+            use tokio::sync::broadcast::error::RecvError;
+            loop {
+                if let Ok(all) = self
+                    .till
+                    .ask(|s| async move { api::device::scanner_status(&s).await })
+                    .await
+                {
+                    let down = all.into_iter().find(|s| s.state == "offline");
+                    self.scanner_down.set(down.map(|s| s.name));
+                }
+                if matches!(health.recv().await, Err(RecvError::Closed)) {
+                    break;
                 }
             }
         });
@@ -304,7 +332,7 @@ impl Native {
 }
 
 /// A backup because someone asked for one. The runtime allows it to the owner.
-pub(super) fn back_up(till: Till) {
+pub fn back_up(till: Till) {
     till.start(async move {
         match till
             .ask(|s| async move { api::backup::backup_now(&s).await })

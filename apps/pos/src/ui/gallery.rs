@@ -17,6 +17,8 @@ fn specimens() -> impl IntoElement {
     let tender = signal(0_u8);
     let open = signal(false);
     let look = signal(crate::look::kept());
+    let finding = signal(false);
+    Overlays::provide();
     let buttons = |disabled: bool| {
         row()
             .flex_wrap()
@@ -124,6 +126,29 @@ fn specimens() -> impl IntoElement {
                 "The printer is not answering. Check its cable and power.",
             ))
             .child(button(Kind::Secondary, "Open a dialog", move || open.set(true)))
+            .child(button(Kind::Secondary, "Open the palette", move || {
+                finding.set(true)
+            }))
+            .child(when(finding, move || {
+                let act = |name: &str, icon, key| Action {
+                    group: "This sale".into(),
+                    name: name.into(),
+                    also: String::new(),
+                    icon,
+                    key,
+                    run: std::rc::Rc::new(|| ()),
+                };
+                palette(
+                    || "Commands".into(),
+                    || "What do you want to do?".into(),
+                    || "Nothing here has that name.".into(),
+                    vec![
+                        act("Pay", icons::BANKNOTE, Some("f9")),
+                        act("Clear cart", icons::TRASH_2, None),
+                    ],
+                    move || finding.set(false),
+                )
+            }))
             .child(when(open, move || {
                 modal(
                     || "Remove this line?".into(),
@@ -138,10 +163,171 @@ fn specimens() -> impl IntoElement {
                         )),
                 )
             }))
+            .child(rows())
+            .child(places())
+            .child(answers())
             .child(card().h(px(180.0)).child(empty(
                 icons::PACKAGE,
                 "No products yet",
                 "Add one, or import a CSV file.",
             ))),
     )
+}
+
+/// Rows: a table that scrolls, a short one with its total, and lines inside something else.
+fn rows() -> impl IntoElement {
+    let goods = vec![
+        ("Lanka Tea 100 g", "24", "6,000.00"),
+        ("Laundry soap bar", "−2", "0.00"),
+        ("Total", "22", "6,000.00"),
+    ];
+    let columns = || {
+        vec![
+            column(|| "Item".into(), 160.0, |r: &(&str, &str, &str)| r.0.into()).grow(),
+            column(|| "On hand".into(), 90.0, |r: &(&str, &str, &str)| r.1.into())
+                .figures()
+                .tone(|r| {
+                    if r.1.starts_with('−') {
+                        Tone::Danger
+                    } else {
+                        Tone::Neutral
+                    }
+                }),
+            column(|| "Value".into(), 110.0, |r: &(&str, &str, &str)| r.2.into()).figures(),
+        ]
+    };
+    let brief = |r: &(&str, &str, &str)| Brief {
+        title: r.0.into(),
+        detail: format!("{} on hand", r.1),
+        value: r.2.into(),
+        state: r.1.starts_with('−').then(|| (Tone::Danger, "Negative".into())),
+    };
+    let long = Rows::new();
+    long.all(goods[..2].to_vec());
+    view()
+        .gap_5()
+        .child(
+            card().h(px(160.0)).child(
+                table(|| "Stock".into(), long, columns(), brief)
+                    .on_open(|_| ())
+                    .show(),
+            ),
+        )
+        .child(short_table(
+            || "Stock, in short".into(),
+            goods.clone(),
+            columns(),
+            brief,
+            true,
+        ))
+        .child(lines(|| "Items".into(), goods[..2].iter().map(brief).collect()))
+}
+
+/// Ways around, and a record beside its list.
+fn places() -> impl IntoElement {
+    let here = computed(|| true);
+    let there = computed(|| false);
+    row()
+        .items_start()
+        .gap_4()
+        .child(
+            card()
+                .w(px(200.0))
+                .p_2()
+                .gap(px(2.0))
+                .child(nav_item(icons::SCAN_BARCODE, || "Till".into(), here, None, || ()))
+                .child(nav_item(
+                    icons::RECEIPT,
+                    || "Sales".into(),
+                    there,
+                    Some("f8"),
+                    || (),
+                ))
+                .child(
+                    row()
+                        .gap_1()
+                        .child(nav_icon(
+                            icons::SCAN_BARCODE,
+                            || "Till, folded".into(),
+                            here,
+                            None,
+                            || (),
+                        ))
+                        .child(nav_icon(
+                            icons::RECEIPT,
+                            || "Sales, folded".into(),
+                            there,
+                            Some("f8"),
+                            || (),
+                        )),
+                )
+                .child(
+                    row()
+                        .gap_1()
+                        .child(more_menu(|| "More".into()).child(menu_action(
+                            icons::HISTORY,
+                            || "Parked carts".into(),
+                            || false,
+                            || (),
+                        )))
+                        .child(named_menu(icons::DOWNLOAD, || "Export".into()).child(menu_action(
+                            icons::FILE_SPREADSHEET,
+                            || "Day by day".into(),
+                            || false,
+                            || (),
+                        ))),
+                ),
+        )
+        .child(
+            card().flex_1().h(px(230.0)).child(pane(
+                "R01-000012",
+                None,
+                || (),
+                view()
+                    .child(fact("Subtotal", "1,000.00"))
+                    .child(sum("Total", "1,180.00")),
+                pane_actions().child(button(Kind::Secondary, "Return items", || ())),
+            )),
+        )
+}
+
+/// Ways to answer that are not text.
+fn answers() -> impl IntoElement {
+    let ticked = signal(true);
+    let detailed = signal(false);
+    let when_ = signal(Period::today());
+    let day_ = signal(None);
+    view()
+        .gap_4()
+        .child(tick(
+            || "Show on the quick grid".into(),
+            move || ticked.get(),
+            move |v| ticked.set(v),
+        ))
+        .child(nsh_base::radio_group().flex_row().gap_2().children(
+            [("Simple", false), ("With details", true)].map(|(name, which)| {
+                option_card(
+                    move || name.into(),
+                    "What it means, in a few words.",
+                    computed(move || detailed.get() == which),
+                    move || detailed.set(which),
+                )
+            }),
+        ))
+        .child(
+            row()
+                .gap_2()
+                .child(period(
+                    || "Dates".into(),
+                    true,
+                    move || when_.get(),
+                    move |p| when_.set(p),
+                ))
+                .child(
+                    view()
+                        .w(px(200.0))
+                        .child(day(|| "Expires".into(), || "Never".into(), day_)),
+                ),
+        )
+        .child(progress(|| "Restoring".into(), || 40))
 }
