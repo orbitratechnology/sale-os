@@ -1189,21 +1189,14 @@ dependencies = [
 name = "desktop-tauri"
 version = "0.1.0"
 dependencies = [
- "async-trait",
- "base64 0.22.1",
  "flate2",
- "keyring",
  "pos-application",
  "pos-device-hw",
  "pos-device-ports",
- "pos-device-virtual",
  "pos-domain",
  "pos-local-db",
  "pos-observability",
- "pos-receipts",
- "pos-sync",
- "pos-sync-http",
- "serde",
+ "pos-runtime",
  "serde_json",
  "serialport",
  "specta",
@@ -1216,7 +1209,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "uuid",
 ]
 
 [[package]]
@@ -4113,6 +4105,35 @@ dependencies = [
  "unicode-bidi",
  "unicode-width",
  "zune-jpeg",
+]
+
+[[package]]
+name = "pos-runtime"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "flate2",
+ "keyring",
+ "pos-application",
+ "pos-device-hw",
+ "pos-device-ports",
+ "pos-device-virtual",
+ "pos-domain",
+ "pos-local-db",
+ "pos-observability",
+ "pos-receipts",
+ "pos-sync",
+ "pos-sync-http",
+ "serde",
+ "serde_json",
+ "serialport",
+ "specta",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

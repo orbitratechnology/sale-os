@@ -67,9 +67,10 @@ pos-local-db      ← pos-application, pos-domain, pos-sync
 pos-device-virtual← pos-device-ports, pos-domain, pos-receipts (decodes captures)
 pos-device-hw     ← pos-device-ports, pos-domain
 pos-cloud-db      ← pos-domain, pos-sync
-desktop-tauri     ← everything desktop-side
+pos-runtime       ← everything till-side; no UI toolkit (never tauri, never nsh)
+desktop-tauri     ← pos-runtime, pos-domain, pos-observability
 cloud-api         ← pos-domain, pos-sync, pos-cloud-db   (never pos-local-db, never tauri)
-pos-observability ← (no internal deps; used by desktop-tauri and cloud-api)
+pos-observability ← (no internal deps; used by pos-runtime, the shells and cloud-api)
 pos-testkit       ← dev-dependency only
 pos-devtools      ← pos-domain, pos-application, pos-local-db   (a developer tool; nothing depends on it)
 ```

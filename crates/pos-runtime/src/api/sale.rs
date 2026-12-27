@@ -1,18 +1,18 @@
 //! Catalogue, scan and cart commands (E06-T02/T04, E07-T02, E09-T01).
 //! Thin adapters: parse, call the service, map. Authorization happens in the services.
 
-use crate::app_commands::err;
+use crate::api::app::err;
 use crate::dto::{
     AddViaDto, CartViewDto, CatalogHitDto, DiscountDto, ProductDto, ProductFilterDto, ProductInputDto,
     ProductPageDto, ScanOutcomeDto, ScanSourceDto, TaxCategoryDto, WeighOutcomeDto, WeighViaDto, money_in,
     qty_in,
 };
 use crate::dto::{CompletedSaleDto, TenderInputDto};
-use crate::{AppServices, IpcError};
+use crate::{ApiError, AppServices, card_guard};
 use pos_application::scan::{ScanOutcome, ScanSource};
 use pos_domain::cart::{AddVia, CartChange};
 use pos_domain::{ApprovalId, CartLineId, ProductId, ScanEventId, VariantId};
-use tauri::State;
+use serde_json::json;
 
 /// The customer display follows the cart: `line` (or the last line) and the total, the
 /// welcome line when empty. Queued, never awaited: it cannot slow down or fail the command.
@@ -22,9 +22,7 @@ fn display_cart(services: &AppServices, view: &pos_application::cart::CartView, 
     }
 }
 
-#[tauri::command]
-#[specta::specta]
-pub async fn tax_list(services: State<'_, AppServices>) -> Result<Vec<TaxCategoryDto>, IpcError> {
+pub async fn tax_list(services: &AppServices) -> Result<Vec<TaxCategoryDto>, ApiError> {
     let ctx = services.context().await?;
     let cats = services.app()?.catalog.tax_categories(&ctx).await.map_err(err)?;
     Ok(cats.into_iter().map(Into::into).collect())
@@ -32,11 +30,9 @@ pub async fn tax_list(services: State<'_, AppServices>) -> Result<Vec<TaxCategor
 
 /// What a new product starts as (settings `catalog.default_unit` and
 /// `catalog.default_track_stock`), for the editor's blank product. Anyone who sees the catalogue.
-#[tauri::command]
-#[specta::specta]
 pub async fn catalog_new_product_defaults(
-    services: State<'_, AppServices>,
-) -> Result<crate::dto::NewProductDefaultsDto, IpcError> {
+    services: &AppServices,
+) -> Result<crate::dto::NewProductDefaultsDto, ApiError> {
     let ctx = services.context().await?;
     let d = services
         .app()?
@@ -51,14 +47,13 @@ pub async fn catalog_new_product_defaults(
 }
 
 /// The product list (E06-T06a): one page, by name, with summary columns.
-#[tauri::command]
-#[specta::specta]
 pub async fn product_list(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     filter: ProductFilterDto,
     offset: u32,
     limit: u32,
-) -> Result<ProductPageDto, IpcError> {
+) -> Result<ProductPageDto, ApiError> {
+    card_guard::check("product_list", &json!({"filter": &filter}))?;
     let ctx = services.context().await?;
     let page = services
         .app()?
@@ -69,23 +64,17 @@ pub async fn product_list(
     ProductPageDto::from_page(page)
 }
 
-#[tauri::command]
-#[specta::specta]
-pub async fn product_get(
-    services: State<'_, AppServices>,
-    product_id: ProductId,
-) -> Result<ProductDto, IpcError> {
+pub async fn product_get(services: &AppServices, product_id: ProductId) -> Result<ProductDto, ApiError> {
     let ctx = services.context().await?;
     let p = services.app()?.catalog.get(&ctx, product_id).await.map_err(err)?;
     ProductDto::from_product(&p)
 }
 
-#[tauri::command]
-#[specta::specta]
 pub async fn product_create(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     product: ProductInputDto,
-) -> Result<ProductDto, IpcError> {
+) -> Result<ProductDto, ApiError> {
+    card_guard::check("product_create", &json!({"product": &product}))?;
     let ctx = services.context().await?;
     let p = services
         .app()?
@@ -99,14 +88,16 @@ pub async fn product_create(
 /// E07-T04: a product for a barcode the till did not know, created from the "not found"
 /// prompt. A cashier needs a manager's approval for that barcode (`approvalTokenId`); the
 /// product must carry `barcode`.
-#[tauri::command]
-#[specta::specta]
 pub async fn product_create_from_scan(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     product: ProductInputDto,
     barcode: String,
     approval_token_id: Option<ApprovalId>,
-) -> Result<ProductDto, IpcError> {
+) -> Result<ProductDto, ApiError> {
+    card_guard::check(
+        "product_create_from_scan",
+        &json!({"product": &product, "barcode": &barcode}),
+    )?;
     let input = product.into_domain()?;
     let (ctx, token) = services.context_with_approval(approval_token_id).await?;
     let res = match services
@@ -123,14 +114,13 @@ pub async fn product_create_from_scan(
 }
 
 /// `baseVersion` is the version the edit started from; a stale edit gives `CONFLICT_VERSION`.
-#[tauri::command]
-#[specta::specta]
 pub async fn product_update(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     product_id: ProductId,
     base_version: u32,
     product: ProductInputDto,
-) -> Result<ProductDto, IpcError> {
+) -> Result<ProductDto, ApiError> {
+    card_guard::check("product_update", &json!({"product": &product}))?;
     let ctx = services.context().await?;
     let p = services
         .app()?
@@ -141,13 +131,11 @@ pub async fn product_update(
     ProductDto::from_product(&p)
 }
 
-#[tauri::command]
-#[specta::specta]
 pub async fn product_archive(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     product_id: ProductId,
     base_version: u32,
-) -> Result<ProductDto, IpcError> {
+) -> Result<ProductDto, ApiError> {
     let ctx = services.context().await?;
     let p = services
         .app()?
@@ -159,12 +147,11 @@ pub async fn product_archive(
 }
 
 /// Barcode first, then SKU (BAR-004). `null` when nothing matches.
-#[tauri::command]
-#[specta::specta]
 pub async fn catalog_lookup_code(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     code: String,
-) -> Result<Option<CatalogHitDto>, IpcError> {
+) -> Result<Option<CatalogHitDto>, ApiError> {
+    card_guard::check("catalog_lookup_code", &json!({"code": &code}))?;
     let ctx = services.context().await?;
     let hit = services
         .app()?
@@ -176,7 +163,8 @@ pub async fn catalog_lookup_code(
 }
 
 /// One page of the quick-select grid (E09-T04, POS-002).
-#[derive(Debug, serde::Serialize, specta::Type)]
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct QuickSelectPageDto {
     /// The grid's tabs: categories that have quick-select products, in their order.
@@ -186,14 +174,16 @@ pub struct QuickSelectPageDto {
     pub products: Vec<QuickProductDto>,
 }
 
-#[derive(Debug, serde::Serialize, specta::Type)]
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct QuickSelectCategoryDto {
     pub category_id: pos_domain::CategoryId,
     pub name: String,
 }
 
-#[derive(Debug, serde::Serialize, specta::Type)]
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct QuickProductDto {
     pub product_id: pos_domain::ProductId,
@@ -204,14 +194,12 @@ pub struct QuickProductDto {
 
 /// Products flagged for quick-select, by name, `limit` (at most 48) per page; `categoryId`
 /// narrows to one tab.
-#[tauri::command]
-#[specta::specta]
 pub async fn catalog_quick_select(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     category_id: Option<pos_domain::CategoryId>,
     offset: u32,
     limit: u32,
-) -> Result<QuickSelectPageDto, IpcError> {
+) -> Result<QuickSelectPageDto, ApiError> {
     let ctx = services.context().await?;
     let page = services
         .app()?
@@ -238,13 +226,12 @@ pub async fn catalog_quick_select(
     })
 }
 
-#[tauri::command]
-#[specta::specta]
 pub async fn catalog_search(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     query: String,
     limit: u32,
-) -> Result<Vec<CatalogHitDto>, IpcError> {
+) -> Result<Vec<CatalogHitDto>, ApiError> {
+    card_guard::check("catalog_search", &json!({"query": &query}))?;
     let ctx = services.context().await?;
     let app = services.app()?;
     let hits = app.catalog.search(&ctx, &query, limit).await.map_err(err)?;
@@ -272,14 +259,13 @@ pub async fn catalog_search(
 
 /// Every barcode delivery and every typed code (E07-T02). `scanEventId` is minted by the UI
 /// per delivery: a repeated delivery is reported as `duplicate` and changes nothing.
-#[tauri::command]
-#[specta::specta]
 pub async fn scan_submit(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     scan_event_id: ScanEventId,
     raw: String,
     source: ScanSourceDto,
-) -> Result<ScanOutcomeDto, IpcError> {
+) -> Result<ScanOutcomeDto, ApiError> {
+    card_guard::check("scan_submit", &json!({"raw": &raw}))?;
     let ctx = services.context().await?;
     let source = match source {
         ScanSourceDto::Scanner => ScanSource::Scanner,
@@ -297,7 +283,7 @@ pub async fn scan_submit(
                 CartChange::LineAdded(l) | CartChange::QuantityIncreased { line: l, .. } => Some(*l),
                 _ => None,
             };
-            display_cart(&services, &view, line);
+            display_cart(services, &view, line);
             let cart = CartViewDto::from_view(&view)?;
             let hint = crate::dto::scan_hint(&hint);
             match change {
@@ -311,7 +297,7 @@ pub async fn scan_submit(
                     line_id: line,
                     hint,
                 },
-                other => return Err(IpcError::internal(format!("unexpected scan change {other:?}"))),
+                other => return Err(ApiError::internal(format!("unexpected scan change {other:?}"))),
             }
         }
         ScanOutcome::Duplicate { view } => ScanOutcomeDto::Duplicate {
@@ -332,7 +318,7 @@ pub async fn scan_submit(
 fn weighed_dto(
     services: &AppServices,
     weighed: pos_application::scale::Weighed,
-) -> Result<WeighOutcomeDto, IpcError> {
+) -> Result<WeighOutcomeDto, ApiError> {
     use pos_application::scale::Weighed;
     Ok(match weighed {
         Weighed::Done { view, line, weight } => {
@@ -355,15 +341,14 @@ fn weighed_dto(
 /// is added. `scanEventId` is the scan that answered `weigh` (via `scanner`).
 /// `typedQtyMilli`: the fallback, a weight typed instead (thousandths of the item's unit);
 /// it makes a line of its own too.
-#[tauri::command]
-#[specta::specta]
 pub async fn cart_add_weighed(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     variant_id: VariantId,
     via: WeighViaDto,
     scan_event_id: Option<ScanEventId>,
     typed_qty_milli: Option<String>,
-) -> Result<WeighOutcomeDto, IpcError> {
+) -> Result<WeighOutcomeDto, ApiError> {
+    card_guard::check("cart_add_weighed", &json!({"typedQtyMilli": &typed_qty_milli}))?;
     let ctx = services.context().await?;
     let via = match (via, scan_event_id) {
         (WeighViaDto::Search, _) => AddVia::Search,
@@ -371,7 +356,7 @@ pub async fn cart_add_weighed(
         (WeighViaDto::Manual, _) => AddVia::ManualCode,
         (WeighViaDto::Scanner, Some(event_id)) => AddVia::Scan { event_id },
         (WeighViaDto::Scanner, None) => {
-            return Err(IpcError::coded(
+            return Err(ApiError::coded(
                 pos_domain::ErrorCode::ValidationFailed,
                 "a scanned item needs its scanEventId",
             ));
@@ -386,16 +371,14 @@ pub async fn cart_add_weighed(
         }
     }
     .map_err(err)?;
-    weighed_dto(&services, weighed)
+    weighed_dto(services, weighed)
 }
 
 /// Weighs again for a line of an item sold by weight and sets its quantity (the Weigh key).
-#[tauri::command]
-#[specta::specta]
 pub async fn cart_weigh_line(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     line_id: CartLineId,
-) -> Result<WeighOutcomeDto, IpcError> {
+) -> Result<WeighOutcomeDto, ApiError> {
     let ctx = services.context().await?;
     let weighed = services
         .app()?
@@ -403,27 +386,24 @@ pub async fn cart_weigh_line(
         .weigh_line(&ctx, line_id)
         .await
         .map_err(err)?;
-    weighed_dto(&services, weighed)
+    weighed_dto(services, weighed)
 }
 
 /// The open cart, priced (also after a restart: POS-011).
-#[tauri::command]
-#[specta::specta]
-pub async fn cart_current(services: State<'_, AppServices>) -> Result<CartViewDto, IpcError> {
+pub async fn cart_current(services: &AppServices) -> Result<CartViewDto, ApiError> {
     let ctx = services.context().await?;
     let view = services.app()?.carts.current(&ctx).await.map_err(err)?;
     CartViewDto::from_view(&view)
 }
 
 /// From search or quick-select. `qtyMilli` defaults to the variant's scan quantity.
-#[tauri::command]
-#[specta::specta]
 pub async fn cart_add_variant(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     variant_id: VariantId,
     qty_milli: Option<String>,
     via: AddViaDto,
-) -> Result<CartViewDto, IpcError> {
+) -> Result<CartViewDto, ApiError> {
+    card_guard::check("cart_add_variant", &json!({"qtyMilli": &qty_milli}))?;
     let ctx = services.context().await?;
     let qty = qty_milli.as_deref().map(|q| qty_in("qtyMilli", q)).transpose()?;
     let via = match via {
@@ -440,18 +420,17 @@ pub async fn cart_add_variant(
         CartChange::LineAdded(l) | CartChange::QuantityIncreased { line: l, .. } => Some(l),
         _ => None,
     };
-    display_cart(&services, &view, line);
+    display_cart(services, &view, line);
     CartViewDto::from_view(&view)
 }
 
 /// Zero is refused: use `cart_remove_line`.
-#[tauri::command]
-#[specta::specta]
 pub async fn cart_set_quantity(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     line_id: CartLineId,
     qty_milli: String,
-) -> Result<CartViewDto, IpcError> {
+) -> Result<CartViewDto, ApiError> {
+    card_guard::check("cart_set_quantity", &json!({"qtyMilli": &qty_milli}))?;
     let ctx = services.context().await?;
     let qty = qty_in("qtyMilli", &qty_milli)?;
     let view = services
@@ -460,16 +439,11 @@ pub async fn cart_set_quantity(
         .set_quantity(&ctx, line_id, qty)
         .await
         .map_err(err)?;
-    display_cart(&services, &view, Some(line_id));
+    display_cart(services, &view, Some(line_id));
     CartViewDto::from_view(&view)
 }
 
-#[tauri::command]
-#[specta::specta]
-pub async fn cart_remove_line(
-    services: State<'_, AppServices>,
-    line_id: CartLineId,
-) -> Result<CartViewDto, IpcError> {
+pub async fn cart_remove_line(services: &AppServices, line_id: CartLineId) -> Result<CartViewDto, ApiError> {
     let ctx = services.context().await?;
     let view = services
         .app()?
@@ -477,20 +451,19 @@ pub async fn cart_remove_line(
         .remove_line(&ctx, line_id)
         .await
         .map_err(err)?;
-    display_cart(&services, &view, None);
+    display_cart(services, &view, None);
     CartViewDto::from_view(&view)
 }
 
 /// `discount: null` removes it. Above the cashier limit: a reason, and for a cashier an
 /// approval (`APPROVAL_REQUIRED` carries the scope; retry with `approvalTokenId`).
-#[tauri::command]
-#[specta::specta]
 pub async fn cart_set_line_discount(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     line_id: CartLineId,
     discount: Option<DiscountDto>,
     approval_token_id: Option<ApprovalId>,
-) -> Result<CartViewDto, IpcError> {
+) -> Result<CartViewDto, ApiError> {
+    card_guard::check("cart_set_line_discount", &json!({"discount": &discount}))?;
     let discount = discount.map(DiscountDto::into_domain).transpose()?;
     let (ctx, token) = services.context_with_approval(approval_token_id).await?;
     let res = match services
@@ -500,7 +473,7 @@ pub async fn cart_set_line_discount(
         .await
     {
         Ok(view) => {
-            display_cart(&services, &view, Some(line_id));
+            display_cart(services, &view, Some(line_id));
             CartViewDto::from_view(&view)
         }
         Err(e) => Err(err(e)),
@@ -510,18 +483,17 @@ pub async fn cart_set_line_discount(
 }
 
 /// As `cart_set_line_discount`, for the whole order.
-#[tauri::command]
-#[specta::specta]
 pub async fn cart_set_order_discount(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     discount: Option<DiscountDto>,
     approval_token_id: Option<ApprovalId>,
-) -> Result<CartViewDto, IpcError> {
+) -> Result<CartViewDto, ApiError> {
+    card_guard::check("cart_set_order_discount", &json!({"discount": &discount}))?;
     let discount = discount.map(DiscountDto::into_domain).transpose()?;
     let (ctx, token) = services.context_with_approval(approval_token_id).await?;
     let res = match services.app()?.carts.set_order_discount(&ctx, discount).await {
         Ok(view) => {
-            display_cart(&services, &view, None);
+            display_cart(services, &view, None);
             CartViewDto::from_view(&view)
         }
         Err(e) => Err(err(e)),
@@ -531,15 +503,17 @@ pub async fn cart_set_order_discount(
 }
 
 /// A new unit price for a line, with a reason. A cashier needs an approval.
-#[tauri::command]
-#[specta::specta]
 pub async fn cart_override_price(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     line_id: CartLineId,
     unit_price_minor: String,
     reason: String,
     approval_token_id: Option<ApprovalId>,
-) -> Result<CartViewDto, IpcError> {
+) -> Result<CartViewDto, ApiError> {
+    card_guard::check(
+        "cart_override_price",
+        &json!({"unitPriceMinor": &unit_price_minor, "reason": &reason}),
+    )?;
     let price = money_in("unitPriceMinor", &unit_price_minor)?;
     let (ctx, token) = services.context_with_approval(approval_token_id).await?;
     let res = match services
@@ -549,7 +523,7 @@ pub async fn cart_override_price(
         .await
     {
         Ok(view) => {
-            display_cart(&services, &view, Some(line_id));
+            display_cart(services, &view, Some(line_id));
             CartViewDto::from_view(&view)
         }
         Err(e) => Err(err(e)),
@@ -559,9 +533,7 @@ pub async fn cart_override_price(
 }
 
 /// POS-003: `revision` must be the one the cashier saw when confirming.
-#[tauri::command]
-#[specta::specta]
-pub async fn cart_clear(services: State<'_, AppServices>, revision: u32) -> Result<CartViewDto, IpcError> {
+pub async fn cart_clear(services: &AppServices, revision: u32) -> Result<CartViewDto, ApiError> {
     let ctx = services.context().await?;
     let view = services
         .app()?
@@ -569,20 +541,19 @@ pub async fn cart_clear(services: State<'_, AppServices>, revision: u32) -> Resu
         .clear(&ctx, u64::from(revision))
         .await
         .map_err(err)?;
-    display_cart(&services, &view, None);
+    display_cart(services, &view, None);
     CartViewDto::from_view(&view)
 }
 
 /// Abandons the cart with a reason and returns the next (empty) one. A cashier needs an
 /// approval when the cart has lines.
-#[tauri::command]
-#[specta::specta]
 pub async fn cart_void(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     revision: u32,
     reason: String,
     approval_token_id: Option<ApprovalId>,
-) -> Result<CartViewDto, IpcError> {
+) -> Result<CartViewDto, ApiError> {
+    card_guard::check("cart_void", &json!({"reason": &reason}))?;
     let (ctx, token) = services.context_with_approval(approval_token_id).await?;
     let res = match services
         .app()?
@@ -591,7 +562,7 @@ pub async fn cart_void(
         .await
     {
         Ok(view) => {
-            display_cart(&services, &view, None);
+            display_cart(services, &view, None);
             CartViewDto::from_view(&view)
         }
         Err(e) => Err(err(e)),
@@ -601,7 +572,8 @@ pub async fn cart_void(
 }
 
 /// The cart the last run left open (E09-T02, POS-011), for the "Recovered cart" prompt.
-#[derive(Debug, serde::Serialize, specta::Type)]
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RecoveredCartDto {
     pub cart_id: pos_domain::CartId,
@@ -616,9 +588,7 @@ pub struct RecoveredCartDto {
 
 /// After sign-in: the cart the app was closed with, until it is resumed or discarded.
 /// `null` when there is nothing to offer (asked again later, it stays `null`).
-#[tauri::command]
-#[specta::specta]
-pub async fn cart_recovery(services: State<'_, AppServices>) -> Result<Option<RecoveredCartDto>, IpcError> {
+pub async fn cart_recovery(services: &AppServices) -> Result<Option<RecoveredCartDto>, ApiError> {
     let ctx = services.context().await?;
     let found = services.app()?.carts.recovery(&ctx).await.map_err(err)?;
     Ok(found.map(|r| RecoveredCartDto {
@@ -631,23 +601,16 @@ pub async fn cart_recovery(services: State<'_, AppServices>) -> Result<Option<Re
 }
 
 /// Resume: the recovered cart, priced as items sell now, with changed prices marked.
-#[tauri::command]
-#[specta::specta]
-pub async fn cart_recovery_resume(services: State<'_, AppServices>) -> Result<CartViewDto, IpcError> {
+pub async fn cart_recovery_resume(services: &AppServices) -> Result<CartViewDto, ApiError> {
     let ctx = services.context().await?;
     let view = services.app()?.carts.resume_recovered(&ctx).await.map_err(err)?;
-    display_cart(&services, &view, None);
+    display_cart(services, &view, None);
     CartViewDto::from_view(&view)
 }
 
 /// Discard: empties the recovered cart (needs the right to clear a cart), audited as
 /// `cart.recovery_discarded`. `revision` is the one the prompt showed.
-#[tauri::command]
-#[specta::specta]
-pub async fn cart_recovery_discard(
-    services: State<'_, AppServices>,
-    revision: u32,
-) -> Result<CartViewDto, IpcError> {
+pub async fn cart_recovery_discard(services: &AppServices, revision: u32) -> Result<CartViewDto, ApiError> {
     let ctx = services.context().await?;
     let view = services
         .app()?
@@ -659,7 +622,8 @@ pub async fn cart_recovery_discard(
 }
 
 /// A parked cart in the list (POS-012).
-#[derive(Debug, serde::Serialize, specta::Type)]
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ParkedCartDto {
     pub cart_id: pos_domain::CartId,
@@ -687,13 +651,12 @@ fn parked_dto(list: Vec<pos_application::cart::ParkedSummary>) -> Vec<ParkedCart
 
 /// POS-012: sets the cart aside (with an optional label, at most 40 characters) and returns
 /// a fresh empty one. An empty cart cannot be parked; at most 20 per register.
-#[tauri::command]
-#[specta::specta]
 pub async fn cart_park(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     revision: u32,
     label: Option<String>,
-) -> Result<CartViewDto, IpcError> {
+) -> Result<CartViewDto, ApiError> {
+    card_guard::check("cart_park", &json!({"label": &label}))?;
     let ctx = services.context().await?;
     let view = services
         .app()?
@@ -701,41 +664,36 @@ pub async fn cart_park(
         .park(&ctx, u64::from(revision), label.as_deref())
         .await
         .map_err(err)?;
-    display_cart(&services, &view, None);
+    display_cart(services, &view, None);
     CartViewDto::from_view(&view)
 }
 
 /// POS-012: the parked carts on this register, oldest first, priced as they sell today.
-#[tauri::command]
-#[specta::specta]
-pub async fn cart_parked_list(services: State<'_, AppServices>) -> Result<Vec<ParkedCartDto>, IpcError> {
+pub async fn cart_parked_list(services: &AppServices) -> Result<Vec<ParkedCartDto>, ApiError> {
     let ctx = services.context().await?;
     Ok(parked_dto(services.app()?.carts.parked(&ctx).await.map_err(err)?))
 }
 
 /// POS-012: makes a parked cart the current one. The current cart must be empty.
-#[tauri::command]
-#[specta::specta]
 pub async fn cart_resume(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     cart_id: pos_domain::CartId,
-) -> Result<CartViewDto, IpcError> {
+) -> Result<CartViewDto, ApiError> {
     let ctx = services.context().await?;
     let view = services.app()?.carts.resume(&ctx, cart_id).await.map_err(err)?;
-    display_cart(&services, &view, None);
+    display_cart(services, &view, None);
     CartViewDto::from_view(&view)
 }
 
 /// POS-012: voids a parked cart without resuming it, with a reason; a cashier needs a
 /// manager's approval (as for voiding a sale). Returns the parked carts left.
-#[tauri::command]
-#[specta::specta]
 pub async fn cart_discard_parked(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     cart_id: pos_domain::CartId,
     reason: String,
     approval_token_id: Option<ApprovalId>,
-) -> Result<Vec<ParkedCartDto>, IpcError> {
+) -> Result<Vec<ParkedCartDto>, ApiError> {
+    card_guard::check("cart_discard_parked", &json!({"reason": &reason}))?;
     let (ctx, token) = services.context_with_approval(approval_token_id).await?;
     let res = match services.app()?.carts.discard_parked(&ctx, cart_id, &reason).await {
         Ok(list) => Ok(parked_dto(list)),
@@ -749,15 +707,17 @@ pub async fn cart_discard_parked(
 /// stock and audit, then a fresh cart. The UI shows "completed" only when this returns.
 /// `terminal`: approved card-terminal payments to include (E22-T02). Afterwards the cash
 /// drawer opens when cash was taken and `drawer.open_on_cash_sale` is on (E20-T05).
-#[tauri::command]
-#[specta::specta]
 pub async fn checkout_complete(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     cart_id: pos_domain::CartId,
     revision: u32,
     tenders: Vec<TenderInputDto>,
-    terminal: Option<Vec<crate::payment_commands::TerminalTenderDto>>,
-) -> Result<CompletedSaleDto, IpcError> {
+    terminal: Option<Vec<crate::api::payment::TerminalTenderDto>>,
+) -> Result<CompletedSaleDto, ApiError> {
+    card_guard::check(
+        "checkout_complete",
+        &json!({"tenders": &tenders, "terminal": &terminal}),
+    )?;
     let ctx = services.context().await?;
     let tenders = tenders
         .into_iter()
@@ -776,8 +736,8 @@ pub async fn checkout_complete(
     let done = if terminal.is_empty() {
         app.checkout.complete_sale(&ctx, input).await.map_err(err)?
     } else {
-        let provider = crate::payment_commands::provider_tenders(&terminal)?;
-        crate::payment_commands::flow(&services)
+        let provider = crate::api::payment::provider_tenders(&terminal)?;
+        crate::api::payment::flow(services)
             .await?
             .complete_sale(&ctx, &app.checkout, input, &provider)
             .await
@@ -814,13 +774,11 @@ pub(crate) async fn setting_bool(q: &pos_local_db::SqliteStore, key: &str, defau
 
 /// A sale's receipt as stored at completion, rendered for 58 or 80 mm paper (E13-T03).
 /// `saleId: null` is the last sale on this till. `widthMm: null` uses the setting.
-#[tauri::command]
-#[specta::specta]
 pub async fn receipt_get(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     sale_id: Option<pos_domain::SaleId>,
     width_mm: Option<u32>,
-) -> Result<crate::dto::ReceiptDto, IpcError> {
+) -> Result<crate::dto::ReceiptDto, ApiError> {
     let ctx = services.context().await?;
     let r = services
         .app()?
@@ -834,12 +792,10 @@ pub async fn receipt_get(
 /// Prints a sale's receipt (the last sale's for `saleId: null`). The first copy is the
 /// original; later copies are reprints. Runs after the sale is committed: a printer problem
 /// never affects the sale.
-#[tauri::command]
-#[specta::specta]
 pub async fn receipt_print(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     sale_id: Option<pos_domain::SaleId>,
-) -> Result<crate::dto::PrintJobDto, IpcError> {
+) -> Result<crate::dto::PrintJobDto, ApiError> {
     let ctx = services.context().await?;
     let job = services
         .app()?
@@ -851,12 +807,10 @@ pub async fn receipt_print(
 }
 
 /// Tries a failed print job again (the printer refused it, so nothing was printed).
-#[tauri::command]
-#[specta::specta]
 pub async fn print_job_retry(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     job_id: pos_domain::PrintJobId,
-) -> Result<crate::dto::PrintJobDto, IpcError> {
+) -> Result<crate::dto::PrintJobDto, ApiError> {
     let ctx = services.context().await?;
     let job = services.app()?.prints.retry(&ctx, job_id).await.map_err(err)?;
     Ok(crate::dto::PrintJobDto::from_record(&job))
@@ -864,13 +818,11 @@ pub async fn print_job_retry(
 
 /// The operator's answer to "did it print?" for a job with an unknown outcome. `printed:
 /// false` prints a new copy marked REPRINT.
-#[tauri::command]
-#[specta::specta]
 pub async fn print_job_resolve(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     job_id: pos_domain::PrintJobId,
     printed: bool,
-) -> Result<crate::dto::PrintJobDto, IpcError> {
+) -> Result<crate::dto::PrintJobDto, ApiError> {
     let ctx = services.context().await?;
     let job = services
         .app()?
@@ -885,12 +837,11 @@ pub async fn print_job_resolve(
 
 /// Finds a sale by the number on its receipt (typed, or scanned from the receipt's
 /// barcode), with what can still be returned per line.
-#[tauri::command]
-#[specta::specta]
 pub async fn return_find(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     receipt_number: String,
-) -> Result<crate::dto::ReturnableSaleDto, IpcError> {
+) -> Result<crate::dto::ReturnableSaleDto, ApiError> {
+    card_guard::check("return_find", &json!({"receiptNumber": &receipt_number}))?;
     let ctx = services.context().await?;
     let sale = services
         .app()?
@@ -902,13 +853,12 @@ pub async fn return_find(
 }
 
 /// What returning `lines` would refund. Nothing is written.
-#[tauri::command]
-#[specta::specta]
 pub async fn return_preview(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     sale_id: pos_domain::SaleId,
     lines: Vec<crate::dto::ReturnLineInputDto>,
-) -> Result<crate::dto::ReturnPlanDto, IpcError> {
+) -> Result<crate::dto::ReturnPlanDto, ApiError> {
+    card_guard::check("return_preview", &json!({"lines": &lines}))?;
     let ctx = services.context().await?;
     let lines = lines
         .into_iter()
@@ -926,17 +876,19 @@ pub async fn return_preview(
 /// Makes the return (E12-T02): one transaction for the return, refunds, stock, refund
 /// receipt and audit. A cashier needs a manager's approval for this sale (APPROVAL_REQUIRED
 /// carries the scope) unless the shop turned that off.
-#[tauri::command]
-#[specta::specta]
 pub async fn return_create(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     sale_id: pos_domain::SaleId,
     lines: Vec<crate::dto::ReturnLineInputDto>,
     reason: pos_domain::returns::ReturnReason,
     note: Option<String>,
     refunds: Vec<TenderInputDto>,
     approval_token_id: Option<ApprovalId>,
-) -> Result<crate::dto::CompletedReturnDto, IpcError> {
+) -> Result<crate::dto::CompletedReturnDto, ApiError> {
+    card_guard::check(
+        "return_create",
+        &json!({"lines": &lines, "note": &note, "refunds": &refunds}),
+    )?;
     let lines = lines
         .into_iter()
         .map(crate::dto::ReturnLineInputDto::into_domain)
@@ -970,11 +922,9 @@ pub async fn return_create(
 /// returned value pays for the cart (recorded as a cash refund and a cash payment of the same
 /// amount); `tenders` is what the customer pays on top, `refunds` what of the returned value
 /// is paid back other than as change. Same approval rule as a return.
-#[tauri::command]
-#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 pub async fn exchange_complete(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     sale_id: pos_domain::SaleId,
     lines: Vec<crate::dto::ReturnLineInputDto>,
     reason: pos_domain::returns::ReturnReason,
@@ -984,7 +934,11 @@ pub async fn exchange_complete(
     cart_id: pos_domain::CartId,
     revision: u32,
     tenders: Vec<TenderInputDto>,
-) -> Result<crate::dto::CompletedExchangeDto, IpcError> {
+) -> Result<crate::dto::CompletedExchangeDto, ApiError> {
+    card_guard::check(
+        "exchange_complete",
+        &json!({"lines": &lines, "note": &note, "refunds": &refunds, "tenders": &tenders}),
+    )?;
     let lines = lines
         .into_iter()
         .map(crate::dto::ReturnLineInputDto::into_domain)
@@ -1028,15 +982,17 @@ pub async fn exchange_complete(
 
 /// D-02: issues the VAT tax invoice of a sale for a registered buyer (TIN, name, address as
 /// on their certificate). One per sale; numbered `YYMMM_<register>_XXXXX`.
-#[tauri::command]
-#[specta::specta]
 pub async fn tax_invoice_issue(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     sale_id: pos_domain::SaleId,
     purchaser_tin: String,
     purchaser_name: String,
     purchaser_address: Vec<String>,
-) -> Result<crate::dto::ReceiptDto, IpcError> {
+) -> Result<crate::dto::ReceiptDto, ApiError> {
+    card_guard::check(
+        "tax_invoice_issue",
+        &json!({"purchaserTin": &purchaser_tin, "purchaserName": &purchaser_name, "purchaserAddress": &purchaser_address}),
+    )?;
     let ctx = services.context().await?;
     let r = services
         .app()?
@@ -1056,13 +1012,11 @@ pub async fn tax_invoice_issue(
 }
 
 /// A sale's tax invoice as issued, for 58 or 80 mm paper; `null` if none was issued.
-#[tauri::command]
-#[specta::specta]
 pub async fn tax_invoice_get(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     sale_id: pos_domain::SaleId,
     width_mm: Option<u32>,
-) -> Result<Option<crate::dto::ReceiptDto>, IpcError> {
+) -> Result<Option<crate::dto::ReceiptDto>, ApiError> {
     let ctx = services.context().await?;
     let r = services
         .app()?
@@ -1074,12 +1028,10 @@ pub async fn tax_invoice_get(
 }
 
 /// Prints a sale's tax invoice; later copies are marked as copies.
-#[tauri::command]
-#[specta::specta]
 pub async fn tax_invoice_print(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     sale_id: pos_domain::SaleId,
-) -> Result<crate::dto::PrintJobDto, IpcError> {
+) -> Result<crate::dto::PrintJobDto, ApiError> {
     let ctx = services.context().await?;
     let job = services
         .app()?
@@ -1091,16 +1043,14 @@ pub async fn tax_invoice_print(
 }
 
 /// Saves a sale's tax invoice as a PDF (receipt width or A4) where the user chooses.
-#[tauri::command]
-#[specta::specta]
 pub async fn tax_invoice_export_pdf(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     sale_id: pos_domain::SaleId,
     paper: crate::dto::PdfPaperDto,
-) -> Result<Option<crate::dto::SavedFileDto>, IpcError> {
+) -> Result<Option<crate::dto::SavedFileDto>, ApiError> {
     let ctx = services.context().await?;
     save_pdf(
-        &services,
+        services,
         &ctx,
         pos_application::receipts::ReceiptOf::TaxInvoice(sale_id),
         paper,
@@ -1109,13 +1059,11 @@ pub async fn tax_invoice_export_pdf(
 }
 
 /// A return's refund receipt as stored, rendered for 58 or 80 mm paper.
-#[tauri::command]
-#[specta::specta]
 pub async fn return_receipt_get(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     return_id: pos_domain::ReturnId,
     width_mm: Option<u32>,
-) -> Result<crate::dto::ReceiptDto, IpcError> {
+) -> Result<crate::dto::ReceiptDto, ApiError> {
     let ctx = services.context().await?;
     let r = services
         .app()?
@@ -1127,12 +1075,10 @@ pub async fn return_receipt_get(
 }
 
 /// Prints a return's refund receipt (later copies are reprints).
-#[tauri::command]
-#[specta::specta]
 pub async fn return_receipt_print(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     return_id: pos_domain::ReturnId,
-) -> Result<crate::dto::PrintJobDto, IpcError> {
+) -> Result<crate::dto::PrintJobDto, ApiError> {
     let ctx = services.context().await?;
     let job = services
         .app()?
@@ -1147,14 +1093,12 @@ pub async fn return_receipt_print(
 /// (E13-T04, AT-08: no printer needed). Rust renders it, asks where to save it with the
 /// system dialog, and writes the file; the WebView never names a path. `null` when the
 /// user cancels the dialog. Audited as `receipt.exported_pdf`.
-#[tauri::command]
-#[specta::specta]
 pub async fn receipt_export_pdf(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     sale_id: Option<pos_domain::SaleId>,
     return_id: Option<pos_domain::ReturnId>,
     paper: crate::dto::PdfPaperDto,
-) -> Result<Option<crate::dto::SavedFileDto>, IpcError> {
+) -> Result<Option<crate::dto::SavedFileDto>, ApiError> {
     use pos_application::receipts::ReceiptOf;
     let ctx = services.context().await?;
     let of = match (sale_id, return_id) {
@@ -1167,7 +1111,7 @@ pub async fn receipt_export_pdf(
             )));
         }
     };
-    save_pdf(&services, &ctx, of, paper).await
+    save_pdf(services, &ctx, of, paper).await
 }
 
 /// Writes `bytes` to `path` (the dialog has already asked about replacing an existing
@@ -1187,14 +1131,13 @@ pub(crate) fn write_replacing(path: &std::path::Path, bytes: &[u8]) -> std::io::
 
 /// Completed sales on this device, newest first, a page at a time. `after` is the previous
 /// page's `next`; `limit` defaults to 50 (at most 200).
-#[tauri::command]
-#[specta::specta]
 pub async fn sales_list(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     filter: crate::dto::SalesFilterDto,
     after: Option<String>,
     limit: Option<u32>,
-) -> Result<crate::dto::SalesPageDto, IpcError> {
+) -> Result<crate::dto::SalesPageDto, ApiError> {
+    card_guard::check("sales_list", &json!({"filter": &filter, "after": &after}))?;
     let ctx = services.context().await?;
     let filter = filter.into_filter()?;
     let page = services
@@ -1207,12 +1150,10 @@ pub async fn sales_list(
 }
 
 /// One completed sale as recorded: lines, discounts, tax, tenders and the returns made since.
-#[tauri::command]
-#[specta::specta]
 pub async fn sales_get(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     sale_id: pos_domain::SaleId,
-) -> Result<crate::dto::SaleDetailDto, IpcError> {
+) -> Result<crate::dto::SaleDetailDto, ApiError> {
     let ctx = services.context().await?;
     let d = services.app()?.sales.get(&ctx, sale_id).await.map_err(err)?;
     Ok(crate::dto::SaleDetailDto::from_detail(&d))
@@ -1223,12 +1164,11 @@ pub async fn sales_get(
 /// Posts an opening-stock, goods-received, adjustment or write-off document in one
 /// transaction. Receiving needs `InventoryReceive`; adjusting and writing off need
 /// `InventoryAdjust`. Posted documents cannot be edited: post a correcting one.
-#[tauri::command]
-#[specta::specta]
 pub async fn inventory_post_document(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     draft: crate::dto::DocumentDraftDto,
-) -> Result<crate::dto::PostedDocumentDto, IpcError> {
+) -> Result<crate::dto::PostedDocumentDto, ApiError> {
+    card_guard::check("inventory_post_document", &json!({"draft": &draft}))?;
     let ctx = services.context().await?;
     let draft = draft.into_domain()?;
     let posted = services.app()?.stock.post(&ctx, draft).await.map_err(err)?;
@@ -1236,11 +1176,7 @@ pub async fn inventory_post_document(
 }
 
 /// E11-T06: stock balances that differ from the sum of their movements (empty is healthy).
-#[tauri::command]
-#[specta::specta]
-pub async fn stock_verify(
-    services: State<'_, AppServices>,
-) -> Result<Vec<crate::dto::StockDriftDto>, IpcError> {
+pub async fn stock_verify(services: &AppServices) -> Result<Vec<crate::dto::StockDriftDto>, ApiError> {
     let ctx = services.context().await?;
     let d = services.app()?.stock.verify(&ctx).await.map_err(err)?;
     Ok(crate::dto::StockDriftDto::list(&d))
@@ -1248,11 +1184,7 @@ pub async fn stock_verify(
 
 /// E11-T06 (owner, diagnostics): recomputes every balance from the movements in one
 /// transaction, audited. Returns what was wrong before.
-#[tauri::command]
-#[specta::specta]
-pub async fn stock_rebuild(
-    services: State<'_, AppServices>,
-) -> Result<Vec<crate::dto::StockDriftDto>, IpcError> {
+pub async fn stock_rebuild(services: &AppServices) -> Result<Vec<crate::dto::StockDriftDto>, ApiError> {
     let ctx = services.context().await?;
     let d = services.app()?.stock.rebuild(&ctx).await.map_err(err)?;
     Ok(crate::dto::StockDriftDto::list(&d))
@@ -1260,12 +1192,10 @@ pub async fn stock_rebuild(
 
 /// E11-T05: stock on hand for every stock-tracked item (OK / Low / Negative), for anyone who
 /// can see inventory. `lowOnly` keeps low and negative items.
-#[tauri::command]
-#[specta::specta]
 pub async fn stock_overview(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     low_only: bool,
-) -> Result<crate::dto::StockReportDto, IpcError> {
+) -> Result<crate::dto::StockReportDto, ApiError> {
     let ctx = services.context().await?;
     let rows = services
         .app()?
@@ -1277,12 +1207,10 @@ pub async fn stock_overview(
 }
 
 /// One posted stock document (goods received, adjustment, write-off, opening stock).
-#[tauri::command]
-#[specta::specta]
 pub async fn stock_document_get(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     document_id: pos_domain::InventoryDocumentId,
-) -> Result<crate::dto::StockDocumentDto, IpcError> {
+) -> Result<crate::dto::StockDocumentDto, ApiError> {
     let ctx = services.context().await?;
     let doc = services
         .app()?
@@ -1294,13 +1222,11 @@ pub async fn stock_document_get(
 }
 
 /// E11-T05: one item's stock movements, newest first, with what caused each.
-#[tauri::command]
-#[specta::specta]
 pub async fn stock_history(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     variant_id: VariantId,
     limit: u32,
-) -> Result<Vec<crate::dto::StockHistoryDto>, IpcError> {
+) -> Result<Vec<crate::dto::StockHistoryDto>, ApiError> {
     let ctx = services.context().await?;
     let rows = services
         .app()?
@@ -1318,9 +1244,9 @@ pub(crate) async fn save_pdf(
     ctx: &pos_application::context::CommandContext,
     of: pos_application::receipts::ReceiptOf,
     paper: crate::dto::PdfPaperDto,
-) -> Result<Option<crate::dto::SavedFileDto>, IpcError> {
+) -> Result<Option<crate::dto::SavedFileDto>, ApiError> {
     let app = services.app()?;
-    let logo = crate::config_commands::stored_logo(services).await;
+    let logo = crate::api::config::stored_logo(services).await;
     let pdf = app
         .receipt_pdfs
         .render(ctx, of, paper.into_domain(), logo.as_ref())
@@ -1340,7 +1266,7 @@ pub(crate) async fn save_pdf(
     } else {
         path.with_extension("pdf")
     };
-    write_replacing(&path, &pdf.bytes).map_err(IpcError::internal)?;
+    write_replacing(&path, &pdf.bytes).map_err(ApiError::internal)?;
     let file_name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

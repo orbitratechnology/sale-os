@@ -1,17 +1,14 @@
 //! Sync commands (E17): status, retry, and the link wizard (E17-T08).
 
-use crate::app_commands::err;
-use crate::{AppServices, IpcError};
+use crate::api::app::err;
+use crate::{ApiError, AppServices, card_guard};
 use pos_application::link::LinkPath;
 use pos_domain::{ErrorCode, Secret, Timestamp};
 use serde::{Deserialize, Serialize};
-use specta::Type;
-use tauri::State;
+use serde_json::json;
 
 /// Pushes pending events now, with the retry delay reset (E17-T03). Any signed-in user.
-#[tauri::command]
-#[specta::specta]
-pub async fn sync_retry_now(services: State<'_, AppServices>) -> Result<(), IpcError> {
+pub async fn sync_retry_now(services: &AppServices) -> Result<(), ApiError> {
     services.context().await?.actor().map_err(err)?;
     if let Some(sync) = &services.sync {
         sync.retry_now();
@@ -19,7 +16,8 @@ pub async fn sync_retry_now(services: State<'_, AppServices>) -> Result<(), IpcE
     Ok(())
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatusDto {
     /// `unlinked`, `linking`, `linked` or `revoked` (the owner disconnected this register).
@@ -45,9 +43,7 @@ pub struct SyncStatusDto {
 }
 
 /// Where sync stands. Any signed-in user.
-#[tauri::command]
-#[specta::specta]
-pub async fn sync_status(services: State<'_, AppServices>) -> Result<SyncStatusDto, IpcError> {
+pub async fn sync_status(services: &AppServices) -> Result<SyncStatusDto, ApiError> {
     services.context().await?.actor().map_err(err)?;
     let s = services
         .app()?
@@ -78,21 +74,23 @@ pub async fn sync_status(services: State<'_, AppServices>) -> Result<SyncStatusD
     })
 }
 
-pub(crate) fn cloud(services: &AppServices) -> Result<&crate::services::Cloud, IpcError> {
+pub(crate) fn cloud(services: &AppServices) -> Result<&crate::services::Cloud, ApiError> {
     services
         .cloud
         .as_ref()
-        .ok_or_else(|| IpcError::coded(ErrorCode::SyncOffline, "no cloud is configured for this app"))
+        .ok_or_else(|| ApiError::coded(ErrorCode::SyncOffline, "no cloud is configured for this app"))
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CloudBusinessDto {
     pub business_id: String,
     pub name: String,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct LinkOptionsDto {
     pub businesses: Vec<CloudBusinessDto>,
@@ -104,17 +102,16 @@ pub struct LinkOptionsDto {
 
 /// The owner signs in to the cloud (owner only). The password is passed through once and
 /// never stored or logged; the sign-in is kept in memory for `sync_link_complete`.
-#[tauri::command]
-#[specta::specta]
 pub async fn sync_link_start(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     email: String,
     password: String,
-) -> Result<LinkOptionsDto, IpcError> {
+) -> Result<LinkOptionsDto, ApiError> {
+    card_guard::check("sync_link_start", &json!({"email": &email}))?;
     let ctx = services.context().await?;
     // The role first, as every command: then whether there is a cloud at all.
     ctx.authorize(pos_domain::Permission::DeviceLink).map_err(err)?;
-    let cloud = cloud(&services)?;
+    let cloud = cloud(services)?;
     let (owner, options) = cloud
         .link
         .start(&ctx, email.trim(), &Secret::new(password))
@@ -135,7 +132,8 @@ pub async fn sync_link_start(
     })
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum LinkMode {
     /// Create the cloud business from this register.
@@ -144,7 +142,8 @@ pub enum LinkMode {
     Join,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct LinkResultDto {
     /// `create` or `join`.
@@ -157,31 +156,30 @@ pub struct LinkResultDto {
 
 /// Links this register (owner only), after `sync_link_start`. A link interrupted by a lost
 /// connection resumes when this is called again.
-#[tauri::command]
-#[specta::specta]
 pub async fn sync_link_complete(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     mode: LinkMode,
     business_id: Option<String>,
     replace_existing: bool,
-) -> Result<LinkResultDto, IpcError> {
+) -> Result<LinkResultDto, ApiError> {
+    card_guard::check("sync_link_complete", &json!({"businessId": &business_id}))?;
     let ctx = services.context().await?;
     // The role first, as every command: then whether there is a cloud at all.
     ctx.authorize(pos_domain::Permission::DeviceLink).map_err(err)?;
-    let cloud = cloud(&services)?;
+    let cloud = cloud(services)?;
     let owner = cloud
         .owner
         .lock()
         .await
         .clone()
-        .ok_or_else(|| IpcError::coded(ErrorCode::AuthRequired, "sign in to the cloud first"))?;
+        .ok_or_else(|| ApiError::coded(ErrorCode::AuthRequired, "sign in to the cloud first"))?;
     let linked = match mode {
         LinkMode::Create => cloud.link.create(&ctx, &owner, replace_existing).await,
         LinkMode::Join => {
             let id = business_id
                 .as_deref()
                 .and_then(|b| b.parse().ok())
-                .ok_or_else(|| IpcError::coded(ErrorCode::ValidationFailed, "choose a business to join"))?;
+                .ok_or_else(|| ApiError::coded(ErrorCode::ValidationFailed, "choose a business to join"))?;
             cloud.link.join(&ctx, &owner, id).await
         }
     }
@@ -203,7 +201,8 @@ pub async fn sync_link_complete(
     })
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RepairEventDto {
     pub event_id: String,
@@ -221,7 +220,8 @@ pub struct RepairEventDto {
     pub occurred_at: String,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ConflictSummaryDto {
     pub conflict_id: String,
@@ -232,7 +232,8 @@ pub struct ConflictSummaryDto {
     pub created_at: String,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RepairQueueDto {
     pub events: Vec<RepairEventDto>,
@@ -244,9 +245,7 @@ fn small(n: i64) -> u32 {
 }
 
 /// Events the cloud refused and open conflicts (E17-T09, owner).
-#[tauri::command]
-#[specta::specta]
-pub async fn sync_repair_queue(services: State<'_, AppServices>) -> Result<RepairQueueDto, IpcError> {
+pub async fn sync_repair_queue(services: &AppServices) -> Result<RepairQueueDto, ApiError> {
     let ctx = services.context().await?;
     ctx.authorize(pos_domain::Permission::SyncManage).map_err(err)?;
     let (events, conflicts) = services
@@ -285,7 +284,8 @@ pub async fn sync_repair_queue(services: State<'_, AppServices>) -> Result<Repai
     })
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum RepairAction {
     /// The event as it was sent (PIN hashes removed).
@@ -294,7 +294,8 @@ pub enum RepairAction {
     ExportSupport,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RepairActionResultDto {
     /// `view_payload`: the event, pretty-printed JSON.
@@ -304,13 +305,12 @@ pub struct RepairActionResultDto {
 }
 
 /// Repair-queue actions (E17-T09, owner): view an event's payload, or export a support file.
-#[tauri::command]
-#[specta::specta]
 pub async fn sync_repair_action(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     action: RepairAction,
     event_id: Option<String>,
-) -> Result<RepairActionResultDto, IpcError> {
+) -> Result<RepairActionResultDto, ApiError> {
+    card_guard::check("sync_repair_action", &json!({"eventId": &event_id}))?;
     let ctx = services.context().await?;
     ctx.authorize(pos_domain::Permission::SyncManage).map_err(err)?;
     let store = &services.app()?.queries;
@@ -318,12 +318,12 @@ pub async fn sync_repair_action(
     match action {
         RepairAction::ViewPayload => {
             let id = event_id
-                .ok_or_else(|| IpcError::coded(ErrorCode::ValidationFailed, "eventId is required"))?;
+                .ok_or_else(|| ApiError::coded(ErrorCode::ValidationFailed, "eventId is required"))?;
             let event = store
                 .outbox_event(&id)
                 .await
                 .map_err(|e| err(e.into()))?
-                .ok_or_else(|| IpcError::coded(ErrorCode::NotFound, "no such event"))?;
+                .ok_or_else(|| ApiError::coded(ErrorCode::NotFound, "no such event"))?;
             Ok(RepairActionResultDto {
                 payload_json: Some(pretty(&pos_application::sync::redact_payload(event))),
                 saved_file_name: None,
@@ -372,8 +372,8 @@ pub async fn sync_repair_action(
             } else {
                 path.with_extension("json")
             };
-            crate::sale_commands::write_replacing(&path, pretty(&bundle).as_bytes())
-                .map_err(IpcError::internal)?;
+            crate::api::sale::write_replacing(&path, pretty(&bundle).as_bytes())
+                .map_err(ApiError::internal)?;
             tracing::info!(events = refused.len(), "sync support file exported");
             Ok(RepairActionResultDto {
                 payload_json: None,
@@ -383,7 +383,8 @@ pub async fn sync_repair_action(
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SaleSyncDto {
     /// `local` (no cloud link), `pending` (saved on this device, waiting), `synced`, or
@@ -393,12 +394,10 @@ pub struct SaleSyncDto {
 
 /// Whether a sale has reached the cloud (AT-13). Any signed-in user: the till shows it after
 /// a sale.
-#[tauri::command]
-#[specta::specta]
 pub async fn sale_sync_state(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     sale_id: pos_domain::SaleId,
-) -> Result<SaleSyncDto, IpcError> {
+) -> Result<SaleSyncDto, ApiError> {
     services.context().await?.actor().map_err(err)?;
     let (link, status) = services
         .app()?
@@ -411,7 +410,8 @@ pub async fn sale_sync_state(
     })
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct FieldDiffDto {
     pub field: String,
@@ -421,7 +421,8 @@ pub struct FieldDiffDto {
     pub server_json: String,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ConflictDto {
     pub conflict_id: String,
@@ -441,9 +442,7 @@ pub struct ConflictDto {
 }
 
 /// Open conflicts with what differs (E18-T02, ConflictResolve).
-#[tauri::command]
-#[specta::specta]
-pub async fn sync_conflicts_list(services: State<'_, AppServices>) -> Result<Vec<ConflictDto>, IpcError> {
+pub async fn sync_conflicts_list(services: &AppServices) -> Result<Vec<ConflictDto>, ApiError> {
     let ctx = services.context().await?;
     let list = services.app()?.conflicts.list(&ctx).await.map_err(err)?;
     let text = |v: &serde_json::Value| serde_json::to_string(v).unwrap_or_default();
@@ -479,7 +478,8 @@ pub async fn sync_conflicts_list(services: State<'_, AppServices>) -> Result<Vec
         .collect())
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct FieldChoiceDto {
     pub field: String,
@@ -492,14 +492,16 @@ pub struct FieldChoiceDto {
 /// Resolves a conflict (E18-T02, ConflictResolve). A version conflict takes a choice per
 /// differing field; a barcode or SKU conflict takes `identifiers`: `remove` (from this
 /// product) or `move` (to this product, from the one holding it).
-#[tauri::command]
-#[specta::specta]
 pub async fn sync_conflict_resolve(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     conflict_id: String,
     choices: Vec<FieldChoiceDto>,
     identifiers: Option<String>,
-) -> Result<(), IpcError> {
+) -> Result<(), ApiError> {
+    card_guard::check(
+        "sync_conflict_resolve",
+        &json!({"conflictId": &conflict_id, "choices": &choices, "identifiers": &identifiers}),
+    )?;
     use pos_application::conflict::{Choice, FieldChoice};
     let ctx = services.context().await?;
     let conflicts = &services.app()?.conflicts;
@@ -508,7 +510,7 @@ pub async fn sync_conflict_resolve(
             .resolve_identifiers(&ctx, &conflict_id, mode == "move")
             .await
             .map_err(err),
-        Some(_) => Err(IpcError::coded(
+        Some(_) => Err(ApiError::coded(
             ErrorCode::ValidationFailed,
             "identifiers is remove or move",
         )),
@@ -520,11 +522,11 @@ pub async fn sync_conflict_resolve(
                     "server" => Choice::Server,
                     "custom" => Choice::Custom(
                         serde_json::from_str(c.value_json.as_deref().unwrap_or("null")).map_err(|_| {
-                            IpcError::coded(ErrorCode::ValidationFailed, "a custom value is not valid")
+                            ApiError::coded(ErrorCode::ValidationFailed, "a custom value is not valid")
                         })?,
                     ),
                     _ => {
-                        return Err(IpcError::coded(
+                        return Err(ApiError::coded(
                             ErrorCode::ValidationFailed,
                             "keep is local, server or custom",
                         ));

@@ -2050,7 +2050,7 @@ fn a_card_number_typed_anywhere_is_refused_and_stored_nowhere() {
         .map(|f| std::fs::read_to_string(f).unwrap())
         .collect();
     assert!(
-        logged.contains("card data refused at the IPC boundary"),
+        logged.contains("card data refused"),
         "the refusals were logged (and the log was read)"
     );
     eprintln!("{swept} text arguments refused; {} files clean", files.len());

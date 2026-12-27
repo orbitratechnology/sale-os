@@ -6,7 +6,7 @@ use crate::dto::{
     StaffDto, StaffUpdateInput, WorkspaceDto, rate_in,
 };
 use crate::services::Session;
-use crate::{AppServices, IpcError};
+use crate::{ApiError, AppServices, card_guard};
 use pos_application::context::{Actor, AppError};
 use pos_application::queries::SetupQueries;
 use pos_application::records::SessionEnd;
@@ -14,13 +14,13 @@ use pos_application::setup::{CreateWorkspace, NewTaxRate};
 use pos_application::staff::NewStaff;
 use pos_domain::UserId;
 use pos_domain::staff::Pin;
-use tauri::State;
+use serde_json::json;
 
-pub(crate) fn err(e: AppError) -> IpcError {
-    IpcError::from_app(&e)
+pub(crate) fn err(e: AppError) -> ApiError {
+    ApiError::from_app(&e)
 }
 
-fn pin(s: &str) -> Result<Pin, IpcError> {
+fn pin(s: &str) -> Result<Pin, ApiError> {
     Pin::parse(s).map_err(|e| err(e.into()))
 }
 
@@ -35,9 +35,7 @@ fn session_dto(s: &Session) -> SessionDto {
 
 /// What the shell needs before anything else: set up yet? who is signed in? No session
 /// required.
-#[tauri::command]
-#[specta::specta]
-pub async fn app_bootstrap_state(services: State<'_, AppServices>) -> Result<BootstrapState, IpcError> {
+pub async fn app_bootstrap_state(services: &AppServices) -> Result<BootstrapState, ApiError> {
     let app = services.app()?;
     let summary = app.queries.workspace_summary().await.map_err(|e| err(e.into()))?;
     let session = services.session().await;
@@ -57,12 +55,11 @@ pub async fn app_bootstrap_state(services: State<'_, AppServices>) -> Result<Boo
 
 /// First run (E04-T01). Refused once setup has completed. Does not sign anyone in: the UI
 /// signs the owner in with `auth_login`, so every session is a real, audited sign-in.
-#[tauri::command]
-#[specta::specta]
 pub async fn setup_create_workspace(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     input: CreateWorkspaceInput,
-) -> Result<CreatedWorkspaceDto, IpcError> {
+) -> Result<CreatedWorkspaceDto, ApiError> {
+    card_guard::check("setup_create_workspace", &json!({"input": &input}))?;
     let app = services.app()?;
     let tax_rates = input
         .tax_rates
@@ -73,7 +70,7 @@ pub async fn setup_create_workspace(
                 rate: rate_in("ratePpm", r.rate_ppm)?,
             })
         })
-        .collect::<Result<Vec<_>, IpcError>>()?;
+        .collect::<Result<Vec<_>, ApiError>>()?;
     let ws = app
         .setup
         .create_workspace(CreateWorkspace {
@@ -102,9 +99,7 @@ pub async fn setup_create_workspace(
 }
 
 /// Active staff for the PIN pad. No session required.
-#[tauri::command]
-#[specta::specta]
-pub async fn auth_list_users(services: State<'_, AppServices>) -> Result<Vec<SignInUser>, IpcError> {
+pub async fn auth_list_users(services: &AppServices) -> Result<Vec<SignInUser>, ApiError> {
     services.context().await?; // only after setup
     let users = services.app()?.auth.sign_in_list().await.map_err(err)?;
     Ok(users
@@ -119,13 +114,11 @@ pub async fn auth_list_users(services: State<'_, AppServices>) -> Result<Vec<Sig
 
 /// PIN sign-in with lockout (E05-T02). On success it replaces any current session; a failed
 /// attempt leaves the current session untouched.
-#[tauri::command]
-#[specta::specta]
 pub async fn auth_login(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     user_id: UserId,
     pin: String,
-) -> Result<SessionDto, IpcError> {
+) -> Result<SessionDto, ApiError> {
     let current = services.context().await?;
     let pin = self::pin(&pin)?;
     let app = services.app()?;
@@ -152,9 +145,7 @@ pub async fn auth_login(
     Ok(session_dto(&session))
 }
 
-#[tauri::command]
-#[specta::specta]
-pub async fn auth_logout(services: State<'_, AppServices>) -> Result<(), IpcError> {
+pub async fn auth_logout(services: &AppServices) -> Result<(), ApiError> {
     let ctx = services.context().await?;
     services
         .app()?
@@ -167,13 +158,11 @@ pub async fn auth_logout(services: State<'_, AppServices>) -> Result<(), IpcErro
 }
 
 /// Changes the signed-in user's own PIN (required after an owner reset).
-#[tauri::command]
-#[specta::specta]
 pub async fn auth_change_pin(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     current_pin: String,
     new_pin: String,
-) -> Result<SessionDto, IpcError> {
+) -> Result<SessionDto, ApiError> {
     let ctx = services.context().await?;
     let record = services
         .app()?
@@ -190,20 +179,14 @@ pub async fn auth_change_pin(
     Ok(session_dto(&session))
 }
 
-#[tauri::command]
-#[specta::specta]
-pub async fn staff_list(services: State<'_, AppServices>) -> Result<Vec<StaffDto>, IpcError> {
+pub async fn staff_list(services: &AppServices) -> Result<Vec<StaffDto>, ApiError> {
     let ctx = services.context().await?;
     let staff = services.app()?.staff.list(&ctx).await.map_err(err)?;
     staff.iter().map(StaffDto::from_record).collect()
 }
 
-#[tauri::command]
-#[specta::specta]
-pub async fn staff_create(
-    services: State<'_, AppServices>,
-    input: NewStaffInput,
-) -> Result<StaffDto, IpcError> {
+pub async fn staff_create(services: &AppServices, input: NewStaffInput) -> Result<StaffDto, ApiError> {
+    card_guard::check("staff_create", &json!({"input": &input}))?;
     let ctx = services.context().await?;
     let record = services
         .app()?
@@ -221,12 +204,8 @@ pub async fn staff_create(
     StaffDto::from_record(&record)
 }
 
-#[tauri::command]
-#[specta::specta]
-pub async fn staff_update(
-    services: State<'_, AppServices>,
-    input: StaffUpdateInput,
-) -> Result<StaffDto, IpcError> {
+pub async fn staff_update(services: &AppServices, input: StaffUpdateInput) -> Result<StaffDto, ApiError> {
+    card_guard::check("staff_update", &json!({"input": &input}))?;
     let ctx = services.context().await?;
     let record = services
         .app()?
@@ -243,13 +222,11 @@ pub async fn staff_update(
     StaffDto::from_record(&record)
 }
 
-#[tauri::command]
-#[specta::specta]
 pub async fn staff_deactivate(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     user_id: UserId,
     base_version: u32,
-) -> Result<StaffDto, IpcError> {
+) -> Result<StaffDto, ApiError> {
     let ctx = services.context().await?;
     let record = services
         .app()?
@@ -261,13 +238,11 @@ pub async fn staff_deactivate(
 }
 
 /// Lets a deactivated staff member sign in again (owner, like deactivating).
-#[tauri::command]
-#[specta::specta]
 pub async fn staff_reactivate(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     user_id: UserId,
     base_version: u32,
-) -> Result<StaffDto, IpcError> {
+) -> Result<StaffDto, ApiError> {
     let ctx = services.context().await?;
     let record = services
         .app()?
@@ -279,14 +254,12 @@ pub async fn staff_reactivate(
 }
 
 /// Sets a temporary PIN; the user must change it at next sign-in.
-#[tauri::command]
-#[specta::specta]
 pub async fn staff_reset_pin(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     user_id: UserId,
     base_version: u32,
     pin: String,
-) -> Result<StaffDto, IpcError> {
+) -> Result<StaffDto, ApiError> {
     let ctx = services.context().await?;
     let record = services
         .app()?
@@ -297,7 +270,8 @@ pub async fn staff_reset_pin(
     StaffDto::from_record(&record)
 }
 
-#[derive(Debug, serde::Serialize, specta::Type)]
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalTokenDto {
     /// Pass with the command that needed approval. Single use.
@@ -308,14 +282,13 @@ pub struct ApprovalTokenDto {
 
 /// A manager approves `scope` with their PIN (E05-T04). Needs a signed-in requester; the
 /// approver must hold the permission and must be someone else.
-#[tauri::command]
-#[specta::specta]
 pub async fn auth_request_approval(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     approver_user_id: UserId,
     pin: String,
     scope: pos_domain::ApprovalScope,
-) -> Result<ApprovalTokenDto, IpcError> {
+) -> Result<ApprovalTokenDto, ApiError> {
+    card_guard::check("auth_request_approval", &json!({"scope": &scope}))?;
     let ctx = services.context().await?;
     let token = services
         .app()?
@@ -331,9 +304,8 @@ pub async fn auth_request_approval(
 
 /// The owner switches this till from sandbox (practice) to live, confirming with their PIN
 /// (PRD §7.1 step 9). One way; refused while a cart has items or a drawer session is open.
-#[tauri::command]
-#[specta::specta]
-pub async fn register_go_live(services: State<'_, AppServices>, pin_code: String) -> Result<(), IpcError> {
+pub async fn register_go_live(services: &AppServices, pin_code: String) -> Result<(), ApiError> {
+    card_guard::check("register_go_live", &json!({"pinCode": &pin_code}))?;
     let ctx = services.context().await?;
     services
         .app()?
@@ -344,9 +316,7 @@ pub async fn register_go_live(services: State<'_, AppServices>, pin_code: String
 }
 
 /// E04-T03 (owner): every setting with its type, current value and version.
-#[tauri::command]
-#[specta::specta]
-pub async fn settings_get(services: State<'_, AppServices>) -> Result<Vec<crate::dto::SettingDto>, IpcError> {
+pub async fn settings_get(services: &AppServices) -> Result<Vec<crate::dto::SettingDto>, ApiError> {
     let ctx = services.context().await?;
     let all = services.app()?.settings.list(&ctx).await.map_err(err)?;
     all.iter().map(crate::dto::SettingDto::from_value).collect()
@@ -354,17 +324,16 @@ pub async fn settings_get(services: State<'_, AppServices>) -> Result<Vec<crate:
 
 /// E04-T03 (owner): changes one setting. `valueJson` must match the setting's type;
 /// `baseVersion` is the version shown (a newer change gives `CONFLICT_VERSION`).
-#[tauri::command]
-#[specta::specta]
 pub async fn settings_update(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     key: String,
     value_json: String,
     base_version: u32,
-) -> Result<crate::dto::SettingDto, IpcError> {
+) -> Result<crate::dto::SettingDto, ApiError> {
+    card_guard::check("settings_update", &json!({"key": &key, "valueJson": &value_json}))?;
     let ctx = services.context().await?;
     let value: serde_json::Value = serde_json::from_str(&value_json).map_err(|_| {
-        IpcError::coded(
+        ApiError::coded(
             pos_domain::ErrorCode::ValidationFailed,
             "that value is not valid JSON",
         )
@@ -379,11 +348,7 @@ pub async fn settings_update(
 }
 
 /// The till's own preferences (scanner, idle lock), for anyone signed in.
-#[tauri::command]
-#[specta::specta]
-pub async fn app_preferences(
-    services: State<'_, AppServices>,
-) -> Result<crate::dto::PreferencesDto, IpcError> {
+pub async fn app_preferences(services: &AppServices) -> Result<crate::dto::PreferencesDto, ApiError> {
     let ctx = services.context().await?;
     let p = services.app()?.settings.preferences(&ctx).await.map_err(err)?;
     Ok(crate::dto::PreferencesDto {
@@ -396,9 +361,7 @@ pub async fn app_preferences(
 
 /// Locks the till after inactivity (`security.lock_timeout_secs`): ends the session like a
 /// sign-out, audited as `auth.session_locked`. The cart is kept.
-#[tauri::command]
-#[specta::specta]
-pub async fn auth_lock(services: State<'_, AppServices>) -> Result<(), IpcError> {
+pub async fn auth_lock(services: &AppServices) -> Result<(), ApiError> {
     let ctx = services.context().await?;
     services
         .app()?

@@ -1,7 +1,7 @@
 //! `AppServices`: the process-wide container of ports and services (E01-T04). Commands get
 //! it as Tauri managed state; nothing else holds database handles, clocks or the session.
 
-use crate::IpcError;
+use crate::ApiError;
 use pos_application::approval::Approvals;
 use pos_application::audit_log::AuditService;
 use pos_application::auth::{Argon2PinHasher, AuthService, PinHasher};
@@ -33,7 +33,7 @@ use tokio::sync::RwLock;
 
 pub struct AppServices {
     /// The local database, or why it could not be opened (shown by `app_info`).
-    pub db: Result<LocalDb, IpcError>,
+    pub db: Result<LocalDb, ApiError>,
     /// The single write path (ADR-008). `None` when the database failed to open.
     pub store: Option<SqliteStore>,
     pub clock: Arc<dyn Clock>,
@@ -58,11 +58,12 @@ pub struct AppServices {
     /// Where the database key is kept, and whether the data is encrypted (ADR-023).
     pub(crate) db_keys: Arc<dyn crate::db_key::DbKeyStore>,
     pub(crate) encryption: crate::db_key::Encryption,
+    pub(crate) ui_version: Option<String>,
     _log: Option<LogGuard>,
 }
 
 /// Asks the user which file to open or where to save one. Rust opens the dialog and reads
-/// or writes the file, so the WebView never names a path (docs/backlog/07 §1).
+/// or writes the file, so a screen never handles a path (docs/backlog/07 §1).
 pub trait FileDialog: Send + Sync {
     /// Where to save: the chosen path, or `None` when the user cancels (or there is no dialog).
     fn ask(
@@ -128,9 +129,9 @@ pub(crate) struct Services {
     /// This till's printers, drawer, scanners and terminal (E20-T11, ADR-024).
     pub devices: pos_application::devices::DeviceService,
     /// Serial scanners, forwarded to the window as `scanner://scan` (E21-T04).
-    pub scanners: Arc<crate::device_commands::ScannerHub>,
+    pub scanners: Arc<crate::api::device::ScannerHub>,
     /// Status the receipt printer pushes, forwarded to the window as `printer://status`.
-    pub printer_feed: Arc<crate::device_commands::PrinterStatusFeed>,
+    pub printer_feed: Arc<crate::api::device::PrinterStatusFeed>,
     /// The card terminal's payment flow, when one is set up (E22-T02).
     pub payments: RwLock<Option<Arc<pos_application::payments::ProviderPaymentFlow>>>,
     pub queries: SqliteStore,
@@ -149,7 +150,7 @@ pub(crate) struct Cloud {
 /// The unlocked session. Commands take the actor from here, never from IPC arguments
 /// (docs/backlog/07 §1.1).
 #[derive(Clone, Debug)]
-pub(crate) struct Session {
+pub struct Session {
     pub actor: Actor,
     pub display_name: String,
     pub must_change_pin: bool,
@@ -165,6 +166,12 @@ impl AppServices {
             Arc::new(crate::db_key::KeychainDbKey::new(data_dir)),
         )
         .await
+    }
+
+    /// The version of the UI toolkit or web view, for the diagnostics bundle.
+    pub fn with_ui_version(mut self, version: Option<String>) -> Self {
+        self.ui_version = version;
+        self
     }
 
     /// How the app restarts itself (after a restore).
@@ -210,7 +217,7 @@ impl AppServices {
             Err(e) => {
                 // A database failure must not crash the app silently: `app_info` reports it.
                 tracing::error!(error = %e, "local database unavailable");
-                Err(IpcError::from_error(&e))
+                Err(ApiError::from_error(&e))
             }
         };
         let store = db.as_ref().ok().map(|db| SqliteStore::new(db.clone()));
@@ -369,13 +376,13 @@ impl AppServices {
                 devices: pos_application::devices::DeviceService {
                     store: a.clone(),
                     devices: a,
-                    driver: Arc::new(crate::device_commands::HwDriver),
+                    driver: Arc::new(crate::api::device::HwDriver),
                     printer,
                     display: Arc::new(pos_application::customer_display::CustomerDisplay::default()),
                     scale,
                 },
-                scanners: Arc::new(crate::device_commands::ScannerHub::default()),
-                printer_feed: Arc::new(crate::device_commands::PrinterStatusFeed::default()),
+                scanners: Arc::new(crate::api::device::ScannerHub::default()),
+                printer_feed: Arc::new(crate::api::device::PrinterStatusFeed::default()),
                 payments: RwLock::new(None),
                 conflicts: pos_application::conflict::ConflictService {
                     store: Arc::new(s.clone()),
@@ -471,11 +478,21 @@ impl AppServices {
             restart: Arc::new(|| tracing::warn!("restart requested; no app to restart")),
             db_keys,
             encryption,
+            ui_version: None,
             _log: log,
         };
         // Put the stored printer, scanners and terminal to work (never fatal).
         services.devices_changed().await;
         services
+    }
+
+    /// The backup made each time the app closes normally (E19-T03). Never fatal.
+    pub async fn shutdown_backup(&self) {
+        let Some(backups) = &self.backups else { return };
+        match backups.make(pos_local_db::backup::BackupKind::Shutdown).await {
+            Ok(b) => tracing::info!(file = %b.id, "shutdown backup written"),
+            Err(e) => tracing::warn!(error = %e, "shutdown backup failed"),
+        }
     }
 
     /// After start-up and after any device change: activates the receipt printer, restarts
@@ -516,7 +533,7 @@ impl AppServices {
             .and_then(|t| t.config.get("provider"))
             .and_then(|p| p.as_str())
         {
-            Some("sandbox") => Some(Arc::new(crate::device_commands::SandboxTerminal(
+            Some("sandbox") => Some(Arc::new(crate::api::device::SandboxTerminal(
                 pos_device_virtual::payment::MockPaymentProvider::new(),
             ))),
             _ => None,
@@ -543,20 +560,20 @@ impl AppServices {
     }
 
     /// Receivers for serial-scanner scans and health (forwarded to the window by the shell).
-    pub(crate) fn scanner_events(
+    pub fn scanner_events(
         &self,
     ) -> Option<(
-        tokio::sync::broadcast::Receiver<crate::device_commands::SerialScanDto>,
-        tokio::sync::broadcast::Receiver<crate::device_commands::ScannerHealthDto>,
+        tokio::sync::broadcast::Receiver<crate::api::device::SerialScanDto>,
+        tokio::sync::broadcast::Receiver<crate::api::device::ScannerHealthDto>,
     )> {
         let app = self.app().ok()?;
         Some((app.scanners.scans.subscribe(), app.scanners.health.subscribe()))
     }
 
     /// Receiver for the status the receipt printer pushes (forwarded to the window).
-    pub(crate) fn printer_events(
+    pub fn printer_events(
         &self,
-    ) -> Option<tokio::sync::broadcast::Receiver<crate::device_commands::PrinterStatusDto>> {
+    ) -> Option<tokio::sync::broadcast::Receiver<crate::api::device::PrinterStatusDto>> {
         Some(self.app().ok()?.printer_feed.events.subscribe())
     }
 
@@ -566,14 +583,14 @@ impl AppServices {
     }
 
     /// Whether this till is in sandbox (practice) mode.
-    pub(crate) async fn in_sandbox(&self) -> Result<bool, IpcError> {
+    pub(crate) async fn in_sandbox(&self) -> Result<bool, ApiError> {
         use pos_application::queries::SetupQueries;
         let identity = self
             .app()?
             .queries
             .device_identity()
             .await
-            .map_err(|e| IpcError::from_error(&pos_application::context::AppError::from(e)))?;
+            .map_err(|e| ApiError::from_error(&pos_application::context::AppError::from(e)))?;
         Ok(!matches!(
             identity.map(|d| d.mode),
             Some(pos_application::records::RegisterMode::Live)
@@ -581,11 +598,11 @@ impl AppServices {
     }
 
     /// The use cases, or the database error when it could not be opened.
-    pub(crate) fn app(&self) -> Result<&Services, IpcError> {
+    pub(crate) fn app(&self) -> Result<&Services, ApiError> {
         match (&self.app, &self.db) {
             (Some(app), _) => Ok(app),
             (None, Err(e)) => Err(e.clone()),
-            (None, Ok(_)) => Err(IpcError::internal("services not started")),
+            (None, Ok(_)) => Err(ApiError::internal("services not started")),
         }
     }
 
@@ -600,15 +617,15 @@ impl AppServices {
     /// The context for a command on this register, with the signed-in actor if there is one.
     /// Services refuse with `SESSION_LOCKED` when they need an actor and there is none.
     /// Before setup there is no register, and so nothing to act on.
-    pub(crate) async fn context(&self) -> Result<CommandContext, IpcError> {
+    pub(crate) async fn context(&self) -> Result<CommandContext, ApiError> {
         let app = self.app()?;
         let register = app
             .queries
             .register_context()
             .await
-            .map_err(|e| IpcError::from_error(&pos_application::context::AppError::from(e)))?
+            .map_err(|e| ApiError::from_error(&pos_application::context::AppError::from(e)))?
             .ok_or_else(|| {
-                IpcError::coded(
+                ApiError::coded(
                     ErrorCode::SessionLocked,
                     "setup has not been completed on this computer",
                 )
@@ -628,14 +645,14 @@ impl AppServices {
     pub(crate) async fn context_with_approval(
         &self,
         token: Option<ApprovalId>,
-    ) -> Result<(CommandContext, Option<ApprovalToken>), IpcError> {
+    ) -> Result<(CommandContext, Option<ApprovalToken>), ApiError> {
         let mut ctx = self.context().await?;
         let token = match token {
             Some(id) => Some(
                 self.app()?
                     .approvals
                     .take(id, ctx.now())
-                    .map_err(|e| IpcError::from_app(&e))?,
+                    .map_err(|e| ApiError::from_app(&e))?,
             ),
             None => None,
         };
@@ -645,7 +662,7 @@ impl AppServices {
 
     /// After the command: a token whose command failed is put back for a retry (it still
     /// expires on time); a used one is gone for good.
-    pub(crate) fn settle<T>(&self, token: Option<ApprovalToken>, result: &Result<T, IpcError>) {
+    pub(crate) fn settle<T>(&self, token: Option<ApprovalToken>, result: &Result<T, ApiError>) {
         if let (Some(t), Err(_), Ok(app)) = (token, result, self.app()) {
             app.approvals.restore(t);
         }

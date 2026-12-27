@@ -1,17 +1,17 @@
 //! Backups and restore (E19-T03), owner only: the backups there are, "Back up now", the second
 //! folder (chosen in the system dialog, opened by Rust), a full check of a backup, and restore.
 
-use crate::app_commands::err;
-use crate::{AppServices, IpcError};
+use crate::api::app::err;
+use crate::{ApiError, AppServices, card_guard};
 use pos_domain::{ErrorCode, Permission, Timestamp};
 use pos_local_db::backup::{self, BackupInfo, BackupKind};
 use pos_local_db::{LocalDb, SqliteStore};
 use serde::Serialize;
-use specta::Type;
+use serde_json::json;
 use std::sync::Arc;
-use tauri::State;
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupDto {
     /// The file name: how the UI names a backup (never a path).
@@ -26,7 +26,8 @@ pub struct BackupDto {
     pub second_folder_only: bool,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupStatusDto {
     pub backups: Vec<BackupDto>,
@@ -46,7 +47,8 @@ pub struct BackupStatusDto {
 }
 
 /// A finished full data export (E19-T04).
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DataExportDto {
     /// Where the owner chose to save it (shown to the owner).
@@ -56,7 +58,8 @@ pub struct DataExportDto {
     pub rows: u32,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupCheckDto {
     pub restorable: bool,
@@ -75,20 +78,20 @@ fn dto((b, second_only): (BackupInfo, bool)) -> BackupDto {
     }
 }
 
-fn backups(services: &AppServices) -> Result<&Arc<crate::backups::Backups>, IpcError> {
+fn backups(services: &AppServices) -> Result<&Arc<crate::backups::Backups>, ApiError> {
     services
         .backups
         .as_ref()
-        .ok_or_else(|| IpcError::coded(ErrorCode::StoreIo, "the database is not open"))
+        .ok_or_else(|| ApiError::coded(ErrorCode::StoreIo, "the database is not open"))
 }
 
-async fn owner(services: &AppServices) -> Result<pos_application::context::CommandContext, IpcError> {
+async fn owner(services: &AppServices) -> Result<pos_application::context::CommandContext, ApiError> {
     let ctx = services.context().await?;
     ctx.authorize(Permission::SettingsEdit).map_err(err)?;
     Ok(ctx)
 }
 
-async fn status(services: &AppServices) -> Result<BackupStatusDto, IpcError> {
+async fn status(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
     let b = backups(services)?;
     let link = services
         .app()?
@@ -112,22 +115,18 @@ async fn status(services: &AppServices) -> Result<BackupStatusDto, IpcError> {
 }
 
 /// The backups on this computer and in the second folder, newest first.
-#[tauri::command]
-#[specta::specta]
-pub async fn backup_status(services: State<'_, AppServices>) -> Result<BackupStatusDto, IpcError> {
-    owner(&services).await?;
-    status(&services).await
+pub async fn backup_status(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
+    owner(services).await?;
+    status(services).await
 }
 
 /// Makes a backup now (and its second copy), audited as `backup.created`.
-#[tauri::command]
-#[specta::specta]
-pub async fn backup_now(services: State<'_, AppServices>) -> Result<BackupDto, IpcError> {
-    let ctx = owner(&services).await?;
-    let made = backups(&services)?
+pub async fn backup_now(services: &AppServices) -> Result<BackupDto, ApiError> {
+    let ctx = owner(services).await?;
+    let made = backups(services)?
         .make(BackupKind::Manual)
         .await
-        .map_err(|e| IpcError::from_error(&e))?;
+        .map_err(|e| ApiError::from_error(&e))?;
     services
         .app()?
         .backup_audit
@@ -138,54 +137,46 @@ pub async fn backup_now(services: State<'_, AppServices>) -> Result<BackupDto, I
 }
 
 /// Asks for the second folder in the system dialog; cancelling changes nothing.
-#[tauri::command]
-#[specta::specta]
-pub async fn backup_choose_folder(services: State<'_, AppServices>) -> Result<BackupStatusDto, IpcError> {
-    owner(&services).await?;
-    let b = backups(&services)?;
+pub async fn backup_choose_folder(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
+    owner(services).await?;
+    let b = backups(services)?;
     if let Ok(Some(folder)) = services.file_dialog.folder().await {
         b.set_secondary_folder(Some(folder))
-            .map_err(|e| IpcError::coded(ErrorCode::StoreIo, e.to_string()))?;
+            .map_err(|e| ApiError::coded(ErrorCode::StoreIo, e.to_string()))?;
         // A first copy straight away, so a wrong folder shows at once.
         if let Some(newest) = b.db().backups().into_iter().next()
             && let Some(folder) = b.secondary_folder()
             && let Err(e) = backup::copy_to(&newest, &folder)
         {
-            return Err(IpcError::coded(
+            return Err(ApiError::coded(
                 ErrorCode::StoreIo,
                 format!("Backups cannot be written to that folder: {e}"),
             ));
         }
     }
-    status(&services).await
+    status(services).await
 }
 
 /// Stops copying backups to a second folder.
-#[tauri::command]
-#[specta::specta]
-pub async fn backup_clear_folder(services: State<'_, AppServices>) -> Result<BackupStatusDto, IpcError> {
-    owner(&services).await?;
-    backups(&services)?
+pub async fn backup_clear_folder(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
+    owner(services).await?;
+    backups(services)?
         .set_secondary_folder(None)
-        .map_err(|e| IpcError::coded(ErrorCode::StoreIo, e.to_string()))?;
-    status(&services).await
+        .map_err(|e| ApiError::coded(ErrorCode::StoreIo, e.to_string()))?;
+    status(services).await
 }
 
 /// A full `integrity_check` of one backup.
-#[tauri::command]
-#[specta::specta]
-pub async fn backup_verify(
-    services: State<'_, AppServices>,
-    backup_id: String,
-) -> Result<BackupCheckDto, IpcError> {
-    owner(&services).await?;
-    let b = backups(&services)?;
+pub async fn backup_verify(services: &AppServices, backup_id: String) -> Result<BackupCheckDto, ApiError> {
+    card_guard::check("backup_verify", &json!({"backupId": &backup_id}))?;
+    owner(services).await?;
+    let b = backups(services)?;
     let found = b
         .find(&backup_id)
-        .ok_or_else(|| IpcError::coded(ErrorCode::NotFound, "no such backup"))?;
+        .ok_or_else(|| ApiError::coded(ErrorCode::NotFound, "no such backup"))?;
     let v = backup::verify(&found.path, b.db().key())
         .await
-        .map_err(|e| IpcError::from_error(&e))?;
+        .map_err(|e| ApiError::from_error(&e))?;
     Ok(BackupCheckDto {
         restorable: v.restorable(),
         problem: v.problem,
@@ -198,24 +189,23 @@ pub async fn backup_verify(
 /// lost: `confirm_loss` must say the owner saw that. A linked register gets them back from the
 /// cloud after the restart, so the cloud must be reachable now and the backup must be from this
 /// same link.
-#[tauri::command]
-#[specta::specta]
 pub async fn backup_restore(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     backup_id: String,
     confirm_loss: bool,
-) -> Result<(), IpcError> {
-    let ctx = owner(&services).await?;
-    let st = status(&services).await?;
-    let b = backups(&services)?;
+) -> Result<(), ApiError> {
+    card_guard::check("backup_restore", &json!({"backupId": &backup_id}))?;
+    let ctx = owner(services).await?;
+    let st = status(services).await?;
+    let b = backups(services)?;
     let found = b
         .find(&backup_id)
-        .ok_or_else(|| IpcError::coded(ErrorCode::NotFound, "no such backup"))?;
+        .ok_or_else(|| ApiError::coded(ErrorCode::NotFound, "no such backup"))?;
     let v = backup::verify(&found.path, b.db().key())
         .await
-        .map_err(|e| IpcError::from_error(&e))?;
+        .map_err(|e| ApiError::from_error(&e))?;
     if !v.restorable() {
-        return Err(IpcError::coded(
+        return Err(ApiError::coded(
             if v.too_new {
                 ErrorCode::StoreSchemaTooNew
             } else {
@@ -225,9 +215,9 @@ pub async fn backup_restore(
         ));
     }
     if st.linked {
-        linked_restore_allowed(&services, b.db(), &found.path).await?;
+        linked_restore_allowed(services, b.db(), &found.path).await?;
     } else if !confirm_loss {
-        return Err(IpcError::coded(
+        return Err(ApiError::coded(
             ErrorCode::ValidationFailed,
             "Confirm that sales made after the backup will be lost.",
         ));
@@ -237,9 +227,9 @@ pub async fn backup_restore(
     db.close().await;
     let report = backup::restore(&opts, &found.path)
         .await
-        .map_err(|e| IpcError::from_error(&e))?;
+        .map_err(|e| ApiError::from_error(&e))?;
     // The restored database records who restored what, then the app starts again on it.
-    let reopened = LocalDb::open(&opts).await.map_err(|e| IpcError::from_error(&e))?;
+    let reopened = LocalDb::open(&opts).await.map_err(|e| ApiError::from_error(&e))?;
     if st.linked {
         // Before anything else can write: the sync loop brings this till's later events back
         // first, and new syncing writes wait for them (SYNC_REPLAY_PENDING).
@@ -272,27 +262,27 @@ async fn linked_restore_allowed(
     services: &AppServices,
     db: &LocalDb,
     backup_path: &std::path::Path,
-) -> Result<(), IpcError> {
+) -> Result<(), ApiError> {
     let (state, device) = backup::link_of(backup_path, db.key())
         .await
-        .map_err(|e| IpcError::from_error(&e))?;
+        .map_err(|e| ApiError::from_error(&e))?;
     let current = backup::device_of(db)
         .await
-        .map_err(|e| IpcError::from_error(&e))?;
+        .map_err(|e| ApiError::from_error(&e))?;
     if state != "linked" || device != current {
-        return Err(IpcError::coded(
+        return Err(ApiError::coded(
             ErrorCode::ValidationFailed,
             "That backup was made before this till was linked to the cloud as it is now. Choose a backup made since.",
         ));
     }
     let cloud = services.cloud.as_ref().ok_or_else(|| {
-        IpcError::coded(
+        ApiError::coded(
             ErrorCode::SyncOffline,
             "The cloud cannot be reached from this till.",
         )
     })?;
     cloud.reports.transport.replay(0, 1).await.map_err(|_| {
-        IpcError::coded(
+        ApiError::coded(
             ErrorCode::SyncOffline,
             "The cloud cannot be reached. A linked till restores only while online, so its sales after the backup can come back.",
         )
@@ -303,11 +293,9 @@ async fn linked_restore_allowed(
 /// E19-T04: every table of this till's database as CSV in one ZIP, with a manifest, saved where
 /// the owner chooses in the system dialog (null: cancelled; nothing written or audited). PIN
 /// hashes are left out. Audited `data.exported` with the file's name.
-#[tauri::command]
-#[specta::specta]
-pub async fn data_export_full(services: State<'_, AppServices>) -> Result<Option<DataExportDto>, IpcError> {
-    let ctx = owner(&services).await?;
-    let b = backups(&services)?;
+pub async fn data_export_full(services: &AppServices) -> Result<Option<DataExportDto>, ApiError> {
+    let ctx = owner(services).await?;
+    let b = backups(services)?;
     let now = ctx.clock.now();
     let date: String = now.to_rfc3339().chars().take(10).collect();
     let chosen = services
@@ -327,7 +315,7 @@ pub async fn data_export_full(services: State<'_, AppServices>) -> Result<Option
     let manifest =
         pos_local_db::full_export::write(b.db(), &path, env!("CARGO_PKG_VERSION"), now.as_millis())
             .await
-            .map_err(|e| IpcError::from_error(&e))?;
+            .map_err(|e| ApiError::from_error(&e))?;
     let file_name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -349,13 +337,11 @@ pub async fn data_export_full(services: State<'_, AppServices>) -> Result<Option
 /// ADR-023: the database recovery key, for the owner to write down (audited
 /// `security.recovery_key_viewed`; the key itself is never recorded). Without it, a backup
 /// cannot be read on another computer.
-#[tauri::command]
-#[specta::specta]
-pub async fn security_recovery_key(services: State<'_, AppServices>) -> Result<String, IpcError> {
-    let ctx = owner(&services).await?;
+pub async fn security_recovery_key(services: &AppServices) -> Result<String, ApiError> {
+    let ctx = owner(services).await?;
     let key =
-        backups(&services)?.db().key().cloned().ok_or_else(|| {
-            IpcError::coded(ErrorCode::ValidationFailed, "This till's data is not encrypted.")
+        backups(services)?.db().key().cloned().ok_or_else(|| {
+            ApiError::coded(ErrorCode::ValidationFailed, "This till's data is not encrypted.")
         })?;
     services
         .app()?
@@ -367,45 +353,39 @@ pub async fn security_recovery_key(services: State<'_, AppServices>) -> Result<S
 }
 
 /// The owner wrote the recovery key down: the Backups page stops asking.
-#[tauri::command]
-#[specta::specta]
-pub async fn security_recovery_key_confirmed(
-    services: State<'_, AppServices>,
-) -> Result<BackupStatusDto, IpcError> {
-    owner(&services).await?;
-    backups(&services)?
+pub async fn security_recovery_key_confirmed(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
+    owner(services).await?;
+    backups(services)?
         .confirm_recovery_key()
-        .map_err(|e| IpcError::coded(ErrorCode::StoreIo, e.to_string()))?;
-    status(&services).await
+        .map_err(|e| ApiError::coded(ErrorCode::StoreIo, e.to_string()))?;
+    status(services).await
 }
 
 /// ADR-023: when the database is encrypted and this computer has no key for it (a new Windows
 /// account, a reinstalled PC, a backup copied from another till), the owner types the recovery
 /// key. It is checked against the database, kept in the keychain, and the app restarts. Needs
 /// no session (nobody can sign in to a locked database); refused when the database is open.
-#[tauri::command]
-#[specta::specta]
-pub async fn db_unlock(services: State<'_, AppServices>, recovery_key: String) -> Result<(), IpcError> {
+pub async fn db_unlock(services: &AppServices, recovery_key: String) -> Result<(), ApiError> {
     match services.app() {
         Err(e) if e.code == ErrorCode::StoreLocked => {}
         _ => {
-            return Err(IpcError::coded(
+            return Err(ApiError::coded(
                 ErrorCode::ValidationFailed,
                 "The database is not locked.",
             ));
         }
     }
     let key = pos_local_db::crypto::DbKey::from_recovery_key(&recovery_key)
-        .map_err(|e| IpcError::coded(ErrorCode::ValidationFailed, e.to_string()))?;
+        .map_err(|e| ApiError::coded(ErrorCode::ValidationFailed, e.to_string()))?;
     let path = pos_local_db::DbOptions::in_dir(&services.data_dir).path;
     if !pos_local_db::crypto::key_opens(&path, &key).await {
-        return Err(IpcError::coded(
+        return Err(ApiError::coded(
             ErrorCode::StoreLocked,
             "That recovery key does not open this till's data. Check it and try again.",
         ));
     }
     services.db_keys.set(&key).await.map_err(|e| {
-        IpcError::coded(
+        ApiError::coded(
             ErrorCode::StoreIo,
             format!("The key is right, but the keychain could not keep it: {e}"),
         )

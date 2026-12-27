@@ -1,31 +1,28 @@
 //! Categories (CatalogEdit) and tax configuration (owner) (E06-T05); the business profile
 //! (owner, E04-T03).
 
-use crate::app_commands::err;
+use crate::api::app::err;
 use crate::dto::{CategoryDto, TaxCategoryConfigDto, TaxConfigDto, TaxRateConfigDto, opt_date, rate_in};
-use crate::{AppServices, IpcError};
+use crate::{ApiError, AppServices, card_guard};
 use pos_domain::{CategoryId, TaxCategoryId, TaxRateId};
-use tauri::State;
+use serde_json::json;
 
 /// Every category, archived ones included (flagged).
-#[tauri::command]
-#[specta::specta]
-pub async fn categories_list(services: State<'_, AppServices>) -> Result<Vec<CategoryDto>, IpcError> {
+pub async fn categories_list(services: &AppServices) -> Result<Vec<CategoryDto>, ApiError> {
     let ctx = services.context().await?;
     let all = services.app()?.config.categories(&ctx).await.map_err(err)?;
     all.iter().map(CategoryDto::from_record).collect()
 }
 
 /// Creates (`categoryId: null`) or renames / moves a category; at most 3 levels, no cycles.
-#[tauri::command]
-#[specta::specta]
 pub async fn category_save(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     category_id: Option<CategoryId>,
     name: String,
     parent_id: Option<CategoryId>,
     base_version: Option<u32>,
-) -> Result<CategoryDto, IpcError> {
+) -> Result<CategoryDto, ApiError> {
+    card_guard::check("category_save", &json!({"name": &name}))?;
     let ctx = services.context().await?;
     let r = services
         .app()?
@@ -37,13 +34,11 @@ pub async fn category_save(
 }
 
 /// Archives a category without active subcategories.
-#[tauri::command]
-#[specta::specta]
 pub async fn category_archive(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     category_id: CategoryId,
     base_version: u32,
-) -> Result<(), IpcError> {
+) -> Result<(), ApiError> {
     let ctx = services.context().await?;
     services
         .app()?
@@ -54,9 +49,7 @@ pub async fn category_archive(
 }
 
 /// (owner) Every tax rate with its dates, and every tax category with its rates.
-#[tauri::command]
-#[specta::specta]
-pub async fn tax_config_get(services: State<'_, AppServices>) -> Result<TaxConfigDto, IpcError> {
+pub async fn tax_config_get(services: &AppServices) -> Result<TaxConfigDto, ApiError> {
     let ctx = services.context().await?;
     let (rates, categories) = services.app()?.config.tax_config(&ctx).await.map_err(err)?;
     Ok(TaxConfigDto {
@@ -73,17 +66,16 @@ pub async fn tax_config_get(services: State<'_, AppServices>) -> Result<TaxConfi
 
 /// (owner) Creates or changes a tax rate. `from` inclusive, `to` exclusive (business dates);
 /// two active rates with the same name may not cover the same day.
-#[tauri::command]
-#[specta::specta]
 pub async fn tax_rate_save(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     tax_rate_id: Option<TaxRateId>,
     name: String,
     rate_ppm: u32,
     from: Option<String>,
     to: Option<String>,
     base_version: Option<u32>,
-) -> Result<TaxRateConfigDto, IpcError> {
+) -> Result<TaxRateConfigDto, ApiError> {
+    card_guard::check("tax_rate_save", &json!({"name": &name, "from": &from, "to": &to}))?;
     let ctx = services.context().await?;
     let input = pos_application::config::RateInput {
         name,
@@ -102,13 +94,11 @@ pub async fn tax_rate_save(
 
 /// (owner) Archives a rate no active tax category uses; otherwise `VALIDATION_FAILED` with
 /// the categories in `details.value`.
-#[tauri::command]
-#[specta::specta]
 pub async fn tax_rate_archive(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     tax_rate_id: TaxRateId,
     base_version: u32,
-) -> Result<(), IpcError> {
+) -> Result<(), ApiError> {
     let ctx = services.context().await?;
     services
         .app()?
@@ -119,16 +109,15 @@ pub async fn tax_rate_archive(
 }
 
 /// (owner) Creates or changes a tax category; making it the default moves the flag.
-#[tauri::command]
-#[specta::specta]
 pub async fn tax_category_save(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     tax_category_id: Option<TaxCategoryId>,
     name: String,
     rate_ids: Vec<TaxRateId>,
     is_default: bool,
     base_version: Option<u32>,
-) -> Result<TaxCategoryConfigDto, IpcError> {
+) -> Result<TaxCategoryConfigDto, ApiError> {
+    card_guard::check("tax_category_save", &json!({"name": &name}))?;
     let ctx = services.context().await?;
     let r = services
         .app()?
@@ -149,11 +138,9 @@ pub async fn tax_category_save(
 }
 
 /// The business profile and this till's name (owner).
-#[tauri::command]
-#[specta::specta]
 pub async fn business_profile_get(
-    services: State<'_, AppServices>,
-) -> Result<crate::dto::BusinessProfileDto, IpcError> {
+    services: &AppServices,
+) -> Result<crate::dto::BusinessProfileDto, ApiError> {
     let ctx = services.context().await?;
     let v = services.app()?.config.business_profile(&ctx).await.map_err(err)?;
     crate::dto::BusinessProfileDto::from_view(&v)
@@ -161,14 +148,13 @@ pub async fn business_profile_get(
 
 /// Saves the profile with the versions it showed (`CONFLICT_VERSION` if either changed).
 /// Only what changed is written; `business.updated` / `register.updated` are audited.
-#[tauri::command]
-#[specta::specta]
 pub async fn business_profile_update(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     input: crate::dto::BusinessProfileInputDto,
     business_version: u32,
     register_version: u32,
-) -> Result<crate::dto::BusinessProfileDto, IpcError> {
+) -> Result<crate::dto::BusinessProfileDto, ApiError> {
+    card_guard::check("business_profile_update", &json!({"input": &input}))?;
     let ctx = services.context().await?;
     let v = services
         .app()?
@@ -206,8 +192,8 @@ pub(crate) async fn stored_logo(services: &AppServices) -> Option<pos_receipts::
 
 /// A logo the till cannot use: `details.field` is `logo` and `details.value` says why
 /// (`tooLarge`, `notAnImage`, `unreadable`).
-fn logo_error(why: &str, message: String) -> IpcError {
-    let mut e = IpcError::coded(pos_domain::ErrorCode::ValidationFailed, message);
+fn logo_error(why: &str, message: String) -> ApiError {
+    let mut e = ApiError::coded(pos_domain::ErrorCode::ValidationFailed, message);
     e.details = Some(Box::new(crate::error::ErrorDetails {
         field: Some("logo".into()),
         value: Some(why.into()),
@@ -219,12 +205,10 @@ fn logo_error(why: &str, message: String) -> IpcError {
 /// Asks for a PNG or JPEG (the dialog opens from Rust), shrinks it to at most 512 px and
 /// keeps it as `logo.png` in app data, then records it on the business. `null` when the
 /// owner cancels. Receipts saved as PDF show it at the top.
-#[tauri::command]
-#[specta::specta]
 pub async fn business_logo_choose(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     business_version: u32,
-) -> Result<Option<crate::dto::BusinessProfileDto>, IpcError> {
+) -> Result<Option<crate::dto::BusinessProfileDto>, ApiError> {
     use pos_receipts::logo::{LogoError, MAX_INPUT_BYTES, prepare};
     let ctx = services.context().await?;
     ctx.authorize(pos_domain::Permission::SettingsEdit).map_err(err)?;
@@ -237,14 +221,14 @@ pub async fn business_logo_choose(
     let Some(path) = chosen else {
         return Ok(None);
     };
-    let size = std::fs::metadata(&path).map_err(IpcError::internal)?.len();
+    let size = std::fs::metadata(&path).map_err(ApiError::internal)?.len();
     if size > MAX_INPUT_BYTES as u64 {
         return Err(logo_error("tooLarge", LogoError::TooLarge.to_string()));
     }
-    let bytes = std::fs::read(&path).map_err(IpcError::internal)?;
+    let bytes = std::fs::read(&path).map_err(ApiError::internal)?;
     let logo = tokio::task::spawn_blocking(move || prepare(&bytes))
         .await
-        .map_err(IpcError::internal)?
+        .map_err(ApiError::internal)?
         .map_err(|e| match e {
             LogoError::TooLarge => logo_error("tooLarge", e.to_string()),
             LogoError::NotAnImage => logo_error("notAnImage", e.to_string()),
@@ -252,7 +236,7 @@ pub async fn business_logo_choose(
         })?;
     // Written beside the current one, and swapped in only once the business records it.
     let staged = services.data_dir.join("logo.new.png");
-    std::fs::write(&staged, &logo.png).map_err(IpcError::internal)?;
+    std::fs::write(&staged, &logo.png).map_err(ApiError::internal)?;
     let saved = services
         .app()?
         .config
@@ -265,17 +249,15 @@ pub async fn business_logo_choose(
             return Err(err(e));
         }
     };
-    std::fs::rename(&staged, services.data_dir.join(LOGO_FILE)).map_err(IpcError::internal)?;
+    std::fs::rename(&staged, services.data_dir.join(LOGO_FILE)).map_err(ApiError::internal)?;
     crate::dto::BusinessProfileDto::from_view(&view).map(Some)
 }
 
 /// Removes the logo from the business and from app data.
-#[tauri::command]
-#[specta::specta]
 pub async fn business_logo_clear(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     business_version: u32,
-) -> Result<crate::dto::BusinessProfileDto, IpcError> {
+) -> Result<crate::dto::BusinessProfileDto, ApiError> {
     let ctx = services.context().await?;
     let view = services
         .app()?
@@ -292,13 +274,11 @@ pub async fn business_logo_clear(
 }
 
 /// The logo as a `data:image/png;base64,…` URL for the settings preview; `null` when none.
-#[tauri::command]
-#[specta::specta]
-pub async fn business_logo_get(services: State<'_, AppServices>) -> Result<Option<String>, IpcError> {
+pub async fn business_logo_get(services: &AppServices) -> Result<Option<String>, ApiError> {
     use base64::Engine as _;
     let ctx = services.context().await?;
     ctx.authorize(pos_domain::Permission::SettingsEdit).map_err(err)?;
-    Ok(stored_logo(&services).await.map(|l| {
+    Ok(stored_logo(services).await.map(|l| {
         format!(
             "data:image/png;base64,{}",
             base64::engine::general_purpose::STANDARD.encode(&l.png)

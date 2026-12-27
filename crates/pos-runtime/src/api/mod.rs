@@ -1,0 +1,28 @@
+//! What a user interface can ask of the till. Each function checks the session and role through
+//! the application services, and refuses card numbers before anything else runs (PAY-005).
+
+pub mod app;
+pub mod backup;
+pub mod cash;
+pub mod config;
+pub mod device;
+pub mod diagnostics;
+pub mod imports;
+pub mod info;
+pub mod payment;
+pub mod report;
+pub mod sale;
+pub mod sync;
+
+pub use app::*;
+pub use backup::*;
+pub use cash::*;
+pub use config::*;
+pub use device::*;
+pub use diagnostics::*;
+pub use imports::*;
+pub use info::*;
+pub use payment::*;
+pub use report::*;
+pub use sale::*;
+pub use sync::*;

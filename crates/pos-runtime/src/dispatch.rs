@@ -1,0 +1,189 @@
+//! Every operation by name with JSON arguments: what the permission matrix and scripted tests
+//! drive, so a check covers exactly the functions a user interface calls. Apps call
+//! [`crate::api`] directly.
+
+use crate::api::*;
+use crate::dto::*;
+use crate::{ApiError, AppServices};
+use pos_domain::{
+    ApprovalId, CartId, CartLineId, CategoryId, DeviceId, ErrorCode, ImportJobId, PaymentAttemptId,
+    ProductId, ScanEventId, TaxCategoryId, TaxRateId, UserId, VariantId,
+};
+use serde::Deserialize;
+use serde_json::Value;
+
+macro_rules! commands {
+    ($($name:ident($($arg:ident: $ty:ty),*);)*) => {
+        /// The name of every operation in [`crate::api`].
+        pub const COMMANDS: &[&str] = &[$(stringify!($name)),*];
+
+        /// Runs `name` with `args` (camelCase keys), as if a user interface had called it.
+        pub async fn dispatch(services: &AppServices, name: &str, args: Value) -> Result<Value, ApiError> {
+            let args = if args.is_null() { Value::Object(Default::default()) } else { args };
+            match name {
+                $(stringify!($name) => {
+                    #[derive(Deserialize, serde::Serialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct Args { $($arg: $ty),* }
+                    #[allow(unused_variables)]
+                    let a: Args = serde_json::from_value(args).map_err(bad_arguments)?;
+                    let out = $name(services $(, a.$arg)*).await?;
+                    serde_json::to_value(out).map_err(ApiError::internal)
+                })*
+                _ => Err(ApiError::internal(format!("no operation named {name}"))),
+            }
+        }
+    };
+}
+
+fn bad_arguments(e: serde_json::Error) -> ApiError {
+    ApiError::coded(ErrorCode::ValidationFailed, format!("bad arguments: {e}"))
+}
+
+commands! {
+    app_bootstrap_state();
+    setup_create_workspace(input: CreateWorkspaceInput);
+    auth_list_users();
+    auth_login(user_id: UserId, pin: String);
+    auth_logout();
+    auth_change_pin(current_pin: String, new_pin: String);
+    staff_list();
+    staff_create(input: NewStaffInput);
+    staff_update(input: StaffUpdateInput);
+    staff_deactivate(user_id: UserId, base_version: u32);
+    staff_reactivate(user_id: UserId, base_version: u32);
+    staff_reset_pin(user_id: UserId, base_version: u32, pin: String);
+    auth_request_approval(approver_user_id: UserId, pin: String, scope: pos_domain::ApprovalScope);
+    register_go_live(pin_code: String);
+    settings_get();
+    settings_update(key: String, value_json: String, base_version: u32);
+    app_preferences();
+    auth_lock();
+    backup_status();
+    backup_now();
+    backup_choose_folder();
+    backup_clear_folder();
+    backup_verify(backup_id: String);
+    backup_restore(backup_id: String, confirm_loss: bool);
+    data_export_full();
+    security_recovery_key();
+    security_recovery_key_confirmed();
+    db_unlock(recovery_key: String);
+    cash_session_current();
+    cash_session_open(float_minor: String);
+    cash_session_close(counted_minor: String, note: Option<String>);
+    cash_session_z_get(session_id: Option<pos_domain::CashSessionId>, width_mm: Option<u32>);
+    cash_session_z_print(session_id: Option<pos_domain::CashSessionId>);
+    cash_session_z_export_pdf(session_id: Option<pos_domain::CashSessionId>, paper: PdfPaperDto);
+    app_info();
+    categories_list();
+    category_save(category_id: Option<CategoryId>, name: String, parent_id: Option<CategoryId>, base_version: Option<u32>);
+    category_archive(category_id: CategoryId, base_version: u32);
+    tax_config_get();
+    tax_rate_save(tax_rate_id: Option<TaxRateId>, name: String, rate_ppm: u32, from: Option<String>, to: Option<String>, base_version: Option<u32>);
+    tax_rate_archive(tax_rate_id: TaxRateId, base_version: u32);
+    tax_category_save(tax_category_id: Option<TaxCategoryId>, name: String, rate_ids: Vec<TaxRateId>, is_default: bool, base_version: Option<u32>);
+    business_profile_get();
+    business_profile_update(input: BusinessProfileInputDto, business_version: u32, register_version: u32);
+    business_logo_choose(business_version: u32);
+    business_logo_clear(business_version: u32);
+    business_logo_get();
+    devices_list();
+    device_save(input: DeviceInputDto);
+    device_remove(device_id: DeviceId);
+    printer_status();
+    printer_test();
+    printer_profiles();
+    devices_discover(subnet: Option<String>, port: Option<u16>);
+    hid_scanners_list();
+    scanner_status();
+    drawer_open(reason: String, approval_token_id: Option<pos_domain::ApprovalId>);
+    display_status();
+    display_test();
+    scale_status();
+    scale_test();
+    display_show_total();
+    diagnostics_export();
+    payment_start(cart_id: CartId, amount_minor: String);
+    payment_poll(attempt_id: PaymentAttemptId);
+    payment_cancel(attempt_id: PaymentAttemptId);
+    payment_resolve(attempt_id: PaymentAttemptId, resolution: ResolutionDto, reason: String, approval_token_id: Option<ApprovalId>);
+    payment_reverse(attempt_id: PaymentAttemptId, reason: String, approval_token_id: Option<ApprovalId>);
+    payment_attempts(cart_id: CartId);
+    reports_sales_summary(range: DateRangeDto);
+    reports_tender_mix(range: DateRangeDto);
+    reports_top_products(range: DateRangeDto, by: TopByDto, limit: u32);
+    reports_stock(low_only: bool);
+    export_csv(dataset: ExportDatasetDto, range: Option<DateRangeDto>);
+    audit_list(filter: AuditFilterDto, before: Option<String>, limit: Option<u32>);
+    reports_cloud_sales(range: DateRangeDto, group_by: CloudGroupByDto);
+    tax_list();
+    catalog_new_product_defaults();
+    product_list(filter: ProductFilterDto, offset: u32, limit: u32);
+    product_get(product_id: ProductId);
+    product_create(product: ProductInputDto);
+    product_create_from_scan(product: ProductInputDto, barcode: String, approval_token_id: Option<ApprovalId>);
+    product_update(product_id: ProductId, base_version: u32, product: ProductInputDto);
+    product_archive(product_id: ProductId, base_version: u32);
+    catalog_lookup_code(code: String);
+    catalog_quick_select(category_id: Option<pos_domain::CategoryId>, offset: u32, limit: u32);
+    catalog_search(query: String, limit: u32);
+    scan_submit(scan_event_id: ScanEventId, raw: String, source: ScanSourceDto);
+    cart_add_weighed(variant_id: VariantId, via: WeighViaDto, scan_event_id: Option<ScanEventId>, typed_qty_milli: Option<String>);
+    cart_weigh_line(line_id: CartLineId);
+    cart_current();
+    cart_add_variant(variant_id: VariantId, qty_milli: Option<String>, via: AddViaDto);
+    cart_set_quantity(line_id: CartLineId, qty_milli: String);
+    cart_remove_line(line_id: CartLineId);
+    cart_set_line_discount(line_id: CartLineId, discount: Option<DiscountDto>, approval_token_id: Option<ApprovalId>);
+    cart_set_order_discount(discount: Option<DiscountDto>, approval_token_id: Option<ApprovalId>);
+    cart_override_price(line_id: CartLineId, unit_price_minor: String, reason: String, approval_token_id: Option<ApprovalId>);
+    cart_clear(revision: u32);
+    cart_void(revision: u32, reason: String, approval_token_id: Option<ApprovalId>);
+    cart_recovery();
+    cart_recovery_resume();
+    cart_recovery_discard(revision: u32);
+    cart_park(revision: u32, label: Option<String>);
+    cart_parked_list();
+    cart_resume(cart_id: pos_domain::CartId);
+    cart_discard_parked(cart_id: pos_domain::CartId, reason: String, approval_token_id: Option<ApprovalId>);
+    checkout_complete(cart_id: pos_domain::CartId, revision: u32, tenders: Vec<TenderInputDto>, terminal: Option<Vec<TerminalTenderDto>>);
+    receipt_get(sale_id: Option<pos_domain::SaleId>, width_mm: Option<u32>);
+    receipt_print(sale_id: Option<pos_domain::SaleId>);
+    print_job_retry(job_id: pos_domain::PrintJobId);
+    print_job_resolve(job_id: pos_domain::PrintJobId, printed: bool);
+    return_find(receipt_number: String);
+    return_preview(sale_id: pos_domain::SaleId, lines: Vec<ReturnLineInputDto>);
+    return_create(sale_id: pos_domain::SaleId, lines: Vec<ReturnLineInputDto>, reason: pos_domain::returns::ReturnReason, note: Option<String>, refunds: Vec<TenderInputDto>, approval_token_id: Option<ApprovalId>);
+    exchange_complete(sale_id: pos_domain::SaleId, lines: Vec<ReturnLineInputDto>, reason: pos_domain::returns::ReturnReason, note: Option<String>, refunds: Vec<TenderInputDto>, approval_token_id: Option<ApprovalId>, cart_id: pos_domain::CartId, revision: u32, tenders: Vec<TenderInputDto>);
+    tax_invoice_issue(sale_id: pos_domain::SaleId, purchaser_tin: String, purchaser_name: String, purchaser_address: Vec<String>);
+    tax_invoice_get(sale_id: pos_domain::SaleId, width_mm: Option<u32>);
+    tax_invoice_print(sale_id: pos_domain::SaleId);
+    tax_invoice_export_pdf(sale_id: pos_domain::SaleId, paper: PdfPaperDto);
+    return_receipt_get(return_id: pos_domain::ReturnId, width_mm: Option<u32>);
+    return_receipt_print(return_id: pos_domain::ReturnId);
+    receipt_export_pdf(sale_id: Option<pos_domain::SaleId>, return_id: Option<pos_domain::ReturnId>, paper: PdfPaperDto);
+    sales_list(filter: SalesFilterDto, after: Option<String>, limit: Option<u32>);
+    sales_get(sale_id: pos_domain::SaleId);
+    inventory_post_document(draft: DocumentDraftDto);
+    stock_verify();
+    stock_rebuild();
+    stock_overview(low_only: bool);
+    stock_document_get(document_id: pos_domain::InventoryDocumentId);
+    stock_history(variant_id: VariantId, limit: u32);
+    sync_retry_now();
+    sync_status();
+    sync_link_start(email: String, password: String);
+    sync_link_complete(mode: LinkMode, business_id: Option<String>, replace_existing: bool);
+    sync_repair_queue();
+    sync_repair_action(action: RepairAction, event_id: Option<String>);
+    sale_sync_state(sale_id: pos_domain::SaleId);
+    sync_conflicts_list();
+    sync_conflict_resolve(conflict_id: String, choices: Vec<FieldChoiceDto>, identifiers: Option<String>);
+    import_products_open();
+    import_products_validate(job_id: ImportJobId, mapping: Vec<MappingEntryDto>, on_duplicate: OnDuplicateDto);
+    import_products_commit(job_id: ImportJobId);
+    import_products_progress(job_id: ImportJobId);
+    import_products_error_report(job_id: ImportJobId);
+    import_products_cancel(job_id: ImportJobId);
+}

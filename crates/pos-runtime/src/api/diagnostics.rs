@@ -2,15 +2,14 @@
 //! the phone with support); it holds no business records, only the till's state, settings,
 //! audit identifiers and the redacted logs of the last 7 days. Rust asks where to save it.
 
-use crate::{AppServices, IpcError};
+use crate::{ApiError, AppServices};
 use pos_local_db::diagnostics::{self, AppFacts, LogFile};
 use serde::Serialize;
-use specta::Type;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
-use tauri::State;
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticsDto {
     /// Where it was saved (shown to the user).
@@ -51,14 +50,10 @@ pub(crate) fn recent_logs(dir: &Path, now: SystemTime) -> Vec<LogFile> {
 }
 
 /// Saves the bundle where the user chooses (null: cancelled; nothing written).
-#[tauri::command]
-#[specta::specta]
-pub async fn diagnostics_export(
-    services: State<'_, AppServices>,
-) -> Result<Option<DiagnosticsDto>, IpcError> {
+pub async fn diagnostics_export(services: &AppServices) -> Result<Option<DiagnosticsDto>, ApiError> {
     let ctx = services.context().await?;
     // Anyone signed in, but someone must be (SESSION_LOCKED otherwise).
-    ctx.actor().map_err(crate::app_commands::err)?;
+    ctx.actor().map_err(crate::api::app::err)?;
     let db = services.db.as_ref().map_err(Clone::clone)?.clone();
     let now = ctx.clock.now();
     let stamp: String = now.to_rfc3339().chars().take(16).filter(|c| *c != ':').collect();
@@ -79,14 +74,14 @@ pub async fn diagnostics_export(
     let app = AppFacts {
         app_version: env!("CARGO_PKG_VERSION").into(),
         os: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
-        webview_version: tauri::webview_version().ok(),
+        webview_version: services.ui_version.clone(),
         encrypted: db.key().is_some(),
         created_at_ms: now.as_millis(),
     };
     let logs = recent_logs(&services.data_dir.join("logs"), SystemTime::now());
     let summary = diagnostics::write(&db, &path, &app, &logs)
         .await
-        .map_err(|e| IpcError::from_error(&e))?;
+        .map_err(|e| ApiError::from_error(&e))?;
     tracing::info!(
         files = summary.files,
         integrity_ok = summary.integrity_ok,

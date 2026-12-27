@@ -1,22 +1,18 @@
 //! Products CSV import (E06-T07, CatalogImport). Rust opens the file the user picks and
 //! saves the error report where they choose; the WebView never names a path.
 
-use crate::app_commands::err;
+use crate::api::app::err;
 use crate::dto::{
     ImportCommitDto, ImportPreviewDto, ImportProgressDto, ImportSummaryDto, MappingEntryDto, OnDuplicateDto,
     SavedFileDto,
 };
-use crate::{AppServices, IpcError};
+use crate::{ApiError, AppServices, card_guard};
 use pos_domain::{ImportJobId, Permission};
-use tauri::State;
+use serde_json::json;
 
 /// Asks for a CSV file, reads it and stages it as an import job. `null` when the user
 /// cancels the dialog. The catalogue does not change.
-#[tauri::command]
-#[specta::specta]
-pub async fn import_products_open(
-    services: State<'_, AppServices>,
-) -> Result<Option<ImportPreviewDto>, IpcError> {
+pub async fn import_products_open(services: &AppServices) -> Result<Option<ImportPreviewDto>, ApiError> {
     let ctx = services.context().await?;
     ctx.authorize(Permission::CatalogImport).map_err(err)?;
     let chosen = services
@@ -28,14 +24,14 @@ pub async fn import_products_open(
     let Some(path) = chosen else {
         return Ok(None);
     };
-    let size = std::fs::metadata(&path).map_err(IpcError::internal)?.len();
+    let size = std::fs::metadata(&path).map_err(ApiError::internal)?.len();
     if size > pos_domain::catalog::import::MAX_FILE_BYTES as u64 {
         return Err(err(pos_application::context::AppError::Validation(
             pos_domain::catalog::import::FileError::TooLarge.to_string(),
             pos_domain::ErrorCode::ValidationFailed,
         )));
     }
-    let bytes = std::fs::read(&path).map_err(IpcError::internal)?;
+    let bytes = std::fs::read(&path).map_err(ApiError::internal)?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -50,14 +46,13 @@ pub async fn import_products_open(
 }
 
 /// Checks every row with the chosen columns and duplicate policy. Repeatable until committed.
-#[tauri::command]
-#[specta::specta]
 pub async fn import_products_validate(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     job_id: ImportJobId,
     mapping: Vec<MappingEntryDto>,
     on_duplicate: OnDuplicateDto,
-) -> Result<ImportSummaryDto, IpcError> {
+) -> Result<ImportSummaryDto, ApiError> {
+    card_guard::check("import_products_validate", &json!({"mapping": &mapping}))?;
     let ctx = services.context().await?;
     let s = services
         .app()?
@@ -75,12 +70,10 @@ pub async fn import_products_validate(
 
 /// Creates and updates the products, 500 per transaction. After an interruption, run it
 /// again: rows already committed are not imported twice.
-#[tauri::command]
-#[specta::specta]
 pub async fn import_products_commit(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     job_id: ImportJobId,
-) -> Result<ImportCommitDto, IpcError> {
+) -> Result<ImportCommitDto, ApiError> {
     let ctx = services.context().await?;
     let s = services.app()?.imports.commit(&ctx, job_id).await.map_err(err)?;
     Ok(ImportCommitDto {
@@ -92,12 +85,10 @@ pub async fn import_products_commit(
 
 /// How far a running commit has got, for its progress bar. The screen asks every few hundred
 /// milliseconds while `import_products_commit` runs.
-#[tauri::command]
-#[specta::specta]
 pub async fn import_products_progress(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     job_id: ImportJobId,
-) -> Result<ImportProgressDto, IpcError> {
+) -> Result<ImportProgressDto, ApiError> {
     let ctx = services.context().await?;
     let p = services
         .app()?
@@ -112,12 +103,10 @@ pub async fn import_products_progress(
 }
 
 /// Saves the rows that were not imported (with an `error` column) where the user chooses.
-#[tauri::command]
-#[specta::specta]
 pub async fn import_products_error_report(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     job_id: ImportJobId,
-) -> Result<Option<SavedFileDto>, IpcError> {
+) -> Result<Option<SavedFileDto>, ApiError> {
     let ctx = services.context().await?;
     let (name, bytes) = services
         .app()?
@@ -139,7 +128,7 @@ pub async fn import_products_error_report(
     } else {
         path.with_extension("csv")
     };
-    crate::sale_commands::write_replacing(&path, &bytes).map_err(IpcError::internal)?;
+    crate::api::sale::write_replacing(&path, &bytes).map_err(ApiError::internal)?;
     Ok(Some(SavedFileDto {
         file_name: path
             .file_name()
@@ -150,12 +139,7 @@ pub async fn import_products_error_report(
 }
 
 /// Abandons an import that has not started committing.
-#[tauri::command]
-#[specta::specta]
-pub async fn import_products_cancel(
-    services: State<'_, AppServices>,
-    job_id: ImportJobId,
-) -> Result<(), IpcError> {
+pub async fn import_products_cancel(services: &AppServices, job_id: ImportJobId) -> Result<(), ApiError> {
     let ctx = services.context().await?;
     services.app()?.imports.cancel(&ctx, job_id).await.map_err(err)
 }

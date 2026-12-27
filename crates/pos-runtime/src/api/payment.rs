@@ -6,17 +6,17 @@
 //! works only while the till is in sandbox mode, so practice payments can never be taken
 //! for real ones.
 
-use crate::app_commands::err;
-use crate::{AppServices, IpcError};
+use crate::api::app::err;
+use crate::{ApiError, AppServices, card_guard};
 use pos_application::payments::ProviderPaymentFlow;
 use pos_domain::payment::{AttemptStatus, PaymentAttempt, Resolution};
 use pos_domain::{ApprovalId, CartId, ErrorCode, Money, PaymentAttemptId};
 use serde::{Deserialize, Serialize};
-use specta::Type;
+use serde_json::json;
 use std::sync::Arc;
-use tauri::State;
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PaymentAttemptDto {
     pub attempt_id: PaymentAttemptId,
@@ -61,7 +61,8 @@ impl PaymentAttemptDto {
 }
 
 /// An approved terminal payment to complete the sale with.
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalTenderDto {
     pub attempt_id: PaymentAttemptId,
@@ -70,29 +71,30 @@ pub struct TerminalTenderDto {
 
 /// How the operator settles an attempt whose outcome is unknown, after looking at the
 /// terminal: `approved` (with the slip's reference), `declined` or `cancelled`.
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ResolutionDto {
     pub outcome: String,
     pub reference: Option<String>,
 }
 
-fn minor(s: &str) -> Result<Money, IpcError> {
+fn minor(s: &str) -> Result<Money, ApiError> {
     s.parse::<i64>()
         .ok()
         .filter(|m| *m > 0)
         .map(Money::from_minor)
         .ok_or_else(|| {
-            IpcError::coded(
+            ApiError::coded(
                 ErrorCode::ValidationFailed,
                 "amount must be a positive number of minor units",
             )
         })
 }
 
-pub(crate) async fn flow(services: &AppServices) -> Result<Arc<ProviderPaymentFlow>, IpcError> {
+pub(crate) async fn flow(services: &AppServices) -> Result<Arc<ProviderPaymentFlow>, ApiError> {
     services.payment_flow().await.ok_or_else(|| {
-        IpcError::coded(
+        ApiError::coded(
             ErrorCode::DeviceUnavailable,
             "no card terminal is set up on this till (Settings → Devices)",
         )
@@ -102,7 +104,7 @@ pub(crate) async fn flow(services: &AppServices) -> Result<Arc<ProviderPaymentFl
 /// The tenders as the payment flow takes them.
 pub(crate) fn provider_tenders(
     t: &[TerminalTenderDto],
-) -> Result<Vec<pos_application::payments::ProviderTender>, IpcError> {
+) -> Result<Vec<pos_application::payments::ProviderTender>, ApiError> {
     t.iter()
         .map(|t| {
             Ok(pos_application::payments::ProviderTender {
@@ -114,18 +116,17 @@ pub(crate) fn provider_tenders(
 }
 
 /// Sends `amountMinor` of the open cart to the terminal.
-#[tauri::command]
-#[specta::specta]
 pub async fn payment_start(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     cart_id: CartId,
     amount_minor: String,
-) -> Result<PaymentAttemptDto, IpcError> {
+) -> Result<PaymentAttemptDto, ApiError> {
+    card_guard::check("payment_start", &json!({"amountMinor": &amount_minor}))?;
     let ctx = services.context().await?;
     ctx.authorize(pos_domain::Permission::SaleComplete).map_err(err)?;
-    let flow = flow(&services).await?;
+    let flow = flow(services).await?;
     if flow.port.provider() == "sandbox" && !services.in_sandbox().await? {
-        return Err(IpcError::coded(
+        return Err(ApiError::coded(
             ErrorCode::DeviceUnavailable,
             "the sandbox terminal takes practice payments only; set up a real terminal for live sales",
         ));
@@ -138,27 +139,23 @@ pub async fn payment_start(
 }
 
 /// Asks the terminal again (the UI calls this while the customer pays).
-#[tauri::command]
-#[specta::specta]
 pub async fn payment_poll(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     attempt_id: PaymentAttemptId,
-) -> Result<PaymentAttemptDto, IpcError> {
+) -> Result<PaymentAttemptDto, ApiError> {
     let ctx = services.context().await?;
     ctx.authorize(pos_domain::Permission::SaleComplete).map_err(err)?;
-    let a = flow(&services).await?.poll(&ctx, attempt_id).await.map_err(err)?;
+    let a = flow(services).await?.poll(&ctx, attempt_id).await.map_err(err)?;
     Ok(PaymentAttemptDto::from_attempt(&a))
 }
 
-#[tauri::command]
-#[specta::specta]
 pub async fn payment_cancel(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     attempt_id: PaymentAttemptId,
-) -> Result<PaymentAttemptDto, IpcError> {
+) -> Result<PaymentAttemptDto, ApiError> {
     let ctx = services.context().await?;
     ctx.authorize(pos_domain::Permission::SaleComplete).map_err(err)?;
-    let a = flow(&services)
+    let a = flow(services)
         .await?
         .cancel(&ctx, attempt_id)
         .await
@@ -168,15 +165,17 @@ pub async fn payment_cancel(
 
 /// Settles an attempt whose outcome is unknown, after checking the terminal. A manager's
 /// decision: cashiers need an approval.
-#[tauri::command]
-#[specta::specta]
 pub async fn payment_resolve(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     attempt_id: PaymentAttemptId,
     resolution: ResolutionDto,
     reason: String,
     approval_token_id: Option<ApprovalId>,
-) -> Result<PaymentAttemptDto, IpcError> {
+) -> Result<PaymentAttemptDto, ApiError> {
+    card_guard::check(
+        "payment_resolve",
+        &json!({"resolution": &resolution, "reason": &reason}),
+    )?;
     let r = match resolution.outcome.as_str() {
         "approved" => Resolution::Approved {
             reference: resolution.reference,
@@ -184,7 +183,7 @@ pub async fn payment_resolve(
         "declined" => Resolution::Declined,
         "cancelled" => Resolution::Cancelled,
         other => {
-            return Err(IpcError::coded(
+            return Err(ApiError::coded(
                 ErrorCode::ValidationFailed,
                 format!("unknown outcome {other:?}"),
             ));
@@ -196,7 +195,7 @@ pub async fn payment_resolve(
         services.settle(token, &result);
         return result;
     }
-    let result = match flow(&services).await {
+    let result = match flow(services).await {
         Ok(f) => f
             .resolve(&ctx, attempt_id, r, &reason)
             .await
@@ -209,21 +208,20 @@ pub async fn payment_resolve(
 }
 
 /// Gives back an approved payment whose sale was never completed (cart voided).
-#[tauri::command]
-#[specta::specta]
 pub async fn payment_reverse(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     attempt_id: PaymentAttemptId,
     reason: String,
     approval_token_id: Option<ApprovalId>,
-) -> Result<PaymentAttemptDto, IpcError> {
+) -> Result<PaymentAttemptDto, ApiError> {
+    card_guard::check("payment_reverse", &json!({"reason": &reason}))?;
     let (ctx, token) = services.context_with_approval(approval_token_id).await?;
     if let Err(e) = ctx.authorize_with_approval(pos_domain::Permission::CartVoid, attempt_id, None) {
         let result = Err(err(e));
         services.settle(token, &result);
         return result;
     }
-    let result = match flow(&services).await {
+    let result = match flow(services).await {
         Ok(f) => f
             .reverse(&ctx, attempt_id, &reason)
             .await
@@ -236,18 +234,12 @@ pub async fn payment_reverse(
 }
 
 /// The open cart's card attempts, oldest first (to resume after a restart).
-#[tauri::command]
-#[specta::specta]
 pub async fn payment_attempts(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     cart_id: CartId,
-) -> Result<Vec<PaymentAttemptDto>, IpcError> {
+) -> Result<Vec<PaymentAttemptDto>, ApiError> {
     let ctx = services.context().await?;
     ctx.authorize(pos_domain::Permission::SaleComplete).map_err(err)?;
-    let list = flow(&services)
-        .await?
-        .attempts(&ctx, cart_id)
-        .await
-        .map_err(err)?;
+    let list = flow(services).await?.attempts(&ctx, cart_id).await.map_err(err)?;
     Ok(list.iter().map(PaymentAttemptDto::from_attempt).collect())
 }

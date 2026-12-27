@@ -1666,13 +1666,13 @@ export type ImportSummaryDto = {
 export type InventoryDocumentId = string;
 
 /**
- *  The error shape of every IPC command (docs/backlog/07-contracts.md §2).
+ *  The error shape of every operation (docs/backlog/07-contracts.md §2).
  *  `message` is for logs; the UI maps `code` to actionable copy.
  */
 export type IpcError = IpcError_Serialize | IpcError_Deserialize;
 
 /**
- *  The error shape of every IPC command (docs/backlog/07-contracts.md §2).
+ *  The error shape of every operation (docs/backlog/07-contracts.md §2).
  *  `message` is for logs; the UI maps `code` to actionable copy.
  */
 export type IpcError_Deserialize = {
@@ -1683,13 +1683,13 @@ export type IpcError_Deserialize = {
 	correlationId: string,
 	/**
 	 *  Structured facts the UI needs for some codes (07-contracts §2). Boxed to keep
-	 *  `Result<_, IpcError>` small; the wire format is unaffected.
+	 *  `Result<_, ApiError>` small; the wire format is unaffected.
 	 */
 	details?: ErrorDetails_Deserialize | null,
 };
 
 /**
- *  The error shape of every IPC command (docs/backlog/07-contracts.md §2).
+ *  The error shape of every operation (docs/backlog/07-contracts.md §2).
  *  `message` is for logs; the UI maps `code` to actionable copy.
  */
 export type IpcError_Serialize = {
@@ -1700,7 +1700,7 @@ export type IpcError_Serialize = {
 	correlationId: string,
 	/**
 	 *  Structured facts the UI needs for some codes (07-contracts §2). Boxed to keep
-	 *  `Result<_, IpcError>` small; the wire format is unaffected.
+	 *  `Result<_, ApiError>` small; the wire format is unaffected.
 	 */
 	details: ErrorDetails_Serialize | null,
 };

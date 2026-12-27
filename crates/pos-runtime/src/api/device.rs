@@ -3,8 +3,8 @@
 //! customer display, the scale, the sandbox payment terminal, and the IPC commands of
 //! Settings → Devices.
 
-use crate::app_commands::err;
-use crate::{AppServices, IpcError};
+use crate::api::app::err;
+use crate::{ApiError, AppServices, card_guard};
 use pos_application::devices::{DeviceConfigProblem, DeviceDriver, DeviceInput, PrinterHandle, PrinterView};
 use pos_application::records::{DeviceKind, DeviceRecord};
 use pos_device_hw::{
@@ -15,10 +15,9 @@ use pos_device_ports::{BarcodeInputPort, DeviceError, DeviceHealth, PaperLevel, 
 use pos_domain::{DeviceId, ErrorCode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use specta::Type;
+use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::State;
 
 /// The payment providers this build can drive. Real connectors join as their agreements
 /// exist (E22-T03); the sandbox terminal works only in sandbox mode.
@@ -126,7 +125,8 @@ impl DeviceDriver for HwDriver {
 // ---------- serial and HID-POS scanners → the UI ----------
 
 /// One scan from a serial or HID-POS scanner, for the UI to submit like a wedge scan.
-#[derive(Clone, Debug, Serialize, Type)]
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SerialScanDto {
     pub scan_event_id: pos_domain::ScanEventId,
@@ -136,7 +136,8 @@ pub struct SerialScanDto {
 }
 
 /// A scanner's health, for the status bar and Settings → Devices.
-#[derive(Clone, Debug, Serialize, Type)]
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ScannerHealthDto {
     pub name: String,
@@ -146,7 +147,8 @@ pub struct ScannerHealthDto {
 }
 
 /// A configured scanner and how it is doing (`scanner_status`).
-#[derive(Clone, Debug, Serialize, Type)]
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ScannerStatusDto {
     pub device_id: DeviceId,
@@ -358,7 +360,8 @@ impl pos_device_ports::PaymentPort for SandboxTerminal {
 
 // ---------- DTOs ----------
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceDto {
     pub device_id: DeviceId,
@@ -386,7 +389,8 @@ impl DeviceDto {
     }
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceInputDto {
     pub device_id: Option<DeviceId>,
@@ -398,7 +402,8 @@ pub struct DeviceInputDto {
     pub base_version: Option<u32>,
 }
 
-#[derive(Clone, Debug, Serialize, Type)]
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PrinterStatusDto {
     /// False: no printer is set up; receipts go to the virtual printer (files) or PDF.
@@ -416,7 +421,8 @@ pub struct PrinterStatusDto {
     pub push: bool,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TestPrintDto {
     /// `printed`, `failed` or `uncertain`.
@@ -424,7 +430,8 @@ pub struct TestPrintDto {
     pub message: String,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PrinterProfileDto {
     pub id: String,
@@ -446,7 +453,8 @@ pub struct PrinterProfileDto {
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveryDto {
     pub serial_ports: Vec<pos_device_hw::discovery::SerialCandidate>,
@@ -457,32 +465,26 @@ pub struct DiscoveryDto {
     pub network_problem: Option<String>,
 }
 
-fn kind_of(s: &str) -> Result<DeviceKind, IpcError> {
+fn kind_of(s: &str) -> Result<DeviceKind, ApiError> {
     DeviceKind::parse(s)
-        .ok_or_else(|| IpcError::coded(ErrorCode::ValidationFailed, format!("unknown device kind {s:?}")))
+        .ok_or_else(|| ApiError::coded(ErrorCode::ValidationFailed, format!("unknown device kind {s:?}")))
 }
 
 // ---------- commands ----------
 
 /// Devices attached to this till (DeviceConfigure).
-#[tauri::command]
-#[specta::specta]
-pub async fn devices_list(services: State<'_, AppServices>) -> Result<Vec<DeviceDto>, IpcError> {
+pub async fn devices_list(services: &AppServices) -> Result<Vec<DeviceDto>, ApiError> {
     let ctx = services.context().await?;
     let list = services.app()?.devices.list(&ctx).await.map_err(err)?;
     Ok(list.iter().map(DeviceDto::from_record).collect())
 }
 
 /// Adds or changes a device; a printer is used from the next print, a scanner restarts.
-#[tauri::command]
-#[specta::specta]
-pub async fn device_save(
-    services: State<'_, AppServices>,
-    input: DeviceInputDto,
-) -> Result<DeviceDto, IpcError> {
+pub async fn device_save(services: &AppServices, input: DeviceInputDto) -> Result<DeviceDto, ApiError> {
+    card_guard::check("device_save", &json!({"input": &input}))?;
     let ctx = services.context().await?;
     let config: Value = serde_json::from_str(&input.config_json).map_err(|_| {
-        IpcError::coded(
+        ApiError::coded(
             ErrorCode::ValidationFailed,
             "the device settings are not valid JSON",
         )
@@ -509,9 +511,7 @@ pub async fn device_save(
     Ok(DeviceDto::from_record(&saved))
 }
 
-#[tauri::command]
-#[specta::specta]
-pub async fn device_remove(services: State<'_, AppServices>, device_id: DeviceId) -> Result<(), IpcError> {
+pub async fn device_remove(services: &AppServices, device_id: DeviceId) -> Result<(), ApiError> {
     let ctx = services.context().await?;
     services
         .app()?
@@ -525,9 +525,7 @@ pub async fn device_remove(services: State<'_, AppServices>, device_id: DeviceId
 
 /// The receipt printer's live state (any signed-in user: the status bar). A printer that
 /// pushes its status also sends every change to the window as `printer://status`.
-#[tauri::command]
-#[specta::specta]
-pub async fn printer_status(services: State<'_, AppServices>) -> Result<PrinterStatusDto, IpcError> {
+pub async fn printer_status(services: &AppServices) -> Result<PrinterStatusDto, ApiError> {
     let ctx = services.context().await?;
     let v = services.app()?.devices.printer_view(&ctx).await.map_err(err)?;
     Ok(printer_status_dto(&v))
@@ -622,9 +620,7 @@ impl PrinterStatusFeed {
 }
 
 /// Prints a test page on the current printer: ruler, character set, barcode, cut.
-#[tauri::command]
-#[specta::specta]
-pub async fn printer_test(services: State<'_, AppServices>) -> Result<TestPrintDto, IpcError> {
+pub async fn printer_test(services: &AppServices) -> Result<TestPrintDto, ApiError> {
     use pos_device_ports::ReceiptOutputPort;
     use pos_receipts::text::{Style, TextLine};
     let ctx = services.context().await?;
@@ -654,7 +650,7 @@ pub async fn printer_test(services: State<'_, AppServices>) -> Result<TestPrintD
     let result = tokio::time::timeout(Duration::from_secs(15), app.devices.test_print(&ctx, &bytes))
         .await
         .map_err(|_| {
-            IpcError::coded(
+            ApiError::coded(
                 ErrorCode::PrintUnknownOutcome,
                 "the printer did not answer in 15 seconds",
             )
@@ -677,9 +673,7 @@ pub async fn printer_test(services: State<'_, AppServices>) -> Result<TestPrintD
 }
 
 /// Printer models the till knows (Settings → Devices model picker).
-#[tauri::command]
-#[specta::specta]
-pub async fn printer_profiles(services: State<'_, AppServices>) -> Result<Vec<PrinterProfileDto>, IpcError> {
+pub async fn printer_profiles(services: &AppServices) -> Result<Vec<PrinterProfileDto>, ApiError> {
     let ctx = services.context().await?;
     ctx.authorize(pos_domain::Permission::DeviceConfigure)
         .map_err(err)?;
@@ -707,13 +701,12 @@ pub async fn printer_profiles(services: State<'_, AppServices>) -> Result<Vec<Pr
 
 /// Finds printers and scanners: serial/USB ports with vendor hints, device files, printer
 /// queues, and, when `subnet` is given (a /24 or smaller), network printers on `port`.
-#[tauri::command]
-#[specta::specta]
 pub async fn devices_discover(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     subnet: Option<String>,
     port: Option<u16>,
-) -> Result<DiscoveryDto, IpcError> {
+) -> Result<DiscoveryDto, ApiError> {
+    card_guard::check("devices_discover", &json!({"subnet": &subnet}))?;
     let ctx = services.context().await?;
     ctx.authorize(pos_domain::Permission::DeviceConfigure)
         .map_err(err)?;
@@ -748,20 +741,16 @@ pub async fn devices_discover(
 }
 
 /// The USB HID-POS scanners attached now (Settings → Devices picks one).
-#[tauri::command]
-#[specta::specta]
-pub async fn hid_scanners_list(
-    services: State<'_, AppServices>,
-) -> Result<Vec<pos_device_hw::HidPosDevice>, IpcError> {
+pub async fn hid_scanners_list(services: &AppServices) -> Result<Vec<pos_device_hw::HidPosDevice>, ApiError> {
     let ctx = services.context().await?;
     ctx.authorize(pos_domain::Permission::DeviceConfigure)
         .map_err(err)?;
     let app = services.app()?;
     tokio::time::timeout(Duration::from_secs(5), app.scanners.hid_devices())
         .await
-        .map_err(|_| IpcError::coded(ErrorCode::DeviceUnavailable, "listing USB scanners took too long"))?
+        .map_err(|_| ApiError::coded(ErrorCode::DeviceUnavailable, "listing USB scanners took too long"))?
         .map_err(|e| {
-            IpcError::coded(
+            ApiError::coded(
                 ErrorCode::DeviceUnavailable,
                 format!("USB scanners could not be listed: {e}"),
             )
@@ -770,22 +759,19 @@ pub async fn hid_scanners_list(
 
 /// The serial and HID-POS scanners set up on this till and how each is doing (any
 /// signed-in user: the status bar).
-#[tauri::command]
-#[specta::specta]
-pub async fn scanner_status(services: State<'_, AppServices>) -> Result<Vec<ScannerStatusDto>, IpcError> {
+pub async fn scanner_status(services: &AppServices) -> Result<Vec<ScannerStatusDto>, ApiError> {
     let ctx = services.context().await?;
     ctx.actor().map_err(err)?;
     Ok(services.app()?.scanners.status())
 }
 
 /// "No sale": opens the cash drawer with a reason. Cashiers need a manager's approval.
-#[tauri::command]
-#[specta::specta]
 pub async fn drawer_open(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     reason: String,
     approval_token_id: Option<pos_domain::ApprovalId>,
-) -> Result<(), IpcError> {
+) -> Result<(), ApiError> {
+    card_guard::check("drawer_open", &json!({"reason": &reason}))?;
     let (ctx, token) = services.context_with_approval(approval_token_id).await?;
     let result = services
         .app()?
@@ -799,7 +785,8 @@ pub async fn drawer_open(
 
 // ---------- customer display ----------
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayStatusDto {
     /// False: no customer display is set up.
@@ -811,7 +798,8 @@ pub struct DisplayStatusDto {
     pub message: Option<String>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayTestDto {
     /// `shown` or `failed`.
@@ -821,9 +809,7 @@ pub struct DisplayTestDto {
 }
 
 /// How the customer display is doing (any signed-in user). Its problems never stop a sale.
-#[tauri::command]
-#[specta::specta]
-pub async fn display_status(services: State<'_, AppServices>) -> Result<DisplayStatusDto, IpcError> {
+pub async fn display_status(services: &AppServices) -> Result<DisplayStatusDto, ApiError> {
     let ctx = services.context().await?;
     let v = services.app()?.devices.display_view(&ctx).map_err(err)?;
     let (state, message) = match v.health {
@@ -840,9 +826,7 @@ pub async fn display_status(services: State<'_, AppServices>) -> Result<DisplayS
 }
 
 /// Shows a test pattern on the customer display (Settings → Devices; audited).
-#[tauri::command]
-#[specta::specta]
-pub async fn display_test(services: State<'_, AppServices>) -> Result<DisplayTestDto, IpcError> {
+pub async fn display_test(services: &AppServices) -> Result<DisplayTestDto, ApiError> {
     let ctx = services.context().await?;
     let result = tokio::time::timeout(
         Duration::from_secs(10),
@@ -850,7 +834,7 @@ pub async fn display_test(services: State<'_, AppServices>) -> Result<DisplayTes
     )
     .await
     .map_err(|_| {
-        IpcError::coded(
+        ApiError::coded(
             ErrorCode::DeviceUnavailable,
             "the display did not answer in 10 seconds",
         )
@@ -870,7 +854,8 @@ pub async fn display_test(services: State<'_, AppServices>) -> Result<DisplayTes
 
 // ---------- scale ----------
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ScaleStatusDto {
     /// False: no scale is set up; items sold by weight take a typed quantity.
@@ -882,7 +867,8 @@ pub struct ScaleStatusDto {
     pub message: Option<String>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ScaleTestDto {
     /// `stable`, `moving`, `overload`, `underload` or `failed`.
@@ -894,9 +880,7 @@ pub struct ScaleTestDto {
 }
 
 /// How the scale is doing (any signed-in user: the till weighs only when one is set up).
-#[tauri::command]
-#[specta::specta]
-pub async fn scale_status(services: State<'_, AppServices>) -> Result<ScaleStatusDto, IpcError> {
+pub async fn scale_status(services: &AppServices) -> Result<ScaleStatusDto, ApiError> {
     let ctx = services.context().await?;
     let v = services.app()?.devices.scale_view(&ctx).map_err(err)?;
     let (state, message) = match v.health {
@@ -913,16 +897,14 @@ pub async fn scale_status(services: State<'_, AppServices>) -> Result<ScaleStatu
 }
 
 /// Reads the scale once (Settings → Devices → Test scale; audited).
-#[tauri::command]
-#[specta::specta]
-pub async fn scale_test(services: State<'_, AppServices>) -> Result<ScaleTestDto, IpcError> {
+pub async fn scale_test(services: &AppServices) -> Result<ScaleTestDto, ApiError> {
     use pos_application::devices::ScaleTest;
     use pos_device_ports::ScaleReading;
     let ctx = services.context().await?;
     let result = tokio::time::timeout(Duration::from_secs(10), services.app()?.devices.test_scale(&ctx))
         .await
         .map_err(|_| {
-            IpcError::coded(
+            ApiError::coded(
                 ErrorCode::DeviceUnavailable,
                 "the scale did not answer in 10 seconds",
             )
@@ -948,9 +930,7 @@ pub async fn scale_test(services: State<'_, AppServices>) -> Result<ScaleTestDto
 
 /// At payment: the customer display shows the open cart's total due. Never fails because
 /// of the display (it may be missing or unplugged).
-#[tauri::command]
-#[specta::specta]
-pub async fn display_show_total(services: State<'_, AppServices>) -> Result<(), IpcError> {
+pub async fn display_show_total(services: &AppServices) -> Result<(), ApiError> {
     let ctx = services.context().await?;
     let app = services.app()?;
     let view = app.carts.current(&ctx).await.map_err(err)?;

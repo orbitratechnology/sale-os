@@ -28,6 +28,7 @@ pos-device-hw = { path = "crates/pos-device-hw" }
 pos-receipts = { path = "crates/pos-receipts" }
 pos-testkit = { path = "crates/pos-testkit" }
 pos-sync-http = { path = "crates/pos-sync-http" }
+pos-runtime = { path = "crates/pos-runtime" }
 
 # external
 ab_glyph_rasterizer = "0.1"

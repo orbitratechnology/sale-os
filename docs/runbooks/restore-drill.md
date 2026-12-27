@@ -86,7 +86,7 @@ Automated, run on every CI build:
     database.
   - Retention keeps 24 hourly backups; copying to a second folder gives a whole, checkable
     copy.
-- `apps/desktop-tauri/tests/permissions.rs`
+- `crates/pos-runtime/tests/operations.rs`
   (`a_restore_puts_the_till_back_to_the_backup_and_records_it`): the same over the app's
   commands, as the owner. It is refused until the loss is confirmed; afterwards the product
   made after the backup is gone, `backup.restored` is recorded and the replaced database is

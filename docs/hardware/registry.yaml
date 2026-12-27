@@ -21,7 +21,7 @@ entries:
     result: emulator-pass
     tested_on: 2026-11-20
     tester: engineering (automated)
-    evidence: crates/pos-local-db/tests/hardware_printing.rs, crates/pos-device-hw/tests/tcp_printer.rs, apps/desktop-tauri/tests/permissions.rs
+    evidence: crates/pos-local-db/tests/hardware_printing.rs, crates/pos-device-hw/tests/tcp_printer.rs, crates/pos-runtime/tests/operations.rs
     notes: CP1252/CP1257 selected per run; 42 columns; status silence and dropped idle links handled.
   - vendor: Generic
     model: ESC/POS serial printer (PTY null-modem)
@@ -91,7 +91,7 @@ entries:
     result: emulator-pass
     tested_on: 2026-11-21
     tester: engineering (automated)
-    evidence: crates/pos-device-hw/tests/hidpos.rs, apps/desktop-tauri/src/device_commands.rs (hub test), apps/desktop-tauri/tests/permissions.rs, apps/desktop-ui/e2e/devices.e2e.ts
+    evidence: crates/pos-device-hw/tests/hidpos.rs, crates/pos-runtime/src/api/device.rs (hub test), crates/pos-runtime/tests/operations.rs, apps/desktop-ui/e2e/devices.e2e.ts
     notes: The default report layout (ID 2, length byte, AIM id, 56 data bytes, continued flag in byte 63) follows Honeywell/Zebra documentation; unverified on a real scanner. Real hidapi enumeration ran here with no device attached.
   - vendor: Generic
     model: Serial scale, Toledo 8217 and continuous ASCII (PTY null-modem emulator)
@@ -105,7 +105,7 @@ entries:
     result: emulator-pass
     tested_on: 2026-11-21
     tester: engineering (automated)
-    evidence: crates/pos-device-hw/tests/scale.rs, crates/pos-local-db/tests/weighing.rs, apps/desktop-tauri/tests/permissions.rs, apps/desktop-ui/e2e/devices.e2e.ts
+    evidence: crates/pos-device-hw/tests/scale.rs, crates/pos-local-db/tests/weighing.rs, crates/pos-runtime/tests/operations.rs, apps/desktop-ui/e2e/devices.e2e.ts
     notes: Status-byte layout of 8217 (bit 0 motion, 1 zero, 4 under, 5 over, 6 always set) from published descriptions; unverified on a real scale.
   - vendor: Sale OS
     model: Sandbox card terminal (mock provider)

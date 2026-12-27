@@ -4,13 +4,15 @@
 //! milli-units (ADR-001, ADR-002): never a JS number. Versions and revisions are `u32`
 //! on the wire: specta refuses `u64` because a JS number cannot hold it.
 
-use crate::IpcError;
+use crate::ApiError;
 use pos_application::cart::CartView;
 use pos_application::checkout::CompletedSale;
 use pos_application::queries::{
     CatalogHit, MatchedBy, ProductFilter, ProductPage, ProductStatusFilter, TaxCategorySummary,
 };
 use pos_application::records::StaffRecord;
+/// A USB scanner found on this computer.
+pub use pos_device_hw::HidPosDevice;
 use pos_domain::cart::AddVia;
 use pos_domain::catalog::{
     Barcode, BarcodeInput, BarcodeQualifier, Product, ProductInput, ProductType, Symbology, Unit, Variant,
@@ -23,38 +25,37 @@ use pos_domain::{
     TaxCategoryId, UserId, VariantId,
 };
 use serde::{Deserialize, Serialize};
-use specta::Type;
 use std::collections::BTreeMap;
 
 // ---------- wire conversions ----------
 
-fn invalid(what: &str, value: &str) -> IpcError {
-    IpcError::coded(
+fn invalid(what: &str, value: &str) -> ApiError {
+    ApiError::coded(
         ErrorCode::ValidationFailed,
         format!("{what}: {value:?} is not valid"),
     )
 }
 
-pub fn money_in(field: &str, s: &str) -> Result<Money, IpcError> {
+pub fn money_in(field: &str, s: &str) -> Result<Money, ApiError> {
     s.trim()
         .parse::<i64>()
         .map(Money::from_minor)
         .map_err(|_| invalid(field, s))
 }
 
-pub fn qty_in(field: &str, s: &str) -> Result<Quantity, IpcError> {
+pub fn qty_in(field: &str, s: &str) -> Result<Quantity, ApiError> {
     s.trim()
         .parse::<i64>()
         .map(Quantity::from_milli)
         .map_err(|_| invalid(field, s))
 }
 
-pub fn rate_in(field: &str, ppm: u32) -> Result<RatePpm, IpcError> {
+pub fn rate_in(field: &str, ppm: u32) -> Result<RatePpm, ApiError> {
     RatePpm::new(ppm).map_err(|_| invalid(field, &ppm.to_string()))
 }
 
-pub fn version_out(v: u64) -> Result<u32, IpcError> {
-    u32::try_from(v).map_err(IpcError::internal)
+pub fn version_out(v: u64) -> Result<u32, ApiError> {
+    u32::try_from(v).map_err(ApiError::internal)
 }
 
 fn money(m: Money) -> String {
@@ -67,7 +68,8 @@ fn qty(q: Quantity) -> String {
 
 // ---------- bootstrap, setup, session ----------
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BootstrapState {
     pub setup_complete: bool,
@@ -75,7 +77,8 @@ pub struct BootstrapState {
     pub session: Option<SessionDto>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceDto {
     pub business_name: String,
@@ -88,7 +91,8 @@ pub struct WorkspaceDto {
     pub mode: String,
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CreateWorkspaceInput {
     pub business_name: String,
@@ -108,7 +112,8 @@ pub struct CreateWorkspaceInput {
     pub tax_rates: Vec<TaxRateInput>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CreatedWorkspaceDto {
     /// Sign the owner in with this and the PIN they just chose.
@@ -116,7 +121,8 @@ pub struct CreatedWorkspaceDto {
     pub register_code: String,
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TaxRateInput {
     pub name: String,
@@ -124,7 +130,8 @@ pub struct TaxRateInput {
     pub rate_ppm: u32,
 }
 
-#[derive(Clone, Debug, Serialize, Type)]
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionDto {
     pub user_id: UserId,
@@ -136,7 +143,8 @@ pub struct SessionDto {
 
 // ---------- staff ----------
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct StaffDto {
     pub user_id: UserId,
@@ -148,7 +156,7 @@ pub struct StaffDto {
 }
 
 impl StaffDto {
-    pub fn from_record(r: &StaffRecord) -> Result<Self, IpcError> {
+    pub fn from_record(r: &StaffRecord) -> Result<Self, ApiError> {
         Ok(Self {
             user_id: r.user_id,
             display_name: r.display_name.clone(),
@@ -161,7 +169,8 @@ impl StaffDto {
 }
 
 /// For the PIN pad: no PIN state, no versions.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SignInUser {
     pub user_id: UserId,
@@ -169,7 +178,8 @@ pub struct SignInUser {
     pub role: Role,
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NewStaffInput {
     pub display_name: String,
@@ -177,7 +187,8 @@ pub struct NewStaffInput {
     pub pin: String,
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct StaffUpdateInput {
     pub user_id: UserId,
@@ -188,7 +199,8 @@ pub struct StaffUpdateInput {
 
 // ---------- catalogue ----------
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TaxCategoryDto {
     pub tax_category_id: TaxCategoryId,
@@ -197,7 +209,8 @@ pub struct TaxCategoryDto {
     pub rates: Vec<TaxRateDto>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TaxRateDto {
     pub name: String,
@@ -222,7 +235,8 @@ impl From<TaxCategorySummary> for TaxCategoryDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProductDto {
     pub product_id: ProductId,
@@ -238,7 +252,8 @@ pub struct ProductDto {
     pub variants: Vec<VariantDto>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct VariantDto {
     pub variant_id: VariantId,
@@ -254,7 +269,8 @@ pub struct VariantDto {
     pub archived: bool,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BarcodeDto {
     /// Canonical form, the lookup key.
@@ -267,7 +283,7 @@ pub struct BarcodeDto {
 }
 
 impl ProductDto {
-    pub fn from_product(p: &Product) -> Result<Self, IpcError> {
+    pub fn from_product(p: &Product) -> Result<Self, ApiError> {
         Ok(Self {
             product_id: p.id,
             name: p.name.clone(),
@@ -314,7 +330,8 @@ impl BarcodeDto {
     }
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProductInputDto {
     pub name: String,
@@ -328,7 +345,8 @@ pub struct ProductInputDto {
     pub variants: Vec<VariantInputDto>,
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct VariantInputDto {
     /// Set when editing an existing variant.
@@ -344,7 +362,8 @@ pub struct VariantInputDto {
     pub barcodes: Vec<BarcodeInputDto>,
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BarcodeInputDto {
     pub raw: String,
@@ -355,7 +374,7 @@ pub struct BarcodeInputDto {
 }
 
 impl ProductInputDto {
-    pub fn into_domain(self) -> Result<ProductInput, IpcError> {
+    pub fn into_domain(self) -> Result<ProductInput, ApiError> {
         let variants = self
             .variants
             .into_iter()
@@ -374,7 +393,7 @@ impl ProductInputDto {
                             },
                         })
                     })
-                    .collect::<Result<_, IpcError>>()?;
+                    .collect::<Result<_, ApiError>>()?;
                 Ok(VariantInput {
                     id: v.variant_id,
                     sku: v.sku,
@@ -398,7 +417,7 @@ impl ProductInputDto {
                     barcodes,
                 })
             })
-            .collect::<Result<_, IpcError>>()?;
+            .collect::<Result<_, ApiError>>()?;
         Ok(ProductInput {
             name: self.name,
             description: self.description,
@@ -412,7 +431,8 @@ impl ProductInputDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogHitDto {
     pub product_id: ProductId,
@@ -455,7 +475,8 @@ impl From<CatalogHit> for CatalogHitDto {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum ProductStatusDto {
     #[default]
@@ -464,7 +485,8 @@ pub enum ProductStatusDto {
     All,
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProductFilterDto {
     /// Name, SKU or barcode; empty for all.
@@ -493,7 +515,8 @@ impl From<ProductFilterDto> for ProductFilter {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProductRowDto {
     pub product_id: ProductId,
@@ -519,7 +542,8 @@ pub struct ProductRowDto {
 }
 
 /// What a new product starts as.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NewProductDefaultsDto {
     /// A unit code: `ea`, `kg`, `g`, `l`, `ml`, `m`, `cm`, `box` or `pack`.
@@ -527,7 +551,8 @@ pub struct NewProductDefaultsDto {
     pub track_stock: bool,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ProductPageDto {
     pub rows: Vec<ProductRowDto>,
@@ -536,7 +561,7 @@ pub struct ProductPageDto {
 }
 
 impl ProductPageDto {
-    pub fn from_page(p: ProductPage) -> Result<Self, IpcError> {
+    pub fn from_page(p: ProductPage) -> Result<Self, ApiError> {
         let rows = p
             .rows
             .into_iter()
@@ -559,14 +584,15 @@ impl ProductPageDto {
                     sync_conflict: r.sync_conflict,
                 })
             })
-            .collect::<Result<_, IpcError>>()?;
+            .collect::<Result<_, ApiError>>()?;
         Ok(Self { rows, total: p.total })
     }
 }
 
 // ---------- cart ----------
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CartViewDto {
     pub cart_id: CartId,
@@ -591,7 +617,8 @@ pub struct CartViewDto {
     pub repriced_lines: Vec<CartLineId>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CartLineDto {
     pub line_id: CartLineId,
@@ -621,7 +648,8 @@ pub struct CartLineDto {
     pub scale_label: Option<String>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TaxLineDto {
     pub name: String,
@@ -630,7 +658,8 @@ pub struct TaxLineDto {
     pub tax_minor: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum DiscountDto {
     Percent {
@@ -657,7 +686,7 @@ impl DiscountDto {
         }
     }
 
-    pub fn into_domain(self) -> Result<Discount, IpcError> {
+    pub fn into_domain(self) -> Result<Discount, ApiError> {
         let (value, reason) = match self {
             Self::Percent { rate_ppm, reason } => {
                 (DiscountValue::Percent(rate_in("ratePpm", rate_ppm)?), reason)
@@ -694,7 +723,7 @@ fn via(v: &AddVia) -> &'static str {
 }
 
 impl CartViewDto {
-    pub fn from_view(v: &CartView) -> Result<Self, IpcError> {
+    pub fn from_view(v: &CartView) -> Result<Self, ApiError> {
         let lines = v
             .cart
             .lines
@@ -705,11 +734,11 @@ impl CartViewDto {
                     .lines
                     .iter()
                     .find(|p| p.line_id == l.id)
-                    .ok_or_else(|| IpcError::internal("priced line missing"))?;
+                    .ok_or_else(|| ApiError::internal("priced line missing"))?;
                 let discount = p
                     .line_discount
                     .checked_add(p.order_discount_alloc)
-                    .map_err(|e| IpcError::from_error(&e))?;
+                    .map_err(|e| ApiError::from_error(&e))?;
                 Ok(CartLineDto {
                     line_id: l.id,
                     variant_id: l.variant.variant_id,
@@ -737,13 +766,13 @@ impl CartViewDto {
                     only_in_stock_milli: v.short_stock.get(&l.variant.variant_id).map(|q| qty(*q)),
                 })
             })
-            .collect::<Result<Vec<_>, IpcError>>()?;
+            .collect::<Result<Vec<_>, ApiError>>()?;
         let items = v
             .cart
             .lines
             .iter()
             .try_fold(Quantity::ZERO, |acc, l| acc.checked_add(l.quantity))
-            .map_err(|e| IpcError::from_error(&e))?;
+            .map_err(|e| ApiError::from_error(&e))?;
         Ok(Self {
             cart_id: v.cart.id,
             revision: version_out(v.cart.revision)?,
@@ -766,7 +795,8 @@ impl CartViewDto {
 }
 
 /// How a code reached `scan_submit`.
-#[derive(Clone, Copy, Debug, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum ScanSourceDto {
     Scanner,
@@ -774,14 +804,16 @@ pub enum ScanSourceDto {
 }
 
 /// `cart_add_variant`'s `via`: scans go through `scan_submit` instead.
-#[derive(Clone, Copy, Debug, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum AddViaDto {
     Search,
     QuickSelect,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "outcome", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ScanOutcomeDto {
     /// A new line.
@@ -811,7 +843,8 @@ pub enum ScanOutcomeDto {
 }
 
 /// How a weighed item was chosen (`cart_add_weighed`).
-#[derive(Clone, Copy, Debug, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum WeighViaDto {
     Search,
@@ -823,7 +856,8 @@ pub enum WeighViaDto {
 }
 
 /// What a weighing did (`cart_add_weighed`, `cart_weigh_line`).
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "outcome", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum WeighOutcomeDto {
     /// The line now holds the weight.
@@ -848,7 +882,8 @@ pub fn scan_hint(h: &Option<pos_application::scan::ScanHint>) -> Option<String> 
 
 // ---------- checkout ----------
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TenderInputDto {
     pub kind: TenderKind,
@@ -859,7 +894,7 @@ pub struct TenderInputDto {
 }
 
 impl TenderInputDto {
-    pub fn into_domain(self) -> Result<TenderInput, IpcError> {
+    pub fn into_domain(self) -> Result<TenderInput, ApiError> {
         Ok(TenderInput {
             kind: self.kind,
             amount: money_in("amountMinor", &self.amount_minor)?,
@@ -868,7 +903,8 @@ impl TenderInputDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CompletedSaleDto {
     pub sale_id: SaleId,
@@ -912,7 +948,8 @@ impl CompletedSaleDto {
 
 // ---------- receipts ----------
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ReceiptDto {
     pub receipt_number: String,
@@ -923,7 +960,8 @@ pub struct ReceiptDto {
     pub sandbox: bool,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ReceiptLineDto {
     pub text: String,
@@ -951,7 +989,8 @@ impl ReceiptDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PrintJobDto {
     pub job_id: pos_domain::PrintJobId,
@@ -979,7 +1018,8 @@ impl PrintJobDto {
 // ---------- returns (E12) ----------
 
 /// A sale found for a return: per line, what was sold and what can still come back.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ReturnableSaleDto {
     pub sale_id: SaleId,
@@ -990,7 +1030,8 @@ pub struct ReturnableSaleDto {
     pub lines: Vec<ReturnableLineDto>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ReturnableLineDto {
     pub sale_line_id: pos_domain::SaleLineId,
@@ -1034,7 +1075,8 @@ impl ReturnableSaleDto {
     }
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ReturnLineInputDto {
     pub sale_line_id: pos_domain::SaleLineId,
@@ -1043,7 +1085,7 @@ pub struct ReturnLineInputDto {
 }
 
 impl ReturnLineInputDto {
-    pub fn into_domain(self) -> Result<pos_domain::returns::ReturnLineRequest, IpcError> {
+    pub fn into_domain(self) -> Result<pos_domain::returns::ReturnLineRequest, ApiError> {
         Ok(pos_domain::returns::ReturnLineRequest {
             sale_line_id: self.sale_line_id,
             quantity: qty_in("quantityMilli", &self.quantity_milli)?,
@@ -1053,7 +1095,8 @@ impl ReturnLineInputDto {
 }
 
 /// What a return would refund, before it is made.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ReturnPlanDto {
     pub subtotal_minor: String,
@@ -1062,7 +1105,8 @@ pub struct ReturnPlanDto {
     pub lines: Vec<PlannedReturnLineDto>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PlannedReturnLineDto {
     pub sale_line_id: pos_domain::SaleLineId,
@@ -1095,7 +1139,8 @@ impl ReturnPlanDto {
 }
 
 /// An exchange's two records.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CompletedExchangeDto {
     #[serde(rename = "return")]
@@ -1103,7 +1148,8 @@ pub struct CompletedExchangeDto {
     pub sale: CompletedSaleDto,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CompletedReturnDto {
     pub return_id: pos_domain::ReturnId,
@@ -1130,7 +1176,8 @@ impl CompletedReturnDto {
 
 // ---------- sales history (E12-T03) ----------
 
-#[derive(Debug, Default, Deserialize, Type)]
+#[derive(Debug, Default, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SalesFilterDto {
     /// Business dates, `YYYY-MM-DD`, inclusive.
@@ -1143,9 +1190,9 @@ pub struct SalesFilterDto {
 }
 
 impl SalesFilterDto {
-    pub fn into_filter(self) -> Result<pos_application::queries::SalesFilter, IpcError> {
+    pub fn into_filter(self) -> Result<pos_application::queries::SalesFilter, ApiError> {
         let date =
-            |field: &str, v: Option<String>| -> Result<Option<pos_domain::time::BusinessDate>, IpcError> {
+            |field: &str, v: Option<String>| -> Result<Option<pos_domain::time::BusinessDate>, ApiError> {
                 match v.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                     None => Ok(None),
                     Some(s) => s.parse().map(Some).map_err(|_| invalid(field, s)),
@@ -1161,7 +1208,8 @@ impl SalesFilterDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SaleRowDto {
     pub sale_id: SaleId,
@@ -1178,7 +1226,8 @@ pub struct SaleRowDto {
     pub refunded_minor: String,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SalesPageDto {
     pub rows: Vec<SaleRowDto>,
@@ -1211,7 +1260,8 @@ impl SalesPageDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SaleDetailDto {
     pub sale_id: SaleId,
@@ -1238,7 +1288,8 @@ pub struct SaleDetailDto {
     pub returns: Vec<SaleReturnDto>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SaleDetailLineDto {
     pub line_no: u32,
@@ -1257,7 +1308,8 @@ pub struct SaleDetailLineDto {
     pub returned_milli: String,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SaleTenderDto {
     pub kind: TenderKind,
@@ -1270,7 +1322,8 @@ pub struct SaleTenderDto {
     pub reference: Option<String>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SaleReturnDto {
     pub return_id: pos_domain::ReturnId,
@@ -1366,7 +1419,8 @@ impl SaleDetailDto {
 
 // ---------- cash sessions (E15-T02) ----------
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CashSessionDto {
     pub cash_session_id: pos_domain::CashSessionId,
@@ -1399,7 +1453,8 @@ impl CashSessionDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TenderTotalDto {
     pub kind: TenderKind,
@@ -1407,7 +1462,8 @@ pub struct TenderTotalDto {
     pub amount_minor: String,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionTotalsDto {
     pub sales_count: u32,
@@ -1449,7 +1505,8 @@ impl SessionTotalsDto {
 
 /// The drawer as the till sees it. Totals and expected cash are `null` for a role that may
 /// not see the variance (a cashier's count is blind).
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CashStateDto {
     pub session: Option<CashSessionDto>,
@@ -1470,7 +1527,8 @@ impl CashStateDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ClosedCashDto {
     pub session: CashSessionDto,
@@ -1495,7 +1553,8 @@ impl ClosedCashDto {
 
 // ---------- inventory documents (E11-T02/T03) ----------
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentLineInputDto {
     pub variant_id: VariantId,
@@ -1504,7 +1563,8 @@ pub struct DocumentLineInputDto {
     pub unit_cost_minor: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentDraftDto {
     pub doc_type: pos_domain::stock_docs::DocumentType,
@@ -1516,7 +1576,7 @@ pub struct DocumentDraftDto {
 }
 
 impl DocumentDraftDto {
-    pub fn into_domain(self) -> Result<pos_domain::stock_docs::DocumentDraft, IpcError> {
+    pub fn into_domain(self) -> Result<pos_domain::stock_docs::DocumentDraft, ApiError> {
         Ok(pos_domain::stock_docs::DocumentDraft {
             doc_type: self.doc_type,
             reason: self.reason,
@@ -1537,12 +1597,13 @@ impl DocumentDraftDto {
                             .transpose()?,
                     })
                 })
-                .collect::<Result<_, IpcError>>()?,
+                .collect::<Result<_, ApiError>>()?,
         })
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PostedDocumentDto {
     pub document_id: pos_domain::InventoryDocumentId,
@@ -1566,7 +1627,8 @@ impl PostedDocumentDto {
 
 // ---------- stock projection (E11-T06) ----------
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct StockDriftDto {
     pub location_id: pos_domain::LocationId,
@@ -1604,7 +1666,8 @@ impl StockDriftDto {
 // ---------- reports (E14) ----------
 
 /// Business dates, `YYYY-MM-DD`, inclusive.
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DateRangeDto {
     pub from: String,
@@ -1614,7 +1677,7 @@ pub struct DateRangeDto {
 impl DateRangeDto {
     pub fn parse(
         &self,
-    ) -> Result<(pos_domain::time::BusinessDate, pos_domain::time::BusinessDate), IpcError> {
+    ) -> Result<(pos_domain::time::BusinessDate, pos_domain::time::BusinessDate), ApiError> {
         Ok((
             self.from
                 .trim()
@@ -1626,7 +1689,8 @@ impl DateRangeDto {
 }
 
 /// Where the numbers come from (PRD §15): `"device"` until the cloud link (Stage 3).
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ReportScopeDto {
     pub scope: String,
@@ -1643,7 +1707,8 @@ impl ReportScopeDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SalesFiguresDto {
     pub sales_count: u32,
@@ -1681,14 +1746,16 @@ impl SalesFiguresDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DayFiguresDto {
     pub date: String,
     pub figures: SalesFiguresDto,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SalesSummaryDto {
     pub days: Vec<DayFiguresDto>,
@@ -1718,7 +1785,8 @@ impl SalesSummaryDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TenderMixRowDto {
     pub kind: TenderKind,
@@ -1731,7 +1799,8 @@ pub struct TenderMixRowDto {
     pub net_minor: String,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TenderMixDto {
     pub rows: Vec<TenderMixRowDto>,
@@ -1758,14 +1827,16 @@ impl TenderMixDto {
     }
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum TopByDto {
     Quantity,
     Value,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TopProductDto {
     pub variant_id: VariantId,
@@ -1775,7 +1846,8 @@ pub struct TopProductDto {
     pub value_minor: String,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TopProductsDto {
     pub rows: Vec<TopProductDto>,
@@ -1800,7 +1872,8 @@ impl TopProductsDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct StockRowDto {
     pub variant_id: VariantId,
@@ -1816,7 +1889,8 @@ pub struct StockRowDto {
     pub last_movement_ms: Option<String>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct StockReportDto {
     pub rows: Vec<StockRowDto>,
@@ -1849,7 +1923,8 @@ impl StockReportDto {
 // ---------- receipt PDF (E13-T04) ----------
 
 /// `receipt`: the receipt as printed, on the till's paper width; `a4`: an A4 page.
-#[derive(Copy, Clone, Debug, Deserialize, Type)]
+#[derive(Copy, Clone, Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum PdfPaperDto {
     Receipt,
@@ -1866,7 +1941,8 @@ impl PdfPaperDto {
 }
 
 /// A file saved where the user chose.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SavedFileDto {
     pub path: String,
@@ -1875,7 +1951,8 @@ pub struct SavedFileDto {
 
 // ---------- CSV exports (E14-T04) ----------
 
-#[derive(Copy, Clone, Debug, Deserialize, Type)]
+#[derive(Copy, Clone, Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum ExportDatasetDto {
     Transactions,
@@ -1904,7 +1981,8 @@ impl ExportDatasetDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ExportResultDto {
     /// Where the file was saved.
@@ -1913,7 +1991,8 @@ pub struct ExportResultDto {
     pub rows: u32,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct StockHistoryDto {
     pub movement_id: pos_domain::MovementId,
@@ -1949,7 +2028,8 @@ impl StockHistoryDto {
 }
 
 /// A posted stock document, opened from a history row or an audit entry.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct StockDocumentDto {
     pub document_id: pos_domain::InventoryDocumentId,
@@ -1966,7 +2046,8 @@ pub struct StockDocumentDto {
     pub lines: Vec<StockDocumentLineDto>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct StockDocumentLineDto {
     pub variant_id: VariantId,
@@ -2011,7 +2092,8 @@ impl StockDocumentDto {
 
 // ---------- audit viewer (E15-T01) ----------
 
-#[derive(Debug, Default, Deserialize, Type)]
+#[derive(Debug, Default, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct AuditFilterDto {
     /// An exact action (`sale.completed`) or a group ending in `.` (`cart.`).
@@ -2023,9 +2105,9 @@ pub struct AuditFilterDto {
 }
 
 impl AuditFilterDto {
-    pub fn into_filter(self) -> Result<pos_application::audit_log::AuditFilter, IpcError> {
+    pub fn into_filter(self) -> Result<pos_application::audit_log::AuditFilter, ApiError> {
         let date =
-            |field: &str, v: Option<String>| -> Result<Option<pos_domain::time::BusinessDate>, IpcError> {
+            |field: &str, v: Option<String>| -> Result<Option<pos_domain::time::BusinessDate>, ApiError> {
                 match v.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                     None => Ok(None),
                     Some(s) => s.parse().map(Some).map_err(|_| invalid(field, s)),
@@ -2040,7 +2122,8 @@ impl AuditFilterDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct AuditRowDto {
     pub audit_id: String,
@@ -2056,7 +2139,8 @@ pub struct AuditRowDto {
     pub metadata: String,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct AuditPageDto {
     pub rows: Vec<AuditRowDto>,
@@ -2088,7 +2172,8 @@ impl AuditPageDto {
 
 // ---------- settings (E04-T03) ----------
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum SettingKindDto {
     Bool,
@@ -2108,7 +2193,8 @@ pub enum SettingKindDto {
     },
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SettingDto {
     pub key: String,
@@ -2124,7 +2210,7 @@ pub struct SettingDto {
 }
 
 impl SettingDto {
-    pub fn from_value(v: &pos_application::settings::SettingValue) -> Result<Self, IpcError> {
+    pub fn from_value(v: &pos_application::settings::SettingValue) -> Result<Self, ApiError> {
         use pos_application::settings::SettingKind as K;
         let d = v.def;
         Ok(Self {
@@ -2135,16 +2221,16 @@ impl SettingDto {
             kind: match d.kind {
                 K::Bool => SettingKindDto::Bool,
                 K::Int { min, max } => SettingKindDto::Int {
-                    min: i32::try_from(min).map_err(IpcError::internal)?,
-                    max: i32::try_from(max).map_err(IpcError::internal)?,
+                    min: i32::try_from(min).map_err(ApiError::internal)?,
+                    max: i32::try_from(max).map_err(ApiError::internal)?,
                 },
                 K::Ppm => SettingKindDto::Ppm,
                 K::Choice(o) => SettingKindDto::Choice {
                     options: o.iter().map(|s| (*s).to_owned()).collect(),
                 },
                 K::Lines { max_lines, max_chars } => SettingKindDto::Lines {
-                    max_lines: u32::try_from(max_lines).map_err(IpcError::internal)?,
-                    max_chars: u32::try_from(max_chars).map_err(IpcError::internal)?,
+                    max_lines: u32::try_from(max_lines).map_err(ApiError::internal)?,
+                    max_chars: u32::try_from(max_chars).map_err(ApiError::internal)?,
                 },
             },
             value_json: v.value.to_string(),
@@ -2155,7 +2241,8 @@ impl SettingDto {
 }
 
 /// What the till needs from the settings, for anyone signed in.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PreferencesDto {
     /// `"Enter"`, `"Tab"` or `"none"`.
@@ -2169,7 +2256,8 @@ pub struct PreferencesDto {
 
 // ---------- categories and tax configuration (E06-T05) ----------
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CategoryDto {
     pub category_id: CategoryId,
@@ -2180,7 +2268,7 @@ pub struct CategoryDto {
 }
 
 impl CategoryDto {
-    pub fn from_record(r: &pos_application::records::CategoryRecord) -> Result<Self, IpcError> {
+    pub fn from_record(r: &pos_application::records::CategoryRecord) -> Result<Self, ApiError> {
         Ok(Self {
             category_id: r.category_id,
             parent_id: r.parent_id,
@@ -2191,7 +2279,8 @@ impl CategoryDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TaxRateConfigDto {
     pub tax_rate_id: pos_domain::TaxRateId,
@@ -2206,7 +2295,7 @@ pub struct TaxRateConfigDto {
 }
 
 impl TaxRateConfigDto {
-    pub fn from_record(r: &pos_application::records::TaxRateRecord) -> Result<Self, IpcError> {
+    pub fn from_record(r: &pos_application::records::TaxRateRecord) -> Result<Self, ApiError> {
         Ok(Self {
             tax_rate_id: r.tax_rate_id,
             name: r.name.clone(),
@@ -2219,7 +2308,8 @@ impl TaxRateConfigDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TaxCategoryConfigDto {
     pub tax_category_id: TaxCategoryId,
@@ -2231,7 +2321,7 @@ pub struct TaxCategoryConfigDto {
 }
 
 impl TaxCategoryConfigDto {
-    pub fn from_record(r: &pos_application::records::TaxCategoryRecord) -> Result<Self, IpcError> {
+    pub fn from_record(r: &pos_application::records::TaxCategoryRecord) -> Result<Self, ApiError> {
         Ok(Self {
             tax_category_id: r.tax_category_id,
             name: r.name.clone(),
@@ -2243,14 +2333,15 @@ impl TaxCategoryConfigDto {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TaxConfigDto {
     pub rates: Vec<TaxRateConfigDto>,
     pub categories: Vec<TaxCategoryConfigDto>,
 }
 
-pub fn opt_date(field: &str, v: Option<String>) -> Result<Option<pos_domain::time::BusinessDate>, IpcError> {
+pub fn opt_date(field: &str, v: Option<String>) -> Result<Option<pos_domain::time::BusinessDate>, ApiError> {
     match v.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         None => Ok(None),
         Some(s) => s.parse().map(Some).map_err(|_| invalid(field, s)),
@@ -2261,7 +2352,8 @@ pub fn opt_date(field: &str, v: Option<String>) -> Result<Option<pos_domain::tim
 
 /// The business details printed on receipts and this till's name. Country, time zone,
 /// currency and tax mode are shown but fixed after setup.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BusinessProfileDto {
     pub name: String,
@@ -2283,7 +2375,7 @@ pub struct BusinessProfileDto {
 }
 
 impl BusinessProfileDto {
-    pub fn from_view(v: &pos_application::config::ProfileView) -> Result<Self, IpcError> {
+    pub fn from_view(v: &pos_application::config::ProfileView) -> Result<Self, ApiError> {
         let b = &v.business;
         Ok(Self {
             name: b.name.clone(),
@@ -2305,7 +2397,8 @@ impl BusinessProfileDto {
     }
 }
 
-#[derive(Debug, Deserialize, Type)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BusinessProfileInputDto {
     pub name: String,
@@ -2334,7 +2427,8 @@ impl BusinessProfileInputDto {
 // ---------- products CSV import (E06-T07) ----------
 
 /// The file column (0-based) chosen for a meaning.
-#[derive(Clone, Debug, Serialize, Deserialize, Type)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct MappingEntryDto {
     pub column: pos_domain::catalog::import::Column,
@@ -2355,7 +2449,8 @@ pub fn mapping_in(m: Vec<MappingEntryDto>) -> pos_domain::catalog::import::Mappi
 }
 
 /// The file as read: its columns, the first rows, and the suggested mapping.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ImportPreviewDto {
     pub job_id: pos_domain::ImportJobId,
@@ -2391,7 +2486,8 @@ impl ImportPreviewDto {
     }
 }
 
-#[derive(Copy, Clone, Debug, Deserialize, Type)]
+#[derive(Copy, Clone, Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum OnDuplicateDto {
     Skip,
@@ -2410,7 +2506,8 @@ impl OnDuplicateDto {
 }
 
 /// A row that will not be imported, and why (one message per problem).
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ImportProblemDto {
     /// Line of the file (the header is line 1).
@@ -2420,7 +2517,8 @@ pub struct ImportProblemDto {
     pub messages: Vec<String>,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ImportSummaryDto {
     pub total_rows: u32,
@@ -2458,14 +2556,16 @@ impl ImportSummaryDto {
 }
 
 /// A commit's progress: rows written of rows to write.
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ImportProgressDto {
     pub rows_done: u32,
     pub rows_total: u32,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ImportCommitDto {
     pub products_created: u32,
@@ -2474,7 +2574,8 @@ pub struct ImportCommitDto {
 }
 
 /// How a consolidated report is grouped (E14-T05).
-#[derive(Clone, Copy, Debug, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum CloudGroupByDto {
     Day,
@@ -2492,7 +2593,8 @@ impl From<CloudGroupByDto> for pos_sync::reports::GroupBy {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CloudReportRowDto {
     /// The date, the register's id or the tender kind.
@@ -2508,7 +2610,8 @@ pub struct CloudReportRowDto {
     pub net_minor: String,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CloudRegisterDto {
     pub code: String,
@@ -2523,7 +2626,8 @@ pub struct CloudRegisterDto {
 /// `partial` (`unsyncedRegisters` may hold data these figures lack; `lastSyncedAt` is the
 /// oldest of their last confirmations) or `stale` (the cloud was out of reach: these are the
 /// figures fetched at `fetchedAt`; `staleReason` says why).
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CloudSalesReportDto {
     pub group_by: String,

@@ -26,7 +26,7 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
     ("pos-testkit", &["pos-domain"]),
     ("pos-observability", &[]),
     (
-        "desktop-tauri",
+        "pos-runtime",
         &[
             "pos-domain",
             "pos-application",
@@ -39,6 +39,12 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
             "pos-receipts",
             "pos-observability",
         ],
+    ),
+    // The user interfaces reach the till only through pos-runtime (and the value types of
+    // pos-domain, and pos-observability to start the log).
+    (
+        "desktop-tauri",
+        &["pos-runtime", "pos-domain", "pos-observability"],
     ),
     (
         "cloud-api",
@@ -56,7 +62,12 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
 /// External crates that must never appear in a crate's normal dependency tree.
 pub const FORBIDDEN_EXTERNAL: &[(&str, &[&str])] = &[
     ("pos-domain", &["sqlx", "tauri", "tokio", "axum"]),
-    ("cloud-api", &["tauri", "libsqlite3-sys", "sqlx-sqlite"]),
+    // The till must build and be tested without any UI toolkit.
+    ("pos-runtime", &["tauri", "nsh-core", "nsh-base"]),
+    (
+        "cloud-api",
+        &["tauri", "nsh-core", "libsqlite3-sys", "sqlx-sqlite"],
+    ),
 ];
 
 /// `crate -> set of workspace crates it depends on (normal deps only)`.

@@ -1,20 +1,19 @@
 //! Device-local reports (E14). Definitions: docs/reporting-definitions.md.
 
-use crate::app_commands::err;
+use crate::api::app::err;
 use crate::dto::{
     CloudGroupByDto, CloudSalesReportDto, DateRangeDto, SalesSummaryDto, StockReportDto, TenderMixDto,
     TopByDto, TopProductsDto,
 };
-use crate::{AppServices, IpcError};
-use tauri::State;
+use crate::{ApiError, AppServices, card_guard};
+use serde_json::json;
 
 /// Sales, discounts, tax, refunds and net sales per business day and for the range.
-#[tauri::command]
-#[specta::specta]
 pub async fn reports_sales_summary(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     range: DateRangeDto,
-) -> Result<SalesSummaryDto, IpcError> {
+) -> Result<SalesSummaryDto, ApiError> {
+    card_guard::check("reports_sales_summary", &json!({"range": &range}))?;
     let ctx = services.context().await?;
     let (from, to) = range.parse()?;
     let s = services
@@ -27,12 +26,11 @@ pub async fn reports_sales_summary(
 }
 
 /// Payments taken and refunded per tender type, split by who confirmed them.
-#[tauri::command]
-#[specta::specta]
 pub async fn reports_tender_mix(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     range: DateRangeDto,
-) -> Result<TenderMixDto, IpcError> {
+) -> Result<TenderMixDto, ApiError> {
+    card_guard::check("reports_tender_mix", &json!({"range": &range}))?;
     let ctx = services.context().await?;
     let (from, to) = range.parse()?;
     let rows = services
@@ -45,14 +43,13 @@ pub async fn reports_tender_mix(
 }
 
 /// The best sellers in the range, returns netted off.
-#[tauri::command]
-#[specta::specta]
 pub async fn reports_top_products(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     range: DateRangeDto,
     by: TopByDto,
     limit: u32,
-) -> Result<TopProductsDto, IpcError> {
+) -> Result<TopProductsDto, ApiError> {
+    card_guard::check("reports_top_products", &json!({"range": &range}))?;
     let ctx = services.context().await?;
     let (from, to) = range.parse()?;
     let by = match by {
@@ -69,12 +66,7 @@ pub async fn reports_top_products(
 }
 
 /// Current stock from the recorded movements; `lowOnly` keeps low and negative items.
-#[tauri::command]
-#[specta::specta]
-pub async fn reports_stock(
-    services: State<'_, AppServices>,
-    low_only: bool,
-) -> Result<StockReportDto, IpcError> {
+pub async fn reports_stock(services: &AppServices, low_only: bool) -> Result<StockReportDto, ApiError> {
     let ctx = services.context().await?;
     let rows = services.app()?.reports.stock(&ctx, low_only).await.map_err(err)?;
     Ok(StockReportDto::from_rows(&rows, ctx.now()))
@@ -84,13 +76,12 @@ pub async fn reports_stock(
 /// the system dialog and writes the file (the WebView never names a path), then audits it
 /// (`report.exported`). `null` when the user cancels: nothing is saved or recorded. Dated
 /// datasets need `range`.
-#[tauri::command]
-#[specta::specta]
 pub async fn export_csv(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     dataset: crate::dto::ExportDatasetDto,
     range: Option<DateRangeDto>,
-) -> Result<Option<crate::dto::ExportResultDto>, IpcError> {
+) -> Result<Option<crate::dto::ExportResultDto>, ApiError> {
+    card_guard::check("export_csv", &json!({"range": &range}))?;
     let ctx = services.context().await?;
     let range = range.map(|r| r.parse()).transpose()?;
     let app = services.app()?;
@@ -113,7 +104,7 @@ pub async fn export_csv(
     } else {
         path.with_extension("csv")
     };
-    crate::sale_commands::write_replacing(&path, &export.bytes).map_err(IpcError::internal)?;
+    crate::api::sale::write_replacing(&path, &export.bytes).map_err(ApiError::internal)?;
     export.file_name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -127,14 +118,13 @@ pub async fn export_csv(
 }
 
 /// E15-T01 (owner): the audit log, newest first, filtered by action, user and dates.
-#[tauri::command]
-#[specta::specta]
 pub async fn audit_list(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     filter: crate::dto::AuditFilterDto,
     before: Option<String>,
     limit: Option<u32>,
-) -> Result<crate::dto::AuditPageDto, IpcError> {
+) -> Result<crate::dto::AuditPageDto, ApiError> {
+    card_guard::check("audit_list", &json!({"filter": &filter, "before": &before}))?;
     let ctx = services.context().await?;
     let filter = filter.into_filter()?;
     let page = services
@@ -149,18 +139,17 @@ pub async fn audit_list(
 /// Sales across every register, from the cloud (E14-T05). Offline, the figures last fetched
 /// for the same range and grouping, marked stale; `SYNC_OFFLINE` when there are none, and
 /// `SYNC_NOT_LINKED` before this register is linked.
-#[tauri::command]
-#[specta::specta]
 pub async fn reports_cloud_sales(
-    services: State<'_, AppServices>,
+    services: &AppServices,
     range: DateRangeDto,
     group_by: CloudGroupByDto,
-) -> Result<CloudSalesReportDto, IpcError> {
+) -> Result<CloudSalesReportDto, ApiError> {
+    card_guard::check("reports_cloud_sales", &json!({"range": &range}))?;
     let ctx = services.context().await?;
     // The role first, as every command: then whether there is a cloud at all.
     ctx.authorize(pos_domain::Permission::ReportsView).map_err(err)?;
     let (from, to) = range.parse()?;
-    let cloud = crate::sync_commands::cloud(&services)?;
+    let cloud = crate::api::sync::cloud(services)?;
     let r = cloud
         .reports
         .sales(&ctx, from, to, group_by.into())
