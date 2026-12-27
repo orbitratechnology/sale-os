@@ -27,7 +27,7 @@ pub(super) fn centred(content: impl IntoElement) -> View {
         .bg(move || theme().background)
         .child(title_bar().min_h(px(40.0)))
         .child(
-            scroll().flex_1().child(
+            ui::scroller().flex_1().child(
                 view()
                     .flex_grow(1.0)
                     .items_center()

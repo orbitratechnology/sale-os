@@ -57,19 +57,11 @@ pub async fn diagnostics_export(services: &AppServices) -> Result<Option<Diagnos
     let db = services.db.as_ref().map_err(Clone::clone)?.clone();
     let now = ctx.clock.now();
     let stamp: String = now.to_rfc3339().chars().take(16).filter(|c| *c != ':').collect();
-    let chosen = services
-        .file_dialog
-        .ask(&format!("sale-os-diagnostics-{stamp}.zip"), ("ZIP", &["zip"]))
+    let Some(path) = services
+        .save_where(&format!("sale-os-diagnostics-{stamp}.zip"), "ZIP", "zip")
         .await
-        .ok()
-        .flatten();
-    let Some(path) = chosen else {
+    else {
         return Ok(None);
-    };
-    let path = if path.extension().is_some() {
-        path
-    } else {
-        path.with_extension("zip")
     };
     let app = AppFacts {
         app_version: env!("CARGO_PKG_VERSION").into(),
@@ -87,6 +79,7 @@ pub async fn diagnostics_export(services: &AppServices) -> Result<Option<Diagnos
         integrity_ok = summary.integrity_ok,
         "diagnostics bundle saved"
     );
+    services.file_dialog.saved(&path);
     Ok(Some(DiagnosticsDto {
         path: path.display().to_string(),
         file_name: path

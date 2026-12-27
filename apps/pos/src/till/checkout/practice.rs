@@ -44,11 +44,11 @@ pub fn banner() -> impl IntoElement {
                                 || t!("common.getting_started"),
                                 move || c.ask(Ask::GettingStarted),
                             )
-                            .min_h(px(28.0)),
+                            .min_h(ui::snug_height()),
                         )
                         .child(
                             ui::button(Kind::Ghost, || t!("common.go_live_2"), move || c.ask(Ask::GoLive))
-                                .min_h(px(28.0)),
+                                .min_h(ui::snug_height()),
                         )
                 },
             )),

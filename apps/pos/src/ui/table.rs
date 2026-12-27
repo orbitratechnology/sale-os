@@ -240,7 +240,8 @@ pub struct Table<T: 'static> {
     empty: Rc<dyn Fn() -> AnyElement>,
     open: Option<Open<T>>,
     escape: Rc<dyn Fn()>,
-    narrow: Rc<dyn Fn() -> bool>,
+    /// The width there is, once it is laid out.
+    room: Signal<Option<Points>>,
 }
 
 /// A table of `rows`; `name` is what a screen reader calls it.
@@ -258,7 +259,7 @@ pub fn table<T: Clone + PartialEq + 'static>(
         empty: Rc::new(|| view().into_element()),
         open: None,
         escape: Rc::new(|| {}),
-        narrow: Rc::new(|| window().width.0 < 760.0),
+        room: signal(None),
     }
 }
 
@@ -284,13 +285,21 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
         self
     }
 
+    /// Not all columns fit: two lines a row instead, as on a phone.
+    fn narrow(&self) -> bool {
+        let wanted: f32 = self.columns.iter().filter(|c| (c.shown)()).map(|c| c.width).sum();
+        // The table stands 8 points in at both sides.
+        window().width.0 < 760.0 || self.room.get().is_some_and(|room| room.0 < wanted + 16.0)
+    }
+
     pub fn show(self) -> View {
-        let rows = self.rows;
+        let (rows, room) = (self.rows, self.room);
         let this = Rc::new(self);
         let (wide, tight) = (this.clone(), this.clone());
         view()
             .flex_1()
             .min_h(px(0.0))
+            .on_layout(move |at: &Bounds<Points>| room.set(Some(at.size.width)))
             .child(dynamic(move || {
                 rows.problem
                     .get()
@@ -303,10 +312,9 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
                 )
                 .otherwise(move || {
                     let (wide, tight, empty) = (wide.clone(), tight.clone(), wide.empty.clone());
-                    let narrow = tight.narrow.clone();
                     when(move || rows.total.get() == Some(0), move || empty()).otherwise(move || {
-                        let (wide, tight, narrow) = (wide.clone(), tight.clone(), narrow.clone());
-                        when(move || narrow(), move || tight.lines()).otherwise(move || wide.columns())
+                        let (wide, tight, fits) = (wide.clone(), tight.clone(), wide.clone());
+                        when(move || fits.narrow(), move || tight.lines()).otherwise(move || wide.columns())
                     })
                 }),
             )

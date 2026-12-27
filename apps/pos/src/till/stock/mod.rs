@@ -7,6 +7,7 @@ pub mod history;
 mod on_hand;
 mod post;
 
+use super::shell::phone;
 use super::state::till;
 use crate::ui;
 use nsh_core::prelude::*;
@@ -19,26 +20,45 @@ enum Part {
     Check,
 }
 
+impl Part {
+    const ALL: [Part; 3] = [Part::OnHand, Part::Post, Part::Check];
+
+    fn name(self) -> String {
+        match self {
+            Part::OnHand => t!("common.on_hand"),
+            Part::Post => t!("stock.receive_and_adjust"),
+            Part::Check => t!("stock.check_figures"),
+        }
+    }
+}
+
 pub fn stock() -> impl IntoElement {
     let store = till();
     let shown = signal(store.recall::<Part>());
+    let turn = move |part: Part| {
+        store.remember(part);
+        shown.set(part);
+    };
+    // Side by side where they fit; a menu on a phone.
     let tabs = move || {
         view().children(untracked(|| store.manages()).then(|| {
-            ui::segmented(
-                move || shown.get(),
-                vec![
-                    (
-                        Part::OnHand,
-                        Box::new(|| t!("common.on_hand")) as Box<dyn Fn() -> String>,
-                    ),
-                    (Part::Post, Box::new(|| t!("stock.receive_and_adjust"))),
-                    (Part::Check, Box::new(|| t!("stock.check_figures"))),
-                ],
-                move |v| {
-                    store.remember(v);
-                    shown.set(v);
-                },
-            )
+            when(phone, move || {
+                ui::choice(
+                    || t!("common.stock"),
+                    || Part::ALL.map(|p| (format!("{p:?}"), p.name())).to_vec(),
+                    move || format!("{:?}", shown.get()),
+                    move |v| {
+                        if let Some(part) = Part::ALL.into_iter().find(|p| format!("{p:?}") == v) {
+                            turn(part);
+                        }
+                    },
+                )
+                .min_w(px(200.0))
+            })
+            .otherwise(move || {
+                let parts = Part::ALL.map(|p| (p, Box::new(move || p.name()) as Box<dyn Fn() -> String>));
+                ui::segmented(move || shown.get(), parts.into(), turn)
+            })
         }))
     };
     dynamic(move || {

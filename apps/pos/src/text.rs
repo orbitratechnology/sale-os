@@ -2,7 +2,7 @@
 
 use nsh_core::i18n::{Translations, set_locale};
 use nsh_core::platform::Locale;
-use nsh_core::prelude::locale;
+use nsh_core::prelude::{locale, locale_settings};
 use nsh_core::storage::Storage;
 use std::collections::HashMap;
 
@@ -43,8 +43,12 @@ const KEPT: &str = "language";
 
 /// The language shown now, one of [`LANGUAGES`].
 pub fn current() -> &'static str {
-    let shown = locale();
-    known(shown.language())
+    // As `t!` chooses: the first of the system's languages that there are texts in.
+    let wanted = locale_settings().languages;
+    wanted
+        .iter()
+        .find_map(|l| LANGUAGES.iter().map(|(t, _)| *t).find(|t| *t == l.language()))
+        .unwrap_or_else(|| known(locale().language()))
 }
 
 fn known(tag: &str) -> &'static str {

@@ -459,7 +459,7 @@ fn taking(p: Pay) -> impl IntoElement {
                 .children(ui::hint("escape")),
         ))
         .child(
-            scroll().flex_1().child(
+            ui::scroller().flex_1().child(
                 view()
                     .px_5()
                     .pb_5()
@@ -627,7 +627,9 @@ fn cash(p: Pay) -> impl IntoElement {
         .gap_3()
         .child(ui::field(
             label,
-            || Some(t!("checkout.type_the_amount_the_customer_gave", key = "Enter")),
+            // On a phone the amounts under the field do it with one tap, and its keyboard would
+            // cover them.
+            || (!ui::touch()).then(|| t!("checkout.type_the_amount_the_customer_gave", key = "Enter")),
             ui::none,
             ui::text_box(label)
                 .value(move || p.cash.get())
@@ -636,7 +638,7 @@ fn cash(p: Pay) -> impl IntoElement {
                     p.cash.set(next.to_owned());
                 })
                 .keyboard_type(KeyboardType::Decimal)
-                .auto_focus(true)
+                .auto_focus(!ui::touch())
                 .on_submit(move |_: &str| p.add_cash())
                 .disabled(move || p.busy.get())
                 .min_h(px(48.0))
@@ -820,7 +822,7 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
                 .child(ui::heading(title).flex_1()),
         ))
         .child(
-            scroll().flex_1().child(
+            ui::scroller().flex_1().child(
                 view()
                     .px_5()
                     .pb_4()

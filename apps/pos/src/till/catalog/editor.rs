@@ -3,6 +3,7 @@
 
 use super::choices;
 use super::draft::{Axis, Draft, Place, Problem};
+use crate::till::camera;
 use crate::till::checkout::cart::{Cart, cart, new_scan};
 use crate::till::errors::describe;
 use crate::till::state::{Return, Screen, Till, till};
@@ -345,7 +346,7 @@ pub fn editor(opening: Opening) -> impl IntoElement {
                 when(
                     move || e.draft.with(Option::is_some),
                     move || {
-                        scroll().flex_1().child(
+                        ui::scroller().flex_1().child(
                             view()
                                 .w_full()
                                 .max_w(px(960.0))
@@ -773,7 +774,8 @@ fn codes(e: Editor, i: usize) -> impl IntoElement {
                         e.edit(|d| d.add_code(i, code));
                         typed.set(String::new());
                     })
-            })),
+            }))
+            .children((!e.fixed).then(|| camera::button_for(move || e.chosen.set(i)))),
     )
 }
 

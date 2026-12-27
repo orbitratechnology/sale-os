@@ -188,6 +188,39 @@ pub fn tool_button(
         .tooltip(tip(label))
 }
 
+/// An action beside the main one at a page's top: only its icon on a phone.
+pub fn minor_button(
+    src: ImageAsset,
+    label: impl Fn() -> String + Copy + 'static,
+    on_press: impl Fn() + Copy + 'static,
+) -> impl IntoElement {
+    when(
+        || window().width.0 < 760.0,
+        move || tool_button(src, label, on_press),
+    )
+    .otherwise(move || icon_button(Kind::Ghost, src, label, on_press))
+}
+
+/// A tool on a phone: its icon with its name under it.
+pub fn stacked_button(
+    src: ImageAsset,
+    label: impl Fn() -> String + Copy + 'static,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    frame(Kind::Ghost, on_press)
+        .flex_col()
+        .gap(px(2.0))
+        .px_1()
+        .accessibility_label(move || Some(SharedString::from(label())))
+        .child(icon(src, move || theme().foreground))
+        .child(
+            text(label)
+                .text_xs()
+                .number_of_lines(1)
+                .text_color(move || theme().foreground),
+        )
+}
+
 /// A tooltip's look.
 pub fn tip(label: impl Fn() -> String + 'static) -> nsh_base::TooltipElement {
     tooltip()

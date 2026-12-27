@@ -15,6 +15,7 @@ mod summary;
 mod terminal;
 mod weigh;
 
+use crate::till::camera;
 use crate::till::shell::phone;
 use crate::till::state::{Screen, Till};
 use crate::ui::{self, Kind, Tone, icons};
@@ -81,6 +82,7 @@ fn entry() -> impl IntoElement {
             .role(AccessibilityRole::Group)
             .label(|| SharedString::from(t!("checkout.add_items")))
             .child(view().flex_1().min_w(px(0.0)).child(find::find()))
+            .child(camera::button())
             .child(way(
                 icons::LAYOUT_GRID,
                 || t!("checkout.quick_items"),

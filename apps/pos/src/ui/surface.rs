@@ -215,7 +215,7 @@ pub fn modal(
                         .child(tool_button(icons::X, || t!("common.close"), cross)),
                 )
                 .child(
-                    scroll()
+                    scroller()
                         .flex_shrink(1.0)
                         .child(view().gap_4().px_5().pt_2().pb_5().child(content)),
                 ),
@@ -252,6 +252,14 @@ pub fn page_under(
     frame(name, Some(back), actions, content)
 }
 
+/// A part that scrolls. On a phone, dragging it puts the keyboard away, and a tap on a button in
+/// it counts while the keyboard is up.
+pub fn scroller() -> Scroll {
+    scroll()
+        .keyboard_dismiss_mode(nsh_core::KeyboardDismissMode::OnDrag)
+        .keyboard_taps(nsh_core::KeyboardTaps::Handled)
+}
+
 /// What runs along the top of the window: it moves the window, and stays clear of the system's
 /// window buttons, which stand over it on Windows and macOS.
 pub fn bar(content: View) -> nsh_base::TitleBarElement {
@@ -277,7 +285,7 @@ fn frame(
             .children(back)
             // Actions that leave no room for the name go under it, on a phone.
             .child(title(name).flex_grow(1.0).number_of_lines(1))
-            .child(actions)))
+            .child(view().flex_shrink(1.0).max_w(relative(1.0)).child(actions))))
         .child(rule())
         .child(view().flex_1().min_h(px(0.0)).child(content))
 }
@@ -350,7 +358,7 @@ pub fn pane(
             .child(tool_button(icons::X, || t!("common.close"), on_close))))
         .child(rule())
         .child(
-            scroll()
+            scroller()
                 .flex_1()
                 .min_h(px(0.0))
                 .child(view().gap_5().px_5().py_4().child(content)),

@@ -3,6 +3,7 @@
 pub mod approval;
 mod audit;
 mod bridge;
+mod camera;
 mod cash;
 mod catalog;
 pub mod checkout;
@@ -29,10 +30,10 @@ mod words;
 use bridge::Bridge;
 use nsh_core::element::desktop::on_app_quit;
 use nsh_core::prelude::*;
-use pos_observability::LogConfig;
+use pos_observability::{LogConfig, LogGuard};
 use pos_runtime::AppServices;
 use state::Services;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Starts the runtime beside the window, so the window is there at once.
@@ -43,14 +44,20 @@ pub fn TillWindow() -> impl IntoElement {
     crate::look::restore();
 
     let (bridge, requests) = Bridge::new();
-    spawn(bridge::serve(requests));
     let dir = data_dir().unwrap_or_else(|| PathBuf::from("."));
-    spawn(async move {
-        match background(start(dir, bridge)).await {
-            Ok(s) => services.set(Some(Services(Arc::new(s)))),
-            Err(e) => log::error!("Sale OS could not start: {e}"),
-        }
-    });
+    let begin = move || {
+        // Everything on screen, and what it holds of the services, goes first.
+        services.set(None);
+        let (dir, bridge, desktop) = (dir.clone(), bridge.clone(), os().is_desktop());
+        spawn(async move {
+            match background(start(dir, bridge, desktop)).await {
+                Ok(s) => services.set(Some(Services(Arc::new(s)))),
+                Err(e) => log::error!("Sale OS could not start: {e}"),
+            }
+        });
+    };
+    begin();
+    spawn(bridge::serve(requests, begin));
     // E19-T03: a backup each time the app closes normally. The shop writes it before it quits; this
     // is for ways of closing that do not ask it first, and does nothing when it is there.
     on_app_quit(move || {
@@ -82,17 +89,13 @@ pub fn TillWindow() -> impl IntoElement {
     }
 }
 
-async fn start(dir: PathBuf, bridge: Bridge) -> AppServices {
-    // JSON lines without secrets, 7 daily files in <app data>/logs (E01-T04).
-    let log = pos_observability::init(&LogConfig {
-        dir: Some(dir.join("logs")),
-        file_prefix: "sale-os".into(),
-        retention_days: 7,
-        stderr: cfg!(debug_assertions),
-        default_filter: "info".into(),
-    })
-    .map_err(|e| log::error!("no log file: {e}"))
-    .ok();
+async fn start(dir: PathBuf, bridge: Bridge, desktop: bool) -> AppServices {
+    let log = if desktop { logs(&dir) } else { None };
+    if !desktop {
+        // The till can start again inside the app there, and the log opens once.
+        static LOG: std::sync::OnceLock<Option<LogGuard>> = std::sync::OnceLock::new();
+        LOG.get_or_init(|| logs(&dir));
+    }
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "Sale OS starting");
     let restart = bridge.clone();
     AppServices::start(&dir, log)
@@ -100,4 +103,17 @@ async fn start(dir: PathBuf, bridge: Bridge) -> AppServices {
         .with_ui_version(Some("nsh 0.11".to_owned()))
         .with_file_dialog(Arc::new(bridge))
         .with_restart(Arc::new(move || restart.restart()))
+}
+
+fn logs(dir: &Path) -> Option<LogGuard> {
+    // JSON lines without secrets, 7 daily files in <app data>/logs (E01-T04).
+    pos_observability::init(&LogConfig {
+        dir: Some(dir.join("logs")),
+        file_prefix: "sale-os".into(),
+        retention_days: 7,
+        stderr: cfg!(debug_assertions),
+        default_filter: "info".into(),
+    })
+    .map_err(|e| log::error!("no log file: {e}"))
+    .ok()
 }

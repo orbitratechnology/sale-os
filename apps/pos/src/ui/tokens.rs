@@ -66,7 +66,12 @@ impl Tone {
 
 /// Fingers need larger targets than a mouse.
 pub fn touch() -> bool {
-    !os().is_desktop()
+    !os().is_desktop() || pretend_touch()
+}
+
+/// `SALE_OS_TOUCH=1 cargo run`: the touch sizes on a desktop, to look at them while working.
+fn pretend_touch() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("SALE_OS_TOUCH").is_some()
 }
 
 /// A control people aim at all day: the search field and what stands beside it.
@@ -79,8 +84,14 @@ pub fn control_height() -> Points {
     match os() {
         nsh_core::platform::Os::Ios => px(44.0),
         nsh_core::platform::Os::Android => px(48.0),
+        _ if touch() => px(48.0),
         _ => px(32.0),
     }
+}
+
+/// A control inside a line of small text: low with a mouse, still wide enough for a finger.
+pub fn snug_height() -> Points {
+    if touch() { px(44.0) } else { px(28.0) }
 }
 
 /// The least height of a list row.

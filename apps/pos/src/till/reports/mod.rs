@@ -145,9 +145,9 @@ fn body(filters: impl IntoElement, content: impl IntoElement) -> impl IntoElemen
     view()
         .flex_1()
         .min_h(px(0.0))
-        .child(ui::row().flex_wrap().gap_2().px_5().py_3().child(filters))
+        .child(view().px_5().py_3().child(filters))
         .child(
-            scroll()
+            ui::scroller()
                 .flex_1()
                 .child(view().px_5().pb_5().gap_5().child(content)),
         )

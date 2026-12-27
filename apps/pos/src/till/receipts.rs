@@ -186,8 +186,10 @@ fn save_button(store: Till, paper: Paper) -> impl IntoElement {
         save_file(store, move |s| async move { paper.save(&s, size).await });
     };
     ui::row()
+        .flex_wrap()
         .gap_2()
         .flex_grow(1.0)
+        .flex_shrink(1.0)
         .child(
             ui::icon_button(
                 Kind::Secondary,
@@ -270,7 +272,7 @@ pub fn preview(paper: Paper) -> impl IntoElement {
 /// rather than wrapping.
 fn sheet(r: &ReceiptDto) -> AnyElement {
     let name = format!("{} {}", t!("common.receipt"), r.receipt_number);
-    scroll()
+    ui::scroller()
         .horizontal()
         .rounded(px(8.0))
         .border_1()

@@ -298,19 +298,11 @@ pub async fn data_export_full(services: &AppServices) -> Result<Option<DataExpor
     let b = backups(services)?;
     let now = ctx.clock.now();
     let date: String = now.to_rfc3339().chars().take(10).collect();
-    let chosen = services
-        .file_dialog
-        .ask(&format!("sale-os-export-{date}.zip"), ("ZIP", &["zip"]))
+    let Some(path) = services
+        .save_where(&format!("sale-os-export-{date}.zip"), "ZIP", "zip")
         .await
-        .ok()
-        .flatten();
-    let Some(path) = chosen else {
+    else {
         return Ok(None);
-    };
-    let path = if path.extension().is_some() {
-        path
-    } else {
-        path.with_extension("zip")
     };
     let manifest =
         pos_local_db::full_export::write(b.db(), &path, env!("CARGO_PKG_VERSION"), now.as_millis())
@@ -326,6 +318,7 @@ pub async fn data_export_full(services: &AppServices) -> Result<Option<DataExpor
         .data_exported(&ctx, &file_name, manifest.tables.len(), manifest.total_rows())
         .await
         .map_err(err)?;
+    services.file_dialog.saved(&path);
     Ok(Some(DataExportDto {
         path: path.display().to_string(),
         file_name,

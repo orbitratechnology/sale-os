@@ -32,6 +32,7 @@ pos-sync-http = { path = "crates/pos-sync-http" }
 pos-runtime = { path = "crates/pos-runtime" }
 nsh-base = "0.11.1"
 nsh-core = "0.11.1"
+nsh-extra = "0.11.1"
 
 # external
 ab_glyph_rasterizer = "0.1"

@@ -114,21 +114,11 @@ pub async fn import_products_error_report(
         .error_report(&ctx, job_id)
         .await
         .map_err(err)?;
-    let chosen = services
-        .file_dialog
-        .ask(&name, ("CSV", &["csv"]))
-        .await
-        .ok()
-        .flatten();
-    let Some(path) = chosen else {
+    let Some(path) = services.save_where(&name, "CSV", "csv").await else {
         return Ok(None);
     };
-    let path = if path.extension().is_some() {
-        path
-    } else {
-        path.with_extension("csv")
-    };
     crate::api::sale::write_replacing(&path, &bytes).map_err(ApiError::internal)?;
+    services.file_dialog.saved(&path);
     Ok(Some(SavedFileDto {
         file_name: path
             .file_name()

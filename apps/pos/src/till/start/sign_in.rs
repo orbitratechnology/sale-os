@@ -124,7 +124,7 @@ fn PickAndPin() -> impl IntoElement {
                     .child(
                         // Room for two lines, so the pad does not move when a message comes.
                         view()
-                            .min_h(px(40.0))
+                            .min_h(ui::tall_height())
                             .max_w(px(300.0))
                             .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
                             .child(

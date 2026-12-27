@@ -164,7 +164,7 @@ fn cart(face: Memo<Face>) -> AnyElement {
     view()
         .flex_1()
         .gap_6()
-        .child(scroll().element_ref(&list).flex_1().child(each(
+        .child(ui::scroller().element_ref(&list).flex_1().child(each(
             lines,
             |l| l.id,
             |line: ReadSignal<Line>, _| row(line),

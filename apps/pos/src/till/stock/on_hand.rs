@@ -2,6 +2,7 @@
 //! recorded movements, which the screen says plainly.
 
 use crate::clock;
+use crate::till::camera;
 use crate::till::record::{Record, Trail};
 use crate::till::records::{settled, whole};
 use crate::till::state::Till;
@@ -75,7 +76,10 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                     .gap_2()
                     .px_5()
                     .py_3()
-                    .child(ui::search(|| t!("stock.filter_by_name_or_sku"), query))
+                    .child(camera::beside(ui::search(
+                        || t!("stock.filter_by_name_or_sku"),
+                        query,
+                    )))
                     .child(ui::filter(
                         || t!("common.status"),
                         || {

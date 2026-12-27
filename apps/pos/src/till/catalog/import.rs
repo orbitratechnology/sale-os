@@ -311,7 +311,7 @@ pub fn import() -> impl IntoElement {
         || t!("catalog.back_to_products"),
         move || store.go(Screen::Products),
         view(),
-        scroll().flex_1().child(
+        ui::scroller().flex_1().child(
             view()
                 .w_full()
                 .max_w(px(960.0))

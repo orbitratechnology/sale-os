@@ -242,7 +242,7 @@ fn results(s: Search, anchor: ElementRef) -> impl IntoElement {
         .margin(px(8.0))
         .on_press_outside(move |_: &Point<Points>| s.close())
         .on_cancel(move || s.close())
-        .w(px(560.0))
+        .w(move || px(560.0).min(window().width - px(32.0)))
         .p_1()
         .rounded(px(10.0))
         .border_1()

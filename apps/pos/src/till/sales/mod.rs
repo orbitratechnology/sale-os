@@ -7,6 +7,7 @@ use super::record::{Record, Trail};
 use super::records::{load, paged, settled};
 use super::state::{Till, till};
 use super::{money, words};
+use crate::till::camera;
 use crate::ui::{self, Brief, Period, Tone, icons};
 use nsh_core::prelude::*;
 use pos_domain::settlement::TenderKind;
@@ -75,7 +76,10 @@ pub fn sales() -> impl IntoElement {
                     .py_3()
                     .role(AccessibilityRole::Search)
                     .label(|| SharedString::from(t!("sales.filter_sales")))
-                    .child(ui::search(|| t!("common.receipt_number"), receipt))
+                    .child(camera::beside(ui::search(
+                        || t!("common.receipt_number"),
+                        receipt,
+                    )))
                     .child(ui::period(
                         || t!("reports.dates"),
                         true,

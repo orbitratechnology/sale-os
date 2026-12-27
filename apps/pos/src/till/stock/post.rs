@@ -2,6 +2,7 @@
 //! (E11-T02, E11-T03). A scan adds an item, and again adds to its line. Posting is one
 //! transaction of the runtime; a posted document is only corrected by a new one.
 
+use crate::till::camera;
 use crate::till::errors::describe;
 use crate::till::state::Till;
 use crate::till::{money, words};
@@ -285,7 +286,7 @@ pub fn post(store: Till, tabs: impl IntoElement) -> impl IntoElement {
             .min_h(px(0.0))
             .style_when(wide, |s| s.flex_row())
             .child(
-                scroll().flex_1().child(
+                ui::scroller().flex_1().child(
                     view()
                         .gap_4()
                         .px_5()
@@ -301,7 +302,7 @@ pub fn post(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                     .w(px(340.0))
                     .flex_row()
                     .child(ui::upright_rule())
-                    .child(scroll().flex_1().child(view().p_5().child(about(p))))
+                    .child(ui::scroller().flex_1().child(view().p_5().child(about(p))))
             })),
     )
 }
@@ -348,13 +349,14 @@ fn kinds(p: Post) -> impl IntoElement {
 fn finder(p: Post) -> impl IntoElement {
     view()
         .gap_2()
-        .child(
+        .child(camera::beside(
             ui::text_input(|| t!("common.scan_or_type_a_code"), p.code)
                 .placeholder(|| t!("stock.scan_or_type_a_code_sku_or"))
-                .auto_focus(true)
+                .auto_focus(!ui::touch())
                 .element_ref(&p.field)
+                .flex_1()
                 .on_submit(move |text: &str| p.look_up(text)),
-        )
+        ))
         .child(dynamic(move || {
             let hits = p.found.get();
             (!hits.is_empty()).then(|| {
@@ -548,7 +550,7 @@ fn about(p: Post) -> impl IntoElement {
         }))
         .child(
             ui::button(Kind::Primary, move || post_name(p.kind.get()), move || p.submit())
-                .min_h(px(40.0))
+                .min_h(ui::tall_height())
                 .disabled(move || p.busy.get() || p.lines.with(Vec::is_empty)),
         )
 }

@@ -1252,19 +1252,8 @@ pub(crate) async fn save_pdf(
         .render(ctx, of, paper.into_domain(), logo.as_ref())
         .await
         .map_err(err)?;
-    let chosen = services
-        .file_dialog
-        .ask(&pdf.file_name, ("PDF", &["pdf"]))
-        .await
-        .ok()
-        .flatten();
-    let Some(path) = chosen else {
+    let Some(path) = services.save_where(&pdf.file_name, "PDF", "pdf").await else {
         return Ok(None);
-    };
-    let path = if path.extension().is_some() {
-        path
-    } else {
-        path.with_extension("pdf")
     };
     write_replacing(&path, &pdf.bytes).map_err(ApiError::internal)?;
     let file_name = path
@@ -1275,6 +1264,7 @@ pub(crate) async fn save_pdf(
         .record(ctx, &pdf, &file_name)
         .await
         .map_err(err)?;
+    services.file_dialog.saved(&path);
     Ok(Some(crate::dto::SavedFileDto {
         path: path.display().to_string(),
         file_name,

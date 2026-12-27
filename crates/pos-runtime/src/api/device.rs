@@ -581,6 +581,18 @@ impl Default for PrinterStatusFeed {
     }
 }
 
+impl Drop for PrinterStatusFeed {
+    fn drop(&mut self) {
+        let task = self
+            .task
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(t) = task.take() {
+            t.abort();
+        }
+    }
+}
+
 impl PrinterStatusFeed {
     /// Follows `printer` (the one just activated) instead of the previous one.
     pub fn follow(&self, printer: Arc<pos_application::devices::SwitchablePrinter>) {

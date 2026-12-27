@@ -34,7 +34,7 @@ fn specimens() -> impl IntoElement {
             )
             .child(tool_button(icons::SETTINGS, || "Settings".into(), || ()).disabled(disabled))
     };
-    scroll().flex_1().bg(move || theme().background).child(
+    scroller().flex_1().bg(move || theme().background).child(
         view()
             .gap_5()
             .p_6()

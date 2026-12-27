@@ -4,6 +4,7 @@
 use super::cart::{Ask, Cart, Field, by_weight, cart, steps};
 use super::find::full_name;
 use crate::till::money;
+use crate::till::shell::phone;
 use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -44,7 +45,7 @@ pub fn lines() -> impl IntoElement {
                 .min_h(px(0.0))
                 .child(when(|| !narrow(), header))
                 .child(
-                    scroll().flex_1().child(
+                    ui::scroller().flex_1().child(
                         view()
                             .px_2()
                             .pb_2()
@@ -255,15 +256,19 @@ fn name(c: Cart, line: Memo<CartLineDto>, id: CartLineId) -> impl IntoElement {
 
 fn quantity_cell(c: Cart, line: Memo<CartLineDto>, on: Memo<bool>, id: CartLineId) -> impl IntoElement {
     let buttons = computed(move || on.get() && line.with(steps) && !(c.paying() || c.done()));
-    let side = 32.0;
-    // The number stays in its place when the buttons come and go.
+    let side = if ui::touch() { 44.0 } else { 32.0 };
+    // The number stays in its place when the buttons come and go; on a phone the name takes it.
     let slot = move |src: ImageAsset, name: fn() -> String, delta: i64| {
-        view().size(px(side)).child(when(buttons, move || {
-            ui::tool_button(src, name, move || c.step(id, delta))
-                .min_h(px(side))
-                .size(px(side))
-                .focusable(false)
-        }))
+        let shown = move || buttons.get() || !narrow();
+        view()
+            .h(px(side))
+            .w(move || px(if shown() { side } else { 0.0 }))
+            .child(when(buttons, move || {
+                ui::tool_button(src, name, move || c.step(id, delta))
+                    .min_h(px(side))
+                    .size(px(side))
+                    .focusable(false)
+            }))
     };
     ui::row()
         .child(slot(icons::MINUS, || t!("checkout.one_fewer"), -1))
@@ -312,13 +317,20 @@ fn tools() -> impl IntoElement {
     let none = move || line.with(Option::is_none);
     let tool =
         move |src: ImageAsset, name: fn() -> String, key: Option<&'static str>, act: fn(Cart, CartLineId)| {
-            ui::icon_button(Kind::Ghost, src, name, move || {
+            let act = move || {
                 if let Some(id) = untracked(|| c.chosen()) {
                     act(c, id);
                 }
+            };
+            // A phone has room for all of them only with the words under the icons.
+            when(phone, move || {
+                ui::stacked_button(src, name, act).disabled(none).flex_1()
             })
-            .disabled(none)
-            .children(key.and_then(ui::hint))
+            .otherwise(move || {
+                ui::icon_button(Kind::Ghost, src, name, act)
+                    .disabled(none)
+                    .children(key.and_then(ui::hint))
+            })
         };
     view().child(ui::rule()).child(
         ui::row()
@@ -363,7 +375,7 @@ fn tools() -> impl IntoElement {
                     )
                 },
             ))
-            .child(ui::spacer())
+            .child(when(|| !phone(), ui::spacer))
             .child(tool(
                 icons::TRASH_2,
                 || t!("common.remove"),

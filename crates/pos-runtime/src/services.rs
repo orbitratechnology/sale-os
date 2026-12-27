@@ -74,6 +74,12 @@ pub trait FileDialog: Send + Sync {
         filter: (&str, &[&str]),
     ) -> tokio::sync::oneshot::Receiver<Option<PathBuf>>;
 
+    /// The file asked for is written. A phone has no "save as", so there the answer to
+    /// [`FileDialog::ask`] is a file of the app's own, and this hands it to the share sheet.
+    fn saved(&self, path: &Path) {
+        let _ = path;
+    }
+
     /// Which folder, or `None` when the user cancels (or there is no dialog).
     fn folder(&self) -> tokio::sync::oneshot::Receiver<Option<PathBuf>> {
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -177,6 +183,22 @@ impl AppServices {
     }
 
     /// How the app restarts itself (after a restore).
+    /// Where the user wants to save `name`, with the kind's extension when they left it out;
+    /// `None` when they cancel. Call [`FileDialog::saved`] once the file is written.
+    pub(crate) async fn save_where(&self, name: &str, kind: &str, extension: &str) -> Option<PathBuf> {
+        let path = self
+            .file_dialog
+            .ask(name, (kind, &[extension]))
+            .await
+            .ok()
+            .flatten()?;
+        Some(if path.extension().is_some() {
+            path
+        } else {
+            path.with_extension(extension)
+        })
+    }
+
     pub fn with_restart(mut self, restart: Arc<dyn Fn() + Send + Sync>) -> Self {
         self.restart = restart;
         self
@@ -400,6 +422,8 @@ impl AppServices {
         // The cloud, when one is configured: one session (and keychain entry) for this app.
         let wiring = std::env::var("POS_CLOUD_URL")
             .ok()
+            // An installed app has no environment of its own: the address it was built for.
+            .or_else(|| option_env!("POS_CLOUD_URL").map(str::to_owned))
             .filter(|u| !u.trim().is_empty())
             .and_then(
                 |url| match pos_sync_http::CloudClient::new(&url, env!("CARGO_PKG_VERSION")) {

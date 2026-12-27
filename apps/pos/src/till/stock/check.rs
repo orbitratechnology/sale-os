@@ -45,7 +45,7 @@ pub fn check(store: Till, tabs: impl IntoElement) -> impl IntoElement {
     ui::page(
         || t!("common.stock"),
         tabs,
-        scroll().flex_1().child(
+        ui::scroller().flex_1().child(
             view()
                 .px_5()
                 .py_4()

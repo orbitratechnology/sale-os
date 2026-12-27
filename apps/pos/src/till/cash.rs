@@ -120,7 +120,7 @@ pub fn drawer() -> impl IntoElement {
             .flex_1()
             .min_h(px(0.0))
             .child(
-                scroll()
+                ui::scroller()
                     .flex_1()
                     .child(view().px_5().py_4().child(dynamic(move || {
                         match d.closed.get() {
@@ -179,7 +179,7 @@ fn start(d: Drawer, now: &CashStateDto, open: impl Fn() + Copy + 'static) -> Vie
                 ))
                 .child(
                     ui::icon_button(Kind::Primary, icons::LOCK_OPEN, || t!("cash.open_drawer"), open)
-                        .min_h(px(40.0))
+                        .min_h(ui::tall_height())
                         .disabled(move || d.busy.get()),
                 ),
         )
@@ -270,7 +270,7 @@ fn running(d: Drawer, now: &CashStateDto, s: &CashSessionDto) -> View {
                         ))
                         .child(
                             ui::icon_button(Kind::Primary, icons::LOCK, || t!("cash.close_drawer"), ask)
-                                .min_h(px(40.0))
+                                .min_h(ui::tall_height())
                                 .disabled(move || d.busy.get() || d.amount.with(|a| a.trim().is_empty())),
                         ),
                 )
@@ -406,7 +406,7 @@ fn finished(store: Till, c: &ClosedCashDto) -> View {
                 move || store.go(Screen::Till),
             )
             .element_ref(&next)
-            .min_h(px(40.0)),
+            .min_h(ui::tall_height()),
         )
         .children(untracked(|| store.manages()).then(|| z(Paper::Z(Some(c.session.cash_session_id)))))
 }

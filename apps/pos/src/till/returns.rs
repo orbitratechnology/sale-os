@@ -9,6 +9,7 @@ use super::record::Trail;
 use super::records::{paged, settled};
 use super::state::{Screen, Till, till};
 use super::{money, words};
+use crate::till::camera;
 use crate::ui::{self, Brief, Kind, Tone, icons};
 use nsh_core::LiveRegion;
 use nsh_core::prelude::*;
@@ -383,11 +384,12 @@ fn find(r: Returning) -> impl IntoElement {
                             .child(
                                 ui::text_input(|| t!("common.receipt_number"), r.receipt)
                                     .placeholder(hint)
-                                    .auto_focus(true)
+                                    .auto_focus(!ui::touch())
                                     .flex_1()
                                     .max_w(px(420.0))
                                     .on_submit(move |text: &str| r.find(text)),
                             )
+                            .child(camera::button())
                             .child(
                                 ui::button(
                                     Kind::Primary,
@@ -492,7 +494,7 @@ fn choose(r: Returning) -> impl IntoElement {
                 move || r.everything(),
             )
         })),
-        scroll().flex_1().child(
+        ui::scroller().flex_1().child(
             view()
                 .px_5()
                 .py_4()
@@ -757,7 +759,7 @@ fn finished(r: Returning) -> impl IntoElement {
                 )
                 .element_ref(&next),
             ),
-        scroll().flex_1().child(
+        ui::scroller().flex_1().child(
             view()
                 .px_5()
                 .py_4()

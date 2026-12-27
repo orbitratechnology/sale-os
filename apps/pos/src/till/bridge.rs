@@ -3,7 +3,7 @@
 
 use nsh_core::prelude::*;
 use pos_runtime::FileDialog;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tokio::sync::{mpsc, oneshot};
 
 type Filter = (String, Vec<String>);
@@ -21,6 +21,8 @@ pub enum Request {
     Folder {
         answer: oneshot::Sender<Option<PathBuf>>,
     },
+    /// A file asked for with [`Request::Save`] is written.
+    Saved(PathBuf),
     Restart,
 }
 
@@ -62,6 +64,10 @@ impl FileDialog for Bridge {
         self.send(|answer| Request::Save { name, filter, answer })
     }
 
+    fn saved(&self, path: &Path) {
+        let _ = self.0.send(Request::Saved(path.to_owned()));
+    }
+
     fn folder(&self) -> oneshot::Receiver<Option<PathBuf>> {
         self.send(|answer| Request::Folder { answer })
     }
@@ -72,10 +78,22 @@ impl FileDialog for Bridge {
     }
 }
 
-/// Answers the runtime while the app runs, one request at a time.
-pub async fn serve(mut requests: mpsc::UnboundedReceiver<Request>) {
+/// Answers the runtime while the app runs, one request at a time. `again` starts the till again
+/// inside the app, for phones and tablets: they do not let an app restart itself.
+pub async fn serve(mut requests: mpsc::UnboundedReceiver<Request>, again: impl Fn()) {
     while let Some(request) = requests.recv().await {
         let (chosen, answer) = match request {
+            // A phone has no "save as": the file is made here, then shared.
+            Request::Save { name, answer, .. } if !os().is_desktop() => {
+                let _ = answer.send(shared_file(&name));
+                continue;
+            }
+            Request::Saved(path) => {
+                if !os().is_desktop() {
+                    share(path).await;
+                }
+                continue;
+            }
             Request::Save { name, filter, answer } => (
                 file_dialog()
                     .file_name(name)
@@ -95,6 +113,8 @@ pub async fn serve(mut requests: mpsc::UnboundedReceiver<Request>) {
             Request::Restart => {
                 if os().is_desktop() {
                     nsh_core::element::desktop::restart();
+                } else {
+                    again();
                 }
                 continue;
             }
@@ -105,4 +125,28 @@ pub async fn serve(mut requests: mpsc::UnboundedReceiver<Request>) {
         });
         let _ = answer.send(chosen);
     }
+}
+
+/// A new, empty place for a file to share. The files of earlier shares go: they are copies the
+/// other app has by now, and some hold sales.
+fn shared_file(name: &str) -> Option<PathBuf> {
+    let folder = data_dir()?.join("shared");
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder)
+        .map_err(|e| log::warn!("no folder to share from: {e}"))
+        .ok()?;
+    Some(folder.join(name))
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+async fn share(path: PathBuf) {
+    use nsh_extra::share::{self, ShareRequest};
+    if let Err(e) = share::show(ShareRequest::new().file(path)).await {
+        log::warn!("the file could not be shared: {e}");
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn share(path: PathBuf) {
+    log::debug!("no share sheet here for {}", path.display());
 }

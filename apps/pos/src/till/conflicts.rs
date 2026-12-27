@@ -30,7 +30,7 @@ pub fn conflicts() -> impl IntoElement {
             });
         },
         view(),
-        scroll()
+        ui::scroller()
             .flex_1()
             .child(view().w_full().max_w(px(760.0)).px_5().py_4().child(all.show(
                 move |list: &Vec<ConflictDto>| {

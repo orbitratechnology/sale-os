@@ -355,25 +355,18 @@ pub async fn sync_repair_action(
                     "localBaseVersion": c.local_base_version, "serverVersion": c.server_version,
                 })).collect::<Vec<_>>(),
             });
-            let chosen = services
-                .file_dialog
-                .ask("sale-os-sync-support.json", ("JSON", &["json"]))
+            let Some(path) = services
+                .save_where("sale-os-sync-support.json", "JSON", "json")
                 .await
-                .ok()
-                .flatten();
-            let Some(path) = chosen else {
+            else {
                 return Ok(RepairActionResultDto {
                     payload_json: None,
                     saved_file_name: None,
                 });
             };
-            let path = if path.extension().is_some() {
-                path
-            } else {
-                path.with_extension("json")
-            };
             crate::api::sale::write_replacing(&path, pretty(&bundle).as_bytes())
                 .map_err(ApiError::internal)?;
+            services.file_dialog.saved(&path);
             tracing::info!(events = refused.len(), "sync support file exported");
             Ok(RepairActionResultDto {
                 payload_json: None,

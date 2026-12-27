@@ -85,16 +85,17 @@ impl Backups {
         })
     }
 
-    /// Starts the worker on the current runtime.
+    /// Starts the worker on the current runtime. It ends with the services it belongs to.
     pub(crate) fn start(self: &Arc<Self>) {
-        let me = self.clone();
+        let me = Arc::downgrade(self);
         tokio::spawn(async move {
             // The first look a minute after start-up, not during it.
             tokio::time::sleep(Duration::from_secs(60)).await;
-            loop {
+            while let Some(me) = me.upgrade() {
                 if let Err(e) = me.tick().await {
                     tracing::warn!(error = %e, "automatic backup failed");
                 }
+                drop(me);
                 tokio::time::sleep(TICK).await;
             }
         });

@@ -22,6 +22,16 @@ const TICK: Duration = Duration::from_secs(30);
 pub(crate) struct SyncRunner {
     worker: Arc<SyncWorker>,
     wake: Arc<Notify>,
+    tasks: [tokio::task::AbortHandle; 2],
+}
+
+/// Syncing ends with the services it belongs to: a phone starts them again after a restore.
+impl Drop for SyncRunner {
+    fn drop(&mut self) {
+        for t in &self.tasks {
+            t.abort();
+        }
+    }
 }
 
 impl SyncRunner {
@@ -42,7 +52,7 @@ impl SyncRunner {
         // Commits that append to the outbox wake the worker.
         let mut notices = store.subscribe();
         let w = wake.clone();
-        tokio::spawn(async move {
+        let listening = tokio::spawn(async move {
             loop {
                 match notices.recv().await {
                     Ok(n) if n.outbox_appended => w.notify_one(),
@@ -60,8 +70,12 @@ impl SyncRunner {
             returns: shared,
             ids: Arc::new(pos_domain::UuidV7Generator),
         });
-        tokio::spawn(run(worker.clone(), wake.clone(), store, credentials, replayer));
-        Self { worker, wake }
+        let syncing = tokio::spawn(run(worker.clone(), wake.clone(), store, credentials, replayer));
+        Self {
+            worker,
+            wake,
+            tasks: [listening.abort_handle(), syncing.abort_handle()],
+        }
     }
 
     /// `sync_retry_now`: push now, with the backoff reset.

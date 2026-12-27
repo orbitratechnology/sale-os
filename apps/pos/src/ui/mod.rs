@@ -13,7 +13,9 @@ mod table;
 mod tokens;
 mod typography;
 
-pub use button::{Kind, button, hint, icon_button, link, nav_icon, nav_item, tip, tool_button};
+pub use button::{
+    Kind, button, hint, icon_button, link, minor_button, nav_icon, nav_item, stacked_button, tip, tool_button,
+};
 pub use field::{
     Typing, choice, field, filter, none, number_text, option_card, search, segmented, text_box, text_input,
     tick, toggle_row,
@@ -24,9 +26,9 @@ pub use palette::{Action, palette};
 pub use period::{Period, day, period};
 pub use surface::{
     Overlays, Width, badge, banner, bar, card, cover, dialog_actions, empty, fact, focus_as_it_appears,
-    loading, modal, page, page_under, pane, pane_actions, progress, roomy, row, rule, spacer, split, sum,
-    upright_rule,
+    loading, modal, page, page_under, pane, pane_actions, progress, roomy, row, rule, scroller, spacer,
+    split, sum, upright_rule,
 };
 pub use table::{Brief, Column, Need, Rows, Table, column, lines, short_table, table};
-pub use tokens::{Tone, control_height, row_height, scrim, selected, tall_height, touch};
+pub use tokens::{Tone, control_height, row_height, scrim, selected, snug_height, tall_height, touch};
 pub use typography::{big, body, caption, figure, heading, muted, strong, title, toned};

@@ -244,7 +244,7 @@ pub fn settings(at: Option<&str>) -> impl IntoElement {
             let place = open.get()?;
             Some(
                 untracked(|| {
-                    scroll()
+                    ui::scroller()
                         .flex_1()
                         .keyboard_taps(KeyboardTaps::Handled)
                         .child(sheet(place, business))
@@ -274,7 +274,7 @@ pub fn settings(at: Option<&str>) -> impl IntoElement {
                 ui::page(
                     || t!("common.settings"),
                     view(),
-                    scroll().flex_1().child(list(chosen, open)),
+                    ui::scroller().flex_1().child(list(chosen, open)),
                 )
             },
         ))
@@ -289,7 +289,7 @@ pub fn settings(at: Option<&str>) -> impl IntoElement {
                         .min_h(px(0.0))
                         .flex_row()
                         .child(
-                            scroll()
+                            ui::scroller()
                                 .w(px(208.0))
                                 .flex_shrink(0.0)
                                 .border_r_1()

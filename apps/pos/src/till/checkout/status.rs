@@ -90,7 +90,7 @@ pub fn status() -> impl IntoElement {
                         || t!("checkout.resolve_conflicts"),
                         move || store.go(Screen::Conflicts),
                     )
-                    .min_h(px(28.0))
+                    .min_h(ui::snug_height())
                 },
             ))
             .child(ui::spacer())
@@ -100,7 +100,7 @@ pub fn status() -> impl IntoElement {
                     || t!("checkout.save_diagnostics"),
                     move || store.save_diagnostics(),
                 )
-                .min_h(px(28.0)),
+                .min_h(ui::snug_height()),
             ),
     )
 }

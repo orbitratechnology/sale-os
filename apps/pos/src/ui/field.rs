@@ -259,7 +259,7 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
             tab()
                 .selected(selected)
                 .on_press(move |_: &()| on_change(id))
-                .min_h(if tokens::touch() { px(40.0) } else { px(28.0) })
+                .min_h(tokens::snug_height())
                 .justify_center()
                 .px_3()
                 .rounded(px(6.0))

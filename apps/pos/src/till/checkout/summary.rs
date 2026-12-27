@@ -33,7 +33,11 @@ pub fn summary() -> impl IntoElement {
                 )
                 .child(more(c)),
         ))
-        .child(scroll().flex_1().child(view().px_5().gap(px(6.0)).child(rows(c))))
+        .child(
+            ui::scroller()
+                .flex_1()
+                .child(view().px_5().gap(px(6.0)).child(rows(c))),
+        )
         .child(
             view()
                 .p_5()

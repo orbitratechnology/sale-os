@@ -1,6 +1,7 @@
 //! Every product, found by name, SKU, barcode or a scan.
 
 use super::choices;
+use crate::till::camera;
 use crate::till::money;
 use crate::till::records::{counted, settled};
 use crate::till::state::{Return, Screen, Till, till};
@@ -98,7 +99,10 @@ pub fn products() -> impl IntoElement {
                     .gap_2()
                     .px_5()
                     .py_3()
-                    .child(ui::search(|| t!("catalog.filter_by_name_sku_or_barcode"), query))
+                    .child(camera::beside(ui::search(
+                        || t!("catalog.filter_by_name_sku_or_barcode"),
+                        query,
+                    )))
                     .child(ui::filter(
                         || t!("common.status"),
                         || {
@@ -239,14 +243,12 @@ fn actions(store: Till) -> impl IntoElement {
             ui::row()
                 .flex_wrap()
                 .gap_2()
-                .child(ui::icon_button(
-                    Kind::Ghost,
+                .child(ui::minor_button(
                     icons::FOLDER_TREE,
                     || t!("common.categories"),
                     move || store.go(Screen::Categories),
                 ))
-                .child(ui::icon_button(
-                    Kind::Ghost,
+                .child(ui::minor_button(
                     icons::FILE_SPREADSHEET,
                     || t!("catalog.import_csv"),
                     move || store.go(Screen::Import),

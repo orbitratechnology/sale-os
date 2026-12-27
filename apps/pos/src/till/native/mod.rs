@@ -81,6 +81,8 @@ pub struct Native {
     pub sync: Signal<Option<SyncStatusDto>>,
     /// The name of a scanner that is not answering.
     pub scanner_down: Signal<Option<String>>,
+    /// A phone's or tablet's camera, to scan with.
+    camera: Signal<bool>,
     /// The customer's screen is open, and what it shows.
     customer: Signal<bool>,
     face: Memo<customer::Face>,
@@ -114,6 +116,7 @@ impl Native {
             printer: signal(None),
             sync: signal(None),
             scanner_down: signal(None),
+            camera: signal(false),
             customer: signal(Choice::CustomerScreen.on()),
             face: computed(move || customer::face(till, cart.get())),
             cart,
@@ -129,7 +132,13 @@ impl Native {
             tray::follow(native);
         }
         notify::open_pressed(native);
+        spawn(async move { native.camera.set(nsh_extra::camera::available().await) });
         native
+    }
+
+    /// Whether there is a camera to scan with.
+    pub fn has_camera(self) -> bool {
+        self.camera.get()
     }
 
     fn live_with_the_system(self) {

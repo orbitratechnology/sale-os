@@ -90,19 +90,8 @@ pub async fn export_csv(
         .build(&ctx, dataset.into_domain(), range)
         .await
         .map_err(err)?;
-    let chosen = services
-        .file_dialog
-        .ask(&export.file_name, ("CSV", &["csv"]))
-        .await
-        .ok()
-        .flatten();
-    let Some(path) = chosen else {
+    let Some(path) = services.save_where(&export.file_name, "CSV", "csv").await else {
         return Ok(None);
-    };
-    let path = if path.extension().is_some() {
-        path
-    } else {
-        path.with_extension("csv")
     };
     crate::api::sale::write_replacing(&path, &export.bytes).map_err(ApiError::internal)?;
     export.file_name = path
@@ -110,6 +99,7 @@ pub async fn export_csv(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     app.exports.record(&ctx, &export).await.map_err(err)?;
+    services.file_dialog.saved(&path);
     Ok(Some(crate::dto::ExportResultDto {
         path: path.display().to_string(),
         file_name: export.file_name.clone(),

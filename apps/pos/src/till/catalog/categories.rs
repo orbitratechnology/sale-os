@@ -95,7 +95,7 @@ pub fn categories() -> impl IntoElement {
                         },
                     )
                     .otherwise(move || {
-                        scroll().flex_1().child(
+                        ui::scroller().flex_1().child(
                             view()
                                 .role(AccessibilityRole::List)
                                 .label(|| SharedString::from(t!("catalog.category_tree")))

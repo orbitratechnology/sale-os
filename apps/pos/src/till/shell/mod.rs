@@ -24,6 +24,11 @@ pub fn phone() -> bool {
     window().width.0 < 760.0
 }
 
+/// The keyboard on the screen is up.
+fn typing_on_screen() -> bool {
+    keyboard_height() > px(0.0)
+}
+
 /// Everything inside the window once the runtime is up.
 pub fn shop(services: Services) -> View {
     let store = Till::provide(services.clone());
@@ -44,9 +49,14 @@ pub fn shop(services: Services) -> View {
             window.set(attributes);
         });
     }
+    let touch = !os().is_desktop();
     view()
         .flex_1()
         .bg(move || theme().background)
+        // Clear of a phone's status bar and cutouts, and above its keyboard.
+        .when(touch, |v| {
+            v.pt_safe_area().pl_safe_area().pr_safe_area().pb_keyboard()
+        })
         .child(dynamic(move || {
             Some(match store.stage() {
                 Stage::Starting => ui::loading().into_element(),
@@ -73,6 +83,18 @@ fn open(overlays: Overlays) -> impl IntoElement {
     let finding = signal(false);
     let touched = lock_when_idle(store);
     hear_scanners(cart, waiting);
+    // The system's back button and gesture; at the till with nothing open, they leave the app.
+    on_back_press(move || {
+        let away = !untracked(|| store.at_till());
+        if away {
+            store.back();
+        } else if untracked(|| cart.paying() || cart.done()) {
+            cart.escape();
+        } else {
+            return false;
+        }
+        true
+    });
     // The till stays under the other screens: going back to it is instant, with its cart.
     // A scan is heard wherever the keyboard is, the sidebar included; not in a text field, and
     // not under a dialog or while money is taken.
@@ -92,6 +114,14 @@ fn open(overlays: Overlays) -> impl IntoElement {
     .element_ref(&cart.home())
     .flex_1()
     .flex_row()
+    // Above a tablet's home bar; on a phone the tabs are there.
+    .pb(move || {
+        if phone() || typing_on_screen() {
+            px(0.0)
+        } else {
+            safe_area().bottom
+        }
+    })
     .on_key_down(move |e: &KeyEvent| {
         touched();
         // The number pad's + and − change the chosen line; scanners send the main row's.
@@ -126,7 +156,7 @@ fn open(overlays: Overlays) -> impl IntoElement {
                 let screen = store.screen();
                 (screen != Screen::Till).then(|| untracked(|| screens::screen(screen)))
             }))
-            .child(when(phone, sidebar::tab_bar)),
+            .child(when(|| phone() && !typing_on_screen(), sidebar::tab_bar)),
     )
     .child(when(move || store.asks_to_leave(), leave_dialog))
     .child(checkout::ask())

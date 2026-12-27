@@ -44,7 +44,7 @@ pub fn sidebar(finding: Signal<bool>) -> impl IntoElement {
         .border_color(move || theme().border)
         .child(top(folded, narrow, fold))
         .child(
-            scroll().flex_1().child(
+            ui::scroller().flex_1().child(
                 view()
                     .role(AccessibilityRole::Navigation)
                     .label(|| SharedString::from(t!("shell.go_to")))
