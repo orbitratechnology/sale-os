@@ -7,6 +7,7 @@
 
 pub mod client;
 pub mod credentials;
+pub mod keychain;
 pub mod session;
 
 pub use client::CloudClient;

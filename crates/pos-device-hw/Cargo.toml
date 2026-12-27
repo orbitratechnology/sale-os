@@ -14,7 +14,6 @@ specta = ["dep:specta"]
 [dependencies]
 async-trait.workspace = true
 deunicode.workspace = true
-hidapi.workspace = true
 pos-device-ports.workspace = true
 pos-domain.workspace = true
 serde.workspace = true
@@ -24,6 +23,10 @@ specta = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "io-util", "rt"] }
 tracing.workspace = true
+
+# USB HID-POS scanners: desktops only. Phones and tablets have no such access for apps.
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+hidapi.workspace = true
 
 # O_NONBLOCK for device files (/dev/usb/lp0 …), so a dead printer can never hang a thread.
 [target.'cfg(unix)'.dependencies]

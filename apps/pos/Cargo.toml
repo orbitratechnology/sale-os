@@ -1,0 +1,42 @@
+[package]
+name = "pos-app"
+description = "Sale OS: the till, written in Rust on Native Shell (NSH) for Windows, macOS, Linux, Android and iOS, and the owner's back office on the web."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+default-run = "sale-os"
+
+[[bin]]
+name = "sale-os"
+path = "src/main.rs"
+
+[dependencies]
+log = "0.4"
+nsh-base.workspace = true
+nsh-core.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pos-domain.workspace = true
+pos-observability.workspace = true
+pos-runtime.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nsh-platform-linux = { version = "0.11.1", default-features = false, features = ["svg", "net"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nsh-platform-macos = { version = "0.11.1", default-features = false, features = ["svg"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+nsh-platform-windows = { version = "0.11.1", default-features = false, features = ["svg", "net"] }
+
+[dev-dependencies]
+nsh-engine = "0.11.1"
+nsh-testing = "0.11.1"
+tempfile.workspace = true
+
+[lints]
+workspace = true

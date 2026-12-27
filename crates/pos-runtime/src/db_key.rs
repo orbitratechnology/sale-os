@@ -1,11 +1,12 @@
-//! Where the database key lives (ADR-023): the operating system's keychain (Windows Credential
-//! Manager, protected by the Windows account), one entry per data folder.
+//! Where the database key lives (ADR-023): the operating system's keychain
+//! ([`pos_sync_http::keychain`]), one entry per data folder.
 //!
 //! The first start generates a key, stores it, and reads it back before using it: a database
 //! is never encrypted with a key that could not be read again. If the keychain cannot be used,
 //! the till runs unencrypted and the Backups page says why.
 
 use pos_local_db::crypto::{self, DbKey, FileKind};
+use pos_sync_http::keychain;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -23,43 +24,39 @@ pub struct KeychainDbKey {
 const SERVICE: &str = "sale-os.database";
 
 impl KeychainDbKey {
+    /// The entry of the database in `data_dir`. Phones and tablets have one data folder, whose
+    /// path changes with updates on iOS, so there the entry is not named after it.
     pub fn new(data_dir: &Path) -> Self {
-        Self {
-            account: format!("pos.db@{}", data_dir.display()),
-        }
+        let account = if cfg!(any(target_os = "ios", target_os = "android")) {
+            "pos.db".to_owned()
+        } else {
+            format!("pos.db@{}", data_dir.display())
+        };
+        Self { account }
     }
 
     async fn run<T: Send + 'static>(
         &self,
-        f: impl FnOnce(keyring::Entry) -> Result<T, keyring::Error> + Send + 'static,
+        f: impl FnOnce(&str) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
         let account = self.account.clone();
-        tokio::task::spawn_blocking(move || {
-            let entry = keyring::Entry::new(SERVICE, &account).map_err(|e| e.to_string())?;
-            f(entry).map_err(|e| e.to_string())
-        })
-        .await
-        .map_err(|e| e.to_string())?
+        tokio::task::spawn_blocking(move || f(&account))
+            .await
+            .map_err(|e| e.to_string())?
     }
 }
 
 #[async_trait::async_trait]
 impl DbKeyStore for KeychainDbKey {
     async fn get(&self) -> Result<Option<DbKey>, String> {
-        let text = self
-            .run(|e| match e.get_password() {
-                Ok(p) => Ok(Some(p)),
-                Err(keyring::Error::NoEntry) => Ok(None),
-                Err(other) => Err(other),
-            })
-            .await?;
+        let text = self.run(|a| keychain::get(SERVICE, a)).await?;
         text.map(|t| DbKey::from_recovery_key(&t).map_err(|e| e.to_string()))
             .transpose()
     }
 
     async fn set(&self, key: &DbKey) -> Result<(), String> {
         let text = key.recovery_key();
-        self.run(move |e| e.set_password(&text)).await
+        self.run(move |a| keychain::set(SERVICE, a, &text)).await
     }
 }
 

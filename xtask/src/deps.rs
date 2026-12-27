@@ -46,6 +46,7 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
         "desktop-tauri",
         &["pos-runtime", "pos-domain", "pos-observability"],
     ),
+    ("pos-app", &["pos-runtime", "pos-domain", "pos-observability"]),
     (
         "cloud-api",
         &["pos-domain", "pos-sync", "pos-cloud-db", "pos-observability"],

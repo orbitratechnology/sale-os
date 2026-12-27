@@ -452,10 +452,22 @@ pub trait HidBackend: Send + Sync {
     fn open(&self, device: &HidPosDevice) -> Result<Box<dyn HidLink>, String>;
 }
 
-/// The real backend: `hidapi`.
+/// The real backend: `hidapi` on the desktops; phones and tablets have no HID-POS scanners.
 #[derive(Debug, Default)]
 pub struct HidApiBackend;
 
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+impl HidBackend for HidApiBackend {
+    fn list(&self) -> Result<Vec<HidPosDevice>, String> {
+        Ok(Vec::new())
+    }
+
+    fn open(&self, _: &HidPosDevice) -> Result<Box<dyn HidLink>, String> {
+        Err("USB HID scanners work on desktop computers only".into())
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl HidBackend for HidApiBackend {
     fn list(&self) -> Result<Vec<HidPosDevice>, String> {
         let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
@@ -485,8 +497,10 @@ impl HidBackend for HidApiBackend {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 struct HidApiLink(hidapi::HidDevice);
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl HidLink for HidApiLink {
     fn read(&mut self, buf: &mut [u8], timeout: Duration) -> Result<usize, String> {
         let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);

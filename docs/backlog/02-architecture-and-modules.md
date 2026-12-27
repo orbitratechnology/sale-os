@@ -51,6 +51,7 @@ dependency rules, and how a command flows through the system.
 | `pos-device-virtual` | Simulators that implement the ports, with a scriptable scenario API | Ship to release builds unless `devtools` is enabled |
 | `pos-device-hw` | Transports (raw TCP, serial/COM, device files, OS spooler RAW), ESC/POS and Star printers with status and drawer kick, model profiles and identification, discovery, serial scanners (ADR-024) | Encode receipts (that is `pos-receipts`), know about sales, or use `unsafe` |
 | `pos-cloud-db` | Tenant-scoped repositories, inbox, change log, projections, RLS helpers | Accept a `business_id` from anything except the auth principal |
+| `apps/pos` | The Native Shell (NSH) app that replaces the Tauri shell and the React UI on every platform: start-up, screens, scanner capture, native integration | Contain business rules; reach a database, a device or a crate behind `pos-runtime` directly |
 | `apps/desktop-tauri` | Startup and migration orchestration, `AppServices` DI container, the IPC command adapters, sync worker, print worker, auto-lock timer, capability config | Contain business rules |
 | `apps/cloud-api` | HTTP routing, auth middleware, tenant session, event appliers (using `pos-domain` validation), reports, worker role | Bypass `pos-domain` validation for ingested events |
 | `apps/desktop-ui` | Rendering, input capture (including keyboard-wedge detection), formatting, navigation | Do arithmetic on money, write to storage, or decide permissions (it may only *hide* controls) |
@@ -69,6 +70,7 @@ pos-device-hw     ← pos-device-ports, pos-domain
 pos-cloud-db      ← pos-domain, pos-sync
 pos-runtime       ← everything till-side; no UI toolkit (never tauri, never nsh)
 desktop-tauri     ← pos-runtime, pos-domain, pos-observability
+pos-app           ← pos-runtime, pos-domain, pos-observability (the NSH app, `apps/pos`)
 cloud-api         ← pos-domain, pos-sync, pos-cloud-db   (never pos-local-db, never tauri)
 pos-observability ← (no internal deps; used by pos-runtime, the shells and cloud-api)
 pos-testkit       ← dev-dependency only
