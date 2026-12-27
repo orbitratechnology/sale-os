@@ -339,7 +339,7 @@ async fn clear_needs_the_current_revision_and_void_needs_permission() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_scans_are_never_lost() {
-    // Tauri runs commands concurrently. Before the service lock and the store's revision
+    // Operations run concurrently. Before the service lock and the store's revision
     // check, these collided on the first insert, and later ones overwrote each other.
     let t = Arc::new(till(common::shop().await));
     cola(&t).await;

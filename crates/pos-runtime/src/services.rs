@@ -1,5 +1,5 @@
-//! `AppServices`: the process-wide container of ports and services (E01-T04). Commands get
-//! it as Tauri managed state; nothing else holds database handles, clocks or the session.
+//! `AppServices`: the process-wide container of ports and services (E01-T04). Every
+//! operation is given it; nothing else holds database handles, clocks or the session.
 
 use crate::ApiError;
 use pos_application::approval::Approvals;
@@ -155,7 +155,7 @@ pub(crate) struct Cloud {
     pub owner: tokio::sync::Mutex<Option<pos_application::link::OwnerSession>>,
 }
 
-/// The unlocked session. Commands take the actor from here, never from IPC arguments
+/// The unlocked session. Commands take the actor from here, never from arguments
 /// (docs/backlog/07 §1.1).
 #[derive(Clone, Debug)]
 pub struct Session {

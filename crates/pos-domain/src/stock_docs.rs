@@ -10,7 +10,6 @@ use crate::{
 use serde::{Deserialize, Serialize};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum DocumentType {
     /// First stock count when starting to use the till: + sellable.
@@ -35,7 +34,6 @@ impl DocumentType {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum AdjustReason {
     /// Sellable → damaged (kept, not sellable).

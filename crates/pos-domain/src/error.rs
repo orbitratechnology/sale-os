@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 /// Every error that can reach the UI or the REST API carries exactly one of these codes.
 /// The UI maps codes to actionable copy; `message` strings are for logs only.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, strum::EnumIter)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
     SessionLocked,

@@ -1,15 +1,14 @@
-name: Release build (Windows)
+name: Release packages
 
-# Production (release-profile) Windows installer (NSIS) for the pilot, plus the tools for the pilot
-# PC's reference runs. Run it from the Actions tab ("Run workflow", once this file is on the
-# default branch), by pushing a tag v*, or by changing this file on any branch.
+# Sale OS for every system, with checksums, plus the tools for the pilot PC's reference runs.
+# Run it from the Actions tab, by pushing a tag v*, or by changing this file on any branch.
 #
-# The cloud is optional at run time: set POS_CLOUD_URL on the till to link it. Without it
-# the till works on its own (no hosting is chosen yet, D-06).
+# Each step that needs a key runs only when its secret is there (docs/releasing.md lists them).
+# Without them the packages are unsigned, which their systems warn about: compare SHA256SUMS.txt
+# before installing (pilot runbook §1).
 #
-# Not signed yet: code signing and auto-update wait for the certificate and update key
-# (E19-T06). Until then Windows SmartScreen warns about an unknown publisher; check the
-# SHA-256 in SHA256SUMS.txt before installing (pilot runbook §1).
+# The cloud: set the repository variable POS_CLOUD_URL to the hosted cloud-api and the packages
+# are built for it. Without it a till works on its own (no hosting is chosen yet, D-06).
 
 on:
   workflow_dispatch:
@@ -20,79 +19,278 @@ on:
     tags: ["v*"]
     paths: [".github/workflows/release.yml"]
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  NSH_VERSION: v0.11.1
+  POS_CLOUD_URL: ${{ vars.POS_CLOUD_URL }}
 
 jobs:
   windows:
-    name: Release installers and pilot tools (Windows)
+    name: Windows
     runs-on: windows-latest
+    env:
+      CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
-      - uses: Swatinem/rust-cache@v2
+      - &cache
+        uses: Swatinem/rust-cache@v2
         with:
           key: release
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+          workspaces: |
+            .
+            apps/pos
+      - &nsh
+        uses: native-shell/setup-nsh@v1
         with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: tauri build (release, NSIS)
-        # NSIS only: the per-user setup .exe the pilot runbook uses. Each installer carries the
-        # whole offline WebView2 installer (about 300 MB, ADR-021), so an MSI beside it doubled
-        # the download. CI still builds the MSI, so it can come back if IT deploys with MSI.
-        run: pnpm tauri build --bundles nsis
-      - name: Pilot tools (performance suite)
-        run: cargo build --release --locked -p pos-bench
-      - name: Pilot tools (UI latency kit)
-        # scripts/ui-latency.mjs with the Node runtime and playwright-core next to it, so the
-        # pilot PC needs nothing installed (pilot runbook §11). No browser is downloaded: it
-        # attaches to the app's own WebView2.
+          version: ${{ env.NSH_VERSION }}
+      - &screens
+        name: The screens' tests, on this system
+        run: cargo test --locked -p pos-app -p pos-runtime -p pos-device-hw
+      - name: Inno Setup (makes the installer)
         shell: pwsh
         run: |
-          $kit = New-Item -ItemType Directory -Force -Path ui-latency-kit
-          Copy-Item apps/desktop-ui/scripts/ui-latency.mjs $kit
-          Copy-Item (Get-Command node).Source $kit
-          $version = (Get-Content apps/desktop-ui/package.json | ConvertFrom-Json).devDependencies.playwright
-          '{ "type": "module", "private": true }' | Set-Content -Encoding ascii "$kit/package.json"
-          Push-Location $kit
-          npm install --no-audit --no-fund --omit=dev "playwright-core@$version"
-          Pop-Location
-          @(
-            "Sale OS UI latency kit (pilot runbook section 11).",
-            "Close Sale OS, then in PowerShell in this folder:",
-            '  .\node.exe ui-latency.mjs --launch "<path to Sale OS.exe>" --codes <barcode>,<barcode>,<barcode> --search <letters> --json ui-latency.json'
-          ) | Set-Content -Encoding ascii "$kit/README.txt"
-          Compress-Archive -Path "$kit/*" -DestinationPath ui-latency.zip -Force
-      - name: Collect, with checksums
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+          }
+      - name: Package
+        working-directory: apps/pos
+        shell: bash
+        run: nsh package --target windows --build ${{ github.run_number }}
+      - name: Sign, and build the installer from the signed app
+        if: env.CERTIFICATE != ''
+        working-directory: apps/pos
+        shell: pwsh
+        env:
+          PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "certificate.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERTIFICATE))
+          $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1).FullName
+          function Sign($file) {
+            & $signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:PASSWORD $file
+            if ($LASTEXITCODE) { throw "signing $file failed" }
+          }
+          Sign ".nsh\out\Sale OS\Sale OS.exe"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" ".nsh\out\Sale OS.iss"
+          if ($LASTEXITCODE) { throw "the installer was not built" }
+          Sign ".nsh\out\Sale OS-setup.exe"
+          # The archives again, with the signed app in them: the download and what updates install.
+          Get-ChildItem ".nsh\out\*.zip" | ForEach-Object { Compress-Archive -Force ".nsh\out\Sale OS" $_.FullName }
+          Remove-Item $pfx
+      - name: Pilot tools (database and screen timings, pilot runbook §11)
         shell: pwsh
         run: |
-          $out = New-Item -ItemType Directory -Force -Path dist-release
-          Copy-Item target/release/bundle/nsis/*.exe $out
-          New-Item -ItemType Directory -Force -Path "$out/pilot-tools" | Out-Null
-          Copy-Item target/release/pos-bench.exe "$out/pilot-tools/"
-          Copy-Item ui-latency.zip "$out/pilot-tools/"
-          $lines = Get-ChildItem -Recurse -File $out | ForEach-Object {
-            $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
-            "$hash  $($_.FullName.Substring($out.FullName.Length + 1).Replace('\', '/'))"
-          }
-          $lines | Set-Content -Encoding ascii "$out/SHA256SUMS.txt"
-          Get-Content "$out/SHA256SUMS.txt"
-          # Sizes, so a change in what we ship shows in the log.
-          Get-ChildItem -Recurse -File $out | ForEach-Object { "{0,14:N0} bytes  {1}" -f $_.Length, $_.FullName.Substring($out.FullName.Length + 1) }
-          if (Test-Path ui-latency-kit) {
-            Get-ChildItem -Recurse -File ui-latency-kit | Sort-Object Length -Descending | Select-Object -First 5 | ForEach-Object { "{0,14:N0} bytes  ui-latency-kit/{1}" -f $_.Length, $_.Name }
-          }
-          "commit $env:GITHUB_SHA" | Set-Content -Encoding ascii "$out/BUILD.txt"
-      - uses: actions/upload-artifact@v4
+          cargo build --release --locked -p pos-bench
+          cargo test --release --locked -p pos-app --test work --no-run
+          New-Item -ItemType Directory -Force pilot-tools | Out-Null
+          Copy-Item target/release/pos-bench.exe pilot-tools/
+          Copy-Item (Get-ChildItem target/release/deps/work-*.exe | Sort-Object LastWriteTime | Select-Object -Last 1) pilot-tools/screen-timings.exe
+      - &collect
+        name: Collect, with checksums
+        shell: bash
+        run: |
+          mkdir -p dist
+          find apps/pos/.nsh/out -maxdepth 1 -type f \( -name '*.exe' -o -name '*.zip' -o -name '*.gz' -o -name '*.deb' -o -name '*.rpm' -o -name '*.apk' -o -name '*.aab' -o -name '*.ipa' \) -exec cp {} dist/ \;
+          if [ -d pilot-tools ]; then cp -r pilot-tools dist/; fi
+          cd dist
+          echo "commit $GITHUB_SHA" > BUILD.txt
+          find . -type f ! -name SHA256SUMS.txt | sed 's|^\./||' | sort | while IFS= read -r file; do
+            if command -v sha256sum > /dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi
+          done > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -lR .
+      - &keep
+        uses: actions/upload-artifact@v4
         with:
-          name: sale-os-windows-release-${{ github.sha }}
-          path: dist-release
+          name: sale-os-${{ github.job }}-${{ github.sha }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 90
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - *cache
+      - *nsh
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libdbus-1-dev clang
+      - *screens
+      - name: Package (archive, Debian, RPM)
+        working-directory: apps/pos
+        run: |
+          nsh package --target linux --format deb --build ${{ github.run_number }}
+          nsh package --target linux --format rpm --build ${{ github.run_number }}
+      - *collect
+      - *keep
+
+  macos:
+    name: macOS
+    runs-on: macos-15
+    env:
+      CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      NOTARY_KEY: ${{ secrets.APPLE_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          targets: x86_64-apple-darwin
+      - *cache
+      - *nsh
+      - *screens
+      - name: The certificate, in a keychain of its own
+        if: env.CERTIFICATE != ''
+        env:
+          PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"; key="$(uuidgen)"
+          echo "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$key" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$key" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$PASSWORD" -T /usr/bin/codesign -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$key" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$RUNNER_TEMP/certificate.p12"
+      - name: Package (Apple silicon and Intel in one)
+        working-directory: apps/pos
+        env:
+          IDENTITY: ${{ secrets.MACOS_IDENTITY }}
+        run: nsh package --target macos --arch universal --build ${{ github.run_number }} ${CERTIFICATE:+--sign "$IDENTITY"}
+      - name: Notarise
+        if: env.CERTIFICATE != '' && env.NOTARY_KEY != ''
+        working-directory: apps/pos/.nsh/out
+        env:
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          echo "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          ditto -c -k --keepParent "Sale OS.app" notarise.zip
+          xcrun notarytool submit notarise.zip --key "$RUNNER_TEMP/notary.p8" --key-id "$KEY_ID" --issuer "$ISSUER" --wait
+          xcrun stapler staple "Sale OS.app"
+          spctl --assess --type execute --verbose "Sale OS.app"
+          rm "$RUNNER_TEMP/notary.p8" notarise.zip
+          # The archive that updates install, made again with the ticket in it.
+          for archive in *-macos-*.tar.gz; do [ -e "$archive" ] && tar -czf "$archive" "Sale OS.app"; done
+      - name: Archive
+        working-directory: apps/pos/.nsh/out
+        run: ditto -c -k --keepParent "Sale OS.app" "Sale OS-macos.zip"
+      - *collect
+      - *keep
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    env:
+      KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi
+      - *cache
+      - *nsh
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Package with the debug key (to try, not to publish)
+        if: env.KEYSTORE == ''
+        working-directory: apps/pos
+        run: nsh package --target android --build ${{ github.run_number }}
+      - name: Package for people (.apk) and for Google Play (.aab)
+        if: env.KEYSTORE != ''
+        working-directory: apps/pos
+        env:
+          NSH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          echo "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          for format in apk aab; do
+            nsh package --target android --format $format --build ${{ github.run_number }} --keystore "$RUNNER_TEMP/release.jks" --key-alias "$ALIAS"
+          done
+          rm "$RUNNER_TEMP/release.jks"
+      - *collect
+      - *keep
+
+  ios:
+    name: iOS
+    runs-on: macos-15
+    env:
+      CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          targets: aarch64-apple-ios
+      - *cache
+      - *nsh
+      - name: Build without signing (proves that it builds; it cannot be installed)
+        if: env.CERTIFICATE == ''
+        working-directory: apps/pos
+        run: |
+          nsh package --target ios --build ${{ github.run_number }}
+          ditto -c -k --keepParent ".nsh/out/Sale OS.app" ".nsh/out/Sale OS-ios-unsigned.zip"
+      - name: Package for App Store Connect
+        if: env.CERTIFICATE != ''
+        working-directory: apps/pos
+        env:
+          PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.IOS_IDENTITY }}
+          PROFILE: ${{ secrets.IOS_PROFILE }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"; key="$(uuidgen)"
+          echo "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          echo "$PROFILE" | base64 --decode > "$RUNNER_TEMP/AppStore.mobileprovision"
+          security create-keychain -p "$key" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$key" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$PASSWORD" -T /usr/bin/codesign -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$key" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$RUNNER_TEMP/certificate.p12"
+          nsh package --target ios --sign "$IDENTITY" --profile "$RUNNER_TEMP/AppStore.mobileprovision" --build ${{ github.run_number }}
+      - *collect
+      - *keep
+
+  # What installed tills read to find a newer version: one signed manifest for the desktop
+  # archives. Upload it with the archives to the address in nsh.json `updater`.
+  updates:
+    name: Update manifest
+    needs: [windows, linux, macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    env:
+      UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+      UPDATE_BASE_URL: ${{ vars.UPDATE_BASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - *nsh
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sale-os-*
+          path: packages
+          merge-multiple: true
+      - name: Write and sign it
+        if: env.UPDATE_KEY != '' && env.UPDATE_BASE_URL != ''
+        working-directory: apps/pos
+        run: |
+          echo "$UPDATE_KEY" > "$RUNNER_TEMP/update.secret"
+          cp ../../packages/*-windows-*.zip ../../packages/*-linux-*.tar.gz ../../packages/*-macos-*.tar.gz .
+          nsh update-manifest *-windows-*.zip *-linux-*.tar.gz *-macos-*.tar.gz --key "$RUNNER_TEMP/update.secret" --base-url "$UPDATE_BASE_URL"
+          rm "$RUNNER_TEMP/update.secret"
+          mkdir -p ../../updates && mv latest.json latest.json.sig *-windows-*.zip *-linux-*.tar.gz *-macos-*.tar.gz ../../updates/
+      - if: env.UPDATE_KEY != '' && env.UPDATE_BASE_URL != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: sale-os-updates-${{ github.sha }}
+          path: updates
           if-no-files-found: error
           retention-days: 90

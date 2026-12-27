@@ -66,19 +66,19 @@ entries:
     evidence: crates/pos-device-hw/tests/serial.rs
     notes: ""
   - vendor: Generic
-    model: Keyboard-wedge scanner (Chromium key events, 5/20/50 ms per character)
+    model: Keyboard-wedge scanner (key events, 5/20/50 ms per character)
     kind: scanner
     connection: usb_hid_keyboard
     profile_id: null
-    os: Linux (Chromium)
-    adapter: desktop-ui useScanCapture
+    os: any (NSH headless engine)
+    adapter: pos-app scan::wedge
     firmware: n/a
     capabilities: [ean13, ean8, upca, upce, itf, code39, codabar, code93, code11, msi, code128, gs1, qr, datamatrix, pdf417, slow_scanner, short_codes, keyboard_layout_hint]
     result: emulator-pass
     tested_on: 2026-11-20
     tester: engineering (automated)
-    evidence: apps/desktop-ui/e2e/scanCapture.e2e.ts, crates/pos-local-db/tests/scan_decoding.rs
-    notes: WebView2 on Windows still to be measured (E20-T02).
+    evidence: apps/pos/src/scan/detector_tests.rs, apps/pos/tests/scan.rs, crates/pos-local-db/tests/scan_decoding.rs
+    notes: Real scanners on Windows, macOS and phones still to be measured (E20-T02).
   - vendor: Generic
     model: USB HID-POS barcode scanner (emulated device replaying HID reports)
     kind: scanner
@@ -91,7 +91,7 @@ entries:
     result: emulator-pass
     tested_on: 2026-11-21
     tester: engineering (automated)
-    evidence: crates/pos-device-hw/tests/hidpos.rs, crates/pos-runtime/src/api/device.rs (hub test), crates/pos-runtime/tests/operations.rs, apps/desktop-ui/e2e/devices.e2e.ts
+    evidence: crates/pos-device-hw/tests/hidpos.rs, crates/pos-runtime/src/api/device.rs (hub test), crates/pos-runtime/tests/operations.rs, apps/pos/tests/settings.rs
     notes: The default report layout (ID 2, length byte, AIM id, 56 data bytes, continued flag in byte 63) follows Honeywell/Zebra documentation; unverified on a real scanner. Real hidapi enumeration ran here with no device attached.
   - vendor: Generic
     model: Serial scale, Toledo 8217 and continuous ASCII (PTY null-modem emulator)
@@ -105,7 +105,7 @@ entries:
     result: emulator-pass
     tested_on: 2026-11-21
     tester: engineering (automated)
-    evidence: crates/pos-device-hw/tests/scale.rs, crates/pos-local-db/tests/weighing.rs, crates/pos-runtime/tests/operations.rs, apps/desktop-ui/e2e/devices.e2e.ts
+    evidence: crates/pos-device-hw/tests/scale.rs, crates/pos-local-db/tests/weighing.rs, crates/pos-runtime/tests/operations.rs, apps/pos/tests/settings.rs
     notes: Status-byte layout of 8217 (bit 0 motion, 1 zero, 4 under, 5 over, 6 always set) from published descriptions; unverified on a real scale.
   - vendor: Sale OS
     model: Sandbox card terminal (mock provider)
@@ -113,11 +113,11 @@ entries:
     connection: virtual
     profile_id: null
     os: any
-    adapter: desktop-tauri SandboxTerminal
+    adapter: pos-runtime SandboxTerminal
     firmware: n/a
     capabilities: [approve, decline, timeout_reconcile, delayed, cancel, reverse, idempotent_initiate]
     result: emulator-pass
     tested_on: 2026-11-20
     tester: engineering (automated)
-    evidence: crates/pos-local-db/tests/payments.rs, apps/desktop-ui/e2e/devices.e2e.ts
+    evidence: crates/pos-local-db/tests/payments.rs, apps/pos/tests/safeguards.rs
     notes: Practice mode only. Real connectors need agreements (E22-T03).

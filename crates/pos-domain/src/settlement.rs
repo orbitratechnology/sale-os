@@ -15,7 +15,6 @@ use serde::{Deserialize, Serialize};
 pub const MAX_REFERENCE_LEN: usize = 64;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum TenderKind {
     Cash,
@@ -99,7 +98,7 @@ impl ConfirmationSource {
 ///
 /// It also deserialises, for one reader only: a till restored from the cloud replays its own
 /// recorded `sale.completed` events (E19-T03), which must come back as they were. Operator
-/// input never reaches it: tenders typed at the till arrive as `TenderInput` (IPC
+/// input never reaches it: tenders typed at the till arrive as `TenderInput` (operation
 /// `TenderInputDto`), which has no confirmation at all.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderApproval {

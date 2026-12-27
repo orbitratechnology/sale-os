@@ -1,9 +1,10 @@
 # Sinhala and Tamil: review before the pilot (D-02)
 
-The whole till is drafted in Sinhala (`apps/desktop-ui/src/i18n/si.ts`) and Tamil
-(`apps/desktop-ui/src/i18n/ta.ts`), 1,217 sentences each: the cashier screens first (302), then
-on 2026-11-21 the owner and manager screens, settings, setup and the card terminal. They were machine-drafted: a native
-speaker who works in Sri Lankan retail must review both before shops see them.
+The till and the owner's back office are drafted in Sinhala (`apps/pos/locales/si.json`) and Tamil
+(`apps/pos/locales/ta.json`), about 1,590 texts each, beside the English (`en.json`). They were
+machine-drafted: a native speaker who works in Sri Lankan retail must review both before shops see
+them. Most were drafted for the earlier app; the texts new in December 2026 are the ones a review
+should read first (`git log -p -- apps/pos/locales`).
 
 ## How to review
 
@@ -14,13 +15,12 @@ speaker who works in Sri Lankan retail must review both before shops see them.
 - Still English by design: names and data the shop types (products, staff, categories), codes
   and file formats, and messages that come from the Rust core (a few validation sentences, the
   printed receipt's own words).
-- Each file maps the English sentence (left) to its translation (right). Change the right-hand
-  side only. Keep every `{placeholder}` (it is replaced by a name, an amount or a number), key
-  names such as F2 or Esc, and Western digits. `pnpm test` fails if a placeholder is lost.
+- The three files have the same keys (`checkout.pay`): find the English sentence in `en.json`, then
+  change the text under the same key in the other. Keep every `%{blank}` (a name, an amount or a
+  number goes there), key names such as F2 or Esc, and Western digits.
+  `cargo test -p pos-app --test words` fails if a key or a blank is lost.
 - Shorter is better on buttons: in Tamil some labels wrap onto two lines.
-- A key that starts with a context, such as `verb::Change` or `stock quantity::Change`, is the
-  same English word with another meaning; the context is never shown. "Change" alone is the
-  customer's change (money back).
+- Where one English word means two things there are two keys, named for the meaning.
 
 ## Terms chosen (confirm or replace; each is used in many sentences)
 

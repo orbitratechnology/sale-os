@@ -73,7 +73,7 @@ pub async fn reports_stock(services: &AppServices, low_only: bool) -> Result<Sto
 }
 
 /// Exports a dataset as CSV (RFC 4180, UTF-8 with BOM). Rust asks where to save it with
-/// the system dialog and writes the file (the WebView never names a path), then audits it
+/// the system dialog and writes the file (a screen never names a path), then audits it
 /// (`report.exported`). `null` when the user cancels: nothing is saved or recorded. Dated
 /// datasets need `range`.
 pub async fn export_csv(

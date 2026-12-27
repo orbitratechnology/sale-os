@@ -1,9 +1,11 @@
 # Sale OS threat model and security review (E19-T05)
 
-- **Date:** 2026-11-18
-- **Scope:** the desktop app (Tauri 2 + React WebView), its IPC, the local SQLite database and
-  backups, sync, and the cloud API (Axum + PostgreSQL with row-level security).
-- **Method:** STRIDE per component, then the audits the task lists: Tauri capabilities, CSP,
+- **Date:** 2026-11-18; the app's part rewritten on 2026-12-27, when NSH replaced Tauri and the
+  WebView (ADR-025) and owners got a back office on the web (ADR-026)
+- **Scope:** the till (one native Rust program on each system), its local SQLite database and
+  backups, sync, the cloud API (Axum + PostgreSQL with row-level security) and the back office it
+  serves to browsers.
+- **Method:** STRIDE per component, then the audits the task lists: the content policy,
   updater signing, offline PIN attack cost, dependency advisories, log redaction, card data.
 - **Not done here:** an external penetration test of the cloud API (it needs a third party; see
   F-10). Everything below was checked against the code and its tests on this date.
@@ -11,18 +13,20 @@
 ## 1. System and trust boundaries
 
 ```text
- Cashier / owner ──▶ WebView (React) ──IPC──▶ Rust core ──▶ SQLite (pos.db, WAL, backups/)
-                     untrusted UI      ▲      trusted       │
-                                       │                    ├─▶ second backup folder (USB)
-                         capability + CSP                   └─▶ HTTPS ──▶ cloud API ──▶ PostgreSQL (RLS)
-                                                                ▲
-                                     OS keychain: device refresh token
+ Cashier / owner ──▶ screens ──call──▶ pos-runtime ──▶ SQLite (pos.db, WAL, backups/)
+                     (one process)     session, role,   │
+                                       card guard       ├─▶ second backup folder (USB)
+                                          ▲             └─▶ HTTPS ──▶ cloud API ──▶ PostgreSQL (RLS)
+                                          │                              ▲
+                system keychain: database key, device refresh token      │ same origin, content policy
+                                                     Owner's browser ────┘ (back office, wasm)
 ```
 
 | Boundary | What crosses it | Control |
 |---|---|---|
-| WebView → Rust | IPC commands with JSON arguments | Only the app's own commands are allowed (capability `main`); the actor comes from the Rust session, never from arguments; each command checks its permission first; the card-data guard checks every argument |
-| Rust → disk | SQLite, backups, exports, logs | Files in the Windows user's app-data folder; network paths refused; exports and backups only where the owner picks in the system dialog |
+| Screens → `pos-runtime` | Calls with what a person typed | The actor comes from the session, never from an argument; each operation checks its permission first; the card-data guard checks every text. This is a line inside one process: it stops mistakes in a screen, not code already running in the till |
+| Browser → cloud API | The owner's calls | Same origin only (no CORS); a content policy of the site's own files and API; the 15-minute token stays in memory |
+| Rust → disk | SQLite, backups, exports, logs | Files in the user's app-data folder; network paths refused; exports and backups only where the owner picks in the system dialog; Android keeps the app out of cloud backups |
 | Till → cloud | Events, pulls, reports, sign-in | HTTPS only (plain HTTP refused except to this computer); short-lived access tokens in memory; a rotating refresh token in the OS keychain, stored hashed in the cloud; no redirects followed |
 | Cloud API → PostgreSQL | Every query | Row-level security keyed on the token's business; isolation tests (AT-12) on every secured route |
 
@@ -41,12 +45,13 @@
 
 | Component | Threat | Mitigation in place | Residual |
 |---|---|---|---|
-| **IPC** | *Spoofing* another user | Actor taken from the unlocked session in Rust; PIN sign-in with lockout (5 failures → 30 s, doubling) | — |
-| | *Elevation*: a WebView compromise calls owner commands | Each command authorizes against the session's role before anything else; the permission matrix test covers every command (E05-T03) | A compromised WebView acts with the signed-in user's rights |
-| | *Tampering*: arguments shaped to bypass checks | Typed deserialization; validation in the domain; a refused argument never reaches the command | — |
-| | *Information disclosure*: card numbers typed into text fields | **F-01, fixed:** IPC card-data guard | — |
-| **WebView** | Script injection (XSS) | CSP `script-src 'self'`, no remote content, `connect-src` IPC only, `object-src 'none'`, `frame-ancestors 'none'`, prototype frozen; React escapes text; CSV exports defuse formulas | — (F-08 fixed: no inline styles either) |
-| | File-system or shell access | No `fs`, `shell`, `http` or `dialog` permission in the WebView; dialogs opened by Rust, which never takes a path from the WebView | — |
+| **Operations** | *Spoofing* another user | Actor taken from the unlocked session; PIN sign-in with lockout (5 failures → 30 s, doubling) | — |
+| | *Elevation*: a screen offers or calls what a role may not do | Each operation authorizes against the session's role before anything else; the permission matrix test covers every operation (E05-T03) | — |
+| | *Tampering*: arguments shaped to bypass checks | Types; validation in the domain; a refused argument never reaches the service | — |
+| | *Information disclosure*: card numbers typed into text fields | **F-01, fixed:** card-data guard | — |
+| **Back office** | Script injection (XSS) | NSH draws text as text, never as HTML; content policy: `script-src 'self' 'wasm-unsafe-eval'`, `default-src 'none'`, no inline code or styles, `frame-ancestors 'none'` | A stolen token lasts 15 minutes at most |
+| | A borrowed or shared browser | Nothing is stored; a reload asks for the password | — |
+| **Till's process** | Another program of the same person reads its memory or types into its window | None: the system's account is the boundary, as for any desktop app | Lock the PC; F12 locks the till |
 | **Local database** | *Information disclosure*: stolen PC, disk or backup stick | Windows profile ACLs; no card data; PINs hashed (Argon2id, 64 MiB) | **F-05**: the database and backups are not encrypted by the app (ADR-023) |
 | | *Tampering*: someone edits `pos.db` directly | Outbox events are immutable once acknowledged, and the cloud keeps its own copy; stock verify/rebuild finds ledger drift; audit rows | A local admin can still alter unsynced data |
 | | *Denial of service*: disk full, corruption | Disk-full handling, crash-safe transactions, integrity-checked backups, restore (E19-T03) | — |
@@ -57,53 +62,51 @@
 | **Cloud API** | *Elevation* across tenants | Row-level security on every tenant table; `SET LOCAL` business per transaction; AT-12 isolation tests per route; schemathesis contract fuzzing | **F-10**: no external pen test yet |
 | | Credential stuffing on sign-in | Per-email and per-IP rate limits; the same answer and timing for a wrong password and an unknown email | — |
 | | *Information disclosure* in errors | Problem+JSON with codes; another business's records answer as not found | — |
-| **Supply chain** | Vulnerable dependencies | `cargo deny` (advisories, licenses, sources) in CI; pnpm audit clean (**F-04, fixed**) | — |
-| | Malicious update | No updater yet; E19-T06 adds signed updates | **F-09**: release blocker, tracked in E19-T06 |
+| **Supply chain** | Vulnerable dependencies | `cargo deny` (advisories, licenses, sources) in CI. No JavaScript packages ship or build the app (F-04) | — |
+| | Malicious update | Updates are off until there is a key. When on: a manifest signed with it, HTTPS, size and SHA-256, never an older version (NSH updater; docs/releasing.md) | **F-09**: packages are not code-signed yet |
 
 ## 4. Findings
 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
-| F-01 | High | A card number typed into any free-text field (product name, note, address…) would have been stored, synced and possibly logged. Only tender and refund references were checked. | **Fixed.** Every IPC argument is checked before the command runs (`card_guard.rs`); refused with `CARD_DATA_REJECTED`. Test: 195 text argument positions, then the database, WAL, backups and logs are scanned clean. |
+| F-01 | High | A card number typed into any free-text field (product name, note, address…) would have been stored, synced and possibly logged. Only tender and refund references were checked. | **Fixed.** Every argument with text is checked before the operation runs (`card_guard.rs`); refused with `CARD_DATA_REJECTED`. Test: 195 text argument positions, then the database, WAL, backups and logs are scanned clean. |
 | F-02 | Medium | The cloud client accepted an `http://` base URL, which would send tokens and passwords in clear text if `POS_CLOUD_URL` were mistyped. | **Fixed.** HTTPS required; plain HTTP only to loopback (development and tests). |
 | F-03 | Low | The cloud client followed redirects. | **Fixed.** Redirects are not followed (the API never redirects). |
-| F-04 | Low (dev tools only) | `pnpm audit`: lodash (high, code injection in `_.template`) via spectral-cli; minimatch (moderate, ReDoS) via eslint. Neither ships in the app. | **Fixed** with pnpm overrides; `pnpm audit` and `cargo deny check` clean. |
+| F-04 | Low (dev tools only) | `pnpm audit`: lodash (high, code injection in `_.template`) via spectral-cli; minimatch (moderate, ReDoS) via eslint. Neither ships in the app. | **Gone (2026-12-27)** with the JavaScript workspace. `spectral-cli` runs in CI only, to lint the contract. |
 | F-05 | High | The till database, its backups and the second-folder (USB) copies were plain SQLite. A stolen PC, disk or stick exposed the business's records and the staff PIN hashes, and a 4–6 digit PIN falls to an offline attack in seconds to hours (§6). | **Fixed (2026-11-19), ADR-023.** SQLCipher 4 with a 256-bit key in the OS keychain; backups encrypted with the same key; plain databases and backups converted on first start; an owner recovery key (shown in Settings → Backups, audited); a locked-data screen to type it. Residual: the keychain is only as strong as the Windows account, the owner must keep the recovery key, and the full data export is plain by design. |
 | F-06 | Medium | PIN hashes sync to the cloud and to every register (so any staff member can sign in on any till offline), so one stolen till exposes every PIN hash. | **Accepted in ADR-013.** A PIN only works physically at a till; cloud owner actions need the owner's password. Re-assessed here: unchanged, given F-05's controls. |
-| F-07 | Low | `dev_money_add`, a Stage 0 demo command, was still registered in release builds. It was a pure calculation with no data access. | **Fixed (2026-11-21).** Deleted (nothing used it): the command, its permission and capability entry, and its binding. Test: `security_config.rs` refuses any `dev_`/`debug_`/`demo_` command in the list every build registers, and any mention of it in the capability or bindings; the ACL tests use `app_info` instead. The cloud's `/_debug/money-add` stays behind `debug_routes`, off in production. |
-| F-08 | Low | CSP allowed inline styles (`style-src 'unsafe-inline'`), thought to be needed by component style attributes. Inline *scripts* stay blocked. | **Fixed (2026-11-21).** `style-src 'self'`. React's `style` props are set through the CSSOM, which CSP allows; the app has no `<style>` elements, `style="…"` strings or style-injecting libraries, and the build emits stylesheet files only. `devCsp` adds `'unsafe-inline'` to `style-src` for Vite's dev server only (`security_config.rs` checks it differs by nothing else). Test: `e2e/csp.e2e.ts` builds the UI for production, serves it with the production CSP header and opens sign-in, the till with a cart, a dialog, Products, Sales, Returns, Drawer, Stock, Reports and every Settings page: no violation; an injected `<style>` is refused (the policy is in force). |
-| F-09 | — | No auto-updater yet, so there is no signing to audit. Updates must be signed before release. | Tracked in E19-T06 (release blocker). |
+| F-07 | Low | `dev_money_add`, a Stage 0 demo command, was still registered in release builds. It was a pure calculation with no data access. | **Fixed (2026-11-21).** Deleted. The cloud's `/_debug/money-add` stays behind `debug_routes`, off in production. |
+| F-08 | Low | CSP allowed inline styles (`style-src 'unsafe-inline'`), thought to be needed by component style attributes. Inline *scripts* stay blocked. | **Gone (2026-12-27)** with the WebView. The back office has its own, stricter policy (§5). |
+| F-09 | — | The packages are not code-signed, and updates are built but off, until the owner has certificates and an update key. | Tracked in E19-T06 (release blocker); steps in docs/releasing.md. |
 | F-11 | Medium | RUSTSEC-2026-0459: the bundled SQLite (before 3.54) can return stale process memory when a database is opened beside a crafted `-wal`. No `sqlx` release takes the fixed `libsqlite3-sys` yet, and the backup check and restore opened backups in place, which could be on a stick someone else wrote. | **Mitigated (2026-11-19).** Backups from elsewhere are checked as a private copy of the single file; restore copies the file into the data folder first, then checks and describes that copy. Test: a stranger's `-wal` beside a backup is never read. Remove the `deny.toml` exception when `sqlx` moves to `libsqlite3-sys` 0.39. |
 | F-10 | — | No external penetration test of the cloud API's tenancy and auth. In-house: RLS, AT-12 isolation on every route, contract fuzzing, auth tests. | **Open: needs a third party** before the cloud goes beyond the pilot. |
 
 ## 5. Audits
 
-**Tauri capabilities** (`apps/desktop-tauri/capabilities/main.json`). One capability, for the `main`
-window only. It holds `core:event:default` plus one `allow-<command>` per app command; `build.rs`
-generates the list from `command_names.rs`, and the ACL test (E01-T03) refuses any command
-missing from it. There is no `fs`, `shell`, `http`, `path`, `dialog` or `opener` permission.
-Remote URLs get no capability.
+**What the till's process may do.** It is a native program with its user's rights: files, network,
+devices. Nothing in it runs code that it did not ship: no web view, no script engine, no plug-ins.
+It opens no port. It talks to the cloud address it was built for (or `POS_CLOUD_URL`), over HTTPS,
+and to the printers and devices that an owner chose.
 
-**CSP** (`tauri.conf.json`). `default-src 'self'`; `script-src 'self'`; `connect-src ipc:
-http://ipc.localhost` (the WebView cannot reach the network: the cloud is called from Rust);
-`img-src 'self' data:`; `object-src 'none'`; `base-uri 'self'`; `form-action 'none'`;
-`style-src 'self'` (no inline styles, F-08); `frame-ancestors 'none'`; `freezePrototype: true`.
-In development only (`devCsp`), `style-src` also allows `'unsafe-inline'` for Vite's dev server.
+**Content policy of the back office** (`apps/cloud-api/src/web.rs`). `default-src 'none'`;
+`script-src 'self' 'wasm-unsafe-eval'` (WebAssembly may be compiled; `eval` may not);
+`style-src 'self'`; `img-src 'self' blob: data:`; `connect-src`, `font-src` and `manifest-src
+'self'`; `base-uri`, `form-action` and `frame-ancestors 'none'`; with `nosniff`, `no-referrer` and
+HSTS. `scripts/web-smoke.mjs` walks every page in Chromium and fails on any violation.
 
-**Updater signing.** None yet (F-09).
+**Updater signing.** Built, not turned on (F-09).
 
 **Log redaction** (`crates/pos-observability`):
 - Fields whose names contain `pin`, `password`, `token`, `secret`, `authorization`, `cookie`,
   `api_key`, `cvv`, `pan` or `card_number` are written as `[REDACTED]`.
 - Luhn-valid 14–19 digit runs in any logged text are masked to `[CARD …1234]`.
-- No request or IPC bodies are logged, on the till or in the cloud.
-- An IPC error logs its code and message, never its arguments. The card-data refusal logs the
+- No request bodies or arguments are logged, on the till or in the cloud.
+- A failed operation logs its code and message, never its arguments. The card-data refusal logs the
   field name only.
 - The sweep test confirms the logs hold no card number after 195 attempts.
 
 **Dependencies:**
 - `cargo deny check`: advisories, bans, licenses and sources all ok.
-- `pnpm audit`: no known vulnerabilities, after F-04's overrides.
 
 ## 6. Offline PIN attack cost
 
@@ -129,7 +132,7 @@ Sale OS does not store, process or transmit cardholder data:
   type, the amount and an optional terminal reference (approval code), which is refused if it
   looks like a card number (PAY-005).
 - No PAN, CVV, PIN block or track data is stored or logged:
-  - The IPC guard refuses card numbers and swipes in every argument.
+  - The guard refuses card numbers and swipes in every argument.
   - The log layer masks Luhn-valid runs.
   - The sweep test scans the database, WAL, backups and logs after typing a test PAN
     everywhere.
@@ -142,7 +145,7 @@ statement).
 ## 8. Re-review
 
 Repeat when any of these changes:
-- a new IPC command that takes free text (the sweep covers it automatically once it is in the
+- a new operation that takes free text (the sweep covers it automatically once it is in the
   permission table);
 - the sync protocol or cloud authentication;
 - an integrated payment terminal;

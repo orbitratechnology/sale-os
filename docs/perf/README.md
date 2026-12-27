@@ -17,6 +17,17 @@ when a median is more than 20% (and 0.5 ms) slower than the last good run on the
 
 `crash-harness.md` is the AT-05 crash-consistency report (E02-T04).
 
-`<date>-ui-latency.md` is the screen side (key press to painted frame), measured by
-`apps/desktop-ui/scripts/ui-latency.mjs`; on the pilot PC it runs against the real app
-(pilot runbook §11).
+`<date>-screens.md` is the screen side, measured by `apps/pos/tests/work.rs` on the real screens and
+a real database, without a window:
+
+- **How much work** a step makes (views changed, texts measured). The counts are the same on every
+  machine, so CI compares them on every change: a scan must not cost more in a long cart.
+- **How long** it takes on this machine: from the key press until the result is laid out and ready
+  to draw. The system's own drawing comes on top (a frame at 60 Hz is 16.7 ms).
+
+```text
+cargo test --release -p pos-app --test work -- --ignored --nocapture
+```
+
+The Windows release carries the same program as `pilot-tools\screen-timings.exe` (pilot runbook
+§11). `2026-11-20-ui-latency.md` is history: the app of that time ran in a WebView.

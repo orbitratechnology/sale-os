@@ -11,8 +11,6 @@ publish.workspace = true
 default = []
 # Every operation by name with JSON arguments (tests, scripted checks).
 dispatch = []
-# Derive specta::Type for the Tauri shell's bindings.
-specta = ["dep:specta", "pos-domain/specta", "pos-device-hw/specta"]
 
 [dependencies]
 async-trait.workspace = true
@@ -29,12 +27,13 @@ pos-sync.workspace = true
 pos-sync-http.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-specta = { workspace = true, optional = true }
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+# Its own tests drive every operation by name.
+pos-runtime = { path = ".", features = ["dispatch"] }
 flate2.workspace = true
 # A pseudo-terminal pair stands in for a serial customer display.
 serialport.workspace = true
@@ -43,7 +42,3 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
-
-[[test]]
-name = "operations"
-required-features = ["dispatch"]

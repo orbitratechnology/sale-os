@@ -167,12 +167,9 @@ campaign in `E19-T02`.
 
 ### ADR-012 Typed IPC
 
-- Tauri commands are thin adapters. Each one does three things: deserialize the input, call an
-  application service, and map the error.
-- Bindings are generated with **`tauri-specta`** into `apps/desktop-ui/src/ipc/bindings.ts`.
-  CI fails if the generated file differs from what is committed.
-- Every command returns `Result<T, IpcError>`. The `IpcError` shape is defined in
-  [07 §2](07-contracts.md#2-error-model).
+Superseded by [ADR-025](../adr/0025-native-shell-everywhere.md): the screens call `pos-runtime`
+directly and there is no IPC. Every operation still returns `Result<T, ApiError>`, in the shape of
+[07 §2](07-contracts.md#2-error-model).
 
 ### ADR-013 Authentication and credentials
 
@@ -188,8 +185,9 @@ campaign in `E19-T02`.
   server) and a short-lived access JWT (EdDSA, 15 min) carrying `business_id`, `register_id`
   and `device_id` claims. Refresh tokens rotate on every use, and reusing an old one revokes
   the device.
-- The refresh token is stored in the **OS credential store** (Windows Credential Manager, via
-  the `keyring` crate). It is never stored in SQLite, config files or the WebView.
+- The refresh token is stored in the **system's credential store** (Windows Credential Manager, the
+  macOS and iOS Keychain, the Android Keystore, the Linux Secret Service). It is never stored in
+  SQLite or config files.
 
 - *As built (E16-T03):* JWTs are signed with Ed25519 through `ed25519-dalek` directly (no
   JWT library: `jsonwebtoken`'s pure-Rust backend pulls in `rsa`, which has an open RustSec
@@ -201,7 +199,7 @@ campaign in `E19-T02`.
 - There is one canonical `ReceiptDocument`: a JSON-serializable model built from a sale or
   return snapshot.
 - Renderers:
-  - **HTML preview:** a React component that reads the same JSON.
+  - **Preview:** the app shows the printer's own lines on a monospace grid.
   - **PDF:** rendered in Rust with an **embedded Noto Sans** font family, so glyph
     coverage does not depend on the OS. *Implemented (E13-T04) with `krilla` instead of
     `printpdf`*: it subsets fonts and writes ToUnicode maps (small, searchable PDFs), and
@@ -239,12 +237,8 @@ campaign in `E19-T02`.
 
 ### ADR-018 Frontend state
 
-- **Rust is the authority** for carts, pricing, permissions and every persisted state.
-- React uses:
-  - **TanStack Query** for IPC reads, invalidated by Rust-emitted events
-    (`cart://changed`, `sync://status`, …)
-  - **Zustand** only for ephemeral UI state (focused panel, open dialog)
-- The UI never computes totals. It displays the `PricedCart` that Rust returns.
+Superseded by [ADR-025](../adr/0025-native-shell-everywhere.md). What stays: **Rust services are the
+authority** for carts, pricing, permissions and everything kept, and a screen never computes a total.
 
 ### ADR-019 Product aggregate always has at least one variant
 
@@ -270,7 +264,7 @@ is the latest point at which a different answer stops being cheap.
 
 | ID | Question | Recommended default | Blocks | Needed by |
 |---|---|---|---|---|
-| D-01 | Product name and branding | Keep the codename `sale-os` in code. Product name only in `tauri.conf.json`, installer, and the UI title. | E19-T06 (installer signing identity) | Start of Stage 4 |
+| D-01 | Product name and branding | Keep the codename `sale-os` in code. Product name only in `apps/pos/nsh.json` and the texts. | E19-T06 (installer signing identity) | Start of Stage 4 |
 | D-02 | Pilot country and its tax/invoice compliance profile | **Sri Lanka (owner, 2026-11-20). Profile drafted below, to be confirmed by the owner and the shop's accountant.** Build a generic VAT/GST engine (ADR-004), tax-inclusive or tax-exclusive, multiple rates per category, no compounding. Fiscal/e-invoicing integration is out of scope until the country is known. | E08-T01 rounding variant; receipt mandatory fields (E13-T02); retention (E19-T10) | **End of Stage 1** |
 | D-03 | One or several concurrent registers per location for the pilot | Support several in the data model and sync. The pilot runs **one register per location**, and the multi-register offline stock caveat (PRD §11.5) is documented in the UI. | E17 test matrix scope | Start of Stage 3 |
 | D-04 | Cloud account before the first sale, or linked later? | **Linked later.** Local-first setup works with no account (ADR-009). | E04-T02 wizard flow | Start of Stage 1 |

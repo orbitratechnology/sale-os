@@ -4,7 +4,6 @@ use serde::Serialize;
 /// The error shape of every operation (docs/backlog/07-contracts.md §2).
 /// `message` is for logs; the UI maps `code` to actionable copy.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename = "IpcError", rename_all = "camelCase")]
 pub struct ApiError {
     pub code: ErrorCode,
@@ -19,7 +18,6 @@ pub struct ApiError {
 
 /// Typed `details` (07-contracts §2). Only the fields relevant to the code are set.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ErrorDetails {
     /// `AUTH_PIN_INVALID`: wrong PINs left before a temporary lock.
@@ -150,9 +148,9 @@ impl ApiError {
     fn new(code: ErrorCode, message: String) -> Self {
         let correlation_id = uuid::Uuid::now_v7().to_string();
         if code == ErrorCode::Internal {
-            tracing::error!(%correlation_id, code = code.as_str(), %message, "ipc error");
+            tracing::error!(%correlation_id, code = code.as_str(), %message, "operation failed");
         } else {
-            tracing::warn!(%correlation_id, code = code.as_str(), %message, "ipc error");
+            tracing::warn!(%correlation_id, code = code.as_str(), %message, "operation failed");
         }
         Self {
             code,

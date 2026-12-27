@@ -4,8 +4,15 @@ For whoever installs and supports Sale OS in a pilot shop. Restoring backups has
 [`restore-drill.md`](restore-drill.md). What data is kept, and for how long:
 [`../policies/data-retention.md`](../policies/data-retention.md).
 
-`<app data>` is `%APPDATA%\dev.saleos.pos` on Windows: the database (`pos.db`), `backups\`,
-`logs\` and `backup-config.json`.
+`<app data>` holds the database (`pos.db`), `backups`, `logs` and `backup-config.json`:
+
+| System | Folder |
+|---|---|
+| Windows | `%APPDATA%\dev.saleos.pos` |
+| macOS | `~/Library/Application Support/dev.saleos.pos` |
+| Linux | `~/.local/share/dev.saleos.pos` |
+
+The steps below are for Windows, where the pilot is; the others are the same but for the installer.
 
 ## 1. Install
 
@@ -14,16 +21,21 @@ For whoever installs and supports Sale OS in a pilot shop. Restoring backups has
    - The Windows account that runs the till **has a password**: it protects the database key
      (ADR-023).
    - BitLocker or device encryption is recommended on top.
-2. **Install** the signed installer.
-   - The pilot build comes from the GitHub Actions workflow "Release build (Windows)": the
-     artefact `sale-os-windows-release-<commit>` holds the installer (`Sale OS_<version>_x64-setup.exe`,
-     per user), `SHA256SUMS.txt` (compare it with `Get-FileHash` before installing), and in
-     `pilot-tools/` the two performance checks of §11: `pos-bench.exe` (the database) and
-     `ui-latency.zip` (the screen). No MSI is shipped: each installer carries the whole offline
-     WebView2 installer, so it doubled the download; ask for one if IT deploys with MSI.
-   - It includes WebView2 (ADR-021), so no internet is needed.
+2. **Install.**
+   - The installers come from the GitHub Actions workflow "Release packages": the artefact
+     `sale-os-windows-<commit>` holds `Sale OS-setup.exe` (per user, no administrator needed),
+     `SHA256SUMS.txt` (compare it with `Get-FileHash` before installing), and in `pilot-tools/` the
+     two performance checks of §11.
+   - Nothing else is needed and no internet.
+   - **Over the earlier version** (the one with the WebView2 installer inside): close Sale OS and
+     let it back up, uninstall the old one **without** ticking "Delete the application data",
+     then install the new one. The data stays in
+     `<app data>` and the new version opens it with the same key. Settings → Backups should show
+     the old backups; check it before selling.
    - Installers are signed once E19-T06 is done. Until then, Windows SmartScreen warns about
      an unknown publisher: check the file came from us, then choose "Run anyway".
+   - Mac: move Sale OS to Applications. Linux: `sudo apt install ./sale-os_<version>_amd64.deb`
+     (Ubuntu 24.04 or newer). Tablets: the `.apk`, or the store once it is there.
 3. **Hardware.**
    - Plug in the receipt printer and the barcode scanner (keyboard mode, Enter after each code).
    - In Settings → Scanner, check the suffix matches the scanner's.
@@ -91,9 +103,8 @@ Only when the shop uses the cloud (several tills, or reports away from the shop)
 **Linked till.**
 1. Install Sale OS on the new PC (§1).
 2. Settings → Cloud → Link this till → Join a business. It downloads the business.
-3. Ask support (level 2) to revoke the old device in the cloud
-   (`POST /v1/devices/{id}/revoke`), so the old PC can never sync again. The tills have no
-   button for this yet.
+3. The owner opens the back office in a browser (the cloud's address), **Registers**, and
+   disconnects the old till, so the old PC can never sync again.
 
 Sales the old PC had sent are in the cloud. Sales it had not sent are lost unless its disk can
 be read: then restore its last backup with the old till's recovery key (restore-drill.md, "If
@@ -169,46 +180,16 @@ slow. Run both checks on that PC, with the shop's own catalogue, while the till 
 **1. The database:** `pilot-tools\pos-bench.exe --scale full` (E19-T01). It writes its own
 report.
 
-**2. The screen.** This measures what a cashier feels: from a key press (a scan, F9, an arrow,
-Esc) to the result drawn on screen, plus how long Sale OS takes to start and how much memory
-it uses.
+**2. The screens:** `pilot-tools\screen-timings.exe --ignored --nocapture` in PowerShell. It
+sells in a shop of its own in a temporary folder and touches nothing of the till's. It prints the
+median and the p95 of a scan, of opening and closing payment, and of going to Products and back.
+Keep the output with the PC's name and date.
 
-1. Close Sale OS (it must not be running).
-2. Unzip `pilot-tools\ui-latency.zip` into a folder, e.g. `C:\saleos-perf`. It contains its own
-   `node.exe`; nothing is installed.
-3. Find the program file: right-click Sale OS in the Start menu → **Open file location** →
-   right-click the shortcut → **Properties** → copy **Target**.
-4. Pick three barcodes of products in the catalogue, and the first two or three letters of a
-   product name.
-5. In PowerShell, in that folder:
-
-   ```powershell
-   .\node.exe ui-latency.mjs --launch "<Target>" --codes 5000159407236,4006381333931,7622210449283 --search co --json ui-latency-cold.json
-   ```
-
-6. Sign in when it says so. The till must be in SANDBOX mode with an **empty cart**, or the
-   tool stops without touching anything. It then scans the barcodes, moves along the cart,
-   opens and closes the payment window, opens Products and Sales and comes back, searches,
-   clears its cart and **closes Sale OS**. It takes about two minutes.
-7. Do it twice: once just after restarting the PC (**cold** start, `ui-latency-cold.json`), once
-   straight after (**warm** start, `ui-latency-warm.json`).
-8. Start Sale OS again from the Start menu.
-
-What it prints, and what to expect (PRD §14 and the measurements of 2026-11-20):
-
-| Line | Expect | If not |
+| Line | Expect (p95) | If not |
 |---|---|---|
-| Scan → line and total painted | p95 under 100 ms (`NFR-add-to-cart`) | Escalate with both files |
-| Arrow, F9, Esc, typing | p95 under 100 ms | Escalate with both files |
-| Products / Sales screen and back | p95 under 150 ms | Note it; escalate if over 300 ms |
-| Cold start (launch → first screen) | Record it | Escalate if over 5 s |
-| Memory (working set, all processes) | Record it | Escalate if the PC has under 1 GB free while selling |
+| Scan, its line and total on screen | under 100 ms (`NFR-add-to-cart`) | Escalate with both files |
+| Payment open and closed | under 200 ms (two steps) | Escalate with both files |
+| Products and back | under 300 ms (two steps) | Note it; escalate if over 600 ms |
 
-**Safety.** For that run only, the tool starts Sale OS with the WebView2 debugging port open
-(on this PC only, 127.0.0.1), which lets a program on the PC drive the till; nothing on the PC
-is changed. The tool closes Sale OS at the end so the port closes. If the run is interrupted
-(Ctrl+C, an error), close Sale OS yourself and start it again from the Start menu. Never set
-`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` in Windows' own environment settings.
-
-If the tool says there is no DevTools endpoint, the WebView2 runtime ignored the argument:
-note it and send the output; the database check still counts.
+Also write down, with a watch, how long Sale OS takes to start after the PC restarted (escalate if
+over 5 s), and its memory in the Task Manager after an hour of selling.

@@ -49,7 +49,6 @@ const GS_BYTE: u8 = 0x1d;
 /// The symbology the scan most likely came from. Separate from [`Symbology`], which is the
 /// stored (DB-constrained) classification of a registered barcode.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum ScannedSymbology {
     Ean13,
@@ -101,7 +100,6 @@ impl From<Symbology> for ScannedSymbology {
 
 /// Why a candidate was produced.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CandidateSource {
     /// The input as delivered (cleaned the way `normalize_barcode` cleans).
@@ -139,7 +137,6 @@ pub enum CandidateSource {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct LookupCandidate {
     /// A `normalize_barcode(_, None).value`: compare with `product_barcodes.value_normalized`.
@@ -149,7 +146,6 @@ pub struct LookupCandidate {
 
 /// Something about the scan the operator may need to know.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ScanNote {
     /// The scanner types for a US layout but the computer uses another one. The UI can show
@@ -175,7 +171,6 @@ pub enum ScanNote {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum Gs1Problem {
     /// The application identifier is not one GS1 defines a length for.
@@ -192,7 +187,6 @@ pub enum Gs1Problem {
 
 /// One GS1 element: application identifier and value, in scan order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct Gs1Element {
     pub ai: String,
@@ -203,7 +197,6 @@ pub struct Gs1Element {
 
 /// An integer with an implied decimal point: `value / 10^decimals`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ScaledNumber {
     pub value: u32,
@@ -212,7 +205,6 @@ pub struct ScaledNumber {
 
 /// A GS1 price (392n / 393n). The amount can be 15 digits, so it stays a digit string.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct Gs1Price {
     pub amount: String,
@@ -223,7 +215,6 @@ pub struct Gs1Price {
 
 /// GS1 data from an element string (GS1-128, DataBar, DataMatrix, QR) or a Digital Link.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct Gs1Data {
     /// Every element read, known or not, in order.
@@ -253,7 +244,6 @@ pub struct Gs1Data {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum MeasureKind {
     /// In the currency's units: `value / 10^decimals`.
@@ -265,7 +255,6 @@ pub enum MeasureKind {
 
 /// A price, weight or count embedded in an in-store (variable-measure) barcode.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct EmbeddedMeasure {
     pub kind: MeasureKind,
@@ -276,7 +265,6 @@ pub struct EmbeddedMeasure {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DecodedScan {
     pub symbology: ScannedSymbology,

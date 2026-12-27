@@ -17,7 +17,6 @@ const PROFILES_JSON: &str = include_str!("../profiles/profiles.json");
 
 /// Font A (the normal, larger font) or font B (smaller, more columns).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum FontChoice {
     #[default]
@@ -26,7 +25,6 @@ pub enum FontChoice {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum Dialect {
     EscPos,
@@ -45,7 +43,6 @@ impl From<Dialect> for CommandDialect {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PrinterProfile {
     pub id: String,

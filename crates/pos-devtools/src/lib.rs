@@ -30,10 +30,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-/// Tauri's bundle identifier: the app keeps its data in `<data dir>/<identifier>`.
+/// The app's id (`nsh.json`): it keeps its data in `<data dir>/<identifier>`.
 pub const APP_IDENTIFIER: &str = "dev.saleos.pos";
 
-/// The folder the desktop app uses on this computer (Tauri `app_data_dir`).
+/// The folder the desktop app uses on this computer (`nsh_core::data_dir`).
 pub fn app_data_dir() -> Result<PathBuf> {
     let base = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)

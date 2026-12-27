@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 
 /// An instant as UTC epoch milliseconds — the storage form of every `*_at` column.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(transparent)]
 pub struct Timestamp(i64);
 
@@ -41,9 +40,8 @@ impl Timestamp {
 /// The trading day in the business time zone, computed once at commit time and never
 /// recomputed (ADR-006). Serialised as `YYYY-MM-DD`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(transparent)]
-pub struct BusinessDate(#[cfg_attr(feature = "specta", specta(type = String))] NaiveDate);
+pub struct BusinessDate(NaiveDate);
 
 impl BusinessDate {
     pub const fn from_naive(d: NaiveDate) -> Self {

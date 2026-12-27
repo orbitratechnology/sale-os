@@ -17,7 +17,6 @@ pub async fn sync_retry_now(services: &AppServices) -> Result<(), ApiError> {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatusDto {
     /// `unlinked`, `linking`, `linked` or `revoked` (the owner disconnected this register).
@@ -82,7 +81,6 @@ pub(crate) fn cloud(services: &AppServices) -> Result<&crate::services::Cloud, A
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CloudBusinessDto {
     pub business_id: String,
@@ -90,7 +88,6 @@ pub struct CloudBusinessDto {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct LinkOptionsDto {
     pub businesses: Vec<CloudBusinessDto>,
@@ -133,7 +130,6 @@ pub async fn sync_link_start(
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum LinkMode {
     /// Create the cloud business from this register.
@@ -143,7 +139,6 @@ pub enum LinkMode {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct LinkResultDto {
     /// `create` or `join`.
@@ -202,7 +197,6 @@ pub async fn sync_link_complete(
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RepairEventDto {
     pub event_id: String,
@@ -221,7 +215,6 @@ pub struct RepairEventDto {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ConflictSummaryDto {
     pub conflict_id: String,
@@ -233,7 +226,6 @@ pub struct ConflictSummaryDto {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RepairQueueDto {
     pub events: Vec<RepairEventDto>,
@@ -285,7 +277,6 @@ pub async fn sync_repair_queue(services: &AppServices) -> Result<RepairQueueDto,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum RepairAction {
     /// The event as it was sent (PIN hashes removed).
@@ -295,7 +286,6 @@ pub enum RepairAction {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RepairActionResultDto {
     /// `view_payload`: the event, pretty-printed JSON.
@@ -377,7 +367,6 @@ pub async fn sync_repair_action(
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SaleSyncDto {
     /// `local` (no cloud link), `pending` (saved on this device, waiting), `synced`, or
@@ -404,7 +393,6 @@ pub async fn sale_sync_state(
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct FieldDiffDto {
     pub field: String,
@@ -415,7 +403,6 @@ pub struct FieldDiffDto {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ConflictDto {
     pub conflict_id: String,
@@ -472,7 +459,6 @@ pub async fn sync_conflicts_list(services: &AppServices) -> Result<Vec<ConflictD
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct FieldChoiceDto {
     pub field: String,

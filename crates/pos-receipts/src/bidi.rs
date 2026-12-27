@@ -20,7 +20,7 @@
 //! - **Explicit direction controls are ignored** (LRE, RLE, LRO, RLO, PDF and the isolates):
 //!   a product name cannot reverse the order of the text around it.
 //! - **Plain text is not reordered.** The preview and the text sent to a printer as
-//!   characters stay in logical order: the WebView applies the algorithm itself, and a
+//!   characters stay in logical order: the screen applies the algorithm itself, and a
 //!   printer that transliterates prints Latin, which reads left to right.
 
 use unicode_bidi::{BidiClass, ParagraphBidiInfo, bidi_class};

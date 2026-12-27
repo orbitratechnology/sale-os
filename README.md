@@ -1,62 +1,77 @@
-# sale-os
+# Sale OS
 
-Universal Retail POS: a desktop-first, offline-first retail point of sale. It is built with
-Tauri 2, React/TypeScript and Rust, with SQLite locally and an Axum/PostgreSQL cloud for sync.
+A point of sale for retail shops that keeps selling without the internet. The till runs natively
+on Windows, macOS, Linux, Android and iOS; owners look after the business from any browser.
+Everything is Rust: the screens are built with [Native Shell (NSH)](https://nsh.dev), the data is
+in encrypted SQLite on the till, and an Axum/PostgreSQL cloud keeps several tills in step.
 
 - Product requirements: [docs/PRD.md](docs/PRD.md)
-- Implementation backlog: [docs/backlog/README.md](docs/backlog/README.md) — epics, migrations,
-  interfaces, contracts, and tasks with acceptance criteria
+- Architecture: [docs/backlog/02-architecture-and-modules.md](docs/backlog/02-architecture-and-modules.md)
+  and the [decisions](docs/adr/README.md)
 - Progress: [docs/backlog/status.md](docs/backlog/status.md)
-- Architecture decisions: [docs/adr/](docs/adr/README.md)
+- Releasing, signing and updates: [docs/releasing.md](docs/releasing.md)
+- Installing and supporting a shop: [docs/runbooks/pilot-runbook.md](docs/runbooks/pilot-runbook.md)
 
-## Prerequisites
+## What runs where
+
+| | Windows, macOS, Linux | Android, iOS | Web |
+|---|---|---|---|
+| What it is | A till | A till | The owner's back office |
+| Data | Encrypted SQLite, key in the system's keychain | The same, key in the Keystore / Keychain | The cloud's |
+| Scanning | Keyboard, serial and USB HID scanners | Bluetooth keyboard scanners, camera | — |
+| Receipt printers | Network, serial, USB, system printers | Network | — |
+| Also | Tray, menus, customer screen, reports in a window of their own, notifications, scales, pole displays | Notifications, share sheet | — |
+
+## Set up
 
 | Tool | Version | Notes |
 |---|---|---|
-| Rust | 1.97.0 | Pinned in `rust-toolchain.toml`; `rustup` installs it automatically |
-| Node.js | ≥ 22 | |
-| pnpm | 10.28 | `corepack enable` picks the version from `package.json` |
-| Windows | 11 23H2+ | WebView2 is preinstalled |
-| Linux (dev only) | — | `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev` |
-| PostgreSQL | 16 | Optional locally. Only needed for the cloud database tests. |
+| Rust | 1.97.0 | `rust-toolchain.toml` pins it; `rustup` installs it by itself |
+| Linux | Ubuntu 24.04 or newer | `sudo apt install libgtk-4-dev libdbus-1-dev clang` |
+| Windows | 10 (1809) or newer | Visual Studio Build Tools |
+| macOS | 14 or newer | Xcode Command Line Tools; Xcode for iOS |
+| `nsh` | 0.11 | Only to package, and for phones and the web: [installation](https://nsh.dev/docs/installation) |
+| PostgreSQL | 16 | Only for the cloud's tests |
 
-## Everyday commands
-
-```sh
-pnpm install                      # once
-pnpm dev                          # run the desktop app (Vite + Tauri, hot reload)
-
-cargo test --workspace            # all Rust tests
-pnpm test && pnpm lint && pnpm typecheck
-
-cargo xtask check-deps            # crate layering rules (docs/backlog/02 §3)
-cargo xtask gen-bindings          # regenerate TS IPC bindings after changing a command
-cargo xtask trace                 # every PRD P0 requirement is traced to a task
-
-# A dev database (close the app first; --yes deletes an existing one, backups are kept).
-cargo xtask seed --profile demo20 --yes   # Sri Lankan demo shop: 20 products; PINs are printed
-cargo xtask seed --profile shop5k --yes   # 5,000 variants; bench50k: 50,000 variants
-cargo xtask db-reset --yes                # an empty database: the app opens the setup wizard
-
-pnpm tauri build --debug          # Windows: NSIS + MSI installers in target/debug/bundle
-```
-
-Cloud API:
+## Every day
 
 ```sh
-cargo run -p cloud-api                                   # serves on 0.0.0.0:8080 (/v1/health)
-DATABASE_URL=postgres://… cargo run -p cloud-api migrate
-TEST_DATABASE_URL=postgres://… cargo test -p cloud-api  # runs the DB-backed tests too
+cargo run -p pos-app                 # the till, on this computer
+SALE_OS_TOUCH=1 cargo run -p pos-app # with a tablet's sizes
+cargo test --workspace               # every test, the screens' too; no window is needed
+cargo clippy --workspace --all-targets -- -D warnings
+
+cd apps/pos
+nsh run --target android             # on a phone or an emulator
+nsh run --target web                 # the back office
+
+cargo xtask check-deps               # which crate may use which (docs/backlog/02 §3)
+cargo xtask trace                    # every P0 requirement has a task
+cargo xtask acceptance               # AT-01 to AT-13, with a report
+
+# Something to sell (close the till first; --yes deletes what is there, backups are kept)
+cargo xtask seed --profile demo20 --yes   # a Sri Lankan demo shop; its PINs are printed
+cargo xtask seed --profile bench50k --yes # 50,000 products
+cargo xtask db-reset --yes                # nothing: the till opens its setup
 ```
 
-## Layout
+The cloud, with the back office:
 
-See [docs/backlog/02-architecture-and-modules.md](docs/backlog/02-architecture-and-modules.md).
-In short:
+```sh
+(cd apps/pos && nsh package --target web)
+export DATABASE_URL=postgres://… POS_JWT_SIGNING_KEY=$(head -c 32 /dev/urandom | base64)
+cargo run -p cloud-api migrate
+POS_WEB_DIR="apps/pos/.nsh/out/Sale OS" cargo run -p cloud-api   # http://localhost:8080
+POS_CLOUD_URL=http://localhost:8080 cargo run -p pos-app         # a till that can link to it
+TEST_DATABASE_URL=postgres://… cargo test -p cloud-api -p pos-cloud-db -p sync-e2e
+```
 
-- `crates/pos-domain`: pure rules
-- `crates/pos-local-db`: SQLite
-- `apps/desktop-tauri`: the shell and IPC
-- `apps/desktop-ui`: React
-- `apps/cloud-api`: Axum
-- `xtask`: repository automation
+## Where things are
+
+- `apps/pos`: the app. `src/till` is the till, `src/office` the back office, `src/ui` the
+  components both are made of, `locales` the words in English, Sinhala and Tamil
+- `apps/cloud-api`: the cloud
+- `crates/pos-domain`: the rules, as pure functions; `crates/pos-application`: what people do with
+  them; `crates/pos-local-db`: SQLite
+- `crates/pos-runtime`: the till without a screen, which the app calls
+- `xtask`: the repository's own commands

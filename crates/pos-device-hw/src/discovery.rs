@@ -13,7 +13,6 @@ use tokio::time::Instant;
 
 /// What a device on a port probably is, from its USB vendor.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum LikelyDevice {
     Printer,
@@ -104,7 +103,6 @@ pub fn known_vendor(vid: u16) -> Option<&'static KnownVendor> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SerialPortKind {
     Usb {
@@ -120,7 +118,6 @@ pub enum SerialPortKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SerialCandidate {
     pub port: String,
@@ -297,7 +294,6 @@ pub async fn probe(host: &str, port: u16, timeout: Duration) -> Result<Duration,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NetworkResponder {
     pub host: String,

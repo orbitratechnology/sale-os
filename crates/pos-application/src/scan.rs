@@ -5,7 +5,7 @@
 //!
 //! 1. Each delivery carries a `scanEventId` minted by the UI. It is recorded in
 //!    `scan_events_seen` **in the same transaction** as the cart change, so a delivery
-//!    repeated by the IPC layer counts once ([`ScanOutcome::Duplicate`]). Scans are never
+//!    delivered again counts once ([`ScanOutcome::Duplicate`]). Scans are never
 //!    de-duplicated by value or time: ten scans of the same code are ten items (BAR-007).
 //! 2. The code is decoded (`pos_domain::catalog::decode_scan`, E21-T01) into lookup
 //!    candidates, most specific first: the code as delivered, then what it encodes (AIM

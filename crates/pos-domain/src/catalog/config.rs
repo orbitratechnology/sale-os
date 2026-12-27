@@ -300,7 +300,7 @@ pub struct BusinessProfile {
 }
 
 /// Trims every field, drops empty optional fields and blank address lines, and checks
-/// lengths. Field names are the IPC input's (`legalName`, `addressLines`...).
+/// lengths. Field names are the input's (`legalName`, `addressLines`...).
 pub fn clean_profile(p: &BusinessProfile) -> Result<BusinessProfile, ConfigError> {
     fn required(field: &'static str, v: &str, max: usize) -> Result<String, ConfigError> {
         let v = v.trim();

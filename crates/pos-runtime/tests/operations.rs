@@ -1527,7 +1527,7 @@ impl pos_runtime::FileDialog for ImportDialog {
 
 #[test]
 fn a_products_import_end_to_end() {
-    // E06-T07: Rust opens the file the dialog names; the WebView sends only the mapping.
+    // E06-T07: Rust opens the file the dialog names; the screen sends only the mapping.
     let out = tempfile::tempdir().unwrap();
     let fixture =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/catalogue/demo20.csv");

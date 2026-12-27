@@ -1,5 +1,6 @@
 //! Which Sale OS this is, and the file that support asks for.
 
+use crate::till::native::updates;
 use crate::till::records;
 use crate::till::state::till;
 use crate::ui::{self, Kind, setting, stack};
@@ -11,7 +12,7 @@ pub(super) fn about() -> impl IntoElement {
     let info = records::load(store, || (), |s, ()| async move { info::app_info(&s).await });
     info.show(move |i| {
         let version = i.version.clone();
-        stack([
+        let mut parts = vec![
             setting(
                 || "Sale OS".to_owned(),
                 move || t!("settings.version_n", version = version),
@@ -28,6 +29,18 @@ pub(super) fn about() -> impl IntoElement {
                 ),
             )
             .into_element(),
-        ])
+        ];
+        if updates::known() {
+            parts.insert(1, updates().into_element());
+        }
+        stack(parts)
     })
+}
+
+fn updates() -> impl IntoElement {
+    setting(
+        || t!("settings.updates"),
+        || t!("settings.sale_os_asks_before_it_installs"),
+        ui::button(Kind::Secondary, || t!("settings.check_for_updates"), updates::ask),
+    )
 }

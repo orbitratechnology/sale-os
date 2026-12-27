@@ -18,16 +18,19 @@ Template: [0000-template.md](0000-template.md)
 | ADR-009 | [Outbox from day zero](0009-outbox-from-day-zero.md) | Proposed |
 | ADR-010 | [Sync delivery semantics](0010-sync-delivery-semantics.md) | Proposed |
 | ADR-011 | [Master-data versioning (optimistic local versions)](0011-master-data-versioning-optimistic-local-versions.md) | Proposed |
-| ADR-012 | [Typed IPC](0012-typed-ipc.md) | Proposed |
+| ADR-012 | [Typed IPC](0012-typed-ipc.md) | Superseded by ADR-025 |
 | ADR-013 | [Authentication and credentials](0013-authentication-and-credentials.md) | Proposed |
 | ADR-014 | [Receipt rendering](0014-receipt-rendering.md) | Proposed |
 | ADR-015 | [Local search](0015-local-search.md) | Proposed |
 | ADR-016 | [Cloud tenancy](0016-cloud-tenancy.md) | Proposed |
 | ADR-017 | [Deployment shape](0017-deployment-shape.md) | Proposed |
-| ADR-018 | [Frontend state](0018-frontend-state.md) | Proposed |
+| ADR-018 | [Frontend state](0018-frontend-state.md) | Superseded by ADR-025 |
 | ADR-019 | [Product aggregate always has at least one variant](0019-product-aggregate-always-has-at-least-one-variant.md) | Proposed |
 | ADR-020 | [Stock buckets](0020-stock-buckets.md) | Proposed |
-| ADR-021 | [WebView2 distribution: bundle the offline installer](0021-webview2-offline-installer.md) | Proposed |
-| ADR-022 | [Keyboard-wedge scan detection in the WebView](0022-keyboard-wedge-scan-detection.md) | Proposed |
+| ADR-021 | [WebView2 distribution: bundle the offline installer](0021-webview2-offline-installer.md) | Superseded by ADR-025 |
+| ADR-022 | [Keyboard-wedge scan detection in the WebView](0022-keyboard-wedge-scan-detection.md) | Amended by ADR-027 |
 | ADR-023 | [Local database encryption (SQLCipher)](0023-local-database-encryption.md) | Accepted |
 | ADR-024 | [Device adapters for any printer, scanner, drawer and payment terminal](0024-device-adapters.md) | Proposed |
+| ADR-025 | [The app is one Rust program on Native Shell (NSH)](0025-native-shell-everywhere.md) | Accepted |
+| ADR-026 | [The web version is the owner's back office](0026-the-web-is-the-owners-back-office.md) | Accepted, to be confirmed by the owner |
+| ADR-027 | [Keyboard-wedge scans in the native app](0027-scan-detection-in-nsh.md) | Accepted |

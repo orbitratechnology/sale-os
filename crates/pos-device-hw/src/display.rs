@@ -32,7 +32,6 @@ pub const COLUMNS: usize = 20;
 
 /// The display's command set.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum DisplayProtocol {
     /// Epson ESC/POS customer display commands.
@@ -53,7 +52,6 @@ impl DisplayProtocol {
 
 /// One customer display.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayConfig {
     pub serial: SerialSettings,

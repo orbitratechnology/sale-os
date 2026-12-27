@@ -215,7 +215,6 @@ pub fn read_csv(text: &str) -> Result<CsvFile, FileError> {
 #[derive(
     Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, strum::EnumIter,
 )]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum Column {
     Name,

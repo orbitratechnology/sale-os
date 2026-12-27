@@ -3,17 +3,72 @@
   "id": "dev.saleos.pos",
   "version": "0.1.0",
   "build": 1,
+  "icon": {
+    "windows": "assets/icon/app.png",
+    "linux": "assets/icon/app.png",
+    "macos": "assets/icon/macos.png",
+    "ios": "assets/icon/ios.png",
+    "web": "assets/icon/app.png",
+    "android": {
+      "foreground": "assets/icon/android.png",
+      "background": "#1d4ed8",
+      "monochrome": "assets/icon/android-one-colour.png"
+    }
+  },
   "nsh": ">=0.11.1, <0.12",
   "rust": ".",
   "root": "App",
   "theme": "theme.json",
-  "web": { "base": "/" },
+  "web": {
+    "base": "/"
+  },
   "appearance": "system",
   "singleInstance": true,
   "window": {
     "title": "Sale OS",
-    "defaultSize": { "width": 1366, "height": 768 },
-    "minSize": { "width": 380, "height": 560 },
-    "titleBar": { "style": "hidden" }
+    "defaultSize": {
+      "width": 1366,
+      "height": 768
+    },
+    "minSize": {
+      "width": 380,
+      "height": 560
+    },
+    "titleBar": {
+      "style": "hidden"
+    }
+  },
+  "ios": {
+    "infoPlist": {
+      "NSCameraUsageDescription": "Sale OS uses the camera to scan barcodes.",
+      "NSLocalNetworkUsageDescription": "Sale OS prints receipts on the printers in your shop."
+    },
+    "infoPlistStrings": {
+      "si": {
+        "NSCameraUsageDescription": "තීරු කේත ස්කෑන් කිරීමට Sale OS කැමරාව භාවිත කරයි.",
+        "NSLocalNetworkUsageDescription": "Sale OS ඔබේ සාප්පුවේ මුද්‍රණ යන්ත්‍රවලින් රිසිට්පත් මුද්‍රණය කරයි."
+      },
+      "ta": {
+        "NSCameraUsageDescription": "பார்கோடுகளை ஸ்கேன் செய்ய Sale OS கேமராவைப் பயன்படுத்துகிறது.",
+        "NSLocalNetworkUsageDescription": "Sale OS உங்கள் கடையின் அச்சுப்பொறிகளில் ரசீதுகளை அச்சிடுகிறது."
+      }
+    }
+  },
+  "macos": {
+    "infoPlist": {
+      "NSLocalNetworkUsageDescription": "Sale OS prints receipts on the printers in your shop.",
+      "LSApplicationCategoryType": "public.app-category.business"
+    },
+    "infoPlistStrings": {
+      "si": {
+        "NSLocalNetworkUsageDescription": "Sale OS ඔබේ සාප්පුවේ මුද්‍රණ යන්ත්‍රවලින් රිසිට්පත් මුද්‍රණය කරයි."
+      },
+      "ta": {
+        "NSLocalNetworkUsageDescription": "Sale OS உங்கள் கடையின் அச்சுப்பொறிகளில் ரசீதுகளை அச்சிடுகிறது."
+      }
+    }
+  },
+  "android": {
+    "allowBackup": false
   }
 }

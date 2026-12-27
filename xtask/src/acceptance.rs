@@ -1,16 +1,15 @@
 //! `cargo xtask acceptance`: the MVP acceptance suite (E19-T12, PRD §16.4, test strategy §3).
 //!
 //! Each acceptance test AT-01…AT-13 is a list of named checks: Rust tests (by exact name, or
-//! a name prefix where a family of scenarios belongs to the AT), browser tests (by title, in
-//! Chromium) and the crash harness. The runner runs every check and writes a report
-//! (`report.md` and `report.json`) for the pilot go/no-go decision.
+//! a name prefix where a family of scenarios belongs to the AT) and the crash harness. The
+//! tests of `pos-app` press, type and scan in the real screens on a real database. The runner
+//! runs every check and writes a report (`report.md` and `report.json`) for the pilot
+//! go/no-go decision.
 //!
 //! A check passes only when the tests it names **ran** and passed:
 //! - a name that matches no test is `missing` (a renamed test cannot pass silently);
 //! - the cloud and sync tests skip themselves without PostgreSQL, so without
-//!   `TEST_DATABASE_URL` they are `not run`, never passed;
-//! - browser tests need the frontend dependencies and Chromium; without them they are
-//!   `not run`.
+//!   `TEST_DATABASE_URL` they are `not run`, never passed.
 //!
 //! Any AT that is not wholly passed makes the command fail.
 //!
@@ -19,7 +18,6 @@
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -44,8 +42,6 @@ enum Check {
         /// Also run tests marked `#[ignore]` (the nightly fault matrix belongs to AT-06).
         ignored: bool,
     },
-    /// A browser test, by its title, in an `apps/desktop-ui/e2e` file.
-    Browser { file: &'static str, title: &'static str },
     /// The kill-and-verify durability campaign.
     CrashHarness,
 }
@@ -81,9 +77,6 @@ const fn cloud(package: &'static str, test: &'static str, name: &'static str, pr
         ignored: false,
     }
 }
-const fn browser(file: &'static str, title: &'static str) -> Check {
-    Check::Browser { file, title }
-}
 
 struct At {
     id: &'static str,
@@ -97,15 +90,12 @@ const SUITE: &[At] = &[
         statement: "A new business: profile, at least 20 products and a test cash sale, with no cloud",
         checks: &[
             rust(
-                "desktop-tauri",
-                "permissions",
+                "pos-runtime",
+                "operations",
                 "at01_new_business_twenty_products_and_a_cash_sale",
             ),
             rust("pos-local-db", "import", "at01_demo20_creates_twenty_products"),
-            browser(
-                "screens.e2e.ts",
-                "completes with the keyboard only, offline, well under 3 minutes",
-            ),
+            rust("pos-app", "start", "a_new_shop_is_set_up_with_the_keyboard_alone"),
         ],
     },
     At {
@@ -117,10 +107,7 @@ const SUITE: &[At] = &[
                 "catalog",
                 "create_then_find_by_barcode_sku_and_name",
             ),
-            browser(
-                "screens.e2e.ts",
-                "search: type, arrow down, Enter adds; manual code entry uses the scan path",
-            ),
+            rust("pos-app", "checkout", "a_few_letters_and_enter_add_an_item"),
         ],
     },
     At {
@@ -130,9 +117,11 @@ const SUITE: &[At] = &[
             rust("pos-local-db", "cart", "ten_fast_scans_are_ten_items"),
             rust("pos-local-db", "cart", "a_repeated_delivery_counts_once"),
             rust("pos-local-db", "cart", "concurrent_scans_are_never_lost"),
-            browser(
-                "scanCapture.e2e.ts",
-                "delivers 20 scans typed at 5 ms/key: no merges, no drops, no truncation",
+            lib("pos-app", "twenty_scans_at_5_ms_per_key_none_merged_or_dropped"),
+            rust(
+                "pos-app",
+                "scan",
+                "a_scan_with_a_button_focused_is_a_scan_and_presses_nothing",
             ),
         ],
     },
@@ -146,13 +135,11 @@ const SUITE: &[At] = &[
                 "a_failure_at_any_statement_leaves_nothing_behind",
             ),
             rust("pos-local-db", "checkout", "refusals_write_nothing"),
-            browser(
-                "screens.e2e.ts",
-                "a full disk: the sale is not saved, the cashier is told, the cart is kept (E19-T02)",
-            ),
-            browser(
-                "screens.e2e.ts",
-                "a refusal keeps the cart and the panel: a card number typed as the reference",
+            rust("pos-app", "safeguards", "a_full_disk_says_that_nothing_was_saved"),
+            rust(
+                "pos-app",
+                "safeguards",
+                "a_card_number_is_refused_and_the_payment_stays_open",
             ),
         ],
     },
@@ -187,10 +174,7 @@ const SUITE: &[At] = &[
                 "at07_two_registers_reprice_offline_one_conflicts_and_nothing_is_overwritten",
                 false,
             ),
-            browser(
-                "cloud.e2e.ts",
-                "a manager resolves a conflict field by field, with a custom price in pounds",
-            ),
+            rust("pos-app", "settings", "a_conflict_is_settled_field_by_field"),
         ],
     },
     At {
@@ -204,10 +188,11 @@ const SUITE: &[At] = &[
             ),
             rust("pos-receipts", "pdf", "a4_pdfs_match_their_goldens"),
             rust("pos-receipts", "pdf", "fonts_are_embedded_noto_subsets"),
-            rust("desktop-tauri", "permissions", "a_receipt_pdf_over_ipc"),
-            browser(
-                "screens.e2e.ts",
-                "saves the receipt as a PDF with no printer: receipt width or A4; Cancel saves nothing (AT-08)",
+            rust("pos-runtime", "operations", "a_receipt_pdf_end_to_end"),
+            rust(
+                "pos-app",
+                "safeguards",
+                "a_receipt_is_saved_without_a_printer_and_cancelling_saves_nothing",
             ),
         ],
     },
@@ -232,18 +217,15 @@ const SUITE: &[At] = &[
                 "returns",
                 "a_return_moves_stock_by_disposition_and_commits_everything_together",
             ),
-            browser(
-                "screens.e2e.ts",
-                "a cashier's return: quantities, refund preview, manager approval, refund receipt",
-            ),
+            rust("pos-app", "records", "a_cashiers_return_asks_a_manager"),
         ],
     },
     At {
         id: "AT-11",
-        statement: "A cashier cannot do manager-only operations by invoking IPC directly",
+        statement: "A cashier cannot do manager-only operations by calling the operation itself, past the screens",
         checks: &[rust(
-            "desktop-tauri",
-            "permissions",
+            "pos-runtime",
+            "operations",
             "each_role_gets_exactly_what_the_matrix_grants",
         )],
     },
@@ -266,15 +248,13 @@ const SUITE: &[At] = &[
                 "sync_push",
                 "the_repair_queue_lists_refused_events_and_conflicts_and_sales_show_their_mark",
             ),
-            browser("cloud.e2e.ts", "the status bar shows each sync state"),
-            browser(
-                "cloud.e2e.ts",
-                "a completed sale says sync pending until the cloud has it, then synced (AT-13)",
+            rust(
+                "pos-app",
+                "safeguards",
+                "pending_and_synchronized_never_read_the_same",
             ),
-            browser(
-                "screens.e2e.ts",
-                "split: card recorded by the operator, then cash with change; tenders can be removed",
-            ),
+            rust("pos-app", "safeguards", "an_approved_card_completes_the_sale"),
+            rust("pos-app", "checkout", "a_split_payment_and_the_change"),
         ],
     },
 ];
@@ -352,10 +332,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     if suite.is_empty() {
         bail!("--only matched no acceptance test");
     }
-    let mut runner = Runner {
+    let runner = Runner {
         root,
         kills: opts.kills,
-        browser_files: BTreeMap::new(),
     };
     let mut results: Vec<(&At, Vec<(Check, Outcome)>)> = Vec::new();
     for at in &suite {
@@ -395,12 +374,10 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
 struct Runner<'a> {
     root: &'a Path,
     kills: u32,
-    /// Browser results per file (title → passed?), each file run once.
-    browser_files: BTreeMap<&'static str, Result<BTreeMap<String, bool>, String>>,
 }
 
 impl Runner<'_> {
-    fn run(&mut self, check: &Check) -> Outcome {
+    fn run(&self, check: &Check) -> Outcome {
         match *check {
             Check::Rust {
                 package,
@@ -414,20 +391,6 @@ impl Runner<'_> {
                     return Outcome::NotRun("needs PostgreSQL (TEST_DATABASE_URL is not set)".into());
                 }
                 self.rust(package, target, name, prefix, ignored)
-            }
-            Check::Browser { file, title } => {
-                let ran = self
-                    .browser_files
-                    .entry(file)
-                    .or_insert_with(|| run_browser_file(self.root, file));
-                match ran {
-                    Err(why) => Outcome::NotRun(why.clone()),
-                    Ok(titles) => match titles.get(title) {
-                        Some(true) => Outcome::Passed(1),
-                        Some(false) => Outcome::Failed("the browser test failed or was skipped".into()),
-                        None => Outcome::Missing,
-                    },
-                }
             }
             Check::CrashHarness => self.crash_harness(),
         }
@@ -519,79 +482,6 @@ impl Runner<'_> {
     }
 }
 
-/// Runs one browser test file in Chromium and returns each test's title and whether it passed.
-fn run_browser_file(root: &Path, file: &str) -> Result<BTreeMap<String, bool>, String> {
-    let ui = root.join("apps/desktop-ui");
-    let vitest = ui.join("node_modules/vitest/vitest.mjs");
-    if !vitest.exists() {
-        return Err("frontend dependencies are not installed (run pnpm install)".into());
-    }
-    let out_file = root.join("target/acceptance/vitest").join(format!("{file}.json"));
-    if let Some(dir) = out_file.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    let _ = std::fs::remove_file(&out_file);
-    let out = Command::new("node")
-        .current_dir(&ui)
-        .arg(&vitest)
-        .args([
-            "run",
-            "--config",
-            "vitest.e2e.config.ts",
-            "--reporter=json",
-            "--outputFile",
-        ])
-        .arg(&out_file)
-        .arg(format!("e2e/{file}"))
-        .output()
-        .map_err(|e| format!("could not run node: {e}"))?;
-    let Ok(text) = std::fs::read_to_string(&out_file) else {
-        return Err(format!("vitest wrote no results:\n{}", tail(&out)));
-    };
-    let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let mut titles = BTreeMap::new();
-    let mut failed = false;
-    for file in v["testResults"].as_array().into_iter().flatten() {
-        for t in file["assertionResults"].as_array().into_iter().flatten() {
-            if let Some(title) = t["title"].as_str() {
-                let passed = t["status"] == "passed";
-                // A title shared by several cases (describe.each) passes only if every case does.
-                let entry = titles.entry(title.to_owned()).or_insert(true);
-                *entry &= passed;
-                if !passed && t["status"] == "failed" {
-                    failed = true;
-                    let name = t["fullName"].as_str().unwrap_or(title);
-                    println!(
-                        "  browser failure in {file_name}: {name}",
-                        file_name = file_label(file)
-                    );
-                    for m in t["failureMessages"].as_array().into_iter().flatten() {
-                        let m = m.as_str().unwrap_or_default();
-                        let lines: Vec<&str> = m.lines().take(12).collect();
-                        println!("    {}", lines.join("\n    "));
-                    }
-                }
-            }
-        }
-    }
-    if failed {
-        // The tests' own diagnostics (console.error) go to vitest's output.
-        println!("  vitest output (last lines):\n{}", tail(&out));
-    }
-    if titles.is_empty() {
-        // Chromium missing, or the file did not load: nothing ran.
-        return Err(format!("no browser test ran:\n{}", tail(&out)));
-    }
-    Ok(titles)
-}
-
-fn file_label(file: &Value) -> &str {
-    file["name"]
-        .as_str()
-        .and_then(|n| n.rsplit(['/', '\\']).next())
-        .unwrap_or("?")
-}
-
 fn tail(out: &Output) -> String {
     let text = format!(
         "{}{}",
@@ -624,7 +514,6 @@ fn describe(check: &Check) -> String {
             let db = if database { " [PostgreSQL]" } else { "" };
             format!("`{target}` `{name}`{db}")
         }
-        Check::Browser { file, title } => format!("browser `e2e/{file}`: \"{title}\""),
         Check::CrashHarness => "crash harness (kill during writes, verify on restart)".into(),
     }
 }
@@ -633,7 +522,6 @@ struct Env {
     commit: String,
     os: String,
     rustc: String,
-    node: String,
     database: bool,
     finished: String,
     seconds: u64,
@@ -661,7 +549,6 @@ fn environment(root: &Path, seconds: u64) -> Env {
         },
         os: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         rustc: capture("rustc", &["--version"], root),
-        node: capture("node", &["--version"], root),
         database: std::env::var_os("TEST_DATABASE_URL").is_some(),
         finished: chrono::Utc::now().format("%Y-%m-%d %H:%M UTC").to_string(),
         seconds,
@@ -694,7 +581,6 @@ fn markdown(env: &Env, results: &[(&At, Vec<(Check, Outcome)>)]) -> String {
     let _ = writeln!(s, "| Commit | `{}` |", env.commit);
     let _ = writeln!(s, "| Machine | {} |", env.os);
     let _ = writeln!(s, "| Rust | {} |", env.rustc);
-    let _ = writeln!(s, "| Node | {} |", env.node);
     let _ = writeln!(
         s,
         "| PostgreSQL | {} |",
@@ -724,7 +610,6 @@ fn report_json(env: &Env, results: &[(&At, Vec<(Check, Outcome)>)]) -> Value {
         "commit": env.commit,
         "os": env.os,
         "rustc": env.rustc,
-        "node": env.node,
         "postgres": env.database,
         "finished": env.finished,
         "seconds": env.seconds,

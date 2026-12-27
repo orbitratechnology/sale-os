@@ -2,7 +2,6 @@
 resolver = "3"
 members = [
   "crates/*",
-  "apps/desktop-tauri",
   "apps/pos",
   "apps/cloud-api",
   "xtask",
@@ -75,14 +74,8 @@ flate2 = "1.1"
 schemars = { version = "1.2", features = ["uuid1"] }
 serialport = { version = "4.10", default-features = false }
 sha2 = "0.10"
-specta = { version = "=2.0.0-rc.26", features = ["derive"] }
-specta-typescript = "=0.0.13"
 strum = { version = "0.27", features = ["derive"] }
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "macros", "migrate"] }
-tauri = { version = "2.12", features = [] }
-tauri-build = { version = "2.7", features = [] }
-tauri-plugin-dialog = "2.8"
-tauri-specta = { version = "=2.0.0-rc.26", features = ["derive", "typescript"] }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "fs"] }
@@ -115,7 +108,7 @@ lto = "thin"
 codegen-units = 1
 # Do not strip. rustc strips with its bundled llvm-objcopy, which can leave the Mach-O
 # __LINKEDIT string table 4-byte aligned; dyld on macOS 27 refuses to load such binaries
-# ("mis-aligned LINKEDIT string pool"). That broke `tauri build` at the first proc-macro
+# ("mis-aligned LINKEDIT string pool"). That broke release builds at the first proc-macro
 # (sqlx-macros) and would also stop the stripped app from launching. Leaving `strip` unset
 # is not enough: Cargo then strips debuginfo by default. `debug` is already off, so the cost
 # is only std's debuginfo, a few MB. Restore `strip = "debuginfo"` once the toolchain ships

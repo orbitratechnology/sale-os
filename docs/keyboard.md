@@ -20,16 +20,24 @@ Every checkout action works from the keyboard. The screen is never left to do an
 | `F8` | Sales | Sales history: filter by date, receipt number, cashier and payment; open a sale for its detail, receipt, reprint and "Return items"; `Esc` steps back |
 | `F9` | Pay | The payment panel: cash (empty + `Enter` pays exact), card and other external tenders, splits |
 | `F10` | Cash drawer | Open with a float, see the session, close with a count (blind for cashiers); managers see expected cash, variance and the Z summary; `Esc` comes back |
-| `F11` | Stock | Everyone: stock on hand (OK / Low / Negative) and each item's history. Managers and owners also receive goods, enter opening stock, adjust with a reason and write off; scan to add lines (a second scan adds to the line); `Esc` comes back |
+| `Shift+F6` | Stock | Everyone: stock on hand (OK / Low / Negative) and each item's history. Managers and owners also receive goods, enter opening stock, adjust with a reason and write off; scan to add lines (a second scan adds to the line); `Esc` comes back |
+| `Ctrl+K` (`⌘K`) | Find anything | Type part of a name: a screen, an action or a settings page; `↑`/`↓` choose, `Enter` goes there |
+| `Ctrl+,` (`⌘,`) | Settings | |
 | `F12` | Lock | Signs out; the cart is kept for the next sign-in |
 | `Esc` | Back | Closes an editor, search or message, and returns to scanner-ready |
+
+`F11` was Stock until December 2026. macOS and most Linux desktops keep `F11` for themselves, so
+Stock moved next to Products.
+
+On a Mac the function keys need `fn` unless "Use F1, F2, etc. keys as standard function keys" is on
+in System Settings → Keyboard. Everything is also in the menu bar, the sidebar and `⌘K`.
 
 ## Why `+`/`−` are on the numpad
 
 A keyboard-wedge scanner types like a keyboard. In scanner-ready mode the app treats every
 printable key as the possible start of a scan (E07-T01), and Code 39 barcodes can contain
 `-` and `+`. Wedge scanners send main-row keys, never numpad keys, so the numpad `+`/`−`
-cannot be confused with scanner input. The scan capture hook lets those two keys through.
+cannot be confused with scanner input. The scan detector lets those two keys through.
 
 ## Sign-in
 
@@ -40,4 +48,4 @@ signs in once four or more digits are entered.
 
 `Esc` goes back (editor → list → till). In the editor, a scan while no text field has focus
 adds the barcode to the selected variant; a scan into a variant's barcode field adds it to that
-variant.
+variant. `Ctrl+S` (`⌘S`) saves the editor and the business page.

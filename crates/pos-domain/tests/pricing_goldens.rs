@@ -4,7 +4,7 @@
 //! `tests/fixtures/pricing/generate.py`), not from this crate. This runner checks that
 //! `price_cart`, `settle` and `plan_return` produce every amount, and that the domain's
 //! formatter prints them as the fixture's `display` strings (the UI checks the same strings
-//! in `apps/desktop-ui/src/lib/pricingGoldens.test.ts`).
+//! in `apps/pos/src/money.rs`).
 
 use pos_domain::catalog::Unit;
 use pos_domain::pricing::{

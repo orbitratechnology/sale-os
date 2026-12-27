@@ -9,6 +9,7 @@ use nsh_engine::EngineConfig;
 use nsh_testing::{Headless, windowed_root_with};
 use pos_app::till::state::Services;
 use pos_domain::catalog::{BarcodeQualifier, ProductType, Unit};
+use pos_runtime::db_key::MemoryDbKey;
 use pos_runtime::dto::{
     BarcodeInputDto, CreateWorkspaceInput, NewStaffInput, ProductInputDto, TaxRateInput, VariantInputDto,
 };
@@ -150,6 +151,29 @@ impl TestTill {
         till
     }
 
+    /// A till whose encrypted data came to a computer without its key, and the recovery key the
+    /// owner wrote down.
+    pub fn locked() -> (Self, String) {
+        let runtime: &'static Runtime = Box::leak(Box::new(Runtime::new().unwrap()));
+        let dir = tempfile::tempdir().unwrap();
+        let start = |keys: Arc<MemoryDbKey>| {
+            let hasher = Arc::new(pos_application::auth::Argon2PinHasher::with_params(8, 1, 1));
+            AppServices::start_with(dir.path(), None, hasher, keys)
+        };
+        let recovery = runtime.block_on(async {
+            let s = start(Arc::new(MemoryDbKey::default())).await;
+            let made = api::app::setup_create_workspace(&s, shop()).await.unwrap();
+            api::app::auth_login(&s, made.owner_user_id, OWNER_PIN.into())
+                .await
+                .unwrap();
+            api::backup::security_recovery_key(&s).await.unwrap()
+        });
+        let services = Arc::new(runtime.block_on(start(Arc::new(MemoryDbKey::default()))));
+        let mut till = Self::window(runtime, dir, Files::default(), services, |_| {});
+        till.settle();
+        (till, recovery)
+    }
+
     fn window(
         runtime: &'static Runtime,
         dir: tempfile::TempDir,
@@ -188,6 +212,26 @@ impl TestTill {
         let mut till = Self::open(at, true, configure);
         till.settle();
         till
+    }
+
+    /// `n` more goods, with the codes `ITEM0001` and on.
+    pub fn more_goods(&self, n: usize) {
+        self.run(async {
+            for i in 1..=n {
+                let (name, code) = (format!("Shelf item {i:04}"), format!("ITEM{i:04}"));
+                let goods = product(
+                    &self.services,
+                    &name,
+                    &code,
+                    "10000",
+                    Unit::Ea,
+                    Some(&code),
+                    false,
+                );
+                let goods = goods.await;
+                api::sale::product_create(&self.services, goods).await.unwrap();
+            }
+        });
     }
 
     /// The same goods in a window the size of a phone.

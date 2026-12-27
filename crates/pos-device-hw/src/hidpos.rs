@@ -401,7 +401,6 @@ impl ScanAssembler {
 
 /// A HID-POS scanner the system lists.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct HidPosDevice {
     /// The system's path for it (`/dev/hidraw3`, `\\?\HID#VID_0C2E…`); may change after
@@ -521,7 +520,6 @@ impl HidLink for HidApiLink {
 /// Which HID-POS scanner to use. It is found again by vendor and product ID (and serial
 /// number, when it has one) after being unplugged, since its path can change.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct HidPosConfig {
     pub vendor_id: u16,

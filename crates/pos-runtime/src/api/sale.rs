@@ -164,7 +164,6 @@ pub async fn catalog_lookup_code(
 
 /// One page of the quick-select grid (E09-T04, POS-002).
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct QuickSelectPageDto {
     /// The grid's tabs: categories that have quick-select products, in their order.
@@ -175,7 +174,6 @@ pub struct QuickSelectPageDto {
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct QuickSelectCategoryDto {
     pub category_id: pos_domain::CategoryId,
@@ -183,7 +181,6 @@ pub struct QuickSelectCategoryDto {
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct QuickProductDto {
     pub product_id: pos_domain::ProductId,
@@ -573,7 +570,6 @@ pub async fn cart_void(
 
 /// The cart the last run left open (E09-T02, POS-011), for the "Recovered cart" prompt.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RecoveredCartDto {
     pub cart_id: pos_domain::CartId,
@@ -623,7 +619,6 @@ pub async fn cart_recovery_discard(services: &AppServices, revision: u32) -> Res
 
 /// A parked cart in the list (POS-012).
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ParkedCartDto {
     pub cart_id: pos_domain::CartId,
@@ -1091,7 +1086,7 @@ pub async fn return_receipt_print(
 
 /// Saves a sale's receipt (`saleId`) or a return's refund receipt (`returnId`) as a PDF
 /// (E13-T04, AT-08: no printer needed). Rust renders it, asks where to save it with the
-/// system dialog, and writes the file; the WebView never names a path. `null` when the
+/// system dialog, and writes the file; a screen never names a path. `null` when the
 /// user cancels the dialog. Audited as `receipt.exported_pdf`.
 pub async fn receipt_export_pdf(
     services: &AppServices,
@@ -1238,7 +1233,7 @@ pub async fn stock_history(
 }
 
 /// Renders a receipt, refund or tax invoice as a PDF, asks where to save it (Rust opens the
-/// dialog: the WebView never names a path), writes it and records the export.
+/// dialog: a screen never names a path), writes it and records the export.
 pub(crate) async fn save_pdf(
     services: &AppServices,
     ctx: &pos_application::context::CommandContext,

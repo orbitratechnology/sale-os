@@ -11,7 +11,6 @@ use serde_json::json;
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupDto {
     /// The file name: how the UI names a backup (never a path).
@@ -27,7 +26,6 @@ pub struct BackupDto {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupStatusDto {
     pub backups: Vec<BackupDto>,
@@ -48,7 +46,6 @@ pub struct BackupStatusDto {
 
 /// A finished full data export (E19-T04).
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DataExportDto {
     /// Where the owner chose to save it (shown to the owner).
@@ -59,7 +56,6 @@ pub struct DataExportDto {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupCheckDto {
     pub restorable: bool,

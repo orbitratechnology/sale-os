@@ -34,7 +34,6 @@ const LF: u8 = 0x0A;
 
 /// The scale's protocol.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum ScaleProtocol {
     /// Request `W`, answer `STX weight CR` or `STX ? status CR`.
@@ -55,7 +54,6 @@ impl ScaleProtocol {
 
 /// The unit a Toledo-8217 scale weighs in (its frames do not say).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum ScaleUnit {
     #[default]
@@ -74,7 +72,6 @@ impl From<ScaleUnit> for WeightUnit {
 
 /// One scale.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ScaleConfig {
     pub serial: SerialSettings,

@@ -1,6 +1,6 @@
 # ADR-022: Keyboard-wedge scan detection in the WebView
 
-- **Status:** Proposed
+- **Status:** Accepted; amended by ADR-027 (how the native app hears the keys)
 - **Date:** 2026-11-05
 - **Source:** Task E07-T01 (keyboard-wedge capture spike); BAR-002, BAR-007
 

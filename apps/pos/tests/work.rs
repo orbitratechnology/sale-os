@@ -1,0 +1,111 @@
+//! How much the screens do for one step. The counts are the same on every machine, so a change
+//! that makes a scan redraw the whole till fails here, before anyone feels it
+//! (<https://nsh.dev/docs/testing-and-trace>). `how_long_a_step_takes` prints times; run it in
+//! release on the machine in question (docs/perf/README.md).
+mod support;
+
+use nsh_core::WorkCounts;
+use std::time::{Duration, Instant};
+use support::{At, TestTill};
+
+const TEA: &str = "4791234567891";
+
+fn open() -> TestTill {
+    let mut till = TestTill::stocked(At::Till);
+    till.see("Scan the first item");
+    till.settle();
+    till
+}
+
+/// What the till did from now until `step` had shown its result.
+fn work(till: &mut TestTill, step: impl FnOnce(&mut TestTill)) -> WorkCounts {
+    till.app.wait(Duration::from_millis(500)).unwrap();
+    let before = till.app.work_counts().unwrap();
+    step(till);
+    till.settle();
+    till.app.work_counts().unwrap().since(before)
+}
+
+/// Fills the cart with `lines` different goods and scans tea twice; the work of the second scan.
+fn second_scan(lines: usize) -> WorkCounts {
+    let mut till = open();
+    till.more_goods(lines);
+    for i in 1..=lines {
+        till.scan(&format!("ITEM{i:04}"));
+    }
+    till.scan(TEA);
+    till.see(&format!("{} items", lines + 1));
+    work(&mut till, |till| {
+        till.scan(TEA);
+        till.see(&format!("{} items", lines + 2));
+    })
+}
+
+#[test]
+fn a_scan_does_not_cost_more_in_a_long_cart() {
+    let short = second_scan(2);
+    let long = second_scan(30);
+    println!("3 lines: {short:?}\n31 lines: {long:?}");
+    assert!(long.mount_items <= short.mount_items + 10, "{short:?} {long:?}");
+    assert!(
+        long.text_measures <= short.text_measures + 10,
+        "{short:?} {long:?}"
+    );
+    assert!(long.mount_items <= 60, "{long:?}");
+}
+
+/// Opens Products in a shop with `goods` more products.
+fn opening_products(goods: usize) -> WorkCounts {
+    let mut till = open();
+    till.more_goods(goods);
+    work(&mut till, |till| {
+        till.keys(&["f6"]);
+        till.see("Ceylon tea 100 g");
+    })
+}
+
+#[test]
+fn a_long_catalogue_makes_only_the_rows_in_view() {
+    let short = opening_products(60);
+    let long = opening_products(300);
+    println!("60 products: {short:?}\n300 products: {long:?}");
+    assert!(long.mount_items <= short.mount_items + 50, "{short:?} {long:?}");
+}
+
+#[test]
+#[ignore = "prints times: cargo test --release -p pos-app --test work -- --ignored --nocapture"]
+fn how_long_a_step_takes() {
+    let mut till = open();
+    let timed = |till: &mut TestTill, name: &str, step: &mut dyn FnMut(&mut TestTill, usize)| {
+        let mut took: Vec<Duration> = (0..60)
+            .map(|i| {
+                let from = Instant::now();
+                step(till, i);
+                from.elapsed()
+            })
+            .collect();
+        took.sort();
+        println!("{name}: median {:?}, p95 {:?}", took[30], took[57]);
+    };
+    till.scan(TEA);
+    till.see("1 item");
+    let mut keys: Vec<String> = TEA.chars().map(String::from).collect();
+    keys.push("enter".into());
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    timed(&mut till, "scan, its line and total on screen", &mut |till, i| {
+        till.app.press_keys(&keys).unwrap();
+        till.see(&format!("{} items", i + 2));
+    });
+    timed(&mut till, "F9, payment open, Esc, closed", &mut |till, _| {
+        till.keys(&["f9"]);
+        till.see("Cash");
+        till.keys(&["escape"]);
+    });
+    till.settle();
+    timed(&mut till, "F6, products, Esc, the till", &mut |till, _| {
+        till.keys(&["f6"]);
+        till.see("Ceylon tea 100 g");
+        till.keys(&["escape"]);
+        till.see("Pay");
+    });
+}

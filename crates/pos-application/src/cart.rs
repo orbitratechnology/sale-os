@@ -35,7 +35,7 @@ pub struct CartService {
     stock: Option<Arc<dyn crate::queries::StockQueries>>,
     /// The till's scale (E20-T06): items sold by weight are weighed while one is set up.
     pub(crate) scale: Option<Arc<crate::scale::Scale>>,
-    /// Serializes load → change → save. Tauri runs commands concurrently, and two fast scans
+    /// Serializes load → change → save. Operations run concurrently, and two fast scans
     /// must both count. The store's revision check is the backstop if this is bypassed.
     lock: Mutex<()>,
     /// Whether the cart left open by the last run has been offered back (E09-T02). One

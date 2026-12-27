@@ -18,7 +18,7 @@ pub struct RegisterContext {
 }
 
 /// The signed-in staff member. Comes from the unlocked session held in Rust, never from
-/// IPC arguments (docs/backlog/07 §1.1).
+/// arguments (docs/backlog/07 §1.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Actor {
     pub user_id: UserId,

@@ -104,6 +104,7 @@ fn trimmed(decimal: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
 
     #[test]
     fn amounts_show_with_separators_and_stay_exact() {
@@ -164,5 +165,45 @@ mod tests {
         assert_eq!(step("2000", 1).as_deref(), Some("3000"));
         assert_eq!(step("1000", -1).as_deref(), Some("1000"));
         assert_eq!(step("1500", -1).as_deref(), Some("1000"));
+    }
+
+    /// Rust computes every amount (`pos-domain` checks those); the screens only format them, and
+    /// must print what the fixtures say.
+    #[test]
+    fn the_pricing_goldens_read_as_the_reference_prints_them() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/pricing");
+        let mut seen = 0;
+        for file in std::fs::read_dir(dir).unwrap() {
+            let path = file.unwrap().path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let fixture: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            for scenario in fixture["scenarios"].as_array().unwrap() {
+                let Some(expected) = scenario["expect"].as_object() else {
+                    continue;
+                };
+                let exponent = u8::try_from(scenario["currency"]["exponent"].as_u64().unwrap()).unwrap();
+                let show = |minor: &Value| Value::from(amount(minor.as_str().unwrap(), exponent));
+                for (name, shown) in expected["display"].as_object().unwrap() {
+                    let list = |of: &str, part: &str| -> Value {
+                        let all = expected[of].as_array().unwrap();
+                        all.iter().map(|one| show(&one[part])).collect()
+                    };
+                    let actual = match name.as_str() {
+                        "lineTotals" => list("lines", "total"),
+                        "refunds" => list("returns", "refund"),
+                        _ => show(
+                            expected
+                                .get(name)
+                                .unwrap_or_else(|| &expected["settlement"][name]),
+                        ),
+                    };
+                    assert_eq!(&actual, shown, "{} {name}", scenario["id"]);
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen >= 200, "only {seen} amounts were found");
     }
 }

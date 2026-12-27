@@ -1,6 +1,6 @@
 # ADR-021: WebView2 distribution: bundle the offline installer
 
-- **Status:** Proposed
+- **Status:** Superseded by ADR-025
 - **Date:** 2026-11-05
 - **Source:** Task E01-T01 (Tauri 2 scaffold and Windows packaging spike)
 

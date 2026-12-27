@@ -23,7 +23,7 @@ use std::path::Path;
 pub struct AppFacts {
     pub app_version: String,
     pub os: String,
-    pub webview_version: Option<String>,
+    pub ui_version: Option<String>,
     pub encrypted: bool,
     pub created_at_ms: i64,
 }

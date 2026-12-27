@@ -9,7 +9,6 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticsDto {
     /// Where it was saved (shown to the user).
@@ -66,7 +65,7 @@ pub async fn diagnostics_export(services: &AppServices) -> Result<Option<Diagnos
     let app = AppFacts {
         app_version: env!("CARGO_PKG_VERSION").into(),
         os: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
-        webview_version: services.ui_version.clone(),
+        ui_version: services.ui_version.clone(),
         encrypted: db.key().is_some(),
         created_at_ms: now.as_millis(),
     };

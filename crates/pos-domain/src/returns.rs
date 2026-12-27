@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 
 /// What happens to the returned goods (INV-009).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum Disposition {
     /// Back on the shelf: +sellable.
@@ -42,7 +41,6 @@ impl Disposition {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum ReturnReason {
     ChangedMind,

@@ -8,7 +8,6 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, strum::EnumIter)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     Owner,
@@ -41,7 +40,6 @@ impl std::str::FromStr for Role {
 #[derive(
     Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, strum::EnumIter,
 )]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum Permission {
     SaleComplete,
@@ -158,7 +156,6 @@ pub fn approvable(role: Role, permission: Permission) -> bool {
 /// What a manager approval covers (E05-T04): one permission, on one entity (a cart, a sale),
 /// up to a limit. A token for a 15% discount on cart A does not cover 20%, or cart B.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalScope {
     pub permission: Permission,

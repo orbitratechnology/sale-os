@@ -381,8 +381,7 @@ If the user starts without internet, local setup must still be possible. Cloud a
 
 | Layer | Technology | Responsibility |
 |---|---|---|
-| Desktop shell | Tauri 2 | Cross-platform desktop packaging and native IPC |
-| UI | React + TypeScript | Checkout and management interface |
+| App on every platform | Native Shell (NSH), in Rust | Checkout and management screens with each system's own views; packaging (ADR-025) |
 | Desktop domain/core | Rust | Authoritative local business rules, commands, sync engine, future device adapters |
 | Local database | SQLite | Durable operational data and outbox |
 | Cloud API | Rust + Axum | Authenticated APIs, sync ingestion, reports, business settings |
@@ -393,19 +392,20 @@ If the user starts without internet, local setup must still be possible. Cloud a
 | File/object storage | S3-compatible object storage | Product images, generated exports, optional backups |
 | Observability | Structured logs + error reporting + metrics | Diagnostics without exposing customer/payment secrets |
 
-This stack deliberately keeps business rules in Rust so the same domain crate can be reused by the local desktop process and cloud service. React is responsible for presentation, not for being the sole authority for pricing, permissions, or transaction invariants.
+This stack deliberately keeps business rules in Rust so the same domain crate can be reused by the local desktop process and cloud service. The screens are responsible for presentation, not for being the sole authority for pricing, permissions, or transaction invariants.
 
-Tauri uses a native Rust layer with HTML rendered in the operating system WebView and message passing between the frontend and Rust backend [1]. Its capability/permission model should be configured narrowly so each window can access only the native commands it needs [2].
+> Until December 2026 the app was a Tauri 2 shell around a React page, for Windows only.
+> ADR-025 replaced both.
 
 ## 8.2 High-level component diagram
 ```text
 +---------------------------------------------------------------+
-|                    Desktop POS (Tauri 2)                      |
+|            Till (NSH: Windows, macOS, Linux, phones)          |
 |                                                               |
 |  +----------------------+       +---------------------------+ |
-|  | React / TypeScript   | <---> | Typed Tauri IPC Commands  | |
-|  | Checkout + Backoffice|       +-------------+-------------+ |
-|  +----------------------+                     |               |
+|  | Screens (Rust)       | ----> | pos-runtime: operations,  | |
+|  | Checkout + management|       | session, permissions      | |
+|  +----------------------+       +-------------+-------------+ |
 |                                               v               |
 |  +---------------------------------------------------------+  |
 |  | Rust Application Core                                   |  |
@@ -439,7 +439,7 @@ Tauri uses a native Rust layer with HTML rendered in the operating system WebVie
 
 **Frontend:** renders UI, gathers operator input, and calls typed application commands. It must not write directly to SQLite or bypass domain validation.
 
-**Domain core:** contains product, price, tax, cart, sale, payment, return, and inventory rules. It should not depend on Tauri UI APIs.
+**Domain core:** contains product, price, tax, cart, sale, payment, return, and inventory rules. It should not depend on any UI toolkit.
 
 **Local persistence:** stores operational state, migration version, outbox, sync cursor, and local audit history.
 
@@ -452,8 +452,7 @@ Tauri uses a native Rust layer with HTML rendered in the operating system WebVie
 ## 8.4 Suggested repository structure
 ```text
 /apps
-  /desktop-ui             # React + TypeScript
-  /desktop-tauri          # Tauri entry point and IPC commands
+  /pos                    # The app: the till, and the back office on the web
   /cloud-api              # Axum API service
 /crates
   /pos-domain             # Shared domain types and business rules
@@ -740,7 +739,7 @@ Known gaps by design: USB HID-POS scanners (most can be switched to keyboard or 
 - All cloud traffic uses TLS.
 - Device credentials are unique per register and revocable.
 - Secrets are stored through operating-system credential facilities where possible; do not hardcode secrets in the frontend or configuration files.
-- Tauri capabilities and commands follow least privilege. The WebView should not receive unrestricted file-system, shell, or native-device access [2].
+- Every operation checks the signed-in role itself. The web back office runs under a content policy that allows its own files and API only.
 - Local database access is restricted to the application/user profile. Evaluate database encryption against the threat model; do not claim that SQLite is encrypted by default.
 - Local staff PINs must be securely hashed using a password/PIN hashing function with per-user salt. Apply retry limits and lockout/backoff.
 - Sensitive actions (refund, discount above threshold, stock adjustment, void after completion) require permission checks and audit events.
@@ -850,7 +849,7 @@ Report screens must state whether numbers are device-local, last-synced cloud to
 ## Stage 0 - Architecture and technical spikes
 
 - Finalize domain boundaries and shared Rust crate layout.
-- Validate Tauri 2 packaging on Windows.
+- Validate packaging on Windows.
 - Validate SQLite migrations, local transactions, and backup.
 - Validate Rust domain crate reuse in Axum cloud API.
 - Define OpenAPI and event schemas.
@@ -940,7 +939,7 @@ Report screens must state whether numbers are device-local, last-synced cloud to
 - Software simulators for scanner, printer, payment, and network conditions.
 - No physical peripheral is required to complete core development or use manual checkout.
 - Local SQLite and cloud PostgreSQL.
-- Tauri 2 + React/TypeScript + Rust core; Rust/Axum cloud API.
+- NSH app in Rust on a Rust core; Rust/Axum cloud API.
 
 ## Decisions to finalize before implementation
 
@@ -963,9 +962,9 @@ A feature is not complete merely because its happy-path screen exists. It must h
 
 The following sources inform implementation constraints and interoperability. They should be rechecked at implementation time because platform documentation and device behaviour can change.
 
-1. **Tauri - Architecture:** https://v2.tauri.app/concept/architecture/ - native Rust layer, operating-system WebView, and message passing.
-2. **Tauri - Capabilities:** https://v2.tauri.app/security/capabilities/ - fine-grained window/webview permissions.
-3. **Tauri - SQL plugin:** https://v2.tauri.app/plugin/sql/ - documented SQL plugin and supported databases. This PRD recommends keeping core business transactions behind Rust application commands rather than letting UI components issue arbitrary SQL.
+1. **Native Shell - Building with Rust:** https://nsh.dev/docs/rust - Rust apps on Windows, macOS, Linux, Android, iOS and the web.
+2. **Native Shell - Testing:** https://nsh.dev/docs/testing-and-trace - tests of the real screens without a window, and work counts.
+3. **Native Shell - Packaging:** https://nsh.dev/docs/packaging - installers, signing and distribution per platform.
 4. **SQLite - Write-Ahead Logging:** https://www.sqlite.org/wal.html - WAL concurrency and checkpoint considerations.
 5. **SQLite - Transactions:** https://www.sqlite.org/lang_transaction.html - transaction boundaries and commit/rollback behaviour.
 6. **PostgreSQL - Row Security Policies:** https://www.postgresql.org/docs/current/ddl-rowsecurity.html - tenant isolation defense in depth.

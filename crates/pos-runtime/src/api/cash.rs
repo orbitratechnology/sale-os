@@ -78,7 +78,7 @@ pub async fn cash_session_z_print(
 
 /// Saves a closed session's Z summary as a PDF (`sessionId: null`: the last one on this
 /// till), on the till's receipt paper or A4. As with receipts (E13-T04), Rust renders it,
-/// asks where to save it with the system dialog and writes the file; the WebView never
+/// asks where to save it with the system dialog and writes the file; the screen never
 /// names a path. `null` when the user cancels. Audited as `receipt.exported_pdf`.
 pub async fn cash_session_z_export_pdf(
     services: &AppServices,

@@ -1,10 +1,9 @@
-//! IPC command adapters (docs/backlog/07-contracts.md §1.3).
+//! What the app is and may do (docs/backlog/07-contracts.md §1.3).
 
 use crate::{ApiError, AppServices};
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
     pub version: String,
@@ -13,7 +12,6 @@ pub struct AppInfo {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "state", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum DatabaseStatus {
     Ready { path: String, schema_version: u32 },

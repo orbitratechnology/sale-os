@@ -7,14 +7,17 @@
 | Domain unit and property | `cargo test`, `proptest` | `crates/pos-domain/src/**` | Every PR | Money, quantity, pricing, settlement, returns, inventory rules, permissions (PRD §16.1) |
 | Golden files | JSON/bytes goldens + `insta` | `tests/fixtures/{pricing,receipts,escpos}` | Every PR | Pricing scenarios, ReceiptDocument, ESC/POS bytes, PDF text |
 | Store integration | `sqlx` on temp-file SQLite | `crates/pos-local-db/tests` | Every PR | Migrations (fresh and upgrade), constraints, triggers, `apply` atomicity with `FailAt(n)`, invariants (PRD §16.2) |
-| Application | Services wired with the real store and fake clock/IDs | `crates/pos-application/tests` | Every PR | Use cases end to end below IPC, the permission matrix (AT-11) |
-| IPC contract | Generated bindings + command registry tests | `apps/desktop-tauri/tests` | Every PR | Every command is in the matrix, errors map to codes, bindings are current |
+| Application | Services wired with the real store and fake clock/IDs | `crates/pos-application`, `crates/pos-local-db/tests` | Every PR | Use cases end to end below the screens |
+| Operations | Every operation of `pos-runtime`, by name, on a real database | `crates/pos-runtime/tests/operations.rs` | Every PR | Every operation × every role (AT-11), errors map to codes, no card number gets in, flows end to end |
 | Cloud integration | testcontainers Postgres + `cloud-api` in-process | `tests/integration` | Every PR (smoke), nightly (full) | Ingestion idempotency, RLS and tenancy (AT-12), appliers, pull |
 | Desktop ↔ cloud | Desktop core (headless) + real `cloud-api` + `FaultyTransport` | `tests/integration/sync_*` | Nightly; smoke on PR | AT-06 and AT-07, replay and convergence under faults |
-| E2E UI | Playwright via `tauri-driver` (WebDriver) on Windows, virtual devices | `tests/e2e` | Every PR (core flows), nightly (all) | The cashier flows, keyboard-only, a11y (axe), visual receipts |
+| Screens | NSH's headless engine: real screens and layout, a real database, no window | `apps/pos/tests`, `apps/pos/src/**` | Every PR, on Windows, macOS and Linux | Cashier and owner flows by keyboard, scanner, mouse and touch; phone and tablet; the three languages without overflow; names for screen readers |
+| Screens' work | The engine's work counts | `apps/pos/tests/work.rs` | Every PR | A scan costs the same in a long cart; a long catalogue makes only the rows in view |
+| Window | The packaged engine under Xvfb | `scripts/window-smoke.sh` | Every PR | The till opens its window and stays up |
+| Back office | Its web package in Chromium against `cloud-api` and Postgres | `scripts/web-smoke.mjs` | Every PR | Sign-in, every page, reload, back; no console error and no content-policy violation |
 | Crash and durability | `xtask crash-harness`, VM power-off campaign | `xtask/`, `docs/perf` | Nightly (100 kills), Stage 4 campaign | No partial commits, no lost acknowledged sales |
-| Performance | `criterion` + e2e timing marks | `benches/`, `tests/e2e/perf` | Weekly, plus Stage 4 on reference hardware | PRD §14 targets |
-| Security | `cargo audit`/`deny`, `pnpm audit`, `gitleaks`, PAN canary test, external pen test | CI + Stage 4 | Every PR / Stage 4 | PRD §13 |
+| Performance | `pos-bench` for the database; `work.rs` timings for the screens | `crates/pos-bench`, `docs/perf` | Weekly, plus Stage 4 on reference hardware | PRD §14 targets |
+| Security | `cargo deny`, `gitleaks`, PAN canary test, external pen test | CI + Stage 4 | Every PR / Stage 4 | PRD §13 |
 
 ## 2. Fixtures and simulators
 
@@ -66,24 +69,23 @@ reference machine.
 | AT-08 | Preview a receipt and export it as PDF without a printer | `e2e::at08_receipt_preview_pdf_no_printer` + `receipts::pdf_golden_*` | E2E + golden | Stage 2 (E13-T04) |
 | AT-09 | ESC/POS output captured via the virtual printer | `receipts::at09_escpos_capture_matches_golden` | Golden | Stage 2 (E13-T06) |
 | AT-10 | A return creates a linked return/refund and the correct stock movement | `app::at10_return_dispositions` (restock / damaged / none) | App | Stage 2 (E12-T02) |
-| AT-11 | A cashier cannot do manager-only operations by invoking IPC directly | `ipc::at11_permission_matrix_direct_invoke` (every command × every role) | IPC contract | Stage 1 (E05-T03) |
+| AT-11 | A cashier cannot do manager-only operations by calling the operation itself | `operations::each_role_gets_exactly_what_the_matrix_grants` (every command × every role) | Operations | Every operation of `pos-runtime`, by name, on a real database | `crates/pos-runtime/tests/operations.rs` | Every PR | Every operation × every role (AT-11), errors map to codes, no card number gets in, flows end to end |
 | AT-12 | A business cannot read another business's cloud data | `cloud::at12_cross_tenant_all_routes` + `cloud::at12_rls_sql_level` | Cloud integration | Stage 3 (E16-T05) |
 | AT-13 | The UI distinguishes pending vs synchronized, and external confirmation vs processor approval | `e2e::at13_sync_state_labels` + `e2e::at13_external_tender_label` + `domain::provider_confirmation_requires_payment_port` | E2E + domain | Stage 3 (E17-T09); the label part in Stage 2 (E10-T03) |
 
 ## 4. Quality gates per PR
 
-- [ ] fmt, clippy (`-D warnings`), eslint, typecheck
-- [ ] Unit, property, golden, store, application, IPC contract and cloud smoke tests
-- [ ] Bindings, OpenAPI and event schemas regenerated, with no diff; schema-compat passes
+- [ ] fmt, clippy (`-D warnings`), also for the web and Android targets
+- [ ] Unit, property, golden, store, application, operation, screen and cloud smoke tests
+- [ ] Event schemas regenerated, with no diff; schema-compat passes; the OpenAPI contract lints
 - [ ] `cargo deny`, `gitleaks`
-- [ ] E2E core flows on Windows
+- [ ] The acceptance suite on Windows and Linux; a package for the web, Android and iOS
 - [ ] If a migration changed: the upgrade-path test from the last released schema
 - [ ] If pricing or rounding changed: the goldens are updated in the same PR, and a CODEOWNERS
   approval from finance or product is present
 
 ## 5. Nightly
 
-- The full e2e suite, including simulator matrices (scanner, printer, payment)
 - The full `FaultyTransport` sync matrix
 - The crash harness (100 kills)
 - Performance smoke at `bench50k`, with regression alerts above 20%

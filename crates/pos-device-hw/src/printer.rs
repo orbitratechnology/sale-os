@@ -62,7 +62,6 @@ use tokio::time::Instant;
 /// Which level of the drawer sensor (kick connector pin 3, `DLE EOT 1` bit 2) means open.
 /// It depends on the drawer's switch; `High` is the common wiring.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum DrawerOpenLevel {
     #[default]
@@ -105,7 +104,6 @@ impl Default for PrinterTimeouts {
 
 /// What the printer said about itself (`GS I`).
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct IdentifiedPrinter {
     /// `GS I 66`, e.g. `EPSON`.

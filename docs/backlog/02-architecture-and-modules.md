@@ -7,12 +7,13 @@ dependency rules, and how a command flows through the system.
 
 ```text
 /apps
-  /desktop-ui              React + TypeScript + Vite (pnpm workspace)
-    /src/ipc               GENERATED bindings (tauri-specta) — do not edit
-    /src/features          checkout, catalogue, inventory, sales, reports, settings, auth, sync, devtools
-    /src/components        shared UI primitives (keypad, money display, dialogs, status bar)
-    /src/lib               formatting (money/qty from strings), keyboard map, scan capture
-  /desktop-tauri           Tauri 2 entry point, IPC command adapters, AppServices wiring, workers
+  /pos                     The app, in Rust on Native Shell (ADR-025)
+    /src/till              the till: checkout, catalogue, stock, sales, reports, settings, native integration
+    /src/office            the owner's back office: the web build (ADR-026)
+    /src/ui                the components both are made of; every size and colour comes from its tokens
+    /src/scan              keyboard-scanner detection (ADR-027), barcodes in photos
+    /locales               the words: English, Sinhala, Tamil
+    /tests                 the real screens on a real database, without a window
   /cloud-api               Axum service (--role api | --role worker)
 /crates
   /pos-domain              Pure domain: types, rules, calculations. No IO, no async.
@@ -23,6 +24,8 @@ dependency rules, and how a command flows through the system.
   /pos-device-ports        Barcode / receipt-output / payment / cash-drawer port traits and event types
   /pos-device-virtual      Virtual scanner, virtual printer, mock payment provider, network fault injector
   /pos-device-hw           Real device adapters: TCP/serial/device-file/spooler transports, printer profiles, discovery, serial scanners (ADR-024)
+  /pos-runtime             The till without a screen: services, session, workers, one function per operation
+  /pos-cloud-client        The owner's calls to the cloud, without a transport (runs in a browser)
   /pos-receipts            ReceiptDocument model, builders, PDF + ESC/POS + plain-text renderers
   /pos-observability       JSON logging with secret redaction and card-number masking (desktop + cloud)
   /pos-testkit             Builders, fixtures, golden-file helpers, fake clock/ids, in-memory transport
@@ -33,8 +36,7 @@ dependency rules, and how a command flows through the system.
 /tests
   /fixtures                catalogue CSVs (20 / 5k / 50k variants), pricing golden scenarios, receipt goldens
   /integration             cross-crate Rust tests (desktop core ↔ cloud-api with real Postgres via testcontainers)
-  /e2e                     Playwright against the Tauri app (WebDriver) using virtual devices
-/xtask                     cargo xtask: db-reset, seed, gen-bindings, gen-schemas, bench, crash-harness
+/xtask                     cargo xtask: db-reset, seed, gen-schemas, acceptance, crash-harness, …
 /docs                      PRD, ADRs, this backlog
 ```
 
@@ -42,7 +44,7 @@ dependency rules, and how a command flows through the system.
 
 | Module | Owns | Must not |
 |---|---|---|
-| `pos-domain` | Money, Quantity, RatePpm and ID types. Product aggregate rules. Pricing, tax and discount engine. Cart aggregate. Tender settlement. Return planning. Stock movement derivation. Permission enum and role matrix. Receipt numbering format. | Do IO or async, depend on `sqlx`, `tauri`, `axum`, or read the clock directly |
+| `pos-domain` | Money, Quantity, RatePpm and ID types. Product aggregate rules. Pricing, tax and discount engine. Cart aggregate. Tender settlement. Return planning. Stock movement derivation. Permission enum and role matrix. Receipt numbering format. | Do IO or async, depend on `sqlx`, `axum` or a UI toolkit, or read the clock directly |
 | `pos-application` | Use-case services (`CheckoutService`, `CatalogService`, …). `CommandContext`, `Authorizer`, approval tokens. `WriteSet` builder and validation. Port traits: `LocalStore`, `*Queries`, `Clock`, `IdGenerator`, `CredentialStore`, `SyncTransport`. Audit and outbox event construction. | Know about SQL, HTTP or the UI |
 | `pos-local-db` | SQLite pool (one writer actor, N readers). Migrations. `LocalStore::apply`. Query implementations. FTS maintenance. Backups and integrity checks. | Contain business rules beyond constraints and invariants |
 | `pos-sync` | `EventEnvelope`, every event payload type and version, upcasters, the push/pull/bootstrap DTOs, `PushResult` statuses, conflict snapshots | Depend on any database crate |
@@ -51,10 +53,9 @@ dependency rules, and how a command flows through the system.
 | `pos-device-virtual` | Simulators that implement the ports, with a scriptable scenario API | Ship to release builds unless `devtools` is enabled |
 | `pos-device-hw` | Transports (raw TCP, serial/COM, device files, OS spooler RAW), ESC/POS and Star printers with status and drawer kick, model profiles and identification, discovery, serial scanners (ADR-024) | Encode receipts (that is `pos-receipts`), know about sales, or use `unsafe` |
 | `pos-cloud-db` | Tenant-scoped repositories, inbox, change log, projections, RLS helpers | Accept a `business_id` from anything except the auth principal |
-| `apps/pos` | The Native Shell (NSH) app that replaces the Tauri shell and the React UI on every platform: start-up, screens, scanner capture, native integration | Contain business rules; reach a database, a device or a crate behind `pos-runtime` directly |
-| `apps/desktop-tauri` | Startup and migration orchestration, `AppServices` DI container, the IPC command adapters, sync worker, print worker, auto-lock timer, capability config | Contain business rules |
+| `pos-runtime` | Start-up and migration, `AppServices`, the session, sync and print workers, backups, database keys, and one function per operation (`api::*`): check the permission, call the service, shape the answer | Contain business rules, or depend on a UI toolkit |
+| `apps/pos` | Start-up of the app, screens, scanner capture, formatting, navigation, native integration (tray, menus, notifications, windows, files, camera) | Contain business rules or do arithmetic on money; decide permissions (it may only *hide* controls); reach a database, a device or a crate behind `pos-runtime` directly |
 | `apps/cloud-api` | HTTP routing, auth middleware, tenant session, event appliers (using `pos-domain` validation), reports, worker role | Bypass `pos-domain` validation for ingested events |
-| `apps/desktop-ui` | Rendering, input capture (including keyboard-wedge detection), formatting, navigation | Do arithmetic on money, write to storage, or decide permissions (it may only *hide* controls) |
 
 ## 3. Dependency rules (enforced in CI by `cargo deny` bans and an `xtask check-deps` graph test)
 
@@ -68,12 +69,11 @@ pos-local-db      ← pos-application, pos-domain, pos-sync
 pos-device-virtual← pos-device-ports, pos-domain, pos-receipts (decodes captures)
 pos-device-hw     ← pos-device-ports, pos-domain
 pos-cloud-db      ← pos-domain, pos-sync
-pos-runtime       ← everything till-side; no UI toolkit (never tauri, never nsh)
-desktop-tauri     ← pos-runtime, pos-domain, pos-observability
+pos-runtime       ← everything till-side; no UI toolkit (never nsh)
 pos-cloud-client  ← pos-domain, pos-sync   (the owner's calls; no transport, runs in a browser)
 pos-app           ← pos-runtime, pos-domain, pos-observability, pos-cloud-client (the NSH app, `apps/pos`)
-cloud-api         ← pos-domain, pos-sync, pos-cloud-db   (never pos-local-db, never tauri)
-pos-observability ← (no internal deps; used by pos-runtime, the shells and cloud-api)
+cloud-api         ← pos-domain, pos-sync, pos-cloud-db   (never pos-local-db, never nsh)
+pos-observability ← (no internal deps; used by pos-runtime, the app and cloud-api)
 pos-testkit       ← dev-dependency only
 pos-devtools      ← pos-domain, pos-application, pos-local-db   (a developer tool; nothing depends on it)
 ```
@@ -87,9 +87,9 @@ same code that produced the totals on the desktop. It is a check only. The serve
 ## 4. Command flow: completing a cash sale
 
 ```text
-React (PaymentPanel)
-  └─ ipc.checkoutComplete({ cartId, cartRevision, tenders })           [generated binding]
-      └─ desktop-tauri::commands::checkout_complete                    [adapter: deserialize, map errors]
+pos-app, payment panel
+  └─ api::sale::checkout_complete(&services, input)                    [an async call, on Tokio's threads]
+      └─ pos-runtime                                                   [session, card-number guard, error codes]
           └─ CheckoutService::complete_sale(ctx, input)                [pos-application]
               1. ctx.authorize(Permission::SaleComplete)
               2. queries.load_cart(cart_id) → Cart (check revision = optimistic UI guard)
@@ -121,26 +121,32 @@ Notes:
 - Printing happens **after** the commit, through the print queue, so a printer failure can
   never roll back a sale (PRD §11.2, RCP-006).
 
-## 5. Background workers in the desktop process
+## 5. Background workers in the till
 
 | Worker | Trigger | Responsibility |
 |---|---|---|
-| `SyncWorker` | Startup, after commit (notify), connectivity change, backoff timer | Push the outbox, then pull changes, then emit `sync://status` |
+| `SyncWorker` | Startup, after commit (notify), connectivity change, backoff timer | Push the outbox, then pull changes, then tell the screens |
 | `PrintWorker` | Job enqueued, retry requested by the operator | Submit jobs to the adapter, poll status, move to `unknown` on timeout (never auto-resubmit) |
 | `BackupWorker` | Hourly when changes exist, on shutdown, before a migration | `VACUUM INTO` with rotation |
 | `CheckpointWorker` | Idle for 60 s | `wal_checkpoint(TRUNCATE)` |
-| `LockTimer` | Inactivity setting | Lock the session and emit `session://locked` |
+| `LockTimer` | Inactivity setting | Lock the session |
 
-All workers run on the Tokio runtime owned by `desktop-tauri`, take a cancellation token,
+All workers run on the Tokio runtime owned by the app, take a cancellation token,
 and report into `tracing`.
 
-## 6. Frontend feature map (desktop-ui)
+## 6. The app's screens (`apps/pos`)
 
-| Area (PRD §5) | Routes | Key components |
+| Area (PRD §5) | Where | What it holds |
 |---|---|---|
-| Checkout | `/checkout` (default) | `ScanCapture`, `CartTable`, `TotalsPanel`, `ProductSearch`, `QuickSelectGrid`, `PaymentPanel`, `ReceiptDialog` |
-| Products & Inventory | `/products`, `/products/:id`, `/inventory`, `/inventory/receive`, `/inventory/adjust`, `/import` | `ProductEditor`, `VariantGrid`, `BarcodeList`, `StockOverview`, `ImportWizard` |
-| Sales | `/sales`, `/sales/:id`, `/sales/:id/return` | `SalesList`, `SaleDetail`, `ReturnWizard`, `ReceiptPreview` |
-| Reports | `/reports/*` | `DateRangePicker`, `ScopeBadge` (device-local / last-synced cloud), `ExportButton` |
-| Settings | `/settings/*` | Business, Taxes, Receipt, Staff, Register, Sync, Devices (simulators in dev) |
-| Global | — | `StatusBar` (user, register, offline/sync indicator), `LockScreen`, `ApprovalDialog` (manager PIN) |
+| Checkout | `till/checkout` | The scan and search field, cart, total, quick items, weighing, parked carts, payment beside the cart |
+| Products | `till/catalog` | List, editor, categories, CSV import |
+| Stock | `till/stock` | On hand, history, receiving, adjustments, write-offs, the stock check, the stock report |
+| Sales | `till/sales`, `till/returns.rs` | History, a sale, returns and exchanges, tax invoices, reprints |
+| Cash, reports, audit | `till/cash.rs`, `till/reports`, `till/audit.rs` | Drawer sessions, X and Z, reports and exports, who did what |
+| Settings | `till/settings` | Business, staff, taxes, selling, devices, backups, cloud, updates |
+| Around every screen | `till/shell`, `till/native`, `till/approval.rs` | Sidebar or tab bar, command search, status, lock, a manager's approval; menu, tray, notifications, the customer's screen |
+| Back office (web) | `office` | Sign-in, sales, products, registers, account |
+
+State lives in a few stores (`Till`, `Cart`, `Native`) as signals; a screen reads them and asks
+`pos-runtime` for the rest. `ui` holds every component, size and colour; `tests/style.rs` refuses
+raw colours and sizes in the screens, and `tests/words.rs` checks the three languages.

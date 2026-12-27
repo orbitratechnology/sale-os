@@ -1,4 +1,4 @@
-//! Device settings the app stores and passes in (camelCase JSON, exposed over IPC), their
+//! Device settings the app stores and passes in (camelCase JSON), their
 //! validation with per-field errors for the settings screen, and [`build_printer`].
 
 use crate::printer::{DrawerOpenLevel, HwPrinter, PrinterTimeouts};
@@ -21,7 +21,6 @@ pub const STANDARD_BAUD_RATES: &[u32] = &[
 // Serial settings (shared by printers and scanners)
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum DataBits {
     Five,
@@ -32,7 +31,6 @@ pub enum DataBits {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum Parity {
     #[default]
@@ -42,7 +40,6 @@ pub enum Parity {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum StopBits {
     #[default]
@@ -51,7 +48,6 @@ pub enum StopBits {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum FlowControl {
     #[default]
@@ -64,7 +60,6 @@ pub enum FlowControl {
 
 /// A serial port: RS-232, USB virtual COM, or Bluetooth SPP (`COM5`, `/dev/rfcomm0`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SerialSettings {
     /// `COM3`, `/dev/ttyUSB0`, `/dev/rfcomm0`…
@@ -122,7 +117,6 @@ impl SerialSettings {
 // Printer settings
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NetworkSettings {
     /// IP address or host name.
@@ -136,7 +130,6 @@ fn default_tcp_port() -> u16 {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceFileSettings {
     /// `/dev/usb/lp0`, `/dev/lp0`, `/dev/rfcomm0`, `LPT1`…
@@ -144,7 +137,6 @@ pub struct DeviceFileSettings {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SpoolerSettings {
     /// The printer name in Windows, or the CUPS queue name.
@@ -153,7 +145,6 @@ pub struct SpoolerSettings {
 
 /// How the till reaches the printer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum PrinterConnection {
     Network(NetworkSettings),
@@ -163,7 +154,6 @@ pub enum PrinterConnection {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum CutMode {
     None,
@@ -182,7 +172,6 @@ impl From<CutMode> for CutSupport {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub enum DrawerPinChoice {
     #[default]
@@ -201,7 +190,6 @@ impl From<DrawerPinChoice> for DrawerPin {
 
 /// Timeouts in milliseconds. Defaults keep a whole job under the print queue's 10 s.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase", default)]
 pub struct TimeoutSettings {
     pub connect_ms: u32,
@@ -265,7 +253,6 @@ impl TimeoutSettings {
 
 /// One receipt printer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PrinterConfig {
     pub connection: PrinterConnection,
@@ -299,7 +286,6 @@ pub struct PrinterConfig {
 
 /// One serial barcode scanner.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ScannerConfig {
     pub serial: SerialSettings,
@@ -395,7 +381,6 @@ impl ScannerSettings {
 
 /// How the scanner ends each scan.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Terminator {
     /// CR, LF, CR LF or ETX (with an optional leading STX).
@@ -409,7 +394,6 @@ pub enum Terminator {
 
 /// A settings problem tied to one field (camelCase path such as `connection.host`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct FieldError {
     pub field: String,

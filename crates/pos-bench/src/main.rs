@@ -665,7 +665,7 @@ async fn measure(b: &Bench, samples: usize) -> Result<Vec<Measure>> {
         "cold_launch",
         "Cold launch (backend)",
         5000,
-        "open the database (migration check, pragmas) and load the sign-in screen's staff list; the WebView's own start is not included",
+        "open the database (migration check, pragmas) and load the sign-in screen's staff list; the window's own start is not included",
         d,
     );
     Ok(out)
@@ -742,7 +742,7 @@ fn markdown(run: &Run) -> String {
     s.push_str(
         "- The operating system's file cache is warm: the database was just written. A first scan \
          after a reboot reads from disk.\n\
-         - Times are the services the app's commands call, without the WebView and IPC (a few \
+         - Times are the services the app's operations call, without the screens (a few \
          milliseconds more per command), and cold launch excludes the process and window start.\n",
     );
     s.push_str("\n## What each measure times\n\n");

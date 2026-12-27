@@ -1,37 +1,30 @@
-# 07 — Contracts: IPC Commands, Errors, REST API, Sync Events
+# 07 — Contracts: Operations, Errors, REST API, Sync Events
 
 There are three contract surfaces. Each has one source of truth and is checked in CI:
 
 | Surface | Source of truth | Generated artefact | CI check |
 |---|---|---|---|
-| Desktop IPC | Rust command signatures + `specta` types | `apps/desktop-ui/src/ipc/bindings.ts` | `xtask gen-bindings --check` |
+| Operations of the till | `pos_runtime::api`: one function each | none: the app calls them, so the compiler checks it | `crates/pos-runtime/tests/operations.rs` |
 | Cloud REST | `contracts/openapi/pos-cloud.v1.yaml` | Rust DTOs are hand-written in `pos-sync::api` and validated against the spec by `schemathesis`/`openapi` tests | Spec lint + contract tests (E16-T06) |
 | Sync events | Rust payload types in `pos-sync::events` | `contracts/events/<type>.v<n>.schema.json` (`schemars`) | `xtask gen-schemas --check` and compatibility diff (E17-T01) |
 
 ---
 
-## 1. Desktop IPC (Tauri commands)
+## 1. The till's operations
 
 ### 1.1 Rules
 
-- Command names are `snake_case` with an area prefix. TypeScript gets camelCase wrappers.
-- The **actor is never an argument.** The command reads the unlocked session from Rust state,
-  and a command that needs a session fails with `SESSION_LOCKED` if there is none.
+- Every operation is an async function in `pos_runtime::api`, named by area and verb
+  (`api::sale::cart_scan` is `cart_scan` below). The `dispatch` feature gives them their names, for
+  the tests that try every operation in every role. Until ADR-025 they were Tauri commands; names,
+  permissions and answers did not change.
+- The **actor is never an argument.** An operation reads the unlocked session, and one that needs
+  a session fails with `SESSION_LOCKED` if there is none.
 - Money and quantity are **decimal strings of minor units / milli-units** (ADR-001, -002).
-- Every command returns `Result<T, IpcError>`.
-- Rust pushes state changes to the UI as events:
-  - `cart://changed`
-  - `sync://status`
-  - `print://job`
-  - `session://locked`
-  - `scanner://status`
-  - `stock://changed`
-- Tauri **capabilities**: the main window may call only the commands below, plus
-  `core:event` and `core:window` basics. The `fs`, `shell`, `http` and `sql` plugins are
-  **not** enabled. File saving (PDF) opens the system "Save as" dialog **from Rust**
-  (`tauri-plugin-dialog`, no `dialog:*` permission granted to the WebView) and Rust writes
-  the file, so the WebView never names a path. CSV exports, the import's file and its error
-  report use the same dialogs.
+- Every operation returns `Result<T, ApiError>`.
+- Text that a person typed is checked for card numbers before the operation runs.
+- Files are chosen in the system's dialog, which `pos-runtime` asks for (`FileDialog`); a screen
+  never names a path.
 
 ### 1.2 Role → permission matrix (enforced by `role_grants`; covered by test E05-T03)
 
@@ -86,7 +79,7 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | `catalog_lookup_code` | CatalogView | `{ code } → { kind:'barcode'\|'sku', variant } \| null` | E06-T04 |
 | `catalog_search` | CatalogView | `{ query, limit } → [SearchHit]` | E06-T04 |
 | `catalog_quick_select` | CatalogView | `→ [SellableVariantDto]` | E09-T04 |
-| `import_products_open` | CatalogImport | `→ { jobId, fileName, encoding, delimiter, header, sample, totalRows, mapping } \| null`: Rust opens the system "Open" dialog and reads the file (the WebView never names a path); null when cancelled | E06-T07 |
+| `import_products_open` | CatalogImport | `→ { jobId, fileName, encoding, delimiter, header, sample, totalRows, mapping } \| null`: Rust opens the system "Open" dialog and reads the file ; null when cancelled | E06-T07 |
 | `import_products_validate` | CatalogImport | `{ jobId, mapping: [{ column, index }], onDuplicate: skip\|update\|error } → { totalRows, validRows, errorRows, duplicateRows, skippedRows, productsToCreate, productsToUpdate, problems: [{ line, status, messages }] }` (first 200 problems); repeatable until committed | E06-T07 |
 | `import_products_commit` | CatalogImport | `{ jobId } → { productsCreated, productsUpdated, rowsCommitted }`; 500 products per transaction, each with one `catalog.import_committed` audit row; run again to resume | E06-T07 |
 | `import_products_error_report` | CatalogImport | `{ jobId } → { path, fileName } \| null`: the rows not imported with an `error` column, saved through the system dialog | E06-T07 |
@@ -141,8 +134,8 @@ There are three contract surfaces. Each has one source of truth and is checked i
 ## 2. Error model
 
 ```ts
-// IPC
-type IpcError = { code: ErrorCode; message: string; details?: Record<string, unknown>; retryable: boolean };
+// The till's operations
+type ApiError = { code: ErrorCode; message: string; details?: Record<string, unknown>; retryable: boolean };
 ```
 
 ```json

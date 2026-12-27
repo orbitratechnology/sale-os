@@ -242,7 +242,7 @@ impl NumberFormat {
         decimal: ',',
         group: Some('.'),
     };
-    /// Machine format used in CSV exports and IPC display strings: `1234.56`.
+    /// Machine format used in CSV exports and display strings: `1234.56`.
     pub const PLAIN: NumberFormat = NumberFormat {
         decimal: '.',
         group: None,

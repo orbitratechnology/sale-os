@@ -13,9 +13,8 @@ pub struct IdParseError {
 macro_rules! id_type {
     ($($name:ident),+ $(,)?) => {$(
         #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
-        #[cfg_attr(feature = "specta", derive(specta::Type))]
         #[serde(transparent)]
-        pub struct $name(#[cfg_attr(feature = "specta", specta(type = String))] uuid::Uuid);
+        pub struct $name(uuid::Uuid);
 
         impl $name {
             /// Generates a new time-ordered identifier.

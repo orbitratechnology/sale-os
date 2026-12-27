@@ -18,7 +18,7 @@ in docs/adr/0004-rounding-policy-*.md:
 Run `python3 tests/fixtures/pricing/generate.py` after changing a scenario, and review the diff.
 A rounding change must update these files in the same PR (CODEOWNERS). Two test runners read
 the JSON: `crates/pos-domain/tests/pricing_goldens.rs` (Rust computes every amount) and
-`apps/desktop-ui/src/lib/pricingGoldens.test.ts` (the UI formats them; it does no maths).
+`apps/pos/src/money.rs` (the UI formats them; it does no maths).
 """
 
 from __future__ import annotations
@@ -216,7 +216,7 @@ def returns(sc: dict) -> list[dict]:
 
 
 def strs(v):
-    """Amounts travel as strings of minor units, as they do over IPC."""
+    """Amounts travel as strings of minor units, as they do between the services and the screens."""
     if isinstance(v, bool):
         return v
     if isinstance(v, int):

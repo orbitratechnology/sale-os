@@ -7,6 +7,7 @@ mod customer;
 mod menu;
 pub mod notify;
 mod tray;
+pub mod updates;
 
 use super::checkout::cart::Cart;
 use super::state::{Services, Till};
@@ -130,6 +131,7 @@ impl Native {
             native.live_with_the_system();
             menu::follow(native);
             tray::follow(native);
+            updates::look();
         }
         notify::open_pressed(native);
         spawn(async move { native.camera.set(nsh_extra::camera::available().await) });

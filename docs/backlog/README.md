@@ -18,7 +18,7 @@ PRD traceability, and acceptance criteria that a reviewer can check.
 | 04 | [Local database (SQLite)](04-local-database.md) | Ordered migrations with DDL, invariants, indexes, durability settings |
 | 05 | [Cloud database (PostgreSQL)](05-cloud-database.md) | Tenancy, inbox, change log, projections, RLS |
 | 06 | [Rust interfaces](06-rust-interfaces.md) | Domain types, pricing/tax/return rules, application services, ports |
-| 07 | [Contracts: IPC, REST, events](07-contracts.md) | Tauri commands, error codes, REST API, sync event catalogue |
+| 07 | [Contracts: operations, REST, events](07-contracts.md) | The till's operations, error codes, REST API, sync event catalogue |
 | 08 | [Test strategy & acceptance mapping](08-test-strategy.md) | Test layers, fixtures, and how PRD §16.4 acceptance tests are automated |
 | — | [Stage 0 tasks](tasks/stage-0-foundations.md) | Architecture & technical spikes |
 | — | [Stage 1 tasks](tasks/stage-1-catalogue-checkout.md) | Catalogue & checkout foundation |

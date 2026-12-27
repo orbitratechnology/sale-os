@@ -1,5 +1,5 @@
 //! Products CSV import (E06-T07, CatalogImport). Rust opens the file the user picks and
-//! saves the error report where they choose; the WebView never names a path.
+//! saves the error report where they choose; a screen never names a path.
 
 use crate::api::app::err;
 use crate::dto::{
