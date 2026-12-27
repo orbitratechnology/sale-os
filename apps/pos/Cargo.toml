@@ -22,6 +22,7 @@ serde_json.workspace = true
 pos-domain.workspace = true
 pos-observability.workspace = true
 pos-runtime.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
@@ -37,6 +38,7 @@ nsh-platform-windows = { version = "0.11.1", default-features = false, features 
 [dev-dependencies]
 nsh-engine = "0.11.1"
 nsh-testing = "0.11.1"
+pos-application.workspace = true
 tempfile.workspace = true
 
 [lints]

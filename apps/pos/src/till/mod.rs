@@ -1,0 +1,85 @@
+//! The till: everything on a desktop, a tablet and a phone. (The web has the back office.)
+
+mod bridge;
+pub mod errors;
+pub mod money;
+pub mod notices;
+pub mod screens;
+pub mod shell;
+pub mod start;
+pub mod state;
+
+use bridge::Bridge;
+use nsh_core::element::desktop::on_app_quit;
+use nsh_core::prelude::*;
+use pos_observability::LogConfig;
+use pos_runtime::AppServices;
+use state::Services;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// Starts the runtime beside the window, so the window is there at once.
+#[component]
+pub fn TillWindow() -> impl IntoElement {
+    let services = signal(None::<Services>);
+    crate::text::restore();
+    crate::look::restore();
+
+    let (bridge, requests) = Bridge::new();
+    spawn(bridge::serve(requests));
+    let dir = data_dir().unwrap_or_else(|| PathBuf::from("."));
+    spawn(async move {
+        match background(start(dir, bridge)).await {
+            Ok(s) => services.set(Some(Services(Arc::new(s)))),
+            Err(e) => log::error!("Sale OS could not start: {e}"),
+        }
+    });
+    // E19-T03: a backup each time the app closes normally.
+    on_app_quit(move || {
+        let running = services.get_untracked();
+        async move {
+            if let Some(Services(s)) = running {
+                let _ = background(async move { s.shutdown_backup().await }).await;
+            }
+        }
+    });
+
+    let content = move || {
+        view().flex_1().child(dynamic(move || {
+            Some(match services.get() {
+                Some(s) => untracked(|| shell::shop(s)),
+                None => crate::ui::loading(),
+            })
+        }))
+    };
+    // A desktop app declares its window; elsewhere its view is the screen.
+    if os().is_desktop() {
+        nsh_core::element::desktop::window()
+            .id("main")
+            .title("Sale OS")
+            .content(content)
+            .into_element()
+    } else {
+        content().into_element()
+    }
+}
+
+async fn start(dir: PathBuf, bridge: Bridge) -> AppServices {
+    // JSON lines without secrets, 7 daily files in <app data>/logs (E01-T04).
+    let log = pos_observability::init(&LogConfig {
+        dir: Some(dir.join("logs")),
+        file_prefix: "sale-os".into(),
+        retention_days: 7,
+        stderr: cfg!(debug_assertions),
+        default_filter: "info".into(),
+    })
+    .map_err(|e| log::error!("no log file: {e}"))
+    .ok();
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "Sale OS starting");
+    let restart = bridge.clone();
+    AppServices::start(&dir, log)
+        .await
+        .with_ui_version(Some("nsh 0.11".to_owned()))
+        .with_file_dialog(Arc::new(bridge))
+        .with_restart(Arc::new(move || restart.restart()))
+}

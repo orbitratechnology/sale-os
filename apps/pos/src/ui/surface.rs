@@ -113,6 +113,35 @@ pub enum Width {
     Large,
 }
 
+/// How many dialogs are open. The window's own keys wait while there is one.
+#[derive(Clone, Copy)]
+pub struct Overlays(Signal<u32>);
+
+impl Overlays {
+    /// Made by the window, above everything that opens dialogs.
+    pub fn provide() -> Self {
+        let overlays = Self(signal(0));
+        provide_context(overlays);
+        overlays
+    }
+
+    pub fn any(self) -> bool {
+        self.0.get() > 0
+    }
+
+    /// Counts one more until the current owner ends.
+    fn hold() {
+        if let Some(Self(count)) = use_context::<Self>() {
+            count.update(|n| *n += 1);
+            cleanup(move || {
+                if let Some(n) = count.try_get() {
+                    count.try_set(n.saturating_sub(1));
+                }
+            });
+        }
+    }
+}
+
 /// A dialog over the screen. Escape, the back button and a press outside ask `on_close`; the
 /// focus goes in when it opens and back when it closes.
 pub fn modal(
@@ -121,6 +150,7 @@ pub fn modal(
     on_close: impl Fn() + Clone + 'static,
     content: impl IntoElement,
 ) -> impl IntoElement {
+    Overlays::hold();
     let label = name.clone();
     let (cancel, outside, cross) = (on_close.clone(), on_close.clone(), on_close);
     dialog()
@@ -194,4 +224,14 @@ pub fn page(
         )
         .child(rule())
         .child(view().flex_1().min_h(px(0.0)).child(content))
+}
+
+/// Gives a view the keyboard once it is on screen. In a part that is shown later, an effect runs
+/// before the view exists and its `focus()` reaches nothing, so this waits for the next frame.
+/// Text fields do not need it: they have `auto_focus`.
+pub fn focus_as_it_appears(what: ElementRef) {
+    spawn(async move {
+        next_frame().await;
+        what.focus();
+    });
 }

@@ -5951,11 +5951,13 @@ dependencies = [
  "nsh-platform-macos",
  "nsh-platform-windows",
  "nsh-testing",
+ "pos-application",
  "pos-domain",
  "pos-observability",
  "pos-runtime",
  "serde_json",
  "tempfile",
+ "tokio",
  "tracing",
  "uuid",
 ]

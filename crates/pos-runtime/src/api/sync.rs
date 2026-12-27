@@ -16,7 +16,7 @@ pub async fn sync_retry_now(services: &AppServices) -> Result<(), ApiError> {
     Ok(())
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatusDto {
@@ -81,7 +81,7 @@ pub(crate) fn cloud(services: &AppServices) -> Result<&crate::services::Cloud, A
         .ok_or_else(|| ApiError::coded(ErrorCode::SyncOffline, "no cloud is configured for this app"))
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct CloudBusinessDto {
@@ -89,7 +89,7 @@ pub struct CloudBusinessDto {
     pub name: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct LinkOptionsDto {
@@ -132,7 +132,7 @@ pub async fn sync_link_start(
     })
 }
 
-#[derive(Debug, Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum LinkMode {
@@ -142,7 +142,7 @@ pub enum LinkMode {
     Join,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct LinkResultDto {
@@ -201,7 +201,7 @@ pub async fn sync_link_complete(
     })
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RepairEventDto {
@@ -220,7 +220,7 @@ pub struct RepairEventDto {
     pub occurred_at: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ConflictSummaryDto {
@@ -232,7 +232,7 @@ pub struct ConflictSummaryDto {
     pub created_at: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RepairQueueDto {
@@ -284,7 +284,7 @@ pub async fn sync_repair_queue(services: &AppServices) -> Result<RepairQueueDto,
     })
 }
 
-#[derive(Debug, Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum RepairAction {
@@ -294,7 +294,7 @@ pub enum RepairAction {
     ExportSupport,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RepairActionResultDto {
@@ -383,7 +383,7 @@ pub async fn sync_repair_action(
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SaleSyncDto {
@@ -410,7 +410,7 @@ pub async fn sale_sync_state(
     })
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct FieldDiffDto {
@@ -421,7 +421,7 @@ pub struct FieldDiffDto {
     pub server_json: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ConflictDto {
@@ -478,7 +478,7 @@ pub async fn sync_conflicts_list(services: &AppServices) -> Result<Vec<ConflictD
         .collect())
 }
 
-#[derive(Debug, Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct FieldChoiceDto {

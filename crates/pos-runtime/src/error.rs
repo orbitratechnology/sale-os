@@ -3,7 +3,7 @@ use serde::Serialize;
 
 /// The error shape of every operation (docs/backlog/07-contracts.md §2).
 /// `message` is for logs; the UI maps `code` to actionable copy.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename = "IpcError", rename_all = "camelCase")]
 pub struct ApiError {
@@ -18,7 +18,7 @@ pub struct ApiError {
 }
 
 /// Typed `details` (07-contracts §2). Only the fields relevant to the code are set.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ErrorDetails {

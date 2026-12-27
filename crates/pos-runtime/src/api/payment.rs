@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PaymentAttemptDto {
@@ -61,7 +61,7 @@ impl PaymentAttemptDto {
 }
 
 /// An approved terminal payment to complete the sale with.
-#[derive(Debug, Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalTenderDto {
@@ -71,7 +71,7 @@ pub struct TerminalTenderDto {
 
 /// How the operator settles an attempt whose outcome is unknown, after looking at the
 /// terminal: `approved` (with the slip's reference), `declined` or `cancelled`.
-#[derive(Debug, Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ResolutionDto {

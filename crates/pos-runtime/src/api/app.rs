@@ -270,7 +270,7 @@ pub async fn staff_reset_pin(
     StaffDto::from_record(&record)
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalTokenDto {

@@ -129,7 +129,7 @@ pub fn choice(
                 .border_color(move || theme().input)
                 .bg(move || theme().background)
                 .hover(|s| s.bg(move || theme().accent))
-                .child(text(shown).text_sm().number_of_lines(1).flex_shrink(1.0))
+                .child(super::body(shown).number_of_lines(1).flex_shrink(1.0))
                 .child(quiet_icon(icons::CHEVRON_DOWN)),
         )
         .render_item(|item: &SelectEntry| {
@@ -137,7 +137,7 @@ pub fn choice(
                 .min_h(tokens::control_height())
                 .justify_center()
                 .px_2()
-                .child(text(item.title.clone()).text_sm())
+                .child(super::body(item.title.clone()))
         })
 }
 

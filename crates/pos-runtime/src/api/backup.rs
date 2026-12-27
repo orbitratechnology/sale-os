@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::json;
 use std::sync::Arc;
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupDto {
@@ -26,7 +26,7 @@ pub struct BackupDto {
     pub second_folder_only: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupStatusDto {
@@ -47,7 +47,7 @@ pub struct BackupStatusDto {
 }
 
 /// A finished full data export (E19-T04).
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DataExportDto {
@@ -58,7 +58,7 @@ pub struct DataExportDto {
     pub rows: u32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct BackupCheckDto {

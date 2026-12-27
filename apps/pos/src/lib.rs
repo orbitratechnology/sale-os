@@ -4,8 +4,11 @@
 // integer minor units in `pos-domain`, which keeps the workspace's ban).
 #![allow(clippy::disallowed_types)]
 
+pub mod look;
 pub mod scan;
 pub mod text;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod till;
 pub mod ui;
 
 use nsh_core::prelude::*;
@@ -15,30 +18,17 @@ fn native(registry: &mut Registry) {
     registry.register::<App>().assets(assets!());
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[component]
 pub fn App() -> impl IntoElement {
-    let codes = signal(Vec::<String>::new());
-    let presses = signal(0_u32);
-    let root = element_ref();
-    nsh_core::element::desktop::window().id("main").content(move || {
-        effect(move || root.focus());
-        scan::wedge::scan_area(
-            Default::default,
-            || false,
-            move |s| codes.update(|c| c.push(s.raw)),
-            |_| (),
-        )
-        .element_ref(&root)
-        .flex_1()
-        .bg(move || nsh_base::theme().background)
-        .child(text(move || format!("Scans: {}", codes.get().join(" "))))
-        .child(text(move || format!("Presses: {}", presses.get())))
-        .child(
-            nsh_base::button()
-                .on_press(move || presses.update(|p| *p += 1))
-                .child(text("Pay")),
-        )
-    })
+    till::till_window()
+}
+
+/// The owner's back office comes with the web phase (docs/nsh-port.md).
+#[cfg(target_arch = "wasm32")]
+#[component]
+pub fn App() -> impl IntoElement {
+    ui::empty(ui::icons::STORE, "Sale OS", || t!("app.starting"))
 }
 
 /// The root with what the build needs beside the code: the theme, the fonts and the languages.

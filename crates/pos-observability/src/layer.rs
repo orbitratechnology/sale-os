@@ -79,7 +79,8 @@ where
         let mut fields = Fields::default();
         attrs.record(&mut fields);
         if let Some(span) = ctx.span(id) {
-            span.extensions_mut().insert(SpanFields(fields.0));
+            // Another of these layers (the file and stderr) may have kept the same fields first.
+            span.extensions_mut().replace(SpanFields(fields.0));
         }
     }
 
@@ -215,6 +216,18 @@ mod tests {
             !raw.contains("4821") && !raw.contains("tok-secret") && !raw.contains("4111 1111"),
             "{raw}"
         );
+    }
+
+    #[test]
+    fn a_file_and_stderr_layer_work_side_by_side() {
+        use tracing_subscriber::layer::SubscriberExt;
+        let two = tracing_subscriber::registry()
+            .with(JsonLayer::new(std::io::sink))
+            .with(JsonLayer::new(std::io::sink));
+        tracing::subscriber::with_default(two, || {
+            let _in = tracing::info_span!("request", id = 1).entered();
+            tracing::info!("handled");
+        });
     }
 
     #[test]

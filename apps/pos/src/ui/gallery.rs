@@ -16,6 +16,7 @@ fn specimens() -> impl IntoElement {
     let unit = signal(String::from("each"));
     let tender = signal(0_u8);
     let open = signal(false);
+    let look = signal(crate::look::kept());
     let buttons = |disabled: bool| {
         row()
             .flex_wrap()
@@ -37,6 +38,20 @@ fn specimens() -> impl IntoElement {
             .p_6()
             .max_w(px(760.0))
             .child(title("Components"))
+            .child(segmented(
+                move || look.get(),
+                crate::look::LOOKS
+                    .iter()
+                    .map(|(tag, _)| {
+                        let name = (*tag).to_owned();
+                        (*tag, Box::new(move || name.clone()) as Box<dyn Fn() -> String>)
+                    })
+                    .collect(),
+                move |tag| {
+                    look.set(tag);
+                    crate::look::choose(tag);
+                },
+            ))
             .child(buttons(false))
             .child(buttons(true))
             .child(

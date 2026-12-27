@@ -125,7 +125,7 @@ impl DeviceDriver for HwDriver {
 // ---------- serial and HID-POS scanners → the UI ----------
 
 /// One scan from a serial or HID-POS scanner, for the UI to submit like a wedge scan.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct SerialScanDto {
@@ -136,7 +136,7 @@ pub struct SerialScanDto {
 }
 
 /// A scanner's health, for the status bar and Settings → Devices.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ScannerHealthDto {
@@ -147,7 +147,7 @@ pub struct ScannerHealthDto {
 }
 
 /// A configured scanner and how it is doing (`scanner_status`).
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ScannerStatusDto {
@@ -360,7 +360,7 @@ impl pos_device_ports::PaymentPort for SandboxTerminal {
 
 // ---------- DTOs ----------
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceDto {
@@ -389,7 +389,7 @@ impl DeviceDto {
     }
 }
 
-#[derive(Debug, Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceInputDto {
@@ -402,7 +402,7 @@ pub struct DeviceInputDto {
     pub base_version: Option<u32>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PrinterStatusDto {
@@ -421,7 +421,7 @@ pub struct PrinterStatusDto {
     pub push: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct TestPrintDto {
@@ -430,7 +430,7 @@ pub struct TestPrintDto {
     pub message: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PrinterProfileDto {
@@ -453,7 +453,7 @@ pub struct PrinterProfileDto {
     pub notes: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveryDto {
@@ -785,7 +785,7 @@ pub async fn drawer_open(
 
 // ---------- customer display ----------
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayStatusDto {
@@ -798,7 +798,7 @@ pub struct DisplayStatusDto {
     pub message: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayTestDto {
@@ -854,7 +854,7 @@ pub async fn display_test(services: &AppServices) -> Result<DisplayTestDto, ApiE
 
 // ---------- scale ----------
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ScaleStatusDto {
@@ -867,7 +867,7 @@ pub struct ScaleStatusDto {
     pub message: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ScaleTestDto {

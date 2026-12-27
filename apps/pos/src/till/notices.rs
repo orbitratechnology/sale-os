@@ -1,0 +1,180 @@
+//! Short messages over the screen: something was done (often with Undo), or failed in passing.
+
+use crate::ui::{self, Tone};
+use nsh_base::{Anchor, ToastManager, ToastMotion, ToastOptions, ToastStackState, theme, toast, toast_stack};
+use nsh_core::{prelude::*, time::now};
+use std::rc::Rc;
+use std::time::Duration;
+
+#[derive(Clone)]
+struct Notice {
+    tone: Tone,
+    text: SharedString,
+    /// What its button says and does.
+    action: Option<(SharedString, Rc<dyn Fn()>)>,
+}
+
+/// A message never changes once it is up.
+impl PartialEq for Notice {
+    fn eq(&self, other: &Self) -> bool {
+        self.tone == other.tone && self.text == other.text
+    }
+}
+
+/// Puts messages up. `Copy`, like every store.
+#[derive(Clone, Copy)]
+pub struct Notices {
+    manager: Stored<ToastManager<u64, Notice>>,
+    next: Stored<u64>,
+    changed: Signal<u64>,
+}
+
+impl Notices {
+    pub fn new() -> Self {
+        Self {
+            manager: stored(ToastManager::new(ToastMotion::sonner())),
+            next: stored(0),
+            changed: signal(0),
+        }
+    }
+
+    /// Something was done.
+    pub fn done(self, text: impl Into<SharedString>) {
+        self.push(Tone::Good, text.into(), None);
+    }
+
+    /// Something was done and can be taken back.
+    pub fn undo(self, text: impl Into<SharedString>, undo: impl Fn() + 'static) {
+        self.push(
+            Tone::Neutral,
+            text.into(),
+            Some((t!("common.undo").into(), Rc::new(undo))),
+        );
+    }
+
+    /// Something failed that has no field to stand next to.
+    pub fn problem(self, text: impl Into<SharedString>) {
+        self.push(Tone::Danger, text.into(), None);
+    }
+
+    fn push(self, tone: Tone, text: SharedString, action: Option<(SharedString, Rc<dyn Fn()>)>) {
+        let id = self.next.with(|n| {
+            *n += 1;
+            *n
+        });
+        // Long enough to read; longer when there is something to press or to act on.
+        let secs = if action.is_some() || tone == Tone::Danger {
+            8
+        } else {
+            4
+        };
+        self.manager.with(|m| {
+            m.push(
+                id,
+                Notice { tone, text, action },
+                ToastOptions::timeout(Some(Duration::from_secs(secs))),
+                now(),
+            )
+        });
+        self.bump();
+    }
+
+    fn dismiss(self, id: u64) {
+        self.manager.with(|m| m.dismiss(&id, now()));
+        self.bump();
+    }
+
+    fn bump(self) {
+        self.changed.update(|n| *n += 1);
+    }
+}
+
+impl Default for Notices {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Where the messages show: once, over everything else in the window.
+pub fn notices(store: Notices) -> impl IntoElement {
+    let state = ToastStackState::new();
+    // A clock only while something shows: an idle till does no work.
+    let busy = computed(move || {
+        store.changed.get();
+        !store.manager.with(|m| m.is_empty())
+    });
+    effect(move || {
+        if busy.get() {
+            set_interval(Duration::from_millis(100), move || {
+                if store
+                    .manager
+                    .with(|m| m.advance(now(), state.is_expanded()).changed)
+                {
+                    store.bump();
+                }
+            });
+        }
+    });
+    let shown = move || {
+        store.changed.get();
+        store.manager.with(|m| {
+            m.visible(3)
+                .map(|(id, n, status)| (*id, n.clone(), status))
+                .collect::<Vec<_>>()
+        })
+    };
+    toast_stack()
+        .placement(Anchor::BottomCenter)
+        .state(state)
+        .w(px(400.0))
+        .child(each(
+            shown,
+            |(id, _, _)| *id,
+            move |item, _| {
+                let (id, notice, _) = untracked(|| item.get());
+                let label = notice.text.clone();
+                let tone = notice.tone;
+                let line = ui::row()
+                    .gap_3()
+                    .child(ui::icon(
+                        match tone {
+                            Tone::Danger => ui::icons::CIRCLE_ALERT,
+                            Tone::Good => ui::icons::CIRCLE_CHECK,
+                            _ => ui::icons::INFO,
+                        },
+                        move || tone.ink(),
+                    ))
+                    .child(ui::body(notice.text.clone()).flex_1());
+                let line = match notice.action {
+                    Some((name, act)) => line.child(ui::button(ui::Kind::Secondary, name, move || {
+                        store.dismiss(id);
+                        act();
+                    })),
+                    None => line,
+                };
+                toast()
+                    .transition_status(move || item.get().2)
+                    .role(if tone == Tone::Danger {
+                        AccessibilityRole::Alert
+                    } else {
+                        AccessibilityRole::Status
+                    })
+                    .accessibility_label(move || Some(label.clone()))
+                    .on_dismiss_request(move || store.dismiss(id))
+                    .rounded(px(10.0))
+                    .border_1()
+                    .border_color(move || theme().border)
+                    .px_4()
+                    .py_2()
+                    .min_h(px(48.0))
+                    .justify_center()
+                    .bg(move || theme().popover)
+                    .shadow_lg()
+                    .transition_all()
+                    .duration(180.0)
+                    .starting_class("opacity-0 translate-y-4")
+                    .ending_class("opacity-0")
+                    .child(line)
+            },
+        ))
+}

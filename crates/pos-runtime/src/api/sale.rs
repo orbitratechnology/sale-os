@@ -163,7 +163,7 @@ pub async fn catalog_lookup_code(
 }
 
 /// One page of the quick-select grid (E09-T04, POS-002).
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct QuickSelectPageDto {
@@ -174,7 +174,7 @@ pub struct QuickSelectPageDto {
     pub products: Vec<QuickProductDto>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct QuickSelectCategoryDto {
@@ -182,7 +182,7 @@ pub struct QuickSelectCategoryDto {
     pub name: String,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct QuickProductDto {
@@ -572,7 +572,7 @@ pub async fn cart_void(
 }
 
 /// The cart the last run left open (E09-T02, POS-011), for the "Recovered cart" prompt.
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RecoveredCartDto {
@@ -622,7 +622,7 @@ pub async fn cart_recovery_discard(services: &AppServices, revision: u32) -> Res
 }
 
 /// A parked cart in the list (POS-012).
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ParkedCartDto {

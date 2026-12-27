@@ -13,7 +13,8 @@ pub use button::{Kind, button, icon_button, kbd, tip, tool_button};
 pub use field::{choice, field, none, number_text, segmented, text_box, text_input, toggle_row};
 pub use icons::{icon, quiet_icon};
 pub use surface::{
-    Width, badge, banner, card, dialog_actions, empty, loading, modal, page, row, rule, spacer,
+    Overlays, Width, badge, banner, card, dialog_actions, empty, focus_as_it_appears, loading, modal, page,
+    row, rule, spacer,
 };
 pub use tokens::{Tone, control_height, row_height, scrim, selected, touch};
 pub use typography::{body, caption, figure, heading, muted, strong, title, toned};

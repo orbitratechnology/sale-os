@@ -1,10 +1,38 @@
 //! Keyboard-wedge scans through the real engine (ADR-022).
 use nsh_core::platform::Os;
+use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
+use pos_app::scan::wedge::scan_area;
+
+/// Counts scans and presses, with the keyboard on the scanning area to begin with.
+#[component]
+fn Probe() -> impl IntoElement {
+    let codes = signal(Vec::<String>::new());
+    let presses = signal(0_u32);
+    let root = element_ref();
+    nsh_core::element::desktop::window().id("main").content(move || {
+        effect(move || root.focus());
+        scan_area(
+            Default::default,
+            || false,
+            move |s| codes.update(|c| c.push(s.raw)),
+            |_| (),
+        )
+        .element_ref(&root)
+        .flex_1()
+        .child(text(move || format!("Scans: {}", codes.get().join(" "))))
+        .child(text(move || format!("Presses: {}", presses.get())))
+        .child(
+            nsh_base::button()
+                .on_press(move || presses.update(|p| *p += 1))
+                .child(text("Pay")),
+        )
+    })
+}
 
 fn start() -> Headless {
-    let mut config = EngineConfig::new(Root::of::<pos_app::App>());
+    let mut config = EngineConfig::new(Root::of::<Probe>());
     config.environment.os = Os::Linux;
     let mut app = Headless::start(config).unwrap();
     app.wait_for("Scans: ").unwrap();
