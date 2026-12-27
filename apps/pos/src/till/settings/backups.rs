@@ -1,11 +1,11 @@
 //! Backups: made by themselves, checked and restored here, with the recovery key that opens them
 //! elsewhere, and everything the till holds as a file.
 
-use super::{Desk, part, setting, stack};
+use super::Desk;
 use crate::clock;
 use crate::till::errors::describe;
 use crate::till::records::{self, Loaded};
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Kind, Tone, Width, icons, part, setting, stack};
 use nsh_core::prelude::*;
 use pos_runtime::ApiError;
 use pos_runtime::api::backup;

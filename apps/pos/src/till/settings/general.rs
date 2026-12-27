@@ -1,11 +1,11 @@
 //! Settings that are one value each, as the runtime lists them. A switch or a choice is kept at
 //! once; what is typed, when it is saved.
 
-use super::{Desk, stack};
+use super::Desk;
 use crate::till::errors::describe;
 use crate::till::money;
 use crate::till::records::{self, Loaded};
-use crate::ui::{self, Kind};
+use crate::ui::{self, Kind, stack};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_runtime::api::app;
@@ -146,7 +146,7 @@ fn pick(
     options: impl Fn() -> Vec<String> + Clone + 'static,
 ) -> AnyElement {
     let spoken = name.clone();
-    super::setting(
+    ui::setting(
         name,
         about,
         ui::choice(
@@ -219,7 +219,7 @@ fn typed(
     let enter = save.clone();
     let spoken = name.clone();
     view()
-        .child(super::setting(
+        .child(ui::setting(
             name,
             about,
             ui::row()

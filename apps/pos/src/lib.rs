@@ -6,11 +6,15 @@
 
 pub mod clock;
 pub mod look;
+pub mod money;
+pub mod notices;
+pub mod office;
 pub mod scan;
 pub mod text;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod till;
 pub mod ui;
+mod words;
 
 use nsh_core::prelude::*;
 
@@ -25,11 +29,11 @@ pub fn App() -> impl IntoElement {
     till::till_window()
 }
 
-/// The owner's back office comes with the web phase (docs/nsh-port.md).
+/// A browser has no database, printers or scanners for a till; it gets the owner's back office.
 #[cfg(target_arch = "wasm32")]
 #[component]
 pub fn App() -> impl IntoElement {
-    ui::empty(ui::icons::STORE, "Sale OS", || t!("app.starting"))
+    office::office()
 }
 
 /// The root with what the build needs beside the code: the theme, the fonts and the languages.

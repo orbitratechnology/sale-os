@@ -2,8 +2,8 @@
 //! last step; the runtime then creates everything at once, and the owner is signed in with the
 //! PIN they just chose.
 
+use super::centred;
 use super::sign_in::{is_pin, pin_field};
-use super::{centred, language_picker};
 use crate::till::errors::describe;
 use crate::till::money::percent_to_ppm;
 use crate::till::state::till;
@@ -344,7 +344,7 @@ pub fn Setup() -> impl IntoElement {
                             ),
                     ),
             )
-            .child(view().items_center().child(language_picker())),
+            .child(view().items_center().child(ui::language_picker())),
     )
 }
 

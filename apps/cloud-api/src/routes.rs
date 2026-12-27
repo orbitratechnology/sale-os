@@ -25,7 +25,12 @@ pub(crate) fn router(state: AppState) -> Router {
         .merge(crate::reports::routes())
         .route_layer(axum::middleware::from_fn_with_state(state.clone(), version_gate));
     let v1 = v1.merge(gated);
-    Router::new().nest("/v1", v1).with_state(state)
+    let app = Router::new().nest("/v1", v1);
+    match &state.config.web_dir {
+        Some(dir) => app.merge(crate::web::site(dir)),
+        None => app,
+    }
+    .with_state(state)
 }
 
 /// `major.minor.patch` (a pre-release or build suffix is ignored), or `None`.

@@ -26,7 +26,7 @@ async fn main() -> anyhow::Result<()> {
         }
         "--help" | "-h" | "help" => {
             println!(
-                "usage: cloud-api [serve|migrate]\n\nEnvironment: POS_BIND_ADDR, DATABASE_URL, POS_DEBUG_ROUTES, POS_MIN_APP_VERSION, POS_LATEST_APP_VERSION, POS_UPDATE_URL, POS_DELETION_GRACE_DAYS, POS_JWT_SIGNING_KEY, POS_JWT_ISSUER, POS_ARGON2_MEMORY_KIB, POS_ARGON2_PASSES, POS_TRUST_PROXY"
+                "usage: cloud-api [serve|migrate]\n\nEnvironment: POS_BIND_ADDR, DATABASE_URL, POS_DEBUG_ROUTES, POS_MIN_APP_VERSION, POS_LATEST_APP_VERSION, POS_UPDATE_URL, POS_DELETION_GRACE_DAYS, POS_JWT_SIGNING_KEY, POS_JWT_ISSUER, POS_ARGON2_MEMORY_KIB, POS_ARGON2_PASSES, POS_TRUST_PROXY, POS_WEB_DIR"
             );
             Ok(())
         }
@@ -66,6 +66,13 @@ async fn serve(config: Config) -> anyhow::Result<()> {
                 }
             }
         });
+    }
+    if let Some(dir) = &config.web_dir {
+        anyhow::ensure!(
+            dir.join("index.html").is_file(),
+            "POS_WEB_DIR: no index.html in {}",
+            dir.display()
+        );
     }
     let addr = config.bind_addr;
     let app = router(AppState::new(config, db));

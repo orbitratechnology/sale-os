@@ -1,0 +1,104 @@
+//! What the cloud answers, as far as the owner's screens read it. Fields they do not use are
+//! left out, so the cloud can add to an answer without breaking them.
+
+use pos_domain::Secret;
+use serde::{Deserialize, Deserializer};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    pub account_id: Uuid,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignedIn {
+    pub user_access_token: Secret<String>,
+    /// Seconds.
+    pub expires_in: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Active,
+    Suspended,
+    /// Waiting for its data to be removed; the owner can still keep it.
+    Deleted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Business {
+    pub business_id: Uuid,
+    pub name: String,
+    pub timezone: String,
+    pub currency_code: String,
+    pub currency_exponent: u8,
+    pub status: Status,
+    /// RFC 3339.
+    pub deletion_due_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Device {
+    pub device_id: Uuid,
+    pub business_id: Uuid,
+    pub register_code: String,
+    pub register_name: String,
+    pub app_version: String,
+    /// `windows`, `linux`, …
+    pub os_info: Option<String>,
+    /// `active` or `revoked`.
+    pub status: String,
+    /// RFC 3339, as the next two.
+    pub registered_at: String,
+    pub last_seen_at: Option<String>,
+    pub revoked_at: Option<String>,
+}
+
+impl Device {
+    pub fn linked(&self) -> bool {
+        self.status == "active"
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ProductPage {
+    #[serde(deserialize_with = "products")]
+    pub items: Vec<Product>,
+    /// Across all pages.
+    pub total: u32,
+}
+
+/// Each item is a product's snapshot with its id and version around it.
+fn products<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Product>, D::Error> {
+    #[derive(Deserialize)]
+    struct Saved {
+        product: Product,
+    }
+    Ok(Vec::<Saved>::deserialize(d)?
+        .into_iter()
+        .map(|s| s.product)
+        .collect())
+}
+
+/// The parts of `product.upserted` that are shown.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Product {
+    pub id: Uuid,
+    pub name: String,
+    pub archived: bool,
+    pub variants: Vec<Variant>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Variant {
+    pub sku: Option<String>,
+    /// Minor units.
+    pub price: i64,
+    #[serde(default)]
+    pub archived: bool,
+}

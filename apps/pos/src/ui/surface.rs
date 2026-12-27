@@ -3,7 +3,7 @@
 use super::button::{Kind, button, tool_button};
 use super::icons::{self, icon, quiet_icon};
 use super::tokens::{self, Tone};
-use super::typography::{heading, muted, strong, title};
+use super::typography::{caption, heading, muted, strong, title};
 use nsh_base::{dialog, theme};
 use nsh_core::{LiveRegion, prelude::*};
 
@@ -394,4 +394,45 @@ pub fn sum(name: impl IntoReactive<SharedString>, value: impl IntoReactive<Share
         .py(px(3.0))
         .child(strong(name).flex_shrink(1.0))
         .child(super::typography::figure(value).font_weight(FontWeight::SEMIBOLD))
+}
+
+/// A part of a page, under its name.
+pub fn part(name: impl IntoReactive<SharedString>, content: impl IntoElement) -> View {
+    view().gap_2().child(strong(name)).child(content)
+}
+
+/// Things under each other in one frame, with a line between them.
+pub fn stack(rows: impl IntoIterator<Item = AnyElement>) -> View {
+    let mut frame = card();
+    for (n, row) in rows.into_iter().enumerate() {
+        if n > 0 {
+            frame = frame.child(rule());
+        }
+        frame = frame.child(row);
+    }
+    frame
+}
+
+/// What is said on the left and what is chosen on the right; under each other on a phone.
+pub fn setting(
+    name: impl IntoReactive<SharedString>,
+    help: impl IntoReactive<SharedString>,
+    control: impl IntoElement,
+) -> View {
+    row()
+        .flex_wrap()
+        .content_center()
+        .justify_between()
+        .gap_x_4()
+        .gap_y_2()
+        .px_4()
+        .py_3()
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(220.0))
+                .child(strong(name))
+                .child(caption(help)),
+        )
+        .child(control)
 }

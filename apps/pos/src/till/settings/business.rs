@@ -1,8 +1,8 @@
 //! The shop's details on receipts, its logo and this till's name.
 
-use super::{Desk, fault, part};
+use super::{Desk, fault};
 use crate::till::errors::describe;
-use crate::ui::{self, Kind, Tone};
+use crate::ui::{self, Kind, Tone, part};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_runtime::ApiError;

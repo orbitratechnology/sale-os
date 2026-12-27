@@ -2,7 +2,7 @@
 //! down. After an owner reset it, a new PIN comes first.
 
 use super::pin_pad::{LEAST, MOST};
-use super::{centred, language_picker, pin_pad};
+use super::{centred, pin_pad};
 use crate::till::errors::describe;
 use crate::till::state::{role_name, till};
 use crate::ui::{self, Kind, Tone, icons};
@@ -145,7 +145,7 @@ fn PickAndPin() -> impl IntoElement {
                     ))
             }),
         )
-        .child(view().items_center().child(language_picker()))
+        .child(view().items_center().child(ui::language_picker()))
 }
 
 /// Loads who can sign in; the only person there is chosen already.

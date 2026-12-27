@@ -66,7 +66,7 @@ impl Tone {
 
 /// Fingers need larger targets than a mouse.
 pub fn touch() -> bool {
-    !os().is_desktop() || pretend_touch()
+    !is_desktop() || pretend_touch()
 }
 
 /// `SALE_OS_TOUCH=1 cargo run`: the touch sizes on a desktop, to look at them while working.

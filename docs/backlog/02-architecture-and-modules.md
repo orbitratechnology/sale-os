@@ -70,7 +70,8 @@ pos-device-hw     ← pos-device-ports, pos-domain
 pos-cloud-db      ← pos-domain, pos-sync
 pos-runtime       ← everything till-side; no UI toolkit (never tauri, never nsh)
 desktop-tauri     ← pos-runtime, pos-domain, pos-observability
-pos-app           ← pos-runtime, pos-domain, pos-observability (the NSH app, `apps/pos`)
+pos-cloud-client  ← pos-domain, pos-sync   (the owner's calls; no transport, runs in a browser)
+pos-app           ← pos-runtime, pos-domain, pos-observability, pos-cloud-client (the NSH app, `apps/pos`)
 cloud-api         ← pos-domain, pos-sync, pos-cloud-db   (never pos-local-db, never tauri)
 pos-observability ← (no internal deps; used by pos-runtime, the shells and cloud-api)
 pos-testkit       ← dev-dependency only

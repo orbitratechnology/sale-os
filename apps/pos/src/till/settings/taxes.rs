@@ -2,11 +2,11 @@
 //! them the default. A rate that changes on a day is a new rate from that day, and the old one
 //! ends on it.
 
-use super::{Desk, fault, general, part, stack};
+use super::{Desk, fault, general};
 use crate::till::errors::describe;
 use crate::till::money;
 use crate::till::records::{self, Loaded};
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Kind, Tone, Width, icons, part, stack};
 use chrono::NaiveDate;
 use nsh_core::prelude::*;
 use pos_domain::{ErrorCode, TaxRateId};

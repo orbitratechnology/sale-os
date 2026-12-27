@@ -21,6 +21,7 @@ pos-domain = { path = "crates/pos-domain" }
 pos-observability = { path = "crates/pos-observability" }
 pos-application = { path = "crates/pos-application" }
 pos-local-db = { path = "crates/pos-local-db" }
+pos-cloud-client = { path = "crates/pos-cloud-client" }
 pos-cloud-db = { path = "crates/pos-cloud-db" }
 pos-sync = { path = "crates/pos-sync" }
 pos-device-ports = { path = "crates/pos-device-ports" }

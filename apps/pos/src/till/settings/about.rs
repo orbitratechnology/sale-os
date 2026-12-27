@@ -1,9 +1,8 @@
 //! Which Sale OS this is, and the file that support asks for.
 
-use super::{setting, stack};
 use crate::till::records;
 use crate::till::state::till;
-use crate::ui::{self, Kind};
+use crate::ui::{self, Kind, setting, stack};
 use nsh_core::prelude::*;
 use pos_runtime::api::info;
 

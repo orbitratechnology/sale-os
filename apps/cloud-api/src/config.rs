@@ -29,6 +29,9 @@ pub struct Config {
     /// `POS_TRUST_PROXY=1`: take the client address from `X-Forwarded-For` (only behind the
     /// platform's own proxy).
     pub trust_proxy: bool,
+    /// `POS_WEB_DIR`, optional: the owner's back office as `nsh package --target web` wrote it.
+    /// It is served at `/`, from this origin, so the API needs no CORS.
+    pub web_dir: Option<std::path::PathBuf>,
 }
 
 impl Config {
@@ -79,6 +82,7 @@ impl Config {
                 .transpose()?
                 .unwrap_or(3),
             trust_proxy: flag("POS_TRUST_PROXY"),
+            web_dir: get("POS_WEB_DIR").filter(|s| !s.is_empty()).map(Into::into),
         })
     }
 

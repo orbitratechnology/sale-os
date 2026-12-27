@@ -1179,6 +1179,7 @@ components:
         pricesIncludeTax: {type: boolean}
         version: {type: integer}
         status: {type: string, enum: [active, suspended, deleted]}
+        deletionDueAt: {type: string, format: date-time, description: "While `deleted` and still cancellable: when its data is removed."}
     RegisterDevice:
       type: object
       required: [businessId, registerId, registerName, installationId, appVersion]
@@ -1211,11 +1212,13 @@ components:
         locationId: {type: string, format: uuid, description: "Registration only: the register's location."}
     Device:
       type: object
-      required: [deviceId, businessId, registerId, appVersion, status, registeredAt]
+      required: [deviceId, businessId, registerId, registerCode, registerName, appVersion, status, registeredAt]
       properties:
         deviceId: {type: string, format: uuid}
         businessId: {type: string, format: uuid}
         registerId: {type: string, format: uuid}
+        registerCode: {type: string}
+        registerName: {type: string}
         appVersion: {type: string}
         osInfo: {type: [string, "null"]}
         status: {type: string, enum: [active, revoked]}

@@ -7,6 +7,7 @@
   "rust": ".",
   "root": "App",
   "theme": "theme.json",
+  "web": { "base": "/" },
   "appearance": "system",
   "singleInstance": true,
   "window": {

@@ -3,9 +3,9 @@
 
 mod forms;
 
-use super::{Desk, stack};
+use super::Desk;
 use crate::till::records::{self, Loaded};
-use crate::ui::{self, Kind as Look, Tone, Width, icons};
+use crate::ui::{self, Kind as Look, Tone, Width, icons, stack};
 use nsh_core::prelude::*;
 use pos_runtime::api::device;
 use pos_runtime::api::device::{

@@ -23,6 +23,7 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
     ("pos-device-hw", &["pos-device-ports", "pos-domain"]),
     ("pos-cloud-db", &["pos-domain", "pos-sync"]),
     ("pos-sync-http", &["pos-domain", "pos-application", "pos-sync"]),
+    ("pos-cloud-client", &["pos-domain", "pos-sync"]),
     ("pos-testkit", &["pos-domain"]),
     ("pos-observability", &[]),
     (
@@ -46,7 +47,16 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
         "desktop-tauri",
         &["pos-runtime", "pos-domain", "pos-observability"],
     ),
-    ("pos-app", &["pos-runtime", "pos-domain", "pos-observability"]),
+    (
+        "pos-app",
+        &[
+            "pos-runtime",
+            "pos-domain",
+            "pos-observability",
+            // The owner's back office talks to the cloud, not to a till.
+            "pos-cloud-client",
+        ],
+    ),
     (
         "cloud-api",
         &["pos-domain", "pos-sync", "pos-cloud-db", "pos-observability"],
@@ -63,6 +73,8 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
 /// External crates that must never appear in a crate's normal dependency tree.
 pub const FORBIDDEN_EXTERNAL: &[(&str, &[&str])] = &[
     ("pos-domain", &["sqlx", "tauri", "tokio", "axum"]),
+    // Runs in the browser: whoever sends its calls brings the network.
+    ("pos-cloud-client", &["reqwest", "tokio", "nsh-core"]),
     // The till must build and be tested without any UI toolkit.
     ("pos-runtime", &["tauri", "nsh-core", "nsh-base"]),
     (

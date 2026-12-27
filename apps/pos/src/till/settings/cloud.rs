@@ -1,12 +1,12 @@
 //! Where syncing stands, and linking this till: the owner signs in with their cloud account, then
 //! makes the cloud business from this till or joins one that is there. Selling never waits.
 
-use super::{Desk, part, setting, stack};
+use super::Desk;
 use crate::clock;
 use crate::till::records::{self, Loaded};
 use crate::till::state::Screen;
 use crate::till::sync_text;
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Kind, Tone, Width, icons, part, setting, stack};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_runtime::api::sync;

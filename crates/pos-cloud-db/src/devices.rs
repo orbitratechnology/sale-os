@@ -15,6 +15,17 @@ pub struct BusinessFull {
     pub prices_include_tax: bool,
     pub version: i64,
     pub status: String,
+    /// When its data goes, while its deletion can still be cancelled (E19-T10).
+    pub deletion_due_at: Option<DateTime<Utc>>,
+}
+
+/// A device and the register it is linked to.
+#[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
+pub struct LinkedDevice {
+    #[sqlx(flatten)]
+    pub device: DeviceRow,
+    pub register_code: String,
+    pub register_name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
@@ -31,7 +42,7 @@ pub struct DeviceRow {
 }
 
 const BUSINESS_COLUMNS: &str = "business_id, name, country_code::text AS country_code, timezone, currency_code::text AS currency_code, \
-     currency_exponent, prices_include_tax, version, status";
+     currency_exponent, prices_include_tax, version, status, deletion_due_at";
 const DEVICE_COLUMNS: &str = "business_id, device_id, register_id, app_version, os_info, status, registered_at, last_seen_at, revoked_at";
 
 // ---------- across an owner's businesses (read only) ----------
@@ -44,9 +55,12 @@ pub async fn member_businesses(tx: &mut AccountTx<'_>) -> Result<Vec<BusinessFul
     .await
 }
 
-pub async fn member_devices(tx: &mut AccountTx<'_>) -> Result<Vec<DeviceRow>, sqlx::Error> {
+pub async fn member_devices(tx: &mut AccountTx<'_>) -> Result<Vec<LinkedDevice>, sqlx::Error> {
     sqlx::query_as(&format!(
-        "SELECT {DEVICE_COLUMNS} FROM devices ORDER BY registered_at"
+        "SELECT {DEVICE_COLUMNS}, r.code AS register_code, r.name AS register_name
+           FROM devices JOIN (SELECT business_id, register_id, code, name FROM registers) r
+                USING (business_id, register_id)
+          ORDER BY registered_at"
     ))
     .fetch_all(tx.conn())
     .await

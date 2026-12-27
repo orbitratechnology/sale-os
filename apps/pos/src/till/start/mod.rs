@@ -13,7 +13,6 @@ pub use unlock::unlock;
 
 use super::errors::describe;
 use super::state::till;
-use crate::text::LANGUAGES;
 use crate::ui::{self, Kind, Tone};
 use nsh_base::{theme, title_bar};
 use nsh_core::prelude::*;
@@ -37,23 +36,6 @@ pub(super) fn centred(content: impl IntoElement) -> View {
                     .child(content),
             ),
         )
-}
-
-/// The language, each name in its own script: someone who cannot read the current one can
-/// still find theirs.
-pub fn language_picker() -> impl IntoElement {
-    ui::segmented(
-        crate::text::current,
-        LANGUAGES
-            .iter()
-            .map(|(tag, name)| {
-                let name = (*name).to_owned();
-                (*tag, Box::new(move || name.clone()) as Box<dyn Fn() -> String>)
-            })
-            .collect(),
-        crate::text::choose,
-    )
-    .accessibility_label(|| Some(SharedString::from(t!("auth.language"))))
 }
 
 /// The till cannot start: why, and what to do.

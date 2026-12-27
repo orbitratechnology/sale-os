@@ -89,6 +89,9 @@ pub struct BusinessDto {
     pub prices_include_tax: bool,
     pub version: i64,
     pub status: String,
+    /// While a deletion can still be cancelled: when the data goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deletion_due_at: Option<String>,
 }
 
 impl From<db::BusinessFull> for BusinessDto {
@@ -103,6 +106,7 @@ impl From<db::BusinessFull> for BusinessDto {
             prices_include_tax: b.prices_include_tax,
             version: b.version,
             status: b.status,
+            deletion_due_at: b.deletion_due_at.map(|t| t.to_rfc3339()),
         }
     }
 }
@@ -400,6 +404,8 @@ pub struct DeviceDto {
     pub device_id: Uuid,
     pub business_id: Uuid,
     pub register_id: Uuid,
+    pub register_code: String,
+    pub register_name: String,
     pub app_version: String,
     pub os_info: Option<String>,
     pub status: String,
@@ -418,17 +424,25 @@ async fn list_devices(
     tx.commit().await.map_err(internal)?;
     Ok(Json(
         rows.into_iter()
-            .map(|d| DeviceDto {
-                device_id: d.device_id,
-                business_id: d.business_id,
-                register_id: d.register_id,
-                app_version: d.app_version,
-                os_info: d.os_info,
-                status: d.status,
-                registered_at: d.registered_at.to_rfc3339(),
-                last_seen_at: d.last_seen_at.map(|t| t.to_rfc3339()),
-                revoked_at: d.revoked_at.map(|t| t.to_rfc3339()),
-            })
+            .map(
+                |db::LinkedDevice {
+                     device: d,
+                     register_code,
+                     register_name,
+                 }| DeviceDto {
+                    device_id: d.device_id,
+                    business_id: d.business_id,
+                    register_id: d.register_id,
+                    register_code,
+                    register_name,
+                    app_version: d.app_version,
+                    os_info: d.os_info,
+                    status: d.status,
+                    registered_at: d.registered_at.to_rfc3339(),
+                    last_seen_at: d.last_seen_at.map(|t| t.to_rfc3339()),
+                    revoked_at: d.revoked_at.map(|t| t.to_rfc3339()),
+                },
+            )
             .collect(),
     ))
 }

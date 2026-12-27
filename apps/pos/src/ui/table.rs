@@ -484,14 +484,21 @@ pub fn short_table<T: 'static>(
         }
     };
     let tight = items.clone();
+    // The width there is, once it is laid out.
+    let room = signal(None::<Points>);
+    let wanted = {
+        let columns = columns.clone();
+        move || -> f32 { columns.iter().filter(|c| (c.shown)()).map(|c| c.width).sum() }
+    };
+    let narrow = computed(move || window().width.0 < 760.0 || room.get().is_some_and(|r| r.0 < wanted()));
     view()
         .role(AccessibilityRole::Group)
         .label(move || SharedString::from(name()))
+        .on_layout(move |at: &Bounds<Points>| room.set(Some(at.size.width)))
         .child(
-            when(
-                || window().width.0 < 760.0,
-                move || lines(String::new, tight.iter().map(|r| brief(r)).collect()),
-            )
+            when(narrow, move || {
+                lines(String::new, tight.iter().map(|r| brief(r)).collect())
+            })
             .otherwise(move || {
                 let shown: Vec<_> = columns.iter().filter(|c| (c.shown)()).cloned().collect();
                 let heads = shown.clone();

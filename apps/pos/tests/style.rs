@@ -20,10 +20,9 @@ fn sources(dir: &Path, into: &mut Vec<(String, String)>) {
 #[test]
 fn screens_use_the_set_for_texts_and_colours() {
     let mut files = Vec::new();
-    sources(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/till"),
-        &mut files,
-    );
+    for screens in ["src/till", "src/office"] {
+        sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join(screens), &mut files);
+    }
     assert!(!files.is_empty());
     for (file, source) in files {
         for (n, line) in source.lines().enumerate() {

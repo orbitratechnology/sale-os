@@ -1,12 +1,12 @@
 //! Who can sign in to this till and what they may do. Each person has their own PIN; nobody
 //! shares the owner's. Someone deactivated keeps their history.
 
-use super::{Desk, fault, part, stack};
+use super::{Desk, fault};
 use crate::till::errors::describe;
 use crate::till::records::{self, Loaded};
 use crate::till::start::{is_pin, pin_field};
 use crate::till::state::role_name;
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Kind, Tone, Width, icons, part, stack};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_domain::access::Role;

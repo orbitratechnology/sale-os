@@ -6,24 +6,7 @@ use pos_domain::stock_docs::{AdjustReason, DocumentType};
 
 use nsh_core::prelude::*;
 
-pub const TENDERS: [TenderKind; 5] = [
-    TenderKind::Cash,
-    TenderKind::CardExternal,
-    TenderKind::BankTransferExternal,
-    TenderKind::QrExternal,
-    TenderKind::OtherExternal,
-];
-
-/// A payment's short name, for lists.
-pub fn tender(kind: TenderKind) -> String {
-    match kind {
-        TenderKind::Cash => t!("common.cash"),
-        TenderKind::CardExternal => t!("sales.card"),
-        TenderKind::BankTransferExternal => t!("common.bank_transfer"),
-        TenderKind::QrExternal => t!("sales.qr"),
-        TenderKind::OtherExternal => t!("common.other"),
-    }
-}
+pub use crate::words::{TENDERS, joined, less, tender};
 
 /// "Cash + Card".
 pub fn tenders(kinds: &[TenderKind]) -> String {
@@ -150,20 +133,6 @@ pub fn item(name: &str, label: &str) -> String {
     } else {
         format!("{name} {label}")
     }
-}
-
-/// Parts of a line, as "2 × 250.00 · TEA".
-pub fn joined(parts: impl IntoIterator<Item = String>) -> String {
-    parts
-        .into_iter()
-        .filter(|p| !p.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ")
-}
-
-/// An amount that is taken off.
-pub fn less(amount: &str) -> String {
-    format!("−{amount}")
 }
 
 /// Plain words for a recorded action (07-contracts §5); one without them shows as stored.

@@ -174,6 +174,43 @@ pub fn nav_icon(
         .style_when(current, |s| s.bg(move || theme().accent))
 }
 
+/// What a phone's [`tab_item`]s stand on, at the bottom of the window.
+pub fn tab_row() -> View {
+    view()
+        .flex_row()
+        .border_t_1()
+        .border_color(move || theme().border)
+        .bg(move || theme().card)
+        .pb_safe_area_plus(px(0.0))
+}
+
+/// A place to go on a phone: its icon over its name.
+pub fn tab_item(
+    src: ImageAsset,
+    label: impl Fn() -> String + Clone + 'static,
+    current: Memo<bool>,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    let ink = move || {
+        if current.get() {
+            theme().foreground
+        } else {
+            theme().muted_foreground
+        }
+    };
+    let name = label.clone();
+    nsh_base::button()
+        .on_press(on_press)
+        .accessibility_label(move || Some(SharedString::from(name())))
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .gap(px(2.0))
+        .min_h(px(52.0))
+        .child(icon(src, ink))
+        .child(super::body(label).text_xs().text_color(ink))
+}
+
 /// A button that is only an icon: its name shows as a tooltip and is what a screen reader says.
 pub fn tool_button(
     src: ImageAsset,

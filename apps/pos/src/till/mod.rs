@@ -9,9 +9,7 @@ mod catalog;
 pub mod checkout;
 mod conflicts;
 pub mod errors;
-pub mod money;
 pub mod native;
-pub mod notices;
 pub mod receipts;
 mod record;
 mod records;
@@ -27,6 +25,7 @@ mod stock;
 pub mod sync_text;
 mod words;
 
+use crate::{money, notices};
 use bridge::Bridge;
 use nsh_core::element::desktop::on_app_quit;
 use nsh_core::prelude::*;

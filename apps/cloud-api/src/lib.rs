@@ -9,6 +9,7 @@ mod problem;
 pub mod reports;
 mod routes;
 pub mod sync;
+mod web;
 
 pub use config::Config;
 pub use problem::Problem;

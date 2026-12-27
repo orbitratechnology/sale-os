@@ -17,7 +17,13 @@ pub fn keep_to(zone: &str) {
 }
 
 pub fn today() -> NaiveDate {
-    day(Utc::now())
+    day(now())
+}
+
+/// The engine's clock: a browser has no other.
+fn now() -> DateTime<Utc> {
+    let elapsed = std::time::Duration::from_secs_f64(nsh_core::time::unix_ms() / 1000.0);
+    DateTime::UNIX_EPOCH + elapsed
 }
 
 fn day(at: DateTime<Utc>) -> NaiveDate {

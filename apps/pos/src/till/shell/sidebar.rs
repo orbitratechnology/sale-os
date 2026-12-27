@@ -174,46 +174,20 @@ pub fn tab_bar() -> impl IntoElement {
     let store = till();
     let more = signal(false);
     let first = [Command::Till, Command::Sales, Command::Stock];
-    let tab = move |name: Box<dyn Fn() -> String>, src: ImageAsset, on: Memo<bool>, act: Box<dyn Fn()>| {
-        let ink = move || {
-            if on.get() {
-                theme().foreground
-            } else {
-                theme().muted_foreground
-            }
-        };
-        let name: std::rc::Rc<dyn Fn() -> String> = name.into();
-        let spoken = name.clone();
-        nsh_base::button()
-            .on_press(act)
-            .accessibility_label(move || Some(SharedString::from(spoken())))
-            .flex_1()
-            .items_center()
-            .justify_center()
-            .gap(px(2.0))
-            .min_h(px(52.0))
-            .child(ui::icon(src, ink))
-            .child(ui::body(move || name()).text_xs().text_color(ink))
-    };
-    view()
-        .flex_row()
-        .border_t_1()
-        .border_color(move || theme().border)
-        .bg(move || theme().card)
-        .pb_safe_area_plus(px(0.0))
+    ui::tab_row()
         .children(first.map(|c| {
-            tab(
-                Box::new(move || c.name()),
+            ui::tab_item(
                 c.icon(),
+                move || c.name(),
                 computed(move || c.current(store)),
-                Box::new(move || c.run(store)),
+                move || c.run(store),
             )
         }))
-        .child(tab(
-            Box::new(|| t!("shell.more")),
+        .child(ui::tab_item(
             icons::ELLIPSIS,
+            || t!("shell.more"),
             computed(move || !first.iter().any(|c| c.current(store))),
-            Box::new(move || more.set(true)),
+            move || more.set(true),
         ))
         .child(when(more, move || {
             ui::modal(
