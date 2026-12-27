@@ -5954,6 +5954,7 @@ dependencies = [
  "pos-domain",
  "pos-observability",
  "pos-runtime",
+ "serde_json",
  "tempfile",
  "tracing",
  "uuid",

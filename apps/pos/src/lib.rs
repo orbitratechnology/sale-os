@@ -5,12 +5,14 @@
 #![allow(clippy::disallowed_types)]
 
 pub mod scan;
+pub mod text;
+pub mod ui;
 
 use nsh_core::prelude::*;
 
 #[native_module("sale-os/native")]
 fn native(registry: &mut Registry) {
-    registry.register::<App>();
+    registry.register::<App>().assets(assets!());
 }
 
 #[component]
@@ -37,4 +39,20 @@ pub fn App() -> impl IntoElement {
                 .child(text("Pay")),
         )
     })
+}
+
+/// The root with what the build needs beside the code: the theme, the fonts and the languages.
+/// `nsh` adds them from `nsh.json`; a plain `cargo run` and the tests get them here.
+pub fn dress(root: nsh_core::element::Root) -> nsh_core::element::Root {
+    let root = root
+        .font(&include_bytes!("../assets/fonts/NotoSansSinhala-Regular.ttf")[..])
+        .font(&include_bytes!("../assets/fonts/NotoSansTamil-Regular.ttf")[..])
+        .translations(text::translations());
+    match nsh_base::tokens_of(Some(include_str!("../theme.json"))) {
+        Ok(tokens) => root.tokens(tokens),
+        Err(e) => {
+            log::error!("theme.json: {e}");
+            root
+        }
+    }
 }

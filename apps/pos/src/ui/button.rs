@@ -1,0 +1,132 @@
+//! Buttons. One look per meaning; a screen has at most one [`Kind::Primary`] or [`Kind::Pay`].
+
+use super::icons::icon;
+use super::tokens;
+use nsh_base::{ButtonElement, theme, tooltip};
+use nsh_core::prelude::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kind {
+    /// The default action of a form or a dialog.
+    Primary,
+    #[default]
+    Secondary,
+    /// In a toolbar or a row, where a border would be noise.
+    Ghost,
+    /// Destroys something.
+    Danger,
+    /// Takes the customer's money.
+    Pay,
+}
+
+impl Kind {
+    fn fill(self) -> AdaptiveColor {
+        match self {
+            Kind::Primary => theme().primary,
+            Kind::Secondary => theme().background,
+            Kind::Ghost => transparent_black().into(),
+            Kind::Danger => theme().destructive,
+            Kind::Pay => tokens::pay(),
+        }
+    }
+
+    fn ink(self) -> AdaptiveColor {
+        match self {
+            Kind::Primary => theme().primary_foreground,
+            Kind::Secondary | Kind::Ghost => theme().foreground,
+            Kind::Danger => tokens::destructive_foreground(),
+            Kind::Pay => tokens::pay_foreground(),
+        }
+    }
+
+    /// Filled kinds fade while pointed at; the others take the accent.
+    fn filled(self) -> bool {
+        matches!(self, Kind::Primary | Kind::Danger | Kind::Pay)
+    }
+}
+
+/// The button's box, without content.
+fn frame(kind: Kind, on_press: impl Fn() + 'static) -> ButtonElement {
+    let b = nsh_base::button()
+        .on_press(on_press)
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .min_h(tokens::control_height())
+        .rounded(move || theme().radius)
+        .bg(move || kind.fill())
+        .text_color(move || kind.ink())
+        .focus_visible(|s| {
+            s.outline(px(2.0))
+                .outline_offset(px(1.0))
+                .outline_color(move || theme().ring)
+        })
+        .disabled_style(|s| s.opacity(0.45));
+    let b = if kind == Kind::Secondary {
+        b.border_1().border_color(move || theme().input)
+    } else {
+        b
+    };
+    if kind.filled() {
+        b.hover(|s| s.opacity(0.9)).active(|s| s.opacity(0.8))
+    } else {
+        b.hover(|s| s.bg(move || theme().accent))
+            .active(|s| s.opacity(0.7))
+    }
+}
+
+/// A button with a label. Add [`kbd`] after it for its key.
+pub fn button(
+    kind: Kind,
+    label: impl IntoReactive<SharedString>,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    frame(kind, on_press)
+        .px_3()
+        .py_1()
+        .child(text(label).text_sm().font_weight(FontWeight::MEDIUM))
+}
+
+/// A button with an icon before its label.
+pub fn icon_button(
+    kind: Kind,
+    src: ImageAsset,
+    label: impl IntoReactive<SharedString>,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    frame(kind, on_press)
+        .px_3()
+        .py_1()
+        .child(icon(src, move || kind.ink()))
+        .child(text(label).text_sm().font_weight(FontWeight::MEDIUM))
+}
+
+/// A button that is only an icon: its name shows as a tooltip and is what a screen reader says.
+pub fn tool_button(
+    src: ImageAsset,
+    label: impl Fn() -> String + Clone + 'static,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    let name = label.clone();
+    frame(Kind::Ghost, on_press)
+        .w(tokens::control_height())
+        .accessibility_label(move || Some(SharedString::from(name())))
+        .child(icon(src, move || theme().foreground))
+        .tooltip(tip(label))
+}
+
+/// A tooltip's look.
+pub fn tip(label: impl Fn() -> String + 'static) -> nsh_base::TooltipElement {
+    tooltip()
+        .rounded(px(6.0))
+        .bg(move || theme().foreground)
+        .px_2()
+        .py_1()
+        .child(text(label).text_xs().text_color(move || theme().background))
+}
+
+/// The key that does the same as the button it is in.
+pub fn kbd(keys: impl IntoReactive<SharedString>) -> impl IntoElement {
+    text(keys).text_xs().opacity(0.65)
+}

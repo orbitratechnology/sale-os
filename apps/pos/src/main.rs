@@ -1,4 +1,5 @@
-//! The till on this machine's desktop.
+//! `cargo run -p pos-app`: the till on this machine's desktop. Packages (`nsh package`) start the
+//! same root from a host `nsh` generates, so nothing the app needs may be set up only here.
 
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
@@ -12,15 +13,45 @@ use nsh_platform_windows as platform;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn main() -> impl std::process::Termination {
     platform::run_app(
-        platform::AppSource::Rust(platform::Root::of::<pos_app::App>()),
+        platform::AppSource::Rust(root()),
         platform::AppOptions {
             title: "Sale OS".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             app_id: "dev.saleos.pos".to_owned(),
             size: (1366, 768),
+            #[cfg(debug_assertions)]
+            asset_base: dev_assets(),
             ..Default::default()
         },
     )
+}
+
+/// A package carries the crate's assets under `@<crate>`; `cargo run` lays them out the same way.
+#[cfg(all(
+    debug_assertions,
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+fn dev_assets() -> Option<nsh_core::image::AssetBase> {
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let base = here.join(".nsh/cargo-run");
+    for part in ["icons", "fonts"] {
+        let to = base.join("@pos-app").join(part);
+        std::fs::create_dir_all(&to).ok()?;
+        for file in std::fs::read_dir(here.join("assets").join(part)).ok()?.flatten() {
+            std::fs::copy(file.path(), to.join(file.file_name())).ok()?;
+        }
+    }
+    Some(nsh_core::image::AssetBase::Directory(base))
+}
+
+/// The app, or the component gallery in a debug build started with `--gallery`.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn root() -> platform::Root {
+    #[cfg(debug_assertions)]
+    if std::env::args().any(|a| a == "--gallery") {
+        return pos_app::dress(platform::Root::of::<pos_app::ui::gallery::Gallery>());
+    }
+    pos_app::dress(platform::Root::of::<pos_app::App>())
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
