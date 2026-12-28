@@ -99,6 +99,8 @@ fn product(e: &Env, name: &str, variants: Vec<VariantInput>) -> ProductInput {
         unit: Unit::Ea,
         tax_category_id: e.tax,
         quick_select: false,
+        icon: None,
+        colour: None,
         variants,
     }
 }

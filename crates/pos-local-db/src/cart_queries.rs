@@ -86,17 +86,20 @@ impl CartQueries for SqliteStore {
             String,
             String,
             Option<i64>,
+            Option<String>,
         );
-        let row: Option<Row> = sqlx::query_as(
+        let row: Option<Row> = sqlx::query_as(concat!(
             "SELECT p.product_id, p.name, v.label, v.sku, p.unit_code, v.price_minor, v.track_stock, p.tax_category_id,
-               p.product_type, v.cost_minor
-             FROM product_variants v JOIN products p USING (product_id) WHERE v.variant_id = ?",
-        )
+               p.product_type, v.cost_minor, ",
+            crate::look::look_column!(),
+            " FROM product_variants v JOIN products p USING (product_id) WHERE v.variant_id = ?",
+        ))
         .bind(variant.to_string())
         .fetch_optional(r)
         .await
         .map_err(q)?;
-        let Some((product, name, label, sku, unit, price, track, tax_category, product_type, cost)) = row
+        let Some((product, name, label, sku, unit, price, track, tax_category, product_type, cost, look)) =
+            row
         else {
             return Ok(None);
         };
@@ -125,6 +128,7 @@ impl CartQueries for SqliteStore {
             })
             .collect::<Result<Vec<_>, QueryError>>()?;
         Ok(Some(SellableVariant {
+            look: crate::look::look(&name, look.as_deref())?,
             variant_id: variant,
             product_id: product.parse().map_err(q)?,
             name,

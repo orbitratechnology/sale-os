@@ -53,6 +53,8 @@ async fn exports_are_exact_quoted_and_audited() {
                     unit,
                     tax_category_id: shop.tax_category,
                     quick_select: false,
+                    icon: None,
+                    colour: None,
                     variants: vec![v],
                 },
             )

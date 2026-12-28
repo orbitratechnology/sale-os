@@ -304,6 +304,10 @@ CREATE TABLE products (
 ) STRICT;
 CREATE INDEX ix_products_category ON products(category_id) WHERE status = 'active';
 
+-- 0024 (CAT-010): products and categories gain `icon` and `colour`, chosen by code; NULL is picked
+-- from the name (`pos_domain::catalog::Look`). Photos are this till's own and do not sync yet:
+-- product_photos (product_id PRIMARY KEY, jpeg BLOB, taken_at INTEGER).
+
 CREATE TABLE product_variants (
   variant_id                 TEXT PRIMARY KEY,
   business_id                TEXT NOT NULL,

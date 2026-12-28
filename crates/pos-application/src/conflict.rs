@@ -105,12 +105,16 @@ fn fields(aggregate_type: &str) -> &'static [(&'static str, &'static str)] {
             ("categoryId", "Category"),
             ("taxCategoryId", "Tax category"),
             ("quickSelect", "Quick-select button"),
+            ("icon", "Icon"),
+            ("colour", "Colour"),
             ("archived", "Archived"),
         ],
         "category" => &[
             ("name", "Name"),
             ("parentId", "Parent"),
             ("sortOrder", "Order"),
+            ("icon", "Icon"),
+            ("colour", "Colour"),
             ("archived", "Archived"),
         ],
         "tax_rate" => &[

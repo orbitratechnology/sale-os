@@ -331,6 +331,8 @@ pub fn edited(p: &pos_runtime::dto::ProductDto) -> ProductInputDto {
         unit: p.unit,
         tax_category_id: p.tax_category_id,
         quick_select: p.quick_select,
+        icon: p.icon,
+        colour: p.colour,
         variants: p
             .variants
             .iter()
@@ -386,6 +388,8 @@ async fn product(
         unit,
         tax_category_id: taxes[0].tax_category_id,
         quick_select: quick,
+        icon: None,
+        colour: None,
         variants: vec![VariantInputDto {
             variant_id: None,
             sku: Some(sku.into()),

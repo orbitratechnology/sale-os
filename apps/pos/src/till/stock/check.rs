@@ -3,6 +3,7 @@
 //! figures to what the movements say, which is recorded in the audit log.
 
 use crate::till::records::load;
+use crate::till::shell::Command;
 use crate::till::state::Till;
 use crate::till::{money, words};
 use crate::ui::{self, Brief, Kind, Tone, Width, icons};
@@ -43,6 +44,7 @@ pub fn check(store: Till, tabs: impl IntoElement) -> impl IntoElement {
         });
     };
     ui::page(
+        Command::Stock.mark(),
         || t!("common.stock"),
         tabs,
         ui::scroller().flex_1().child(
@@ -129,6 +131,7 @@ fn found(store: Till, drift: &[StockDriftDto]) -> View {
     let items = drift
         .iter()
         .map(|d| Brief {
+            mark: None,
             title: or(&d.item_name, t!("stock.unknown_item")),
             detail: words::joined([
                 d.sku.clone().unwrap_or_default(),

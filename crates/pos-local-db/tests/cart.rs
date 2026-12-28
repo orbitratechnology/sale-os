@@ -59,6 +59,8 @@ async fn cola(t: &Till) -> Product {
         unit: Unit::Ea,
         tax_category_id: t.shop.tax_category,
         quick_select: true,
+        icon: None,
+        colour: None,
         variants: vec![v],
     };
     t.catalog.create(&t.shop.owner, input).await.unwrap()

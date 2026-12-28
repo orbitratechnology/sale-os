@@ -202,6 +202,12 @@ pub struct CategoryUpsertedV1 {
     pub parent_id: Option<Uuid>,
     pub name: String,
     pub sort_order: i64,
+    /// The chosen icon and colour, by code; absent when automatic. A code this version does not
+    /// know is kept here and shown as automatic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
     pub archived: bool,
     pub version: u64,
     pub created_at: i64,
@@ -272,6 +278,12 @@ pub struct ProductUpsertedV1 {
     pub unit: Unit,
     pub tax_category_id: Uuid,
     pub quick_select: bool,
+    /// The chosen icon and colour, by code; absent when automatic. A code this version does not
+    /// know is kept here and shown as automatic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
     pub archived: bool,
     pub variants: Vec<VariantV1>,
     pub version: u64,

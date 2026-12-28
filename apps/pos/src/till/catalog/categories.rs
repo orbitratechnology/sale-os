@@ -1,12 +1,14 @@
 //! The categories, up to three levels deep.
 
+use super::look::{inherited, picker};
 use super::{choices, tree};
 use crate::till::errors::describe;
 use crate::till::state::{Screen, Till, till};
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Kind, Slot, Tone, Width, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
+use pos_domain::catalog::{Chosen, Look, ProductType};
 use pos_runtime::api::config;
 use pos_runtime::dto::CategoryDto;
 
@@ -136,7 +138,10 @@ fn line(shelf: Shelf, row: ReadSignal<(CategoryDto, usize)>) -> impl IntoElement
         .border_color(move || theme().border)
         .hover(|s| s.bg(move || theme().accent))
         .focus_visible(|s| s.bg(move || theme().accent))
-        .child(ui::quiet_icon(icons::TAG))
+        .child(ui::picture(
+            move || row.with(|r| look_of(shelf, &r.0)),
+            Slot::Small,
+        ))
         .child(
             ui::body(move || row.with(|r| r.0.name.clone()))
                 .flex_1()
@@ -144,6 +149,18 @@ fn line(shelf: Shelf, row: ReadSignal<(CategoryDto, usize)>) -> impl IntoElement
                 .style_when(move || depth.get() == 0, |s| s.font_weight(FontWeight::MEDIUM)),
         )
         .child(ui::quiet_icon(icons::PENCIL))
+}
+
+/// What a category shows: the same rules as its products.
+fn look_of(shelf: Shelf, c: &CategoryDto) -> Look {
+    let own = Chosen {
+        icon: c.icon,
+        colour: c.colour,
+    };
+    shelf.all.with(|all| {
+        let all = all.as_deref().unwrap_or_default();
+        Look::of(&c.name, ProductType::Stock, own, &inherited(all, c.parent_id))
+    })
 }
 
 fn edit(shelf: Shelf, which: Option<CategoryDto>) -> impl IntoElement {
@@ -156,6 +173,17 @@ fn edit(shelf: Shelf, which: Option<CategoryDto>) -> impl IntoElement {
             .map(|p| p.to_string())
             .unwrap_or_default(),
     );
+    let chosen = signal(which.as_ref().map_or_else(Chosen::default, |c| Chosen {
+        icon: c.icon,
+        colour: c.colour,
+    }));
+    let look = computed(move || {
+        shelf.all.with(|all| {
+            let all = all.as_deref().unwrap_or_default();
+            let above = inherited(all, parent.with(|p| p.parse().ok()));
+            name.with(|n| Look::of(n, ProductType::Stock, chosen.get(), &above))
+        })
+    });
     let problem = signal(None::<String>);
     let busy = signal(false);
     let was = which.is_some();
@@ -186,13 +214,16 @@ fn edit(shelf: Shelf, which: Option<CategoryDto>) -> impl IntoElement {
             return;
         }
         let parent = parent.with_untracked(|p| p.parse().ok());
+        let Chosen { icon, colour } = chosen.get_untracked();
         let (id, version) =
             which.with(|c| (c.as_ref().map(|c| c.category_id), c.as_ref().map(|c| c.version)));
         busy.set(true);
         problem.set(None);
         spawn(async move {
             let saved = store
-                .ask(move |s| async move { config::category_save(&s, id, named, parent, version).await })
+                .ask(move |s| async move {
+                    config::category_save(&s, id, named, parent, icon, colour, version).await
+                })
                 .await;
             done(saved.map(|_| ()));
         });
@@ -241,19 +272,28 @@ fn edit(shelf: Shelf, which: Option<CategoryDto>) -> impl IntoElement {
                 t!("catalog.new_category")
             }
         },
-        Width::Small,
+        Width::Medium,
         close,
         view()
             .gap_4()
-            .child(ui::field(
-                || t!("common.name"),
-                ui::none,
-                move || problem.get(),
-                ui::text_input(|| t!("common.name"), name)
-                    .auto_focus(true)
-                    .max_length(LONGEST)
-                    .on_submit(move |_: &str| save()),
-            ))
+            .child(
+                ui::row()
+                    .items_start()
+                    .gap_4()
+                    .child(ui::picture(move || look.get(), Slot::Large))
+                    .child(
+                        ui::field(
+                            || t!("common.name"),
+                            ui::none,
+                            move || problem.get(),
+                            ui::text_input(|| t!("common.name"), name)
+                                .auto_focus(true)
+                                .max_length(LONGEST)
+                                .on_submit(move |_: &str| save()),
+                        )
+                        .flex_1(),
+                    ),
+            )
             .child(ui::field(
                 || t!("catalog.inside"),
                 ui::none,
@@ -264,6 +304,12 @@ fn edit(shelf: Shelf, which: Option<CategoryDto>) -> impl IntoElement {
                     move || parent.get(),
                     move |v| parent.set(v),
                 ),
+            ))
+            .child(ui::field(
+                || t!("catalog.icon_and_colour"),
+                || Some(t!("catalog.products_in_it_show_this_too")),
+                ui::none,
+                ui::scroller().h(px(260.0)).child(picker(chosen, look)),
             ))
             .child(
                 ui::row()

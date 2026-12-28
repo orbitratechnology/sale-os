@@ -1,11 +1,12 @@
 //! Every product, found by name, SKU, barcode or a scan.
 
-use super::choices;
+use super::{choices, look, many};
 use crate::till::camera;
 use crate::till::money;
 use crate::till::records::{counted, settled};
+use crate::till::shell::Command;
 use crate::till::state::{Return, Screen, Till, till};
-use crate::ui::{self, Brief, Kind, Tone, icons};
+use crate::ui::{self, Brief, Kind, Mark, Tone, icons};
 use nsh_core::prelude::*;
 use pos_runtime::api;
 use pos_runtime::dto::{CategoryDto, ProductFilterDto, ProductRowDto, ProductStatusDto};
@@ -39,6 +40,10 @@ pub fn products() -> impl IntoElement {
     let category = signal(asked.category);
     let categories = signal(Vec::<CategoryDto>::new());
     let settled = settled(query);
+    // The dialogs over the list, and how often one of them changed it.
+    let adding = signal(false);
+    let dressing = signal(None::<ProductRowDto>);
+    let changes = signal(0_u32);
     effect(move || {
         store.remember(Asked {
             query: settled.get(),
@@ -58,20 +63,23 @@ pub fn products() -> impl IntoElement {
     });
     let list = counted(
         store,
-        move || ProductFilterDto {
-            query: settled.get().trim().to_owned(),
-            status: status.with(|s| match s.as_str() {
-                "archived" => ProductStatusDto::Archived,
-                "all" => ProductStatusDto::All,
-                _ => ProductStatusDto::Active,
-            }),
-            track_stock: stock.with(|s| match s.as_str() {
-                "tracked" => Some(true),
-                "untracked" => Some(false),
-                _ => None,
-            }),
-            category_id: category.with(|c| c.parse().ok()),
-            low_stock: stock.with(|s| s == "low"),
+        move || {
+            changes.get();
+            ProductFilterDto {
+                query: settled.get().trim().to_owned(),
+                status: status.with(|s| match s.as_str() {
+                    "archived" => ProductStatusDto::Archived,
+                    "all" => ProductStatusDto::All,
+                    _ => ProductStatusDto::Active,
+                }),
+                track_stock: stock.with(|s| match s.as_str() {
+                    "tracked" => Some(true),
+                    "untracked" => Some(false),
+                    _ => None,
+                }),
+                category_id: category.with(|c| c.parse().ok()),
+                low_stock: stock.with(|s| s == "low"),
+            }
         },
         |s, filter, from, count| async move {
             let page = api::sale::product_list(&s, filter, from, count).await?;
@@ -88,8 +96,9 @@ pub fn products() -> impl IntoElement {
             || category.with(|c| !c.is_empty())
     };
     ui::page(
+        Command::Products.mark(),
         || t!("common.products"),
-        actions(store),
+        actions(store, adding),
         view()
             .flex_1()
             .min_h(px(0.0))
@@ -149,7 +158,17 @@ pub fn products() -> impl IntoElement {
                     || t!("common.products"),
                     list,
                     vec![
-                        ui::column(|| t!("common.name"), 220.0, |p: &ProductRowDto| p.name.clone()).grow(),
+                        ui::column(|| t!("common.name"), 220.0, |p: &ProductRowDto| p.name.clone())
+                            .grow()
+                            .marked(|p| Mark::Product(p.look))
+                            .on_mark(
+                                move |p| {
+                                    if untracked(|| store.manages()) {
+                                        dressing.set(Some(p.clone()))
+                                    }
+                                },
+                                |p| t!("catalog.change_the_picture_of_name", name = p.name.clone()),
+                            ),
                         ui::column(
                             || "SKU".into(),
                             120.0,
@@ -184,6 +203,7 @@ pub fn products() -> impl IntoElement {
                         .only_when(|| window().width.0 > 1100.0),
                     ],
                     move |p| Brief {
+                        mark: Some(Mark::Product(p.look)),
                         title: p.name.clone(),
                         detail: [p.sku.clone().unwrap_or_default(), left(p)]
                             .into_iter()
@@ -223,7 +243,24 @@ pub fn products() -> impl IntoElement {
                 })
                 .show(),
             )
-            .child(footer(move || list.total())),
+            .child(footer(move || list.total()))
+            .child(when(adding, move || {
+                many::many(move || {
+                    adding.set(false);
+                    changes.update(|n| *n += 1);
+                })
+            }))
+            .child(dynamic(move || {
+                dressing.get().map(|p| {
+                    untracked(|| {
+                        look::quick(p, move || {
+                            dressing.set(None);
+                            changes.update(|n| *n += 1);
+                        })
+                    })
+                    .into_element()
+                })
+            })),
     )
 }
 
@@ -236,7 +273,7 @@ fn footer(total: impl Fn() -> Option<usize> + 'static) -> impl IntoElement {
     }))
 }
 
-fn actions(store: Till) -> impl IntoElement {
+fn actions(store: Till, adding: Signal<bool>) -> impl IntoElement {
     when(
         move || store.manages(),
         move || {
@@ -247,6 +284,11 @@ fn actions(store: Till) -> impl IntoElement {
                     icons::FOLDER_TREE,
                     || t!("common.categories"),
                     move || store.go(Screen::Categories),
+                ))
+                .child(ui::minor_button(
+                    icons::IMAGES,
+                    || t!("catalog.add_photos"),
+                    move || adding.set(true),
                 ))
                 .child(ui::minor_button(
                     icons::FILE_SPREADSHEET,

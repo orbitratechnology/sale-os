@@ -99,6 +99,7 @@ pub struct TopProductRow {
     pub label: String,
     pub quantity: Quantity,
     pub value: Money,
+    pub look: pos_domain::catalog::Look,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -131,6 +132,7 @@ impl StockStatus {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StockRow {
+    pub look: pos_domain::catalog::Look,
     pub variant_id: VariantId,
     pub name: String,
     pub label: String,

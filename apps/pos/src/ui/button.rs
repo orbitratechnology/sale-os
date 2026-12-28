@@ -1,9 +1,10 @@
 //! Buttons. One look per meaning; a screen has at most one [`Kind::Primary`] or [`Kind::Pay`].
 
 use super::icons::icon;
-use super::tokens;
+use super::tokens::{self, Pace};
 use nsh_base::{ButtonElement, theme, tooltip};
 use nsh_core::prelude::*;
+use pos_domain::catalog::Tint;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Kind {
@@ -23,7 +24,7 @@ impl Kind {
     fn fill(self) -> AdaptiveColor {
         match self {
             Kind::Primary => theme().primary,
-            Kind::Secondary => theme().background,
+            Kind::Secondary => theme().card,
             Kind::Ghost => transparent_black().into(),
             Kind::Danger => theme().destructive,
             Kind::Pay => tokens::pay(),
@@ -68,13 +69,18 @@ fn frame(kind: Kind, on_press: impl Fn() + 'static) -> ButtonElement {
     } else {
         b
     };
+    let b = tokens::eased(b, Pace::Instant);
     if kind.filled() {
-        b.hover(|s| s.opacity(0.9)).active(|s| s.opacity(0.8))
+        b.hover(|s| s.opacity(0.92))
+            .active(|s| s.opacity(0.85).scale(PRESSED))
     } else {
         b.hover(|s| s.bg(move || theme().accent))
-            .active(|s| s.opacity(0.7))
+            .active(|s| s.bg(tokens::selected).scale(PRESSED))
     }
 }
+
+/// How much of its size a pressed button keeps.
+pub(super) const PRESSED: f32 = 0.97;
 
 /// A button with a label. Add [`hint`] after it for its key.
 pub fn button(
@@ -102,6 +108,36 @@ pub fn icon_button(
         .child(text(label).text_sm().font_weight(FontWeight::MEDIUM))
 }
 
+/// One of a few ways to go on, told apart by its mark: a way to pay, a kind of stock document.
+pub fn choice_button(
+    mark: super::Mark,
+    label: impl IntoReactive<SharedString>,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    frame(Kind::Secondary, on_press)
+        .justify_start()
+        .px_2()
+        .py_1()
+        .min_h(px(52.0))
+        .child(mark.show(super::Slot::Small))
+        .child(super::strong(label).flex_1().number_of_lines(2))
+}
+
+/// Something to press that brings its own look, such as a picture.
+pub fn frameless(on_press: impl Fn() + 'static) -> ButtonElement {
+    let b = nsh_base::button()
+        .on_press(on_press)
+        .rounded(px(8.0))
+        .focus_visible(|s| {
+            s.outline(px(2.0))
+                .outline_offset(px(1.0))
+                .outline_color(move || theme().ring)
+        });
+    tokens::eased(b, Pace::Instant)
+        .hover(|s| s.opacity(0.8))
+        .active(|s| s.scale(PRESSED))
+}
+
 /// Words that open something, inside other text.
 pub fn link(label: impl IntoReactive<SharedString>, on_press: impl Fn() + 'static) -> ButtonElement {
     nsh_base::button()
@@ -120,29 +156,39 @@ pub fn link(label: impl IntoReactive<SharedString>, on_press: impl Fn() + 'stati
 /// A place to go, in a list of them. `key` is the one that goes there too.
 pub fn nav_item(
     src: ImageAsset,
+    tint: Tint,
     label: impl Fn() -> String + Clone + 'static,
     current: Memo<bool>,
     key: Option<&str>,
     on_press: impl Fn() + 'static,
 ) -> ButtonElement {
     let name = label.clone();
-    nsh_base::button()
+    let b = nsh_base::button()
         .on_press(on_press)
         .accessibility_label(move || Some(SharedString::from(name())))
         .flex_row()
         .items_center()
         .gap_2()
         .px_2()
-        .min_h(tokens::control_height())
-        .rounded(px(6.0))
-        .style_when(current, |s| s.bg(move || theme().accent))
-        .hover(|s| s.bg(move || theme().accent))
+        .min_h(tokens::control_height());
+    tokens::eased(b, Pace::Fast)
+        .rounded(move || theme().radius)
+        .style_when(current, |s| s.bg(tokens::selected))
+        .hover(move |s| {
+            s.bg(move || {
+                if current.get() {
+                    tokens::selected()
+                } else {
+                    theme().accent
+                }
+            })
+        })
         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
         .child(icon(src, move || {
             if current.get() {
-                theme().foreground
+                tokens::selected_ink()
             } else {
-                theme().muted_foreground
+                tokens::tint_ink(tint)
             }
         }))
         .child(
@@ -150,7 +196,9 @@ pub fn nav_item(
                 .text_sm()
                 .flex_1()
                 .number_of_lines(1)
-                .style_when(current, |s| s.font_weight(FontWeight::MEDIUM)),
+                .style_when(current, |s| {
+                    s.font_weight(FontWeight::MEDIUM).text_color(tokens::selected_ink)
+                }),
         )
         .children(key.map(|k| super::caption(key_label(k))))
 }
@@ -158,6 +206,7 @@ pub fn nav_item(
 /// [`nav_item`] in a sidebar folded to its icons: the name and the key are its tooltip.
 pub fn nav_icon(
     src: ImageAsset,
+    tint: Tint,
     label: impl Fn() -> String + Clone + 'static,
     current: Memo<bool>,
     key: Option<&str>,
@@ -169,9 +218,18 @@ pub fn nav_icon(
         Some(key) => format!("{} · {key}", label()),
         None => label(),
     };
-    tool_button(src, says, on_press)
+    frame(Kind::Ghost, on_press)
+        .w(tokens::control_height())
         .accessibility_label(move || Some(SharedString::from(name())))
-        .style_when(current, |s| s.bg(move || theme().accent))
+        .child(icon(src, move || {
+            if current.get() {
+                tokens::selected_ink()
+            } else {
+                tokens::tint_ink(tint)
+            }
+        }))
+        .tooltip(tip(says))
+        .style_when(current, |s| s.bg(tokens::selected))
 }
 
 /// What a phone's [`tab_item`]s stand on, at the bottom of the window.
@@ -193,7 +251,7 @@ pub fn tab_item(
 ) -> ButtonElement {
     let ink = move || {
         if current.get() {
-            theme().foreground
+            tokens::selected_ink()
         } else {
             theme().muted_foreground
         }

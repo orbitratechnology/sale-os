@@ -3,14 +3,16 @@
 
 use super::choices;
 use super::draft::{Axis, Draft, Place, Problem};
+use super::look;
 use crate::till::camera;
 use crate::till::checkout::cart::{Cart, cart, new_scan};
 use crate::till::errors::describe;
+use crate::till::photos::{self, Sitting};
 use crate::till::state::{Return, Screen, Till, till};
 use crate::ui::{self, Kind, Tone, Width, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
-use pos_domain::catalog::{BarcodeQualifier, ProductType, Unit};
+use pos_domain::catalog::{BarcodeQualifier, Chosen, Look, ProductType, Unit};
 use pos_domain::{ApprovalId, ErrorCode, ProductId};
 use pos_runtime::api::{config, sale};
 use pos_runtime::dto::{CategoryDto, ProductDto, ScanSourceDto, TaxCategoryDto};
@@ -116,6 +118,9 @@ struct Editor {
     problem: Signal<Option<Problem>>,
     failure: Signal<Option<String>>,
     busy: Signal<bool>,
+    photo: Sitting,
+    /// The icon and colour are being picked.
+    dressing: Signal<bool>,
     /// It was opened to be read only.
     fixed: bool,
     exponent: u8,
@@ -224,6 +229,7 @@ impl Editor {
             self.draft.set(Some(draft.clone()));
             self.saved.set(Some(draft));
         });
+        self.photo.saved(product.product_id);
         self.till
             .notices
             .done(t!("catalog.saved_name", name = product.name.clone()));
@@ -261,6 +267,7 @@ impl Editor {
 
 pub fn editor(opening: Opening) -> impl IntoElement {
     let store = till();
+    let product = opening.product;
     let e = Editor {
         till: store,
         cart: cart(),
@@ -276,6 +283,8 @@ pub fn editor(opening: Opening) -> impl IntoElement {
         problem: signal(None),
         failure: signal(None),
         busy: signal(false),
+        photo: Sitting::new(store, product),
+        dressing: signal(false),
     };
     let archiving = signal(false);
     spawn(async move {
@@ -376,6 +385,7 @@ pub fn editor(opening: Opening) -> impl IntoElement {
                 )
                 .otherwise(move || when(move || e.failure.with(Option::is_none), ui::loading)),
             )
+            .child(when(e.dressing, move || dress(e)))
             .child(when(archiving, move || {
                 ui::modal(
                     move || t!("catalog.archive_name", name = e.read(|d| d.name.clone())),
@@ -433,17 +443,74 @@ fn fields() -> View {
         .gap_4()
 }
 
+/// What the product looks like as it is being edited: its name may be giving it another icon.
+fn look(e: Editor, chosen: impl Fn(&Draft) -> Chosen) -> Look {
+    e.draft.with(|d| {
+        d.as_ref().map_or_else(
+            || Look::from_name(""),
+            |d| {
+                e.categories
+                    .with(|all| Look::of(&d.name, d.kind, chosen(d), &look::inherited(all, d.category)))
+            },
+        )
+    })
+}
+
+fn dress(e: Editor) -> impl IntoElement {
+    look::choose(
+        e.photo,
+        || t!("catalog.icon_and_colour"),
+        move |chosen| look(e, |_| chosen),
+        untracked(|| e.read(|d| d.chosen)),
+        move |picked| {
+            if let Some(chosen) = picked {
+                e.edit(|d| d.chosen = chosen);
+            }
+            e.dressing.set(false);
+        },
+    )
+}
+
+/// The picture, and beside it the name and what can be done about the picture.
+fn face(e: Editor) -> impl IntoElement {
+    let shown = computed(move || look(e, |d| d.chosen));
+    view()
+        .flex_row()
+        .items_start()
+        .gap_4()
+        .child(look::portrait(e.photo, shown))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap_3()
+                .child(ui::field(
+                    || t!("common.name"),
+                    ui::none,
+                    move || e.says(Place::Name),
+                    typed(e, || t!("common.name"), |d| d.name.clone(), |d, v| d.name = v)
+                        .auto_focus(!e.fixed && e.opening.with(|o| o.product.is_none())),
+                ))
+                .children((!e.fixed).then(|| {
+                    photos::buttons(e.photo).child(ui::icon_button(
+                        Kind::Secondary,
+                        icons::PALETTE,
+                        || t!("catalog.icon_and_colour"),
+                        move || e.dressing.set(true),
+                    ))
+                }))
+                .child(when(
+                    move || e.photo.waits(),
+                    || ui::caption(|| t!("catalog.the_photo_is_kept_when_you_save")),
+                )),
+        )
+}
+
 fn details(e: Editor) -> impl IntoElement {
     ui::card()
         .p_4()
         .gap_4()
-        .child(ui::field(
-            || t!("common.name"),
-            ui::none,
-            move || e.says(Place::Name),
-            typed(e, || t!("common.name"), |d| d.name.clone(), |d, v| d.name = v)
-                .auto_focus(!e.fixed && e.opening.with(|o| o.product.is_none())),
-        ))
+        .child(face(e))
         .child(
             fields()
                 .child(ui::field(

@@ -5,10 +5,11 @@ use super::chart;
 use super::shell::{page, phone, shown};
 use super::state::office;
 use crate::ui::{self, Brief, Period, Tone, icons};
-use crate::{clock, money, words};
+use crate::{clock, marks, money, words};
 use nsh_core::prelude::*;
 use pos_cloud_client::{self as cloud, GroupBy, RegisterCompleteness, SalesReport, SalesReportRow};
 use pos_domain::Money;
+use pos_domain::catalog::Tint;
 
 /// How the table can split the figures.
 const WAYS: [GroupBy; 3] = [GroupBy::Day, GroupBy::Register, GroupBy::Tender];
@@ -205,14 +206,12 @@ fn table(r: &SalesReport) -> View {
             || t!("reports.choose_other_dates"),
         );
     }
+    let paid = move |x: &SalesReportRow| words::TENDERS.into_iter().find(|k| tender && k.as_str() == x.key);
     let named = move |x: &SalesReportRow| {
         if x.key.is_empty() {
             return t!("common.total");
         }
-        words::TENDERS
-            .into_iter()
-            .find(|k| tender && k.as_str() == x.key)
-            .map_or_else(|| x.label.clone(), words::tender)
+        paid(x).map_or_else(|| x.label.clone(), words::tender)
     };
     let sold = move |x: &SalesReportRow| format!("{} ({})", amount(x.gross_minor, e), x.sales_count);
     let back = move |x: &SalesReportRow| {
@@ -233,11 +232,17 @@ fn table(r: &SalesReport) -> View {
         rows.reverse();
     }
     rows.push(total(&r.rows));
+    let mut first_column = ui::column(move || first.clone(), 120.0, named).grow();
+    if tender {
+        // The total is of all ways together.
+        first_column = first_column
+            .marked(move |x| paid(x).map_or(ui::Mark::Icon(icons::LAYERS, Tint::Slate), marks::tender));
+    }
     ui::short_table(
         move || name.clone(),
         rows,
         vec![
-            ui::column(move || first.clone(), 120.0, named).grow(),
+            first_column,
             ui::column(
                 move || {
                     if tender {
@@ -273,6 +278,7 @@ fn table(r: &SalesReport) -> View {
             .figures(),
         ],
         move |x| Brief {
+            mark: paid(x).map(marks::tender),
             title: named(x),
             detail: words::joined([sold(x), back(x)]),
             value: amount(x.net_minor, e),
@@ -311,6 +317,7 @@ fn register(g: &RegisterCompleteness) -> Brief {
         (Tone::Neutral, t!("reports.not_heard_from_yet"))
     };
     Brief {
+        mark: Some(ui::Mark::Icon(icons::STORE, pos_domain::catalog::Tint::Slate)),
         title: g.code.clone(),
         detail: g.name.clone(),
         value: String::new(),

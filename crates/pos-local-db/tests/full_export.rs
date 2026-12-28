@@ -62,6 +62,8 @@ async fn every_table_every_row_and_no_pin_hashes() {
             unit: Unit::Ea,
             tax_category_id: shop.tax_category,
             quick_select: false,
+            icon: None,
+            colour: None,
             variants: vec![VariantInput::simple(Money::from_minor(250))],
         },
     )

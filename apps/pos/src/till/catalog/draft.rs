@@ -2,7 +2,7 @@
 
 use crate::till::money;
 use nsh_core::prelude::*;
-use pos_domain::catalog::{BarcodeQualifier, ProductType, Unit};
+use pos_domain::catalog::{BarcodeQualifier, Chosen, ProductType, Unit};
 use pos_domain::{CategoryId, ErrorCode, Money, ProductId, Quantity, TaxCategoryId, VariantId};
 use pos_runtime::ApiError;
 use pos_runtime::dto::{BarcodeInputDto, ProductDto, ProductInputDto, VariantInputDto};
@@ -72,6 +72,8 @@ pub struct Draft {
     pub tax: Option<TaxCategoryId>,
     pub category: Option<CategoryId>,
     pub quick: bool,
+    /// The icon and colour picked by hand.
+    pub chosen: Chosen,
     pub axes: Vec<Axis>,
     pub variants: Vec<Variant>,
     /// Variants whose options were taken away: typing an option's values again brings them back.
@@ -121,6 +123,7 @@ impl Draft {
             tax,
             category: None,
             quick: false,
+            chosen: Chosen::default(),
             axes: Vec::new(),
             variants: vec![Variant {
                 codes,
@@ -158,6 +161,10 @@ impl Draft {
             tax: Some(p.tax_category_id),
             category: p.category_id,
             quick: p.quick_select,
+            chosen: Chosen {
+                icon: p.icon,
+                colour: p.colour,
+            },
             axes: axes
                 .into_iter()
                 .map(|(name, values)| Axis {
@@ -398,6 +405,8 @@ impl Draft {
             unit: self.unit,
             tax_category_id: tax,
             quick_select: self.quick,
+            icon: self.chosen.icon,
+            colour: self.chosen.colour,
             variants,
         })
     }
@@ -602,6 +611,8 @@ mod tests {
             pack_qty: Quantity::from_milli(6_000),
         };
         let p = ProductDto {
+            icon: None,
+            colour: None,
             product_id: ProductId::generate(&ids),
             name: "Tee".into(),
             description: None,

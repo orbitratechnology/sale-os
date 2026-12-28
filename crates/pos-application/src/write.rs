@@ -197,6 +197,11 @@ pub enum WriteOp {
     RemoveDevice(pos_domain::DeviceId),
     /// Creates or updates a print job and appends its state change to `print_job_events`
     /// (E13-T06). Local only.
+    /// This till's photo of a product; `None` takes it away. Local only for now (CAT-010).
+    PutProductPhoto {
+        product_id: pos_domain::ProductId,
+        jpeg: Option<Vec<u8>>,
+    },
     PutPrintJob {
         job: crate::records::PrintJobRecord,
         detail: serde_json::Value,
@@ -370,6 +375,7 @@ impl WriteOp {
             | WriteOp::RebuildStockBalances
             | WriteOp::SetRegisterMode { .. }
             | WriteOp::PutPrintJob { .. }
+            | WriteOp::PutProductPhoto { .. }
             | WriteOp::InsertTaxInvoice { .. }
             | WriteOp::PutDevice(_)
             | WriteOp::RemoveDevice(_)
@@ -843,6 +849,10 @@ impl WriteSetBuilder {
         self.ops.push(WriteOp::RemoveDevice(device));
         self
     }
+    pub fn put_product_photo(mut self, product_id: pos_domain::ProductId, jpeg: Option<Vec<u8>>) -> Self {
+        self.ops.push(WriteOp::PutProductPhoto { product_id, jpeg });
+        self
+    }
     pub fn put_print_job(mut self, job: crate::records::PrintJobRecord, detail: serde_json::Value) -> Self {
         self.ops.push(WriteOp::PutPrintJob { job, detail });
         self
@@ -1123,6 +1133,7 @@ impl WriteSetBuilder {
             | WriteOp::RebuildStockBalances
             | WriteOp::SetRegisterMode { .. }
             | WriteOp::PutPrintJob { .. }
+            | WriteOp::PutProductPhoto { .. }
             | WriteOp::InsertTaxInvoice { .. }
             | WriteOp::PutDevice(_)
             | WriteOp::RemoveDevice(_)

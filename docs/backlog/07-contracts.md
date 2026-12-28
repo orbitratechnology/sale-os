@@ -78,7 +78,9 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | `product_archive` | CatalogEdit | `{ productId, baseVersion } → ()` | E06-T02 |
 | `catalog_lookup_code` | CatalogView | `{ code } → { kind:'barcode'\|'sku', variant } \| null` | E06-T04 |
 | `catalog_search` | CatalogView | `{ query, limit } → [SearchHit]` | E06-T04 |
-| `catalog_quick_select` | CatalogView | `→ [SellableVariantDto]` | E09-T04 |
+| `catalog_shelf` | CatalogView | `{shelf, offset, limit} → {categories, quick, total, products}` | E09-T04 |
+| `product_photo_get` / `_set` / `_clear` | CatalogView / CatalogEdit | the photo stays on this till: a 320 px square JPEG | CAT-010 |
+| `product_photos_match` | CatalogEdit | `{files} → [product or null]`, by barcode, SKU or name | CAT-010 |
 | `import_products_open` | CatalogImport | `→ { jobId, fileName, encoding, delimiter, header, sample, totalRows, mapping } \| null`: Rust opens the system "Open" dialog and reads the file ; null when cancelled | E06-T07 |
 | `import_products_validate` | CatalogImport | `{ jobId, mapping: [{ column, index }], onDuplicate: skip\|update\|error } → { totalRows, validRows, errorRows, duplicateRows, skippedRows, productsToCreate, productsToUpdate, problems: [{ line, status, messages }] }` (first 200 problems); repeatable until committed | E06-T07 |
 | `import_products_commit` | CatalogImport | `{ jobId } → { productsCreated, productsUpdated, rowsCommitted }`; 500 products per transaction, each with one `catalog.import_committed` audit row; run again to resume | E06-T07 |
@@ -340,7 +342,7 @@ Server-side validation for facts (they are `rejected` if any check fails):
 auth.login, auth.login_failed, auth.locked_out, auth.logout, auth.session_locked, auth.approval_granted,
 staff.created, staff.updated, staff.deactivated, staff.reactivated, staff.pin_reset,
 settings.updated, business.created, business.updated, location.upserted, register.updated, mode.changed,
-catalog.product_created, catalog.product_updated, catalog.product_archived, catalog.import_committed, catalog.category_saved,
+catalog.product_created, catalog.product_updated, catalog.product_archived, catalog.product_photo, catalog.import_committed, catalog.category_saved,
 tax.config_updated,
 cart.cleared, cart.voided, cart.parked, cart.resumed, cart.parked_discarded, cart.price_overridden, cart.discount_applied, cart.recovered, cart.recovery_discarded,
 sale.completed, tender.recorded_external, tender.status_changed,

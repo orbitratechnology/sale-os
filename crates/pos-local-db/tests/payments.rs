@@ -72,6 +72,8 @@ async fn till_on(shop: common::Shop) -> Till {
                     unit: Unit::Ea,
                     tax_category_id: t.shop.tax_category,
                     quick_select: false,
+                    icon: None,
+                    colour: None,
                     variants: vec![v],
                 },
             )

@@ -158,7 +158,7 @@ impl ReportQueries for SqliteStore {
             TopBy::Quantity => "qty DESC, value DESC",
             TopBy::Value => "value DESC, qty DESC",
         };
-        let rows: Vec<(String, String, String, i64, i64)> = sqlx::query_as(&format!(
+        let rows: Vec<(String, String, String, i64, i64, Option<String>)> = sqlx::query_as(&format!(
             "WITH sold AS (
                SELECT l.variant_id, l.quantity_milli AS qty, l.total_minor AS value, s.occurred_at AS at,
                       l.name_snapshot AS name, l.variant_label_snapshot AS label
@@ -177,9 +177,11 @@ impl ReportQueries for SqliteStore {
                FROM movement)
              SELECT m.variant_id, (SELECT name FROM named WHERE named.variant_id = m.variant_id AND n = 1),
                     (SELECT label FROM named WHERE named.variant_id = m.variant_id AND n = 1),
-                    sum(m.qty) AS qty, sum(m.value) AS value
+                    sum(m.qty) AS qty, sum(m.value) AS value,
+                    (SELECT {} FROM products p JOIN product_variants v USING (product_id) WHERE v.variant_id = m.variant_id)
              FROM movement m GROUP BY m.variant_id
-             ORDER BY {order}, 2 LIMIT ?3"
+             ORDER BY {order}, 2 LIMIT ?3",
+            crate::look::look_column!()
         ))
         .bind(from.to_string())
         .bind(to.to_string())
@@ -188,8 +190,9 @@ impl ReportQueries for SqliteStore {
         .await
         .map_err(q)?;
         rows.into_iter()
-            .map(|(v, name, label, qty, value)| {
+            .map(|(v, name, label, qty, value, look)| {
                 Ok(TopProductRow {
+                    look: crate::look::look(&name, look.as_deref())?,
                     variant_id: v.parse().map_err(q)?,
                     name,
                     label,
@@ -211,26 +214,29 @@ impl ReportQueries for SqliteStore {
             i64,
             Option<i64>,
             Option<i64>,
+            Option<String>,
         );
-        let rows: Vec<Row> = sqlx::query_as(
+        let rows: Vec<Row> = sqlx::query_as(concat!(
             "SELECT v.variant_id, p.name, v.label, v.sku, p.unit_code,
                coalesce((SELECT sum(on_hand_milli) FROM stock_balances b WHERE b.variant_id = v.variant_id AND b.bucket = 'sellable'), 0),
                coalesce((SELECT sum(on_hand_milli) FROM stock_balances b WHERE b.variant_id = v.variant_id AND b.bucket = 'damaged'), 0),
                v.low_stock_threshold_milli,
-               (SELECT max(last_movement_at) FROM stock_balances b WHERE b.variant_id = v.variant_id)
-             FROM product_variants v JOIN products p ON p.product_id = v.product_id
+               (SELECT max(last_movement_at) FROM stock_balances b WHERE b.variant_id = v.variant_id), ",
+            crate::look::look_column!(),
+            " FROM product_variants v JOIN products p ON p.product_id = v.product_id
              WHERE v.track_stock = 1 AND v.status = 'active' AND p.status = 'active'
              ORDER BY p.name COLLATE NOCASE, v.label",
-        )
+        ))
         .fetch_all(self.db().readers())
         .await
         .map_err(q)?;
         rows.into_iter()
             .map(
-                |(v, name, label, sku, unit, sellable, damaged, threshold, last)| {
+                |(v, name, label, sku, unit, sellable, damaged, threshold, last, look)| {
                     let sellable = Quantity::from_milli(sellable);
                     let threshold = threshold.map(Quantity::from_milli);
                     Ok(StockRow {
+                        look: crate::look::look(&name, look.as_deref())?,
                         variant_id: v.parse().map_err(q)?,
                         name,
                         label,

@@ -3,6 +3,7 @@
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use pos_domain::catalog::Tint;
 
 /// A token of `theme.json` that `nsh_base` has no field for.
 fn token(name: &str) -> AdaptiveColor {
@@ -25,6 +26,11 @@ pub fn destructive_foreground() -> AdaptiveColor {
 /// The row that is chosen.
 pub fn selected() -> AdaptiveColor {
     token("selected")
+}
+
+/// Words and icons on [`selected`] that say "this one".
+pub fn selected_ink() -> AdaptiveColor {
+    token("selected-foreground")
 }
 
 /// Behind a dialog.
@@ -64,6 +70,93 @@ impl Tone {
     }
 }
 
+/// For icons and words on [`tint_soft`]. A tint tells one kind of thing from another; it never
+/// says how something is: that is a [`Tone`]'s.
+pub fn tint_ink(tint: Tint) -> AdaptiveColor {
+    token(match tint {
+        Tint::Slate => "tint-slate-ink",
+        Tint::Blue => "tint-blue-ink",
+        Tint::Teal => "tint-teal-ink",
+        Tint::Green => "tint-green-ink",
+        Tint::Amber => "tint-amber-ink",
+        Tint::Clay => "tint-clay-ink",
+        Tint::Rose => "tint-rose-ink",
+        Tint::Violet => "tint-violet-ink",
+    })
+}
+
+pub fn tint_soft(tint: Tint) -> AdaptiveColor {
+    token(match tint {
+        Tint::Slate => "tint-slate",
+        Tint::Blue => "tint-blue",
+        Tint::Teal => "tint-teal",
+        Tint::Green => "tint-green",
+        Tint::Amber => "tint-amber",
+        Tint::Clay => "tint-clay",
+        Tint::Rose => "tint-rose",
+        Tint::Violet => "tint-violet",
+    })
+}
+
+/// How high something stands over what is behind it. What lies in the page has none: a border or
+/// a change of background parts it from its neighbours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lift {
+    /// Something to press that lies on the page: a product's tile, the bill.
+    Resting,
+    /// Over the page, from the control that opened it: a menu, the search results.
+    Floating,
+    /// Over everything: a dialog.
+    Dialog,
+}
+
+/// The soft shadow of `lift`.
+pub fn lifted<S: Styled>(s: S, lift: Lift) -> S {
+    match lift {
+        Lift::Resting => s.shadow_xs(),
+        Lift::Floating => s.shadow_lg(),
+        Lift::Dialog => s.shadow_2xl(),
+    }
+}
+
+/// How long something moves. Nothing waits for it: what was pressed has already happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pace {
+    /// The answer to a press or to the pointer.
+    Instant,
+    /// Something small comes or goes.
+    Fast,
+    /// Something finds its place.
+    Base,
+}
+
+impl Pace {
+    /// In milliseconds; none when the user asked their system for less motion.
+    pub fn ms(self) -> f32 {
+        if reduce_motion() {
+            return 0.0;
+        }
+        match self {
+            Pace::Instant => 120.0,
+            Pace::Fast => 180.0,
+            Pace::Base => 240.0,
+        }
+    }
+}
+
+/// Colours, opacity and position follow a change softly instead of jumping.
+pub fn eased<S: Styled>(s: S, pace: Pace) -> S {
+    s.transition()
+        .duration(move || pace.ms())
+        .ease_bezier(0.22, 1.0, 0.36, 1.0)
+}
+
+/// Where a popup starts from: a little smaller and unseen. With [`eased`] it grows out of the
+/// control that opened it.
+pub fn unborn<S: Styled>(s: S) -> S {
+    s.opacity(0.0).scale(0.97)
+}
+
 /// Fingers need larger targets than a mouse.
 pub fn touch() -> bool {
     !is_desktop() || pretend_touch()
@@ -87,6 +180,11 @@ pub fn control_height() -> Points {
         _ if touch() => px(48.0),
         _ => px(32.0),
     }
+}
+
+/// One of several choices in a row that people press all day.
+pub fn chip_height() -> Points {
+    if touch() { control_height() } else { px(36.0) }
 }
 
 /// A control inside a line of small text: low with a mouse, still wide enough for a finger.

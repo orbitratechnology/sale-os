@@ -1,15 +1,16 @@
 //! What the sale comes to, and the way to the money.
 
 use super::cart::{Ask, Cart, cart};
+use super::lines;
 use crate::till::money;
 use crate::ui::{self, Kind, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::pricing::TaxMode;
 
-pub fn summary() -> impl IntoElement {
+/// `lines`: the lines stand in it too, because the items have the wide part of the window.
+pub fn summary(lines: bool) -> impl IntoElement {
     let c = cart();
-    let store = c.till;
     let empty = computed(move || c.empty());
     view()
         .flex_1()
@@ -33,38 +34,28 @@ pub fn summary() -> impl IntoElement {
                 )
                 .child(more(c)),
         ))
-        .child(
-            ui::scroller()
+        .child(if lines {
+            view()
                 .flex_1()
-                .child(view().px_5().gap(px(6.0)).child(rows(c))),
-        )
+                .min_h(px(0.0))
+                .child(ui::rule())
+                .child(lines::lines(true))
+        } else {
+            view().flex_1()
+        })
+        .child(when(move || !empty.get(), ui::rule))
         .child(
             view()
-                .p_5()
+                .px_5()
+                .pt_3()
+                .pb_5()
                 .gap_3()
-                .child(ui::rule())
                 .child(
-                    view()
-                        .accessible(true)
-                        .label(move || {
-                            SharedString::from(format!(
-                                "{} {}",
-                                t!(
-                                    "checkout.total_due_currency",
-                                    currency = store.workspace().currency_code
-                                ),
-                                total(c)
-                            ))
-                        })
-                        .child(ui::muted(move || {
-                            t!(
-                                "checkout.total_due_currency",
-                                currency = store.workspace().currency_code
-                            )
-                        }))
-                        .child(ui::big(move || total(c))),
+                    ui::scroller()
+                        .flex_grow(0.0)
+                        .max_h(px(112.0))
+                        .child(view().gap_1().child(rows(c))),
                 )
-                .child(pay_button(c, empty))
                 .child(
                     ui::row()
                         .gap_2()
@@ -72,7 +63,7 @@ pub fn summary() -> impl IntoElement {
                             ui::icon_button(
                                 Kind::Secondary,
                                 icons::BADGE_PERCENT,
-                                || t!("common.discount"),
+                                || t!("common.order_discount"),
                                 move || {
                                     c.ask(Ask::Discount {
                                         line: None,
@@ -94,8 +85,38 @@ pub fn summary() -> impl IntoElement {
                             .children(ui::hint("f5"))
                             .flex_1(),
                         ),
-                ),
+                )
+                .child(due(c))
+                .child(pay_button(c, empty)),
         )
+}
+
+/// The largest thing on the screen, right over Pay. It changes at once, and pulses when it does.
+fn due(c: Cart) -> impl IntoElement {
+    let store = c.till;
+    let total = computed(move || total(c));
+    let pulse = motion();
+    let seen = stored(None::<String>);
+    effect(move || {
+        let now = total.get();
+        if seen
+            .with(|s| s.replace(now.clone()))
+            .is_some_and(|was| was != now)
+        {
+            let _ = pulse.play(ui::pulses());
+        }
+    });
+    let name = move || {
+        t!(
+            "checkout.total_due_currency",
+            currency = store.workspace().currency_code
+        )
+    };
+    view()
+        .accessible(true)
+        .label(move || SharedString::from(format!("{} {}", name(), total.get())))
+        .child(ui::muted(name))
+        .child(view().bind_motion(&pulse).child(ui::big(move || total.get())))
 }
 
 fn total(c: Cart) -> String {

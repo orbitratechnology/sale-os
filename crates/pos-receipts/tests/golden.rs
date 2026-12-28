@@ -37,6 +37,7 @@ fn item(
     taxes: Vec<TaxRateSnapshot>,
 ) -> SellableVariant {
     SellableVariant {
+        look: pos_domain::catalog::Look::from_name("Item"),
         variant_id: VariantId::generate(ids),
         product_id: ProductId::generate(ids),
         name: name.into(),
@@ -254,6 +255,7 @@ fn return_doc(sold: &SaleSnapshot, g: &dyn IdGenerator) -> ReceiptDocument {
         mode: SaleMode::Live,
         currency: sold.currency,
         lines: vec![ReturnableLine {
+            look: pos_domain::catalog::Look::from_name("Item"),
             sale_line_id: l.id,
             line_no: 1,
             product_id: l.product_id,

@@ -76,6 +76,7 @@ pub struct CatalogHit {
     /// Quantity one scan adds: the pack quantity for a pack barcode, else the scan unit.
     pub scan_qty: pos_domain::Quantity,
     pub matched_by: MatchedBy,
+    pub look: pos_domain::catalog::Look,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -113,30 +114,48 @@ pub trait CatalogQueries: Send + Sync {
         offset: u32,
         limit: u32,
     ) -> Result<ProductPage, QueryError>;
-    /// One page of the quick-select grid (POS-002): active products flagged `quick_select`,
-    /// by name, each with its active variants; `category` narrows to one category.
-    async fn quick_select(
-        &self,
-        category: Option<pos_domain::CategoryId>,
-        offset: u32,
-        limit: u32,
-    ) -> Result<QuickSelectPage, QueryError>;
+    /// One page of the items beside the bill (POS-002): active products on that shelf, by name,
+    /// each with its active variants.
+    async fn shelf(&self, on: Shelf, offset: u32, limit: u32) -> Result<ShelfPage, QueryError>;
+    /// This till's photo of a product (a small square JPEG), if it has one.
+    async fn product_photo(&self, id: pos_domain::ProductId) -> Result<Option<Vec<u8>>, QueryError>;
 }
 
-/// A page of the quick-select grid, with the categories that have quick-select products
-/// (the grid's tabs).
+/// What the items beside the bill show.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Shelf {
+    /// Products marked as quick items.
+    #[default]
+    Quick,
+    All,
+    /// A category and everything below it.
+    Category(pos_domain::CategoryId),
+}
+
+/// A page of products to pick from, with the shelves to choose between.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct QuickSelectPage {
-    pub categories: Vec<(pos_domain::CategoryId, String)>,
-    /// Products in the chosen tab, all pages.
+pub struct ShelfPage {
+    /// Top-level categories with something to sell in them.
+    pub categories: Vec<ShelfCategory>,
+    /// How many products are marked as quick items.
+    pub quick: u32,
+    /// Products on this shelf, all pages.
     pub total: u32,
-    pub products: Vec<QuickProduct>,
+    pub products: Vec<ShelfProduct>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct QuickProduct {
+pub struct ShelfCategory {
+    pub category_id: pos_domain::CategoryId,
+    pub name: String,
+    pub look: pos_domain::catalog::Look,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShelfProduct {
     pub product_id: pos_domain::ProductId,
     pub name: String,
+    pub look: pos_domain::catalog::Look,
     /// At least one; more than one opens the variant picker.
     pub variants: Vec<CatalogHit>,
 }
@@ -204,6 +223,7 @@ pub struct ProductRow {
     /// An edit here conflicts with the cloud's version (E18): the local values are used
     /// until it is resolved.
     pub sync_conflict: bool,
+    pub look: pos_domain::catalog::Look,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,9 +1,11 @@
 //! Keeping the range of goods: finding, adding and changing products, and their categories.
 mod support;
 
+use nsh_core::picker::PickedFile;
 use pos_domain::Money;
+use pos_domain::catalog::{Glyph, Tint};
 use pos_runtime::api;
-use pos_runtime::dto::{ProductFilterDto, ProductStatusDto};
+use pos_runtime::dto::{ProductFilterDto, ProductRowDto, ProductStatusDto};
 use support::{At, CASHIER_PIN, TestTill};
 
 const FIND: &str = "label:Filter by name, SKU or barcode";
@@ -263,4 +265,106 @@ fn a_file_is_checked_then_imported_and_its_faults_are_listed() {
     till.press("Import 1 products");
     till.see("2 rows were not imported.");
     assert_eq!(names(&till, "Soap", ProductStatusDto::Active), ["Soap"]);
+}
+
+fn shot(name: &str) -> PickedFile {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_fn(900, 600, |x, y| image::Rgb([(x / 4) as u8, (y / 3) as u8, 90]))
+        .write_to(&mut bytes, image::ImageFormat::Jpeg)
+        .unwrap();
+    PickedFile::new(name, "image/jpeg", bytes.into_inner().into())
+}
+
+fn row(till: &TestTill, name: &str) -> ProductRowDto {
+    let filter = ProductFilterDto {
+        query: name.into(),
+        status: ProductStatusDto::Active,
+        track_stock: None,
+        category_id: None,
+        low_stock: false,
+    };
+    till.run(api::sale::product_list(&till.services, filter, 0, 5))
+        .unwrap()
+        .rows
+        .remove(0)
+}
+
+#[test]
+fn an_icon_and_a_colour_are_chosen_from_the_list_and_can_be_automatic_again() {
+    let mut till = products();
+    let was = row(&till, "Mug").look;
+    till.press("Change the picture of Mug");
+    till.see("label:Find an icon: milk, soap, shoes…");
+    till.app
+        .type_text("label:Find an icon: milk, soap, shoes…", "umbrella")
+        .unwrap();
+    till.press("role:dialog >> role:radio[/mbrella/]");
+    till.press("role:dialog >> role:radio[Violet]");
+    till.press("role:dialog >> Save");
+    till.settle();
+    let now = row(&till, "Mug").look;
+    assert_eq!((now.icon, now.colour), (Glyph::Umbrella, Tint::Violet));
+    till.press("Change the picture of Mug");
+    till.see("role:dialog >> Automatic");
+    till.press("role:dialog >> Automatic");
+    till.press("role:dialog >> Save");
+    till.settle();
+    assert_eq!(row(&till, "Mug").look, was);
+}
+
+#[test]
+fn a_photo_is_put_on_a_product_and_taken_off_again() {
+    let mut till = products();
+    let id = row(&till, "Mug").product_id;
+    till.press("Change the picture of Mug");
+    till.app.answer_picks_myself();
+    till.press("role:dialog >> Choose photo");
+    till.app.answer_pick(vec![shot("mug.jpg")]).unwrap();
+    till.see("role:dialog >> Remove photo");
+    let kept = till
+        .run(api::product_photo_get(&till.services, id))
+        .unwrap()
+        .expect("a photo is kept");
+    let kept = image::load_from_memory(&kept).unwrap();
+    assert_eq!(kept.width(), kept.height());
+    till.press("role:dialog >> Remove photo");
+    till.see("role:dialog >> Choose photo");
+    till.settle();
+    assert!(
+        till.run(api::product_photo_get(&till.services, id))
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn many_photos_find_their_products_by_the_names_of_the_files() {
+    let mut till = products();
+    till.press("Add photos");
+    till.app.answer_picks_myself();
+    till.press("role:dialog >> Choose photos");
+    till.app
+        .answer_pick(vec![
+            shot("4791234567891.jpg"),
+            shot("MUG.jpg"),
+            shot("IMG_0042.jpg"),
+        ])
+        .unwrap();
+    till.see("2 of 3 photos have a product");
+    // The one that says nothing is placed by hand.
+    till.app.type_text("label:Which product is it?", "Loose").unwrap();
+    till.see("role:dialog >> role:button[/Loose rice/]");
+    till.press("role:dialog >> role:button[/Loose rice/]");
+    till.see("3 of 3 photos have a product");
+    till.press("Add 3 photos");
+    till.see("3 photos added");
+    for name in ["Ceylon tea", "Mug", "Loose rice"] {
+        let id = row(&till, name).product_id;
+        assert!(
+            till.run(api::product_photo_get(&till.services, id))
+                .unwrap()
+                .is_some(),
+            "{name}"
+        );
+    }
 }

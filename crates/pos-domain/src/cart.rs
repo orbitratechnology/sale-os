@@ -28,6 +28,7 @@ pub struct SellableVariant {
     pub product_type: crate::catalog::ProductType,
     /// Cost at the time of sale, for margin reports later (REP-007).
     pub cost: Option<Money>,
+    pub look: crate::catalog::Look,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -367,6 +368,7 @@ mod tests {
 
     fn sellable(price: i64, unit: Unit) -> SellableVariant {
         SellableVariant {
+            look: crate::catalog::Look::from_name("Item"),
             variant_id: VariantId::generate(&ids()),
             product_id: ProductId::generate(&ids()),
             name: "Cola".into(),

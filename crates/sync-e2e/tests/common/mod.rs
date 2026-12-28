@@ -211,6 +211,8 @@ impl Register {
                     unit: Unit::Ea,
                     tax_category_id: self.tax_category,
                     quick_select: false,
+                    icon: None,
+                    colour: None,
                     variants: vec![VariantInput::simple(Money::from_minor(price))],
                 },
             )

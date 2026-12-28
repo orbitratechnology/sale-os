@@ -6,6 +6,7 @@ use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_cloud_client::Status;
+use pos_domain::catalog::Tint;
 
 /// As narrow as a phone: the pages are named at the bottom.
 pub fn phone() -> bool {
@@ -18,6 +19,15 @@ fn icon(page: Page) -> ImageAsset {
         Page::Products => icons::PACKAGE,
         Page::Registers => icons::MONITOR,
         Page::Account => icons::USER,
+    }
+}
+
+/// As the same things look on a till.
+fn tint(page: Page) -> Tint {
+    match page {
+        Page::Sales => Tint::Teal,
+        Page::Products => Tint::Amber,
+        Page::Registers | Page::Account => Tint::Slate,
     }
 }
 
@@ -95,6 +105,7 @@ fn sidebar() -> impl IntoElement {
                 .children(Page::ALL.map(|p| {
                     ui::nav_item(
                         icon(p),
+                        tint(p),
                         move || p.name(),
                         computed(move || office.page() == p),
                         None,
@@ -130,6 +141,7 @@ pub fn page(which: Page, actions: impl IntoElement, content: impl IntoElement) -
         .style_when(move || office.open().is_none(), |s| s.hidden())
         .child(content);
     ui::page(
+        ui::Mark::Icon(icon(which), tint(which)),
         move || which.name(),
         ui::row()
             .gap_2()

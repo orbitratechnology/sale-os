@@ -131,6 +131,8 @@ fn field_name(d: &FieldDiffDto) -> String {
             "description" => t!("sync.description"),
             "categoryId" => t!("catalog.category"),
             "taxCategoryId" => t!("catalog.tax_category"),
+            "icon" => t!("catalog.icon"),
+            "colour" => t!("catalog.colour"),
             "quickSelect" => t!("sync.quick_select_button"),
             "archived" => t!("catalog.archived"),
             "retired" => t!("sync.retired"),

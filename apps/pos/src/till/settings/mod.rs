@@ -14,9 +14,11 @@ mod taxes;
 use super::errors::describe;
 use super::shell::phone;
 use super::state::{Till, till};
+use crate::till::shell::Command;
 use crate::ui::{self, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use pos_domain::catalog::Tint;
 use pos_runtime::{ApiError, AppServices};
 use std::sync::Arc;
 
@@ -111,6 +113,17 @@ impl Place {
             Place::Backups => t!("settings.automatic_copies_of_this_tills_data"),
             Place::Cloud => t!("settings.link_this_till_to_your_online"),
             Place::About => t!("settings.the_version_and_a_report_for"),
+        }
+    }
+
+    /// A quiet colour per group.
+    fn tint(self) -> Tint {
+        if SHOP.contains(&self) {
+            Tint::Amber
+        } else if SELLING.contains(&self) {
+            Tint::Blue
+        } else {
+            Tint::Slate
         }
     }
 
@@ -272,6 +285,7 @@ pub fn settings(at: Option<&str>) -> impl IntoElement {
             move || phone() && open.get().is_none(),
             move || {
                 ui::page(
+                    Command::Settings.mark(),
                     || t!("common.settings"),
                     view(),
                     ui::scroller().flex_1().child(list(chosen, open)),
@@ -282,6 +296,7 @@ pub fn settings(at: Option<&str>) -> impl IntoElement {
             || !phone(),
             move || {
                 ui::page(
+                    Command::Settings.mark(),
                     || t!("common.settings"),
                     view(),
                     view()
@@ -318,6 +333,7 @@ fn list(chosen: Signal<Option<Place>>, open: Memo<Option<Place>>) -> impl IntoEl
                             move || {
                                 ui::nav_item(
                                     p.icon(),
+                                    p.tint(),
                                     move || p.name(),
                                     computed(move || open.get() == Some(p)),
                                     None,

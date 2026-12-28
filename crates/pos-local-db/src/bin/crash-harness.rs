@@ -197,6 +197,8 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
                             unit: Unit::Ea,
                             tax_category_id: tax.parse().map_err(|e| s(&e))?,
                             quick_select: false,
+                            icon: None,
+                            colour: None,
                             variants: vec![v],
                         },
                     )

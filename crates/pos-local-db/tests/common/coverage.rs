@@ -62,6 +62,10 @@ pub const LOCAL_ONLY: &[(&str, &str)] = &[
         "bootstrap_staging",
         "a joining register's download, applied as a whole",
     ),
+    (
+        "product_photos",
+        "photos stay on the till that took them until they can sync (CAT-010)",
+    ),
     ("carts", "drafts (ADR-009)"),
     ("cart_lines", "drafts (ADR-009)"),
     ("scan_events_seen", "scan de-duplication window"),

@@ -44,6 +44,8 @@ async fn product(t: &Till, name: &str, unit: Unit, price: i64, barcodes: &[&str]
                 unit,
                 tax_category_id: t.shop.tax_category,
                 quick_select: false,
+                icon: None,
+                colour: None,
                 variants: vec![v],
             },
         )

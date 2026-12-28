@@ -13,7 +13,7 @@ need a redesign.
 | 3 | REP-007 | Cost-based gross margin | P1 | `sale_lines.unit_cost_minor` is already snapshotted. Needs a valuation policy ADR (average or FIFO). |
 | 4 | PAY-007 / PAY-008 | Real payment provider and reconciliation | P1 | `PaymentPort`, `tender_status_events`, `confirmation_source = provider`, and the E10-T02 state machine |
 | 5 | IAM-006 | Account recovery and MFA | P1 | `IdentityProvider` trait (D-09: move to managed OIDC) |
-| 6 | CAT-010 | Product images through object storage | P1 | Image path column, plus an object-storage upload worker |
+| 6 | CAT-010 | Product images through object storage | P1 | Photos on each till are done (`product_photos`, migration 0024). Left: an upload worker and object storage to share them between tills |
 | 7 | SYN-011 / SET-007 | Additional locations and stock transfers | P1 | `location_id` is already on every movement. Add a `transfer` document type with paired out/in movements. |
 | 8 | REP-008 | Full consolidated cloud reporting (beyond the E14-T05 minimum) | P1 | `daily_sales_rollup`, `completeness` |
 | 9 | SET-006 | Price lists and customer-specific pricing | P1 | `price_cart` takes resolved unit prices. Add a `PriceResolver` ahead of it. |

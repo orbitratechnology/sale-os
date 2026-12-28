@@ -4,6 +4,7 @@
 
 use crate::till::camera;
 use crate::till::errors::describe;
+use crate::till::shell::Command;
 use crate::till::state::Till;
 use crate::till::{money, words};
 use crate::ui::{self, Kind, Tone, icons};
@@ -275,6 +276,7 @@ pub fn post(store: Till, tabs: impl IntoElement) -> impl IntoElement {
     store.take_scans(move |code| p.look_up(&code));
     store.guard(move || p.lines.with(|l| !l.is_empty()));
     ui::page(
+        Command::Stock.mark(),
         || t!("common.stock"),
         tabs,
         view()

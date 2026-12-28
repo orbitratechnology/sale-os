@@ -149,6 +149,7 @@ fn shown(r: &CloudSalesReportDto) -> View {
                     .figures(),
                 ],
                 move |x| Brief {
+                    mark: None,
                     title: named(x),
                     detail: words::joined([sold(x), back(x)]),
                     value: money::amount(x.net, e),
@@ -188,6 +189,7 @@ fn register(g: &CloudRegisterDto) -> Brief {
         (Tone::Neutral, t!("reports.not_heard_from_yet"))
     };
     Brief {
+        mark: Some(ui::Mark::Icon(icons::STORE, pos_domain::catalog::Tint::Slate)),
         title: g.code.clone(),
         detail: g.name.clone(),
         value: String::new(),

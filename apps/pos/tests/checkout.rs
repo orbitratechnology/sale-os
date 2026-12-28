@@ -270,14 +270,56 @@ fn an_approval_nobody_gives_changes_nothing() {
 }
 
 #[test]
-fn quick_items_add_and_stay_open() {
+fn what_is_pressed_beside_the_bill_goes_on_it() {
     let mut till = open(At::Till);
-    till.keys(&["shift+f2"]);
-    till.see("Rice cake");
-    till.press("role:dialog >> Rice cake");
-    till.see("Added Rice cake.");
-    till.press("role:dialog >> Rice cake");
+    till.see("role:button[/Rice cake/]");
+    till.press("role:button[/Rice cake/]");
+    till.see("1 item");
+    till.press("role:button[/Rice cake/]");
     till.see("2 items");
+    // Everything there is, not only what was marked as quick.
+    till.press("All");
+    till.press("role:button[/Mug/]");
+    till.see("3 items");
+    assert_eq!(till.cart().total, Money::from_minor(123_000));
+    // The next customer's first item starts their sale.
+    till.keys(&["f9"]);
+    till.settle();
+    till.keys(&["enter"]);
+    till.see("Sale completed");
+    till.press("role:button[/Mug/]");
+    till.see("1 item");
+    assert_eq!(till.cart().total, Money::from_minor(120_000));
+}
+
+#[test]
+fn a_shop_that_only_scans_hides_the_items_and_the_till_remembers() {
+    let mut till = open(At::Till);
+    till.see("role:button[/Rice cake/]");
+    till.keys(&["shift+f2"]);
+    till.settle();
+    assert_eq!(till.app.screen().count("role:button[/Rice cake/]").unwrap(), 0);
+    // The list has room for its headings again.
+    till.scan(TEA);
+    till.see("Qty");
+    till.keys(&["f7"]);
+    till.see("role:header[Returns]");
+    till.press("role:button[Till]");
+    till.see("Qty");
+    assert_eq!(till.app.screen().count("role:button[/Rice cake/]").unwrap(), 0);
+    till.keys(&["shift+f2"]);
+    till.see("role:button[/Rice cake/]");
+}
+
+#[test]
+fn a_phone_picks_items_in_a_dialog_that_stays_open() {
+    let mut till = TestTill::on_a_phone();
+    till.see("Quick items");
+    till.press("Quick items");
+    till.press("role:dialog >> role:button[/Rice cake/]");
+    till.see("Added Rice cake.");
+    till.press("role:dialog >> role:button[/Rice cake/]");
+    till.settle();
     till.press("Done");
     assert_eq!(till.cart().total, Money::from_minor(3_000));
 }

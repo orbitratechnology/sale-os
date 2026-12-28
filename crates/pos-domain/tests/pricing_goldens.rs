@@ -208,6 +208,7 @@ fn actual_returns(sc: &Value) -> Value {
     let line_id = SaleLineId::generate(&ids);
     let qty = quantity(&sold["quantity"]);
     let mut line = ReturnableLine {
+        look: pos_domain::catalog::Look::from_name("Item"),
         sale_line_id: line_id,
         line_no: 1,
         product_id: ProductId::generate(&ids),

@@ -165,7 +165,20 @@
         "null"
       ]
     },
+    "colour": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "icon": {
+      "description": "The chosen icon and colour, by code; absent when automatic. A code this version does not\nknow is kept here and shown as automatic.",
       "type": [
         "string",
         "null"

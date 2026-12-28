@@ -161,61 +161,90 @@ pub async fn catalog_lookup_code(
     Ok(hit.map(Into::into))
 }
 
-/// One page of the quick-select grid (E09-T04, POS-002).
+/// Which products are shown beside the bill.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "on", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum ShelfDto {
+    /// Products marked as quick items.
+    #[default]
+    Quick,
+    All,
+    /// A category and everything below it.
+    Category {
+        category_id: pos_domain::CategoryId,
+    },
+}
+
+/// One page of the items beside the bill (E09-T04, POS-002).
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct QuickSelectPageDto {
-    /// The grid's tabs: categories that have quick-select products, in their order.
-    pub categories: Vec<QuickSelectCategoryDto>,
-    /// Products in the chosen tab, all pages.
+pub struct ShelfPageDto {
+    /// Top-level categories with something to sell, in their order.
+    pub categories: Vec<ShelfCategoryDto>,
+    /// How many products are marked as quick items, whatever shelf this is.
+    pub quick: u32,
+    /// Products on this shelf, all pages.
     pub total: u32,
-    pub products: Vec<QuickProductDto>,
+    pub products: Vec<ShelfProductDto>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct QuickSelectCategoryDto {
+pub struct ShelfCategoryDto {
     pub category_id: pos_domain::CategoryId,
     pub name: String,
+    pub look: pos_domain::catalog::Look,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct QuickProductDto {
+pub struct ShelfProductDto {
     pub product_id: pos_domain::ProductId,
     pub name: String,
+    pub look: pos_domain::catalog::Look,
     /// More than one: the till asks which.
     pub variants: Vec<CatalogHitDto>,
 }
 
-/// Products flagged for quick-select, by name, `limit` (at most 48) per page; `categoryId`
-/// narrows to one tab.
-pub async fn catalog_quick_select(
+/// Products to pick beside the bill, by name, `limit` (at most 200) per page.
+pub async fn catalog_shelf(
     services: &AppServices,
-    category_id: Option<pos_domain::CategoryId>,
+    shelf: ShelfDto,
     offset: u32,
     limit: u32,
-) -> Result<QuickSelectPageDto, ApiError> {
+) -> Result<ShelfPageDto, ApiError> {
+    use pos_application::queries::Shelf;
     let ctx = services.context().await?;
+    let on = match shelf {
+        ShelfDto::Quick => Shelf::Quick,
+        ShelfDto::All => Shelf::All,
+        ShelfDto::Category { category_id } => Shelf::Category(category_id),
+    };
     let page = services
         .app()?
         .catalog
-        .quick_select(&ctx, category_id, offset, limit)
+        .shelf(&ctx, on, offset, limit)
         .await
         .map_err(err)?;
-    Ok(QuickSelectPageDto {
+    Ok(ShelfPageDto {
         categories: page
             .categories
             .into_iter()
-            .map(|(category_id, name)| QuickSelectCategoryDto { category_id, name })
+            .map(|c| ShelfCategoryDto {
+                category_id: c.category_id,
+                name: c.name,
+                look: c.look,
+            })
             .collect(),
+        quick: page.quick,
         total: page.total,
         products: page
             .products
             .into_iter()
-            .map(|p| QuickProductDto {
+            .map(|p| ShelfProductDto {
                 product_id: p.product_id,
                 name: p.name,
+                look: p.look,
                 variants: p.variants.into_iter().map(Into::into).collect(),
             })
             .collect(),

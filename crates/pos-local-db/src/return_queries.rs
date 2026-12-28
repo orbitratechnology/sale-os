@@ -25,6 +25,7 @@ type LineRow = (
     Option<i64>,
     bool,
     i64,
+    Option<String>,
 );
 
 #[async_trait::async_trait]
@@ -43,11 +44,12 @@ impl ReturnQueries for SqliteStore {
         };
         // A line moves stock on return only if it moved stock when sold.
         let rows: Vec<LineRow> = sqlx::query_as(
-            "SELECT l.sale_line_id, l.line_no, l.product_id, l.variant_id, l.name_snapshot, l.variant_label_snapshot,
+            concat!("SELECT l.sale_line_id, l.line_no, l.product_id, l.variant_id, l.name_snapshot, l.variant_label_snapshot,
                l.unit_code, l.quantity_milli, l.total_minor, l.tax_minor, l.unit_cost_minor,
                EXISTS (SELECT 1 FROM stock_movements m WHERE m.source_type = 'sale' AND m.source_line_id = l.sale_line_id),
-               coalesce((SELECT sum(rl.quantity_milli) FROM return_lines rl WHERE rl.original_sale_line_id = l.sale_line_id), 0)
-             FROM sale_lines l WHERE l.sale_id = ? ORDER BY l.line_no",
+               coalesce((SELECT sum(rl.quantity_milli) FROM return_lines rl WHERE rl.original_sale_line_id = l.sale_line_id), 0), ",
+            crate::look::look_of_line!(),
+            " FROM sale_lines l WHERE l.sale_id = ? ORDER BY l.line_no"),
         )
         .bind(sale.to_string())
         .fetch_all(r)
@@ -56,8 +58,24 @@ impl ReturnQueries for SqliteStore {
         let lines = rows
             .into_iter()
             .map(
-                |(id, no, product, variant, name, label, unit, qty, total, tax, cost, tracked, returned)| {
+                |(
+                    id,
+                    no,
+                    product,
+                    variant,
+                    name,
+                    label,
+                    unit,
+                    qty,
+                    total,
+                    tax,
+                    cost,
+                    tracked,
+                    returned,
+                    look,
+                )| {
                     Ok(ReturnableLine {
+                        look: crate::look::look(&name, look.as_deref())?,
                         sale_line_id: id.parse().map_err(q)?,
                         line_no: u32::try_from(no).map_err(q)?,
                         product_id: product.parse().map_err(q)?,

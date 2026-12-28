@@ -35,7 +35,9 @@ tokio.workspace = true
 tracing.workspace = true
 # Barcodes in a photo, on phones and tablets.
 nsh-extra = { workspace = true, features = ["camera"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image.workspace = true
+base64.workspace = true
+url = "2"
 rxing = { version = "0.9", default-features = false, features = ["oned", "qrcode", "decoders", "encoders", "encoding_rs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

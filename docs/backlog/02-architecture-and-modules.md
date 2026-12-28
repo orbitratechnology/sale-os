@@ -137,7 +137,7 @@ and report into `tracing`.
 
 | Area (PRD §5) | Where | What it holds |
 |---|---|---|
-| Checkout | `till/checkout` | The scan and search field, cart, total, quick items, weighing, parked carts, payment beside the cart |
+| Checkout | `till/checkout` | The scan and search field, items to pick by sight, cart, total, weighing, parked carts, payment beside the cart |
 | Products | `till/catalog` | List, editor, categories, CSV import |
 | Stock | `till/stock` | On hand, history, receiving, adjustments, write-offs, the stock check, the stock report |
 | Sales | `till/sales`, `till/returns.rs` | History, a sale, returns and exchanges, tax invoices, reprints |

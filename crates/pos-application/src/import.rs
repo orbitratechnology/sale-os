@@ -828,6 +828,8 @@ fn update_input(
             product.tax_category_id
         },
         quick_select: product.quick_select,
+        icon: product.icon,
+        colour: product.colour,
         variants,
     }
 }

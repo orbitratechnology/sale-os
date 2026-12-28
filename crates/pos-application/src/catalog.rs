@@ -2,7 +2,9 @@
 
 use crate::audit::{self, AuditEntry};
 use crate::context::{AppError, CommandContext};
-use crate::queries::{CatalogHit, CatalogQueries, ProductFilter, ProductPage, TaxCategorySummary};
+use crate::queries::{
+    CatalogHit, CatalogQueries, ProductFilter, ProductPage, Shelf, ShelfPage, TaxCategorySummary,
+};
 use crate::{LocalStore, OutboxDraft, WriteSet};
 use pos_domain::catalog::{CatalogError, Product, ProductInput};
 use pos_domain::{Permission, ProductId};
@@ -15,6 +17,8 @@ pub struct CatalogService {
 
 /// Most search results returned at once.
 pub const MAX_SEARCH_RESULTS: u32 = 100;
+/// Most products beside the bill returned at once.
+pub const MAX_SHELF: u32 = 200;
 /// Most product list rows returned at once.
 pub const MAX_PAGE: u32 = 500;
 
@@ -47,19 +51,42 @@ impl CatalogService {
             .await?)
     }
 
-    /// The quick-select grid (E09-T04, POS-002): at most 48 products per page.
-    pub async fn quick_select(
+    /// The items beside the bill (E09-T04, POS-002): at most [`MAX_SHELF`] products per page.
+    pub async fn shelf(
         &self,
         ctx: &CommandContext,
-        category: Option<pos_domain::CategoryId>,
+        on: Shelf,
         offset: u32,
         limit: u32,
-    ) -> Result<crate::queries::QuickSelectPage, AppError> {
+    ) -> Result<ShelfPage, AppError> {
         ctx.authorize(Permission::CatalogView)?;
-        Ok(self
-            .catalog
-            .quick_select(category, offset, limit.clamp(1, 48))
-            .await?)
+        Ok(self.catalog.shelf(on, offset, limit.clamp(1, MAX_SHELF)).await?)
+    }
+
+    /// This till's photo of a product: a small square JPEG.
+    pub async fn photo(&self, ctx: &CommandContext, id: ProductId) -> Result<Option<Vec<u8>>, AppError> {
+        ctx.authorize(Permission::CatalogView)?;
+        Ok(self.catalog.product_photo(id).await?)
+    }
+
+    /// Keeps a photo of a product on this till, or takes it away (CAT-010). The product itself
+    /// does not change, so nothing syncs and no edit on another till conflicts with it.
+    pub async fn set_photo(
+        &self,
+        ctx: &CommandContext,
+        id: ProductId,
+        jpeg: Option<Vec<u8>>,
+    ) -> Result<(), AppError> {
+        ctx.authorize(Permission::CatalogEdit)?;
+        self.catalog.product(id).await?.ok_or(CatalogError::NotFound)?;
+        let entry = AuditEntry::new(ctx.ids.as_ref(), audit::CATALOG_PRODUCT_PHOTO, "product", id)
+            .with_metadata(serde_json::json!({ "photo": jpeg.is_some() }));
+        let set = WriteSet::builder(ctx.write_context())
+            .put_product_photo(id, jpeg)
+            .audit(entry)
+            .build()?;
+        self.store.apply(set).await?;
+        Ok(())
     }
 
     /// The product list (E06-T06a). At most [`MAX_PAGE`] rows per call.

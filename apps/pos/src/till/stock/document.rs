@@ -61,6 +61,7 @@ fn shown(store: Till, d: &StockDocumentDto) -> View {
         .lines
         .iter()
         .map(|l| Brief {
+            mark: Some(ui::Mark::Product(l.look)),
             title: l.name.clone(),
             detail: words::joined([
                 l.sku.clone().unwrap_or_default(),

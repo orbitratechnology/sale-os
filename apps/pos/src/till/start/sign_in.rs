@@ -112,6 +112,7 @@ fn PickAndPin() -> impl IntoElement {
                     .child(
                         ui::row()
                             .gap_2()
+                            .child(ui::initials(name, ui::Slot::Medium))
                             .child(ui::heading(name))
                             .child(ui::badge(Tone::Neutral, role)),
                     )
@@ -219,7 +220,7 @@ fn people(users: Signal<Vec<SignInUser>>, pick: impl Fn(SignInUser) + Clone + 's
                     .items_center()
                     .gap_3()
                     .px_4()
-                    .min_h(px(56.0))
+                    .min_h(px(60.0))
                     .style_when(
                         move || at.get() > 0,
                         |s| s.border_t_1().border_color(move || theme().border),
@@ -227,31 +228,15 @@ fn people(users: Signal<Vec<SignInUser>>, pick: impl Fn(SignInUser) + Clone + 's
                     .hover(|s| s.bg(move || theme().accent))
                     .active(|s| s.opacity(0.7))
                     .focus_visible(|s| s.bg(move || theme().accent))
-                    .child(initial(move || shown.with(|u| u.display_name.clone())))
+                    .child(ui::initials(
+                        move || shown.with(|u| u.display_name.clone()),
+                        ui::Slot::Medium,
+                    ))
                     .child(ui::strong(move || shown.with(|u| u.display_name.clone())).flex_1())
                     .child(ui::muted(move || shown.with(|u| role_name(u.role))))
                     .child(ui::quiet_icon(icons::CHEVRON_RIGHT))
             },
         )))
-}
-
-/// A person's first letter in a circle.
-fn initial(name: impl Fn() -> String + 'static) -> impl IntoElement {
-    view()
-        .size(px(32.0))
-        .rounded_full()
-        .items_center()
-        .justify_center()
-        .bg(move || theme().muted)
-        .accessibility_elements_hidden(true)
-        .child(ui::strong(move || {
-            name()
-                .trim()
-                .chars()
-                .next()
-                .map(|c| c.to_uppercase().to_string())
-                .unwrap_or_default()
-        }))
 }
 
 #[component]

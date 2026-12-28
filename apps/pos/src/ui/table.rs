@@ -2,6 +2,7 @@
 //! Only what is in view is made, whatever the number of rows.
 
 use super::icons::{self, quiet_icon};
+use super::picture::{Slot, mark, picture};
 use super::surface::{banner, loading, row};
 use super::tokens::{self, Tone, touch};
 use super::typography::{caption, figure, strong, toned};
@@ -12,8 +13,27 @@ use nsh_base::{
 };
 use nsh_core::element::Renderer;
 use nsh_core::prelude::*;
+use pos_domain::catalog::{Look, Tint};
 use std::rc::Rc;
 
+/// What stands before a row's name.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Mark {
+    Product(Look),
+    Icon(ImageAsset, Tint),
+}
+
+impl Mark {
+    pub fn show(self, slot: Slot) -> View {
+        match self {
+            Mark::Product(look) => picture(move || look, slot),
+            Mark::Icon(src, tint) => mark(src, tint, slot),
+        }
+    }
+}
+
+type OnMark<T> = Rc<(Box<dyn Fn(&T)>, Box<dyn Fn(&T) -> String>)>;
+type Stand<T> = Rc<dyn Fn(&T) -> Mark>;
 type Say<T> = Rc<dyn Fn(&T) -> String>;
 type Mean<T> = Rc<dyn Fn(&T) -> Tone>;
 type Open<T> = Rc<dyn Fn(&T)>;
@@ -23,6 +43,9 @@ pub struct Column<T> {
     title: Rc<dyn Fn() -> String>,
     text: Say<T>,
     tone: Option<Mean<T>>,
+    mark: Option<Stand<T>>,
+    /// What a press on the mark does, and its name.
+    on_mark: Option<OnMark<T>>,
     width: f32,
     grow: f32,
     end: bool,
@@ -35,6 +58,8 @@ impl<T> Clone for Column<T> {
             title: self.title.clone(),
             text: self.text.clone(),
             tone: self.tone.clone(),
+            mark: self.mark.clone(),
+            on_mark: self.on_mark.clone(),
             width: self.width,
             grow: self.grow,
             end: self.end,
@@ -52,6 +77,8 @@ pub fn column<T>(
         title: Rc::new(title),
         text: Rc::new(text),
         tone: None,
+        mark: None,
+        on_mark: None,
         width,
         grow: 0.0,
         end: false,
@@ -81,6 +108,20 @@ impl<T> Column<T> {
         self
     }
 
+    /// What stands before the text: a product's picture, or an icon.
+    #[must_use]
+    pub fn marked(mut self, mark: impl Fn(&T) -> Mark + 'static) -> Self {
+        self.mark = Some(Rc::new(mark));
+        self
+    }
+
+    /// A press on the mark does something of its own; `name` says what.
+    #[must_use]
+    pub fn on_mark(mut self, act: impl Fn(&T) + 'static, name: impl Fn(&T) -> String + 'static) -> Self {
+        self.on_mark = Some(Rc::new((Box::new(act), Box::new(name))));
+        self
+    }
+
     #[must_use]
     pub fn only_when(mut self, shown: impl Fn() -> bool + 'static) -> Self {
         self.shown = Rc::new(shown);
@@ -89,8 +130,9 @@ impl<T> Column<T> {
 }
 
 /// A row on a phone.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Brief {
+    pub mark: Option<Mark>,
     pub title: String,
     pub detail: String,
     pub value: String,
@@ -201,6 +243,11 @@ impl<T: Clone + PartialEq + 'static> Rows<T> {
         self.total.get()
     }
 
+    /// Why the last question had no answer.
+    pub fn problem(self) -> Option<String> {
+        self.problem.get()
+    }
+
     pub fn has_more(self) -> bool {
         self.more.get()
     }
@@ -209,6 +256,13 @@ impl<T: Clone + PartialEq + 'static> Rows<T> {
         let start = self.start.get();
         self.held
             .with(|rows| index.checked_sub(start).and_then(|i| rows.get(i)).map(f))
+    }
+
+    /// Asks for the rows after the last one held, once.
+    pub(super) fn next(self) {
+        if untracked(|| self.more.get() && !self.busy.get()) {
+            self.need(Need::More);
+        }
     }
 
     fn need(self, need: Need) {
@@ -365,7 +419,7 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
             })
             .data_start(move || count(rows.start.get()))
             .row_count(move || rows.total.get().map(count))
-            .row_height(px(40.0))
+            .row_height(if tokens::touch() { px(48.0) } else { px(40.0) })
             .header_height(Some(px(34.0)))
             .column_selectable(false)
             .row_selectable(true)
@@ -420,6 +474,9 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
                     .border_color(move || theme().border)
                     .active(|s| s.bg(tokens::selected))
                     .focus_visible(|s| s.bg(tokens::selected))
+                    .child(dynamic(move || {
+                        shown.with(|b| b.mark).map(|m| untracked(|| m.show(Slot::Medium)))
+                    }))
                     .child(brief_text(shown))
                     .child(brief_value(shown))
                     .children(open.is_some().then(|| quiet_icon(icons::CHEVRON_RIGHT)))
@@ -430,14 +487,36 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
             let seen = items.indices();
             rows.seen(*seen.start(), *seen.end() + 1);
         })
-        .on_load_more(move || {
-            if untracked(|| rows.more.get() && !rows.busy.get()) {
-                rows.need(Need::More);
-            }
-        })
+        .on_load_more(move || rows.next())
         .label(move || SharedString::from(name()))
         .flex_1()
     }
+}
+
+/// A mark in a table's row, which may be a button of its own.
+fn pressed<T: Clone + PartialEq + 'static>(
+    rows: Rows<T>,
+    at: usize,
+    m: Mark,
+    acts: Option<OnMark<T>>,
+) -> AnyElement {
+    let shown = m.show(Slot::Small);
+    let Some(acts) = acts else {
+        return shown.into_element();
+    };
+    let name = acts.clone();
+    super::button::frameless(move || {
+        if let Some(row) = untracked(|| rows.at(at, T::clone)) {
+            (acts.0)(&row);
+        }
+    })
+    .accessibility_label(move || rows.at(at, |r| SharedString::from((name.1)(r))))
+    .min_w(tokens::snug_height())
+    .min_h(tokens::snug_height())
+    .items_center()
+    .justify_center()
+    .child(shown)
+    .into_element()
 }
 
 fn brief_text(of: Memo<Brief>) -> View {
@@ -473,10 +552,10 @@ pub fn short_table<T: 'static>(
     let columns = Rc::new(columns);
     let brief = Rc::new(brief);
     let last = items.len().saturating_sub(1);
-    let cell = |c: &Column<T>, words: Text| {
-        let words = words.number_of_lines(1);
+    let cell = |c: &Column<T>, stands: Option<View>, words: Text| {
+        let words = words.number_of_lines(1).flex_1();
         let words = if c.end { words.text_right() } else { words };
-        let cell = view().px_2().child(words);
+        let cell = row().gap_3().px_2().children(stands).child(words);
         if c.grow > 0.0 {
             cell.flex_1().min_w(px(c.width))
         } else {
@@ -508,7 +587,7 @@ pub fn short_table<T: 'static>(
                             .min_h(px(34.0))
                             .border_b_1()
                             .border_color(move || theme().border)
-                            .children(heads.iter().map(|c| cell(c, caption((c.title)())))),
+                            .children(heads.iter().map(|c| cell(c, None, caption((c.title)())))),
                     )
                     .children(items.iter().enumerate().map(|(i, r)| {
                         let sum = total && i == last;
@@ -524,6 +603,7 @@ pub fn short_table<T: 'static>(
                                 } else {
                                     super::typography::body(says)
                                 };
+                                let stands = c.mark.as_ref().map(|m| m(r).show(Slot::Small));
                                 let words = match &c.tone {
                                     Some(tone) => {
                                         let tone = tone(r);
@@ -533,6 +613,7 @@ pub fn short_table<T: 'static>(
                                 };
                                 cell(
                                     c,
+                                    stands,
                                     if sum {
                                         words.font_weight(FontWeight::SEMIBOLD)
                                     } else {
@@ -557,6 +638,7 @@ pub fn lines(name: impl Fn() -> String + 'static, items: Vec<Brief>) -> View {
                 .gap_3()
                 .py_2()
                 .style_when(i < last, |s| s.border_b_1().border_color(move || theme().border))
+                .children(b.mark.map(|m| m.show(Slot::Medium)))
                 .child(
                     view()
                         .flex_1()
@@ -591,19 +673,33 @@ fn head<T: Clone + PartialEq + 'static>(rows: Rows<T>, i: usize, c: &Column<T>) 
     if c.end {
         column.align = DataTableAlign::End;
     }
-    if let Some(tone) = c.tone.clone() {
+    let (tone, stands, acts) = (c.tone.clone(), c.mark.clone(), c.on_mark.clone());
+    if tone.is_some() || stands.is_some() {
         let end = c.end;
         column.render_cell = Some(Renderer::new(move |cell: &DataTableCell| {
-            let tone = untracked(|| rows.at(cell.row as usize, |r| tone(r))).unwrap_or_default();
-            let words = if tone == Tone::Neutral {
+            let at = cell.row as usize;
+            let meant = tone
+                .as_ref()
+                .and_then(|t| untracked(|| rows.at(at, |r| t(r))))
+                .unwrap_or_default();
+            let words = if meant == Tone::Neutral {
                 super::body(cell.text.clone())
             } else {
-                toned(tone, cell.text.clone())
+                toned(meant, cell.text.clone())
             };
+            let stands = stands.clone();
+            // A photo that was just added shows although the row's words stay the same.
+            let mark = computed(move || stands.as_ref().and_then(|m| rows.at(at, |r| m(r))));
+            let acts = acts.clone();
             row()
                 .flex_1()
+                .gap_3()
                 .style_when(end, |s| s.justify_end())
-                .child(words.number_of_lines(1).tabular_nums())
+                .child(dynamic(move || {
+                    mark.get()
+                        .map(|m| untracked(|| pressed(rows, at, m, acts.clone())))
+                }))
+                .child(words.number_of_lines(1).tabular_nums().flex_shrink(1.0))
         }));
     }
     column

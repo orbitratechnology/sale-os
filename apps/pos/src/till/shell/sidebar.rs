@@ -6,6 +6,7 @@ use crate::ui::{self, icons};
 use nsh_base::{theme, title_bar};
 use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
+use pos_domain::catalog::Tint;
 
 /// Under this width the sidebar is its icons alone, whatever was chosen: the till needs the room.
 const FOLDS_UNDER: f32 = 1000.0;
@@ -30,6 +31,7 @@ pub fn sidebar(finding: Signal<bool>) -> impl IntoElement {
         item(
             folded,
             icons::SEARCH,
+            Tint::Slate,
             || t!("shell.commands"),
             computed(|| false),
             Some(super::find::KEY),
@@ -120,6 +122,7 @@ fn top(folded: Memo<bool>, narrow: Memo<bool>, fold: impl Fn() + Copy + 'static)
 fn item(
     folded: Memo<bool>,
     src: ImageAsset,
+    tint: Tint,
     name: impl Fn() -> String + Copy + 'static,
     current: Memo<bool>,
     key: Option<&'static str>,
@@ -128,9 +131,9 @@ fn item(
     when(folded, move || {
         view()
             .items_center()
-            .child(ui::nav_icon(src, name, current, key, act))
+            .child(ui::nav_icon(src, tint, name, current, key, act))
     })
-    .otherwise(move || ui::nav_item(src, name, current, key, act))
+    .otherwise(move || ui::nav_item(src, tint, name, current, key, act))
 }
 
 fn entry(folded: Memo<bool>, command: Command) -> impl IntoElement {
@@ -141,6 +144,7 @@ fn entry(folded: Memo<bool>, command: Command) -> impl IntoElement {
             item(
                 folded,
                 command.icon(),
+                command.tint(),
                 move || command.name(),
                 computed(move || command.current(store)),
                 command.key(),
@@ -154,11 +158,13 @@ fn entry(folded: Memo<bool>, command: Command) -> impl IntoElement {
 fn who() -> impl IntoElement {
     let store = till();
     ui::row()
-        .pl_2()
+        .pl_1()
         .gap_2()
+        .child(ui::initials(move || store.user_name(), ui::Slot::Small))
         .child(
             view()
                 .flex_1()
+                .min_w(px(0.0))
                 .child(ui::strong(move || store.user_name()).number_of_lines(1))
                 .child(ui::caption(move || role_name(store.role()))),
         )

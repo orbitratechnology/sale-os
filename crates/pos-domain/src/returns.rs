@@ -66,6 +66,8 @@ impl ReturnReason {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReturnableLine {
+    /// How the product looks today, to recognise it on the counter.
+    pub look: crate::catalog::Look,
     pub sale_line_id: SaleLineId,
     pub line_no: u32,
     pub product_id: ProductId,
@@ -408,6 +410,7 @@ mod tests {
     fn line(qty: i64, total: i64, tax: i64, returned: i64) -> ReturnableLine {
         let ids: &dyn IdGenerator = &UuidV7Generator;
         ReturnableLine {
+            look: crate::catalog::Look::from_name("Item"),
             sale_line_id: SaleLineId::generate(ids),
             line_no: 1,
             product_id: ProductId::generate(ids),

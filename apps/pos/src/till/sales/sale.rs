@@ -6,7 +6,7 @@ use crate::till::receipts::{self, Paper};
 use crate::till::record::{Record, Trail};
 use crate::till::records::load;
 use crate::till::state::{Screen, Till};
-use crate::till::{money, sync_text, words};
+use crate::till::{marks, money, sync_text, words};
 use crate::ui::{self, Brief, Kind, Tone, icons};
 use nsh_core::prelude::*;
 use pos_domain::Money;
@@ -96,6 +96,7 @@ fn details(store: Till, trail: Trail, s: &SaleDetailDto) -> View {
         .lines
         .iter()
         .map(|l| Brief {
+            mark: Some(ui::Mark::Product(l.look)),
             title: words::item(&l.name, &l.label),
             detail: words::joined([
                 format!("{} × {}", money::quantity(l.quantity), money(l.unit_price)),
@@ -199,6 +200,7 @@ fn paid(t: &SaleTenderDto, money: &impl Fn(Money) -> String) -> Brief {
     });
     let reference = t.reference.as_ref().map(|r| format!("{} {r}", t!("common.ref")));
     Brief {
+        mark: Some(marks::tender(t.kind)),
         title: words::tender(t.kind),
         detail: words::joined([received, change, by, reference].into_iter().flatten()),
         value: money(t.amount),

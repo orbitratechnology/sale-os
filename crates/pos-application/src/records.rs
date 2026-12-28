@@ -197,6 +197,19 @@ pub struct CategoryRecord {
     pub parent_id: Option<pos_domain::CategoryId>,
     pub name: String,
     pub sort_order: i64,
+    /// The picture of every product in it that has none of its own; left out when automatic.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "pos_domain::catalog::look::known"
+    )]
+    pub icon: Option<pos_domain::catalog::Glyph>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "pos_domain::catalog::look::known"
+    )]
+    pub colour: Option<pos_domain::catalog::Tint>,
     pub archived: bool,
     pub version: u64,
     pub created_at: Timestamp,
@@ -440,6 +453,8 @@ pub struct SaleTaxRow {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SaleDetailLine {
+    /// How the product looks today (the names below are as they were when it was sold).
+    pub look: pos_domain::catalog::Look,
     pub line_no: u32,
     pub name: String,
     pub variant_label: String,
@@ -540,6 +555,7 @@ pub struct StockDocumentView {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StockDocumentLine {
+    pub look: pos_domain::catalog::Look,
     pub variant_id: pos_domain::VariantId,
     /// The product name with the variant label, as the item is called today.
     pub name: String,

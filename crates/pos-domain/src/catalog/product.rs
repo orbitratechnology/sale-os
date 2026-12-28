@@ -5,6 +5,7 @@
 //! has exactly one default variant.
 
 use super::barcode::{BarcodeError, Symbology, normalize_barcode};
+use super::look::{Glyph, Tint, known};
 use super::unit::Unit;
 use crate::{
     BarcodeId, CategoryId, ErrorCode, HasErrorCode, IdGenerator, Money, ProductId, Quantity, TaxCategoryId,
@@ -121,6 +122,12 @@ pub struct Product {
     pub unit: Unit,
     pub tax_category_id: TaxCategoryId,
     pub quick_select: bool,
+    /// The picture chosen for it; `None` picks one from its category or its name (`look`).
+    /// Left out when automatic, so the events of shops that never choose one do not change.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "known")]
+    pub icon: Option<Glyph>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "known")]
+    pub colour: Option<Tint>,
     pub archived: bool,
     pub variants: Vec<Variant>,
     /// Aggregate version (product + variants + barcodes), ADR-011.
@@ -187,6 +194,9 @@ pub struct ProductInput {
     pub unit: Unit,
     pub tax_category_id: TaxCategoryId,
     pub quick_select: bool,
+    /// `None`: a picture from its category or its name.
+    pub icon: Option<Glyph>,
+    pub colour: Option<Tint>,
     /// The first variant becomes the default.
     pub variants: Vec<VariantInput>,
 }
@@ -284,6 +294,8 @@ impl Product {
             unit: input.unit,
             tax_category_id: input.tax_category_id,
             quick_select: false,
+            icon: None,
+            colour: None,
             archived: false,
             variants: Vec::new(),
             version: 0,
@@ -418,6 +430,8 @@ impl Product {
         self.unit = input.unit;
         self.tax_category_id = input.tax_category_id;
         self.quick_select = input.quick_select;
+        self.icon = input.icon;
+        self.colour = input.colour;
         self.variants = kept;
         self.version += 1;
         Ok(())
@@ -442,6 +456,8 @@ mod tests {
             unit: Unit::Ea,
             tax_category_id: TaxCategoryId::generate(&ids()),
             quick_select: false,
+            icon: None,
+            colour: None,
             variants,
         }
     }

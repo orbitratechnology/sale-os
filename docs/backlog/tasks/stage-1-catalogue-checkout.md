@@ -336,7 +336,7 @@ hardware. It is measured by:
   - [ ] The layout keeps the cart table (name / qty / unit price / line total, visually distinct), the totals panel and the action bar visible without scrolling at 1366×768.
   - [ ] The total due is at least 48 px and has a contrast ratio of 7:1 or more.
   - [ ] Quantity change, remove and discount are all done inline. The checkout screen is never left.
-  - [ ] There are no animations on state changes. Line add/update has a non-animated highlight of at most 150 ms.
+  - [ ] A change shows at once and nothing waits for a movement (PRD §5.1). What moves only points at the change: a new line slides in and is tinted for 450 ms (owner's request, December 2026; `apps/pos/src/ui/motion.rs`).
   - [ ] Destructive actions (clear, void) show a confirmation dialog.
 
 ### E09-T04 · Product search panel and quick-select grid
@@ -344,7 +344,7 @@ hardware. It is measured by:
 - **Acceptance:**
   - [x] Search as you type (debounce 80 ms) with keyboard navigation (↑/↓/Enter adds).
   - [x] Search shows the price, the variant label and on-hand stock (once Stage 2 lands).
-  - [x] The quick-select grid shows products flagged `quick_select`, paged, with categories as tabs. It is touch-friendly (targets of at least 44 px).
+  - [x] The quick-select grid shows products flagged `quick_select`, all products or one category, beside the bill since December 2026. It is touch-friendly (targets of at least 44 px).
   - [x] Choosing a variant product opens a variant picker.
 
 ### E09-T05 · Keyboard map and accessibility

@@ -231,6 +231,8 @@ async fn the_stage_2_end_of_day_reconciles() {
                     unit,
                     tax_category_id: shop.tax_category,
                     quick_select: false,
+                    icon: None,
+                    colour: None,
                     variants: vec![VariantInput::simple(Money::from_minor(price))],
                 },
             )

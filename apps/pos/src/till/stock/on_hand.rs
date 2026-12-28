@@ -5,6 +5,7 @@ use crate::clock;
 use crate::till::camera;
 use crate::till::record::{Record, Trail};
 use crate::till::records::{settled, whole};
+use crate::till::shell::Command;
 use crate::till::state::Till;
 use crate::till::{money, words};
 use crate::ui::{self, Brief, Tone, icons};
@@ -65,6 +66,7 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
     });
     let crowded = move || trail.any() && window().width.0 < 1500.0;
     let page = ui::page(
+        Command::Stock.mark(),
         || t!("common.stock"),
         tabs,
         view()
@@ -97,7 +99,9 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                     || t!("common.stock_on_hand"),
                     list,
                     vec![
-                        ui::column(|| t!("common.item"), 200.0, named).grow(),
+                        ui::column(|| t!("common.item"), 200.0, named)
+                            .grow()
+                            .marked(|r| ui::Mark::Product(r.look)),
                         ui::column(
                             || "SKU".into(),
                             110.0,
@@ -139,6 +143,7 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                         .only_when(move || !crowded()),
                     ],
                     |r| Brief {
+                        mark: Some(ui::Mark::Product(r.look)),
                         title: named(r),
                         detail: r.sku.clone().unwrap_or_default(),
                         value: money::quantity(r.sellable),

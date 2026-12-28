@@ -9,7 +9,7 @@ mod lines;
 mod parked;
 mod pay;
 mod practice;
-mod quick;
+mod shelf;
 mod status;
 mod summary;
 mod terminal;
@@ -29,7 +29,10 @@ pub use cart::Exchange;
 /// Checkout, which stays under the other screens.
 pub fn checkout() -> impl IntoElement {
     let c = cart();
-    let bill = || view().w(px(340.0)).flex_shrink(0.0).child(panel());
+    // Items on the left and the bill on the right; without the items, the lines get their room.
+    let beside = computed(move || c.items_beside() && !phone());
+    // Once it is taken the items are back, for the next customer.
+    let taking = computed(move || c.paying() && !c.done());
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -45,17 +48,26 @@ pub fn checkout() -> impl IntoElement {
                         .min_w(px(0.0))
                         // On a phone, payment takes the whole screen.
                         .style_when(move || phone() && busy(c), |s| s.hidden())
-                        .child(entry())
+                        .child(entry(beside))
                         .child(messages())
-                        .child(lines::lines())
+                        .child(when(beside, move || {
+                            view()
+                                .flex_1()
+                                .min_h(px(0.0))
+                                .px_4()
+                                // While money is taken, what is paid for stands there instead.
+                                .style_when(taking, |s| s.hidden())
+                                .child(shelf::shelf(|_| ()))
+                        }))
+                        .child(when(
+                            move || !beside.get() || taking.get(),
+                            || lines::lines(false),
+                        ))
                         .child(when(phone, summary::bar)),
                 )
                 .child(
-                    when(
-                        move || !phone(),
-                        move || view().flex_row().child(ui::upright_rule()).child(bill()),
-                    )
-                    .otherwise(move || when(move || busy(c), move || view().flex_1().child(pay::pay()))),
+                    when(move || !phone(), move || panel(beside))
+                        .otherwise(move || when(move || busy(c), move || view().flex_1().child(pay::pay()))),
                 ),
         )
         .child(when(|| !phone(), status::status))
@@ -66,13 +78,24 @@ fn busy(c: Cart) -> bool {
     c.paying() || c.done()
 }
 
-fn panel() -> impl IntoElement {
+/// The bill, or the payment in its place.
+fn panel(beside: Memo<bool>) -> impl IntoElement {
     let c = cart();
-    when(move || busy(c), pay::pay).otherwise(summary::summary)
+    view()
+        .w(move || px(if beside.get() { 400.0 } else { 360.0 }))
+        .flex_shrink(0.0)
+        .border_l_1()
+        .border_color(move || theme().border)
+        .bg(move || theme().card)
+        .child(
+            when(move || busy(c), pay::pay).otherwise(move || {
+                when(beside, || summary::summary(true)).otherwise(|| summary::summary(false))
+            }),
+        )
 }
 
-/// Where things come in: the search field, the quick grid and the parked sales.
-fn entry() -> impl IntoElement {
+/// Where things come in: the search field, the items and the parked sales.
+fn entry(beside: Memo<bool>) -> impl IntoElement {
     let c = cart();
     ui::bar(
         ui::row()
@@ -85,9 +108,15 @@ fn entry() -> impl IntoElement {
             .child(camera::button())
             .child(way(
                 icons::LAYOUT_GRID,
-                || t!("checkout.quick_items"),
+                move || {
+                    if beside.get() {
+                        t!("checkout.hide_items")
+                    } else {
+                        t!("checkout.quick_items")
+                    }
+                },
                 "shift+f2",
-                move || c.ask(Ask::Quick),
+                move || c.toggle_items(),
             ))
             .child(when(
                 move || c.parked() > 0,
@@ -103,7 +132,7 @@ fn entry() -> impl IntoElement {
     )
 }
 
-/// A button beside the search field; on a phone only its icon, so the field keeps its room.
+/// A button beside the search field; only its icon where the field needs the room.
 fn way(
     src: ImageAsset,
     says: impl Fn() -> String + Copy + 'static,
@@ -112,14 +141,18 @@ fn way(
 ) -> impl IntoElement {
     let c = cart();
     let off = move || busy(c);
-    when(phone, move || {
-        ui::tool_button(src, says, act)
-            .disabled(off)
-            .w(ui::tall_height())
-            .min_h(ui::tall_height())
-            .border_1()
-            .border_color(move || theme().border)
-    })
+    // Beside the items the field needs the room more than the words.
+    when(
+        move || phone() || (c.items_beside() && window().width.0 < 1500.0),
+        move || {
+            ui::tool_button(src, says, act)
+                .disabled(off)
+                .w(ui::tall_height())
+                .min_h(ui::tall_height())
+                .border_1()
+                .border_color(move || theme().border)
+        },
+    )
     .otherwise(move || {
         ui::icon_button(Kind::Secondary, src, says, act)
             .disabled(off)
@@ -314,7 +347,7 @@ fn bind_till_keys(c: Cart) {
         })
     };
     bind("f2", once, when_selling(|c| c.find(String::new())));
-    bind("shift+f2", once, when_selling(|c| c.ask(Ask::Quick)));
+    bind("shift+f2", once, when_selling(Cart::toggle_items));
     bind(
         "f3",
         once,

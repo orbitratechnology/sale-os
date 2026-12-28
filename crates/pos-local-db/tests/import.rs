@@ -147,6 +147,8 @@ async fn crisps(shop: &common::Shop) -> pos_domain::catalog::Product {
                 unit: Unit::Ea,
                 tax_category_id: shop.tax_category,
                 quick_select: true,
+                icon: None,
+                colour: None,
                 variants: vec![v, extra],
             },
         )

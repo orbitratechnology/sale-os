@@ -181,6 +181,7 @@ pub fn action(stored: &str) -> String {
         "cart.recovered" => t!("audit.unfinished_sale_recovered"),
         "cart.recovery_discarded" => t!("audit.unfinished_sale_discarded"),
         "catalog.category_saved" => t!("audit.category_saved"),
+        "catalog.product_photo" => t!("audit.product_photo_changed"),
         "catalog.import_committed" => t!("audit.products_imported"),
         "device.saved" => t!("audit.device_saved"),
         "device.removed" => t!("audit.device_removed"),

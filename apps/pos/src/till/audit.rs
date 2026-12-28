@@ -5,8 +5,9 @@ use super::record::{Record, Trail};
 use super::records::paged;
 use super::sales::people;
 use super::state::{Return, Screen, role_name, till};
-use super::{money, words};
+use super::{marks, money, words};
 use crate::clock;
+use crate::till::shell::Command;
 use crate::ui::{self, Brief, Period, Tone, icons};
 use nsh_core::prelude::*;
 use pos_domain::{Money, Quantity};
@@ -82,6 +83,7 @@ pub fn audit() -> impl IntoElement {
     );
     let crowded = move || trail.any() && window().width.0 < 1500.0;
     let page = ui::page(
+        Command::Audit.mark(),
         || t!("common.audit_log"),
         view(),
         view()
@@ -123,7 +125,8 @@ pub fn audit() -> impl IntoElement {
                             || t!("common.what"),
                             210.0,
                             |r: &AuditRowDto| words::action(&r.action),
-                        ),
+                        )
+                        .marked(|r| marks::action(&r.action)),
                         ui::column(|| t!("audit.who"), 190.0, who),
                         ui::column(|| t!("common.on"), 150.0, on),
                         ui::column(
@@ -136,6 +139,7 @@ pub fn audit() -> impl IntoElement {
                         .only_when(move || !crowded()),
                     ],
                     |r| Brief {
+                        mark: Some(marks::action(&r.action)),
                         title: words::action(&r.action),
                         detail: words::joined([r.local_time.clone(), who(r)]),
                         value: String::new(),

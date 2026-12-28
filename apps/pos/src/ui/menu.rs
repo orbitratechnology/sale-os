@@ -1,24 +1,35 @@
 //! A menu that opens from a button: things done now and then.
 
 use super::icons::{self, quiet_icon};
-use super::tokens;
+use super::tokens::{self, Lift, Pace, eased, lifted};
 use super::typography::{body, muted};
 use nsh_base::{MenuElement, menu, menu_item, menu_separator, theme};
 use nsh_core::prelude::*;
+
+/// What opens over the page: its shadow, and that it grows from what opened it.
+pub(super) fn floating<S: Styled>(s: S) -> S {
+    eased(lifted(s, Lift::Floating), Pace::Instant)
+}
+
+/// The box a menu's items are in.
+fn popup<S: Styled>(s: S) -> S {
+    floating(
+        s.p_1()
+            .min_w(px(200.0))
+            .rounded(px(10.0))
+            .border_1()
+            .border_color(move || theme().border)
+            .bg(move || theme().popover),
+    )
+}
 
 /// A menu's look, opened by `trigger`.
 fn frame(name: impl Fn() -> String + 'static, trigger: View) -> MenuElement {
     menu()
         .offset(px(4.0))
-        .popup_style(|s| {
-            s.p_1()
-                .min_w(px(200.0))
-                .rounded(px(10.0))
-                .border_1()
-                .border_color(move || theme().border)
-                .bg(move || theme().popover)
-                .shadow_lg()
-        })
+        .popup_style(popup)
+        .popup_starting_style(tokens::unborn)
+        .popup_ending_style(|s| s.opacity(0.0))
         // The menu's own name is not the button's: a screen reader needs both on the trigger.
         .trigger(
             trigger
@@ -53,10 +64,37 @@ pub fn named_menu(src: ImageAsset, name: impl Fn() -> String + Clone + 'static) 
             .min_h(tokens::control_height())
             .border_1()
             .border_color(move || theme().input)
+            .bg(move || theme().card)
             .child(quiet_icon(src))
             .child(body(name))
             .child(quiet_icon(icons::CHEVRON_DOWN)),
     )
+}
+
+/// Behind a tile, which brings its own look: the menu opens under it.
+pub(super) fn from_tile(name: impl Fn() -> String + 'static, tile: View) -> MenuElement {
+    menu()
+        .offset(px(4.0))
+        .popup_style(popup)
+        .popup_starting_style(tokens::unborn)
+        .popup_ending_style(|s| s.opacity(0.0))
+        .trigger(tile.role(AccessibilityRole::Button).label(name))
+}
+
+/// One of a few, with what it costs.
+pub(super) fn menu_choice(name: String, price: String, act: Box<dyn Fn()>) -> impl IntoElement {
+    menu_item()
+        .on_select(act)
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_4()
+        .px_3()
+        .min_h(tokens::tall_height())
+        .rounded(px(6.0))
+        .focus(|s| s.bg(move || theme().accent))
+        .child(super::typography::strong(name))
+        .child(super::typography::figure(price))
 }
 
 pub fn menu_action(

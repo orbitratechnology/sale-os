@@ -7,12 +7,14 @@ use super::cart::{Cart, Exchange, Paid, cart};
 use super::find::Pace;
 use super::terminal::terminal;
 use crate::till::errors::describe;
+use crate::till::marks;
 use crate::till::receipts::{self, Paper};
 use crate::till::state::Till;
 use crate::till::sync_text;
 use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::{LiveRegion, prelude::*};
+use pos_domain::catalog::Tint;
 use pos_domain::settlement::TenderKind;
 use pos_domain::{ErrorCode, Money, PaymentAttemptId};
 use pos_runtime::api;
@@ -48,16 +50,6 @@ fn method_name(kind: TenderKind) -> String {
         TenderKind::BankTransferExternal => t!("common.bank_transfer"),
         TenderKind::QrExternal => t!("checkout.qr_payment"),
         TenderKind::OtherExternal => t!("common.other"),
-    }
-}
-
-fn method_icon(kind: TenderKind) -> ImageAsset {
-    match kind {
-        TenderKind::Cash => icons::BANKNOTE,
-        TenderKind::CardExternal => icons::CREDIT_CARD,
-        TenderKind::BankTransferExternal => icons::LANDMARK,
-        TenderKind::QrExternal => icons::QR_CODE,
-        TenderKind::OtherExternal => icons::WALLET,
     }
 }
 
@@ -546,6 +538,7 @@ fn due(p: Pay) -> impl IntoElement {
                     .min_h(px(40.0))
                     .border_t_1()
                     .border_color(move || theme().border)
+                    .child(untracked(|| t.with(|t| marks::tender(t.kind))).show(ui::Slot::Small))
                     .child(
                         view()
                             .flex_1()
@@ -621,7 +614,8 @@ fn cash(p: Pay) -> impl IntoElement {
         ui::button(Kind::Secondary, amount, press)
             .flex_grow(1.0)
             .w(px(88.0))
-            .min_h(px(44.0))
+            .min_h(px(48.0))
+            .tabular_nums()
             .disabled(move || p.busy.get())
     };
     view()
@@ -654,11 +648,15 @@ fn cash(p: Pay) -> impl IntoElement {
                 .child(dynamic(move || {
                     let due = p.due();
                     Some(
-                        note(
+                        ui::icon_button(
+                            Kind::Pay,
+                            icons::BANKNOTE,
                             t!("checkout.exact_amount", amount = p.money(due)),
-                            Box::new(move || p.take_cash(due)),
+                            move || p.take_cash(due),
                         )
-                        .w(relative(1.0)),
+                        .w(relative(1.0))
+                        .min_h(px(52.0))
+                        .disabled(move || p.busy.get()),
                     )
                 }))
                 .child(each(
@@ -673,24 +671,30 @@ fn cash(p: Pay) -> impl IntoElement {
 }
 
 fn others(p: Pay) -> impl IntoElement {
-    let way = move |src: ImageAsset, name: String, to: Method| {
-        ui::icon_button(Kind::Secondary, src, name, move || {
+    let way = move |mark: ui::Mark, name: String, to: Method| {
+        ui::choice_button(mark, name, move || {
             batch(|| {
                 p.problem.set(None);
                 p.method.set(Some(to));
             });
         })
-        .justify_start()
-        .min_h(px(44.0))
         .disabled(move || p.busy.get())
     };
     view()
+        .grid()
+        .grid_template_columns("repeat(2, minmax(0, 1fr))")
         .gap_2()
         .role(AccessibilityRole::Group)
         .label(|| SharedString::from(t!("checkout.other_payment_methods")))
         .child(when(
             move || p.has_terminal.get() && !p.settles_exchange(),
-            move || way(icons::SMARTPHONE, t!("checkout.card_terminal"), Method::Terminal),
+            move || {
+                way(
+                    ui::Mark::Icon(icons::SMARTPHONE, Tint::Blue),
+                    t!("checkout.card_terminal"),
+                    Method::Terminal,
+                )
+            },
         ))
         .children(
             [
@@ -699,7 +703,7 @@ fn others(p: Pay) -> impl IntoElement {
                 TenderKind::QrExternal,
                 TenderKind::OtherExternal,
             ]
-            .map(|k| way(method_icon(k), method_name(k), Method::External(k))),
+            .map(|k| way(marks::tender(k), method_name(k), Method::External(k))),
         )
 }
 
@@ -748,7 +752,7 @@ fn external(p: Pay, kind: TenderKind) -> impl IntoElement {
         .child(
             ui::row()
                 .gap_2()
-                .child(ui::quiet_icon(method_icon(kind)))
+                .child(marks::tender(kind).show(ui::Slot::Small))
                 .child(ui::strong(method_name(kind)).flex_1()),
         )
         .child(ui::muted(move || {
@@ -829,11 +833,17 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
                     .pb_4()
                     .gap_4()
                     .child(
+                        // What the cashier's hand does next: nothing on the screen is as large.
                         view()
+                            .bind_motion(&motion().entering(ui::arrives()))
+                            .px_4()
+                            .py_3()
+                            .rounded(px(12.0))
+                            .bg(|| Tone::Good.soft())
                             .accessible(true)
                             .accessibility_live_region(|| LiveRegion::Assertive)
                             .label(SharedString::from(format!("{change_name} {change}")))
-                            .child(ui::muted(change_name))
+                            .child(ui::toned(Tone::Good, change_name))
                             .child(ui::big(move || change.clone())),
                     )
                     .child(

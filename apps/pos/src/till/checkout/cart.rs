@@ -7,6 +7,7 @@ use crate::till::money;
 use crate::till::state::{Till, till};
 use crate::ui;
 use nsh_core::prelude::*;
+use nsh_core::storage::Storage;
 use pos_domain::catalog::Unit;
 use pos_domain::{
     ApprovalId, CartId, CartLineId, ErrorCode, IdGenerator, Money, Quantity, SaleId, ScanEventId,
@@ -85,8 +86,16 @@ pub enum Field {
     Discount,
 }
 
+/// Where this device keeps that the items beside the bill are hidden.
+const ITEMS_HIDDEN: &str = "items-hidden";
+
+/// The window has room for the items, the bill and the sidebar.
+pub fn items_fit() -> bool {
+    window().width.0 >= 1000.0
+}
+
 /// How long a line that was added or changed stays marked.
-const FLASH: Duration = Duration::from_millis(150);
+const FLASH: Duration = Duration::from_millis(450);
 
 #[derive(Clone, Copy)]
 struct Applied {
@@ -120,6 +129,10 @@ pub struct Cart {
     parked: Signal<usize>,
     scale: Signal<bool>,
     drawer: Signal<Option<CashStateDto>>,
+    /// The items stand beside the bill, where there is room. This device keeps the choice.
+    items: Signal<bool>,
+    /// Counts the times the catalogue may have changed.
+    shelf: Signal<u32>,
     /// Counts the times someone asked for the search field.
     find: Signal<u32>,
     found_text: Signal<String>,
@@ -173,6 +186,8 @@ impl Cart {
             parked: signal(0),
             scale: signal(false),
             drawer: signal(None),
+            items: signal(Storage::get_item(ITEMS_HIDDEN).is_none()),
+            shelf: signal(0),
             find: signal(0),
             found_text: signal(String::new()),
             home: element_ref(),
@@ -193,7 +208,10 @@ impl Cart {
                 cart.paying.set(false);
                 cart.paid.set(None);
             },
-            move || cart.reload(),
+            move || {
+                cart.reload();
+                cart.shelf.update(|n| *n += 1);
+            },
         );
         cart
     }
@@ -260,6 +278,10 @@ impl Cart {
         self.paid.with(Option::is_some)
     }
 
+    fn done_untracked(self) -> bool {
+        self.paid.with_untracked(Option::is_some)
+    }
+
     /// What the completed sale on screen came to.
     pub fn paid(self) -> Option<Paid> {
         self.paid.get()
@@ -285,6 +307,31 @@ impl Cart {
     pub fn needs_drawer(self) -> bool {
         self.drawer
             .with(|d| d.as_ref().is_some_and(|d| d.required && d.session.is_none()))
+    }
+
+    /// Changes each time the items beside the bill should be read again.
+    pub fn shelf_asked(self) -> u32 {
+        self.shelf.get()
+    }
+
+    /// The items stand beside the bill now.
+    pub fn items_beside(self) -> bool {
+        self.items.get() && items_fit()
+    }
+
+    /// Shift+F2: shows the items or hides them; in a narrow window it opens them.
+    pub fn toggle_items(self) {
+        if !untracked(items_fit) {
+            self.ask(Ask::Quick);
+            return;
+        }
+        let show = !self.items.get_untracked();
+        self.items.set(show);
+        if show {
+            Storage::remove_item(ITEMS_HIDDEN);
+        } else if let Err(e) = Storage::set_item(ITEMS_HIDDEN, "yes") {
+            tracing::warn!("that the items are hidden was not kept: {e}");
+        }
     }
 
     /// Changes each time the search field should take the keyboard.
@@ -482,6 +529,7 @@ impl Cart {
         if !newer {
             return;
         }
+        let touched = touched.or_else(|| untracked(|| self.read(|old| changed(old, &view)).flatten()));
         batch(|| {
             let still = |id: &CartLineId| view.lines.iter().any(|l| l.line_id == *id);
             let chosen = touched
@@ -496,10 +544,12 @@ impl Cart {
             {
                 self.editing.set(None);
             }
+            if touched.is_some() {
+                self.flash.set(touched);
+            }
             self.view.set(Some(view));
         });
         if touched.is_some() {
-            self.flash.set(touched);
             set_timeout(FLASH, move || {
                 if self.flash.try_get() == Some(touched) {
                     self.flash.try_set(None);
@@ -653,7 +703,7 @@ impl Cart {
 
     /// One code, scanned or typed: its product goes into the cart.
     pub fn submit(self, raw: String, scan: ScanEventId, source: ScanSourceDto) {
-        if self.paid.with_untracked(Option::is_some) {
+        if self.done_untracked() {
             self.next_sale();
         }
         let turn = self.next_turn();
@@ -703,6 +753,9 @@ impl Cart {
     /// Adds one of a product found by name or on the quick grid; weighs it when it is sold by
     /// weight and there is a scale.
     pub fn add(self, variant: VariantId, name: String, unit: Unit, via: AddViaDto) {
+        if self.done_untracked() {
+            self.next_sale();
+        }
         if by_weight(unit) && self.scale.get_untracked() {
             self.ask(Ask::Weigh(Weigh {
                 variant,
@@ -1016,6 +1069,21 @@ impl Cart {
             },
         );
     }
+}
+
+/// The line that is new, or holds another quantity than before.
+fn changed(old: &CartViewDto, new: &CartViewDto) -> Option<CartLineId> {
+    if old.cart_id != new.cart_id {
+        return None;
+    }
+    new.lines
+        .iter()
+        .find(|l| {
+            !old.lines
+                .iter()
+                .any(|o| o.line_id == l.line_id && o.quantity == l.quantity)
+        })
+        .map(|l| l.line_id)
 }
 
 /// A new scan's identity: the same delivery twice counts once (BAR-007).

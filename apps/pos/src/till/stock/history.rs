@@ -4,7 +4,7 @@
 use crate::till::record::{Record, Trail};
 use crate::till::records::load;
 use crate::till::state::Till;
-use crate::till::{money, words};
+use crate::till::{marks, money, words};
 use crate::ui::{self, Tone, icons};
 use nsh_core::prelude::*;
 use pos_domain::Quantity;
@@ -79,6 +79,7 @@ fn movement(trail: Trail, m: &StockHistoryDto) -> impl IntoElement {
             }
         })
         .focus_visible(|s| s.bg(move || nsh_base::theme().accent))
+        .child(marks::movement(&m.movement_type).show(ui::Slot::Small))
         .child(
             view()
                 .flex_1()

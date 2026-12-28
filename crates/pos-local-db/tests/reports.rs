@@ -35,6 +35,8 @@ async fn product(shop: &common::Shop, name: &str, price: i64, threshold: Option<
             unit: Unit::Ea,
             tax_category_id: shop.tax_category,
             quick_select: false,
+            icon: None,
+            colour: None,
             variants: vec![v],
         },
     )

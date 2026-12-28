@@ -135,23 +135,26 @@ impl StockQueries for SqliteStore {
             String,
             i64,
             Option<i64>,
+            Option<String>,
         );
-        let lines: Vec<Line> = sqlx::query_as(
-            "SELECT m.variant_id, p.name, v.label, v.sku, m.movement_type, m.bucket, m.quantity_delta_milli, m.unit_cost_minor
-             FROM stock_movements m
+        let lines: Vec<Line> = sqlx::query_as(concat!(
+            "SELECT m.variant_id, p.name, v.label, v.sku, m.movement_type, m.bucket, m.quantity_delta_milli, m.unit_cost_minor, ",
+            crate::look::look_column!(),
+            " FROM stock_movements m
              JOIN product_variants v ON v.variant_id = m.variant_id
              JOIN products p ON p.product_id = v.product_id
              WHERE m.source_type = 'inventory_document' AND m.source_id = ?
              ORDER BY m.rowid",
-        )
+        ))
         .bind(document.to_string())
         .fetch_all(self.db().readers())
         .await
         .map_err(q)?;
         let lines = lines
             .into_iter()
-            .map(|(v, name, label, sku, kind, bucket, delta, cost)| {
+            .map(|(v, name, label, sku, kind, bucket, delta, cost, look)| {
                 Ok(pos_application::records::StockDocumentLine {
+                    look: crate::look::look(&name, look.as_deref())?,
                     variant_id: v.parse().map_err(q)?,
                     name: if label.is_empty() {
                         name

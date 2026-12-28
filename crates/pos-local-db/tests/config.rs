@@ -23,17 +23,41 @@ async fn categories_form_a_tree_three_levels_deep() {
     let shop = common::shop().await;
     let cfg = service(&shop);
     let owner = &shop.owner;
-    let food = cfg.save_category(owner, None, "Food", None, None).await.unwrap();
+    let food = cfg
+        .save_category(owner, None, "Food", None, Default::default(), None)
+        .await
+        .unwrap();
     let drinks = cfg
-        .save_category(owner, None, "Drinks", Some(food.category_id), None)
+        .save_category(
+            owner,
+            None,
+            "Drinks",
+            Some(food.category_id),
+            Default::default(),
+            None,
+        )
         .await
         .unwrap();
     let hot = cfg
-        .save_category(owner, None, "Hot drinks", Some(drinks.category_id), None)
+        .save_category(
+            owner,
+            None,
+            "Hot drinks",
+            Some(drinks.category_id),
+            Default::default(),
+            None,
+        )
         .await
         .unwrap();
     let e = cfg
-        .save_category(owner, None, "Tea", Some(hot.category_id), None)
+        .save_category(
+            owner,
+            None,
+            "Tea",
+            Some(hot.category_id),
+            Default::default(),
+            None,
+        )
         .await
         .unwrap_err();
     assert!(matches!(e, AppError::Config(ConfigError::TooDeep)), "{e:?}");
@@ -43,13 +67,14 @@ async fn categories_form_a_tree_three_levels_deep() {
             Some(food.category_id),
             "Food",
             Some(hot.category_id),
+            Default::default(),
             Some(1),
         )
         .await
         .unwrap_err();
     assert!(matches!(e, AppError::Config(ConfigError::Cycle)), "{e:?}");
     assert_eq!(
-        cfg.save_category(owner, None, "  ", None, None)
+        cfg.save_category(owner, None, "  ", None, Default::default(), None)
             .await
             .unwrap_err()
             .error_code(),
@@ -62,6 +87,7 @@ async fn categories_form_a_tree_three_levels_deep() {
             Some(drinks.category_id),
             "Beverages",
             Some(food.category_id),
+            Default::default(),
             Some(1),
         )
         .await
@@ -73,6 +99,7 @@ async fn categories_form_a_tree_three_levels_deep() {
             Some(drinks.category_id),
             "Drinks",
             Some(food.category_id),
+            Default::default(),
             Some(1)
         )
         .await
@@ -85,14 +112,28 @@ async fn categories_form_a_tree_three_levels_deep() {
     cfg.archive_category(owner, hot.category_id, 1).await.unwrap();
     cfg.archive_category(owner, drinks.category_id, 2).await.unwrap();
     // Managers edit the catalogue; cashiers do not.
-    cfg.save_category(&shop.as_role(Role::Manager), None, "Snacks", None, None)
-        .await
-        .unwrap();
+    cfg.save_category(
+        &shop.as_role(Role::Manager),
+        None,
+        "Snacks",
+        None,
+        Default::default(),
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(
-        cfg.save_category(&shop.as_role(Role::Cashier), None, "X", None, None)
-            .await
-            .unwrap_err()
-            .error_code(),
+        cfg.save_category(
+            &shop.as_role(Role::Cashier),
+            None,
+            "X",
+            None,
+            Default::default(),
+            None
+        )
+        .await
+        .unwrap_err()
+        .error_code(),
         ErrorCode::PermissionDenied
     );
     let events: i64 =
@@ -192,6 +233,8 @@ async fn tax_rates_change_on_a_date_and_categories_keep_one_default() {
             unit: Unit::Ea,
             tax_category_id: standard.tax_category_id,
             quick_select: false,
+            icon: None,
+            colour: None,
             variants: vec![VariantInput::simple(Money::from_minor(250))],
         },
     )

@@ -1,12 +1,14 @@
 //! Catalogue reads (E06-T04): full aggregates, owner checks, code lookup and FTS search.
 
 use crate::SqliteStore;
+use crate::look::{look, look_column};
 use pos_application::queries::{
     CatalogHit, CatalogQueries, MatchedBy, ProductFilter, ProductPage, ProductRow, ProductStatusFilter,
-    QueryError, TaxCategorySummary,
+    QueryError, Shelf, ShelfCategory, ShelfPage, ShelfProduct, TaxCategorySummary,
 };
 use pos_domain::catalog::{
-    Barcode, BarcodeQualifier, Product, ProductType, Symbology, Unit, Variant, normalize_barcode,
+    Barcode, BarcodeQualifier, Chosen, Glyph, Look, Product, ProductType, Symbology, Tint, Unit, Variant,
+    normalize_barcode,
 };
 use pos_domain::{Money, ProductId, Quantity};
 use std::collections::BTreeMap;
@@ -50,12 +52,17 @@ type HitRow = (
     String,
     bool,
     i64,
+    Option<String>,
 );
 
-const HIT_COLUMNS: &str = "p.product_id, v.variant_id, p.name, v.label, v.sku, v.price_minor, p.unit_code, v.track_stock, v.scan_qty_milli";
+const HIT_COLUMNS: &str = concat!(
+    "p.product_id, v.variant_id, p.name, v.label, v.sku, v.price_minor, p.unit_code, v.track_stock, v.scan_qty_milli, ",
+    look_column!()
+);
 
 fn hit(r: HitRow, matched_by: MatchedBy, scan_qty: Option<i64>) -> Result<CatalogHit, QueryError> {
     Ok(CatalogHit {
+        look: look(&r.2, r.9.as_deref())?,
         product_id: r.0.parse().map_err(q)?,
         variant_id: r.1.parse().map_err(q)?,
         name: r.2,
@@ -111,15 +118,30 @@ impl CatalogQueries for SqliteStore {
 
     async fn product(&self, id: ProductId) -> Result<Option<Product>, QueryError> {
         let r = self.db().readers();
-        let row: Option<(String, Option<String>, Option<String>, String, String, String, bool, String, i64)> = sqlx::query_as(
-            "SELECT name, description, category_id, product_type, unit_code, tax_category_id, quick_select, status, version
+        type Row = (
+            String,
+            Option<String>,
+            Option<String>,
+            String,
+            String,
+            String,
+            bool,
+            String,
+            i64,
+            Option<String>,
+            Option<String>,
+        );
+        let row: Option<Row> = sqlx::query_as(
+            "SELECT name, description, category_id, product_type, unit_code, tax_category_id, quick_select, status, version,
+               icon, colour
              FROM products WHERE product_id = ?",
         )
         .bind(id.to_string())
         .fetch_optional(r)
         .await
         .map_err(q)?;
-        let Some((name, description, category, ptype, unit, tax, quick, status, version)) = row else {
+        let Some((name, description, category, ptype, unit, tax, quick, status, version, icon, colour)) = row
+        else {
             return Ok(None);
         };
         type VariantRow = (
@@ -192,6 +214,8 @@ impl CatalogQueries for SqliteStore {
             unit: Unit::from_code(&unit).ok_or_else(|| corrupt("unit", &unit))?,
             tax_category_id: tax.parse().map_err(q)?,
             quick_select: quick,
+            icon: icon.as_deref().and_then(Glyph::from_code),
+            colour: colour.as_deref().and_then(Tint::from_code),
             archived: status != "active",
             variants,
             version: u64::try_from(version).map_err(q)?,
@@ -285,70 +309,97 @@ impl CatalogQueries for SqliteStore {
             .collect()
     }
 
-    async fn quick_select(
-        &self,
-        category: Option<pos_domain::CategoryId>,
-        offset: u32,
-        limit: u32,
-    ) -> Result<pos_application::queries::QuickSelectPage, QueryError> {
-        use pos_application::queries::{QuickProduct, QuickSelectPage};
+    async fn shelf(&self, on: Shelf, offset: u32, limit: u32) -> Result<ShelfPage, QueryError> {
         let r = self.db().readers();
-        let categories: Vec<(String, String)> = sqlx::query_as(
-            "SELECT DISTINCT c.category_id, c.name, c.sort_order FROM products p
-               JOIN categories c ON c.category_id = p.category_id AND c.status = 'active'
-              WHERE p.quick_select = 1 AND p.status = 'active'
-              ORDER BY c.sort_order, c.name COLLATE NOCASE",
-        )
+        // `?1`: a category, with everything below it (three levels at most).
+        const SELLS: &str = "p.status = 'active'
+            AND EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.product_id AND v.status = 'active')";
+        const WITHIN: &str = "p.category_id IN (
+            SELECT g.category_id FROM categories g
+              LEFT JOIN categories g1 ON g1.category_id = g.parent_id
+             WHERE g.category_id = {top} OR g.parent_id = {top} OR g1.parent_id = {top})";
+        let (only, category) = match on {
+            Shelf::Quick => ("p.quick_select = 1 AND ?1 IS NULL".to_owned(), None),
+            Shelf::All => ("?1 IS NULL".to_owned(), None),
+            Shelf::Category(c) => (WITHIN.replace("{top}", "?1"), Some(c.to_string())),
+        };
+        let quick: i64 = sqlx::query_scalar(&format!(
+            "SELECT count(*) FROM products p WHERE p.quick_select = 1 AND {SELLS}"
+        ))
+        .fetch_one(r)
+        .await
+        .map_err(q)?;
+        let within = WITHIN.replace("{top}", "c.category_id");
+        let categories: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(&format!(
+            "SELECT c.category_id, c.name, c.icon, c.colour FROM categories c
+              WHERE c.parent_id IS NULL AND c.status = 'active'
+                AND EXISTS (SELECT 1 FROM products p WHERE {within} AND {SELLS})
+              ORDER BY c.sort_order, c.name COLLATE NOCASE"
+        ))
         .fetch_all(r)
         .await
-        .map_err(q)
-        .map(|rows: Vec<(String, String, i64)>| rows.into_iter().map(|(id, n, _)| (id, n)).collect())?;
-        let cat = category.map(|c| c.to_string());
-        let total: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM products p WHERE p.quick_select = 1 AND p.status = 'active'
-               AND (?1 IS NULL OR p.category_id = ?1)
-               AND EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.product_id AND v.status = 'active')",
-        )
-        .bind(&cat)
+        .map_err(q)?;
+        let total: i64 = sqlx::query_scalar(&format!(
+            "SELECT count(*) FROM products p WHERE {only} AND {SELLS}"
+        ))
+        .bind(&category)
         .fetch_one(r)
         .await
         .map_err(q)?;
         let rows: Vec<HitRow> = sqlx::query_as(&format!(
             "WITH page AS (
-               SELECT p.product_id, p.name FROM products p
-                WHERE p.quick_select = 1 AND p.status = 'active' AND (?1 IS NULL OR p.category_id = ?1)
-                  AND EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.product_id AND v.status = 'active')
+               SELECT p.product_id FROM products p WHERE {only} AND {SELLS}
                 ORDER BY p.name COLLATE NOCASE, p.product_id LIMIT ?2 OFFSET ?3)
              SELECT {HIT_COLUMNS} FROM page JOIN products p USING (product_id)
                JOIN product_variants v ON v.product_id = p.product_id AND v.status = 'active'
               ORDER BY p.name COLLATE NOCASE, p.product_id, v.sort_order, v.variant_id"
         ))
-        .bind(&cat)
+        .bind(&category)
         .bind(i64::from(limit))
         .bind(i64::from(offset))
         .fetch_all(r)
         .await
         .map_err(q)?;
-        let mut products: Vec<QuickProduct> = Vec::new();
+        let mut products: Vec<ShelfProduct> = Vec::new();
         for row in rows {
             let h = hit(row, MatchedBy::Search, None)?;
             match products.last_mut() {
                 Some(last) if last.product_id == h.product_id => last.variants.push(h),
-                _ => products.push(QuickProduct {
+                _ => products.push(ShelfProduct {
                     product_id: h.product_id,
                     name: h.name.clone(),
+                    look: h.look,
                     variants: vec![h],
                 }),
             }
         }
-        Ok(QuickSelectPage {
+        Ok(ShelfPage {
             categories: categories
                 .into_iter()
-                .map(|(id, name)| Ok((id.parse().map_err(q)?, name)))
+                .map(|(id, name, icon, colour)| {
+                    let chosen = Chosen {
+                        icon: icon.as_deref().and_then(Glyph::from_code),
+                        colour: colour.as_deref().and_then(Tint::from_code),
+                    };
+                    Ok(ShelfCategory {
+                        category_id: id.parse().map_err(q)?,
+                        look: Look::of(&name, ProductType::Stock, chosen, &[]),
+                        name,
+                    })
+                })
                 .collect::<Result<_, QueryError>>()?,
+            quick: u32::try_from(quick).unwrap_or(u32::MAX),
             total: u32::try_from(total).unwrap_or(u32::MAX),
             products,
         })
+    }
+
+    async fn product_photo(&self, id: ProductId) -> Result<Option<Vec<u8>>, QueryError> {
+        sqlx::query_scalar("SELECT jpeg FROM product_photos WHERE product_id = ?")
+            .bind(id.to_string())
+            .fetch_optional(self.db().readers())
+            .await
+            .map_err(q)
     }
 
     async fn tax_categories(&self) -> Result<Vec<TaxCategorySummary>, QueryError> {
@@ -472,8 +523,9 @@ impl CatalogQueries for SqliteStore {
             sellable!(),
             " >= 0 AND ",
             at_or_below_threshold!(),
-            ")
-             FROM products p",
+            "), ",
+            look_column!(),
+            " FROM products p",
         ));
         filtered(&mut b, filter, fts);
         b.push(" ORDER BY p.name COLLATE NOCASE, p.product_id LIMIT ")
@@ -496,6 +548,7 @@ impl CatalogQueries for SqliteStore {
             bool,
             bool,
             bool,
+            Option<String>,
         );
         let rows: Vec<Row> = b
             .build_query_as()
@@ -521,8 +574,10 @@ impl CatalogQueries for SqliteStore {
                     negative,
                     conflict,
                     low,
+                    column,
                 )| {
                     Ok(ProductRow {
+                        look: look(&name, column.as_deref())?,
                         product_id: id.parse().map_err(q)?,
                         name,
                         archived,
@@ -562,6 +617,7 @@ impl SqliteStore {
             String,
             bool,
             i64,
+            Option<String>,
             String,
             i64,
         );
@@ -571,8 +627,10 @@ impl SqliteStore {
             .await
             .map_err(q)?;
         row.map(|row| {
-            let pack = (row.9 == "pack").then_some(row.10);
-            let base = (row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8);
+            let pack = (row.10 == "pack").then_some(row.11);
+            let base = (
+                row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8, row.9,
+            );
             hit(base, MatchedBy::Barcode, pack)
         })
         .transpose()

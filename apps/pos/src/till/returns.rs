@@ -8,8 +8,9 @@ use super::receipts::{self, Paper};
 use super::record::Trail;
 use super::records::{paged, settled};
 use super::state::{Screen, Till, till};
-use super::{money, words};
+use super::{marks, money, words};
 use crate::till::camera;
+use crate::till::shell::Command;
 use crate::ui::{self, Brief, Kind, Tone, icons};
 use nsh_core::LiveRegion;
 use nsh_core::prelude::*;
@@ -367,6 +368,7 @@ fn find(r: Returning) -> impl IntoElement {
     );
     let hint = || t!("returns.scan_the_receipt_or_type_e", receipt = "R01-000123");
     ui::page(
+        Command::Returns.mark(),
         || t!("common.returns"),
         view(),
         view()
@@ -422,7 +424,8 @@ fn find(r: Returning) -> impl IntoElement {
                             || t!("common.payment"),
                             160.0,
                             |s: &SaleRowDto| words::tenders(&s.tenders),
-                        ),
+                        )
+                        .marked(|s| marks::tenders(&s.tenders)),
                         ui::column(
                             || t!("common.total"),
                             130.0,
@@ -431,6 +434,7 @@ fn find(r: Returning) -> impl IntoElement {
                         .figures(),
                     ],
                     |s| Brief {
+                        mark: Some(marks::tenders(&s.tenders)),
                         title: s.receipt_number.clone(),
                         detail: words::joined([s.local_time.clone(), words::tenders(&s.tenders)]),
                         value: money::amount(s.total, s.currency_exponent),
@@ -737,6 +741,7 @@ fn finished(r: Returning) -> impl IntoElement {
     let amount = money::amount(done.total, done.currency_exponent);
     let spoken = format!("{} {amount}", t!("common.refund"));
     ui::page(
+        Command::Returns.mark(),
         || t!("returns.return_completed"),
         ui::row()
             .gap_2()

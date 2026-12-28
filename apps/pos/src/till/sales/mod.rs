@@ -6,8 +6,9 @@ mod tax_invoice;
 use super::record::{Record, Trail};
 use super::records::{load, paged, settled};
 use super::state::{Till, till};
-use super::{money, words};
+use super::{marks, money, words};
 use crate::till::camera;
+use crate::till::shell::Command;
 use crate::ui::{self, Brief, Period, Tone, icons};
 use nsh_core::prelude::*;
 use pos_domain::settlement::TenderKind;
@@ -63,6 +64,7 @@ pub fn sales() -> impl IntoElement {
     });
     let crowded = move || trail.any() && window().width.0 < 1500.0;
     let page = ui::page(
+        Command::Sales.mark(),
         || t!("common.sales"),
         view(),
         view()
@@ -126,7 +128,8 @@ pub fn sales() -> impl IntoElement {
                             || t!("common.payment"),
                             150.0,
                             |r: &SaleRowDto| words::tenders(&r.tenders),
-                        ),
+                        )
+                        .marked(|r| marks::tenders(&r.tenders)),
                         ui::column(
                             || t!("common.total"),
                             120.0,
@@ -142,6 +145,7 @@ pub fn sales() -> impl IntoElement {
                         .tone(|_| Tone::Danger),
                     ],
                     |r| Brief {
+                        mark: Some(marks::tenders(&r.tenders)),
                         title: number(r),
                         detail: words::joined([
                             r.local_time.clone(),

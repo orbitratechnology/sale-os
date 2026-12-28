@@ -167,11 +167,12 @@ impl SalesQueries for SqliteStore {
         let tax: Vec<StoredTax> = serde_json::from_str(&h.try_get::<String, _>(18).map_err(q)?).map_err(q)?;
 
         let lines = sqlx::query(
-            "SELECT l.line_no, l.name_snapshot, l.variant_label_snapshot, l.sku_snapshot, l.unit_code, l.quantity_milli,
+            concat!("SELECT l.line_no, l.name_snapshot, l.variant_label_snapshot, l.sku_snapshot, l.unit_code, l.quantity_milli,
                l.unit_price_minor, l.price_overridden, l.gross_minor, l.line_discount_minor + l.order_discount_alloc_minor,
                l.tax_minor, l.total_minor,
-               coalesce((SELECT sum(rl.quantity_milli) FROM return_lines rl WHERE rl.original_sale_line_id = l.sale_line_id), 0)
-             FROM sale_lines l WHERE l.sale_id = ? ORDER BY l.line_no",
+               coalesce((SELECT sum(rl.quantity_milli) FROM return_lines rl WHERE rl.original_sale_line_id = l.sale_line_id), 0), ",
+            crate::look::look_of_line!(),
+            " FROM sale_lines l WHERE l.sale_id = ? ORDER BY l.line_no"),
         )
         .bind(sale.to_string())
         .fetch_all(r)
@@ -180,9 +181,11 @@ impl SalesQueries for SqliteStore {
         .iter()
         .map(|l| {
             let unit: String = l.try_get(4).map_err(q)?;
+            let name: String = l.try_get(1).map_err(q)?;
             Ok(SaleDetailLine {
+                look: crate::look::look(&name, l.try_get::<Option<String>, _>(13).map_err(q)?.as_deref())?,
                 line_no: u32::try_from(l.try_get::<i64, _>(0).map_err(q)?).map_err(q)?,
-                name: l.try_get(1).map_err(q)?,
+                name,
                 variant_label: l.try_get(2).map_err(q)?,
                 sku: l.try_get(3).map_err(q)?,
                 unit: Unit::from_code(&unit).ok_or_else(|| QueryError(format!("unknown unit {unit:?}")))?,

@@ -577,6 +577,7 @@ async fn bench_commit_latency_while_pushing() {
                 None,
                 &format!("Bench {}", Uuid::now_v7()),
                 None,
+                Default::default(),
                 None,
             )
             .await
@@ -590,6 +591,7 @@ async fn bench_commit_latency_while_pushing() {
                     Some(c.category_id),
                     &format!("Bench {i} {}", Uuid::now_v7()),
                     None,
+                    Default::default(),
                     Some(c.version),
                 )
                 .await
@@ -714,7 +716,7 @@ async fn a_second_conflicting_edit_supersedes_the_first() {
         config: Arc::new(r.shop.store.clone()),
     };
     let drinks = config
-        .save_category(&r.shop.owner, None, "Drinks", None, None)
+        .save_category(&r.shop.owner, None, "Drinks", None, Default::default(), None)
         .await
         .unwrap();
     drain(&r.worker).await;
@@ -725,6 +727,7 @@ async fn a_second_conflicting_edit_supersedes_the_first() {
             Some(drinks.category_id),
             "Cold drinks",
             None,
+            Default::default(),
             Some(drinks.version),
         )
         .await
@@ -735,6 +738,7 @@ async fn a_second_conflicting_edit_supersedes_the_first() {
             Some(drinks.category_id),
             "Soft drinks",
             None,
+            Default::default(),
             Some(v2.version),
         )
         .await

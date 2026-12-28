@@ -2,8 +2,9 @@
 //! may do it and what it does. `docs/keyboard.md` lists the same keys.
 
 use crate::till::state::{Screen, Till};
-use crate::ui::icons;
+use crate::ui::{Mark, icons};
 use nsh_core::prelude::*;
+use pos_domain::catalog::Tint;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Command {
@@ -103,6 +104,21 @@ impl Command {
             Command::Settings => icons::SETTINGS,
             Command::Lock => icons::LOCK,
         }
+    }
+
+    /// A quiet colour per part of the shop, so that the eye finds its group.
+    pub fn tint(self) -> Tint {
+        match self {
+            Command::Till | Command::Returns | Command::Drawer => Tint::Blue,
+            Command::Products | Command::Stock => Tint::Amber,
+            Command::Sales | Command::Reports | Command::Audit => Tint::Teal,
+            Command::Settings | Command::Lock => Tint::Slate,
+        }
+    }
+
+    /// Before the title of its screen.
+    pub fn mark(self) -> Mark {
+        Mark::Icon(self.icon(), self.tint())
     }
 
     /// Whether this person sees it. The runtime decides what they may do.

@@ -42,7 +42,7 @@ async fn master_data_and_audit_events_match_the_contract() {
         catalog: Arc::new(s.clone()),
     };
     let drinks = config
-        .save_category(owner, None, "Drinks", None, None)
+        .save_category(owner, None, "Drinks", None, Default::default(), None)
         .await
         .unwrap();
     config
@@ -94,6 +94,8 @@ async fn master_data_and_audit_events_match_the_contract() {
         unit: Unit::Ea,
         tax_category_id: shop.tax_category,
         quick_select: true,
+        icon: None,
+        colour: None,
         variants: vec![small, big],
     };
     let cola = catalog.create(owner, input.clone()).await.unwrap();

@@ -126,28 +126,45 @@ impl ConfigQueries for SqliteStore {
     }
 
     async fn all_categories(&self) -> Result<Vec<CategoryRecord>, QueryError> {
-        type Row = (String, String, Option<String>, String, i64, String, i64, i64, i64);
+        type Row = (
+            String,
+            String,
+            Option<String>,
+            String,
+            i64,
+            String,
+            i64,
+            i64,
+            i64,
+            Option<String>,
+            Option<String>,
+        );
         let rows: Vec<Row> = sqlx::query_as(
-            "SELECT category_id, business_id, parent_id, name, sort_order, status, version, created_at, updated_at
+            "SELECT category_id, business_id, parent_id, name, sort_order, status, version, created_at, updated_at,
+               icon, colour
              FROM categories ORDER BY sort_order, name COLLATE NOCASE",
         )
         .fetch_all(self.db().readers())
         .await
         .map_err(q)?;
         rows.into_iter()
-            .map(|(id, b, parent, name, sort, status, version, created, updated)| {
-                Ok(CategoryRecord {
-                    category_id: id.parse().map_err(q)?,
-                    business_id: b.parse().map_err(q)?,
-                    parent_id: parent.map(|p| p.parse().map_err(q)).transpose()?,
-                    name,
-                    sort_order: sort,
-                    archived: status == "archived",
-                    version: u64::try_from(version).map_err(q)?,
-                    created_at: Timestamp::from_millis(created),
-                    updated_at: Timestamp::from_millis(updated),
-                })
-            })
+            .map(
+                |(id, b, parent, name, sort, status, version, created, updated, icon, colour)| {
+                    Ok(CategoryRecord {
+                        icon: icon.as_deref().and_then(pos_domain::catalog::Glyph::from_code),
+                        colour: colour.as_deref().and_then(pos_domain::catalog::Tint::from_code),
+                        category_id: id.parse().map_err(q)?,
+                        business_id: b.parse().map_err(q)?,
+                        parent_id: parent.map(|p| p.parse().map_err(q)).transpose()?,
+                        name,
+                        sort_order: sort,
+                        archived: status == "archived",
+                        version: u64::try_from(version).map_err(q)?,
+                        created_at: Timestamp::from_millis(created),
+                        updated_at: Timestamp::from_millis(updated),
+                    })
+                },
+            )
             .collect()
     }
 

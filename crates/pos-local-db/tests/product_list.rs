@@ -25,6 +25,8 @@ fn input(shop: &common::Shop, name: &str, ptype: ProductType, variants: Vec<Vari
         unit: Unit::Ea,
         tax_category_id: shop.tax_category,
         quick_select: false,
+        icon: None,
+        colour: None,
         variants,
     }
 }
@@ -207,11 +209,13 @@ async fn every_role_can_view_the_list() {
     assert_eq!(err.error_code(), ErrorCode::PermissionDenied);
 }
 
-/// E09-T04 (POS-002): the quick-select grid lists flagged, active products by name, each with
-/// its active variants, with the categories that have any as tabs, a page at a time.
+/// E09-T04 (POS-002): the items beside the bill are active products by name, each with its
+/// active variants, a page at a time: the quick ones, all of them, or a category with everything
+/// below it.
 #[tokio::test]
-async fn the_quick_select_grid_pages_flagged_products_with_their_variants() {
+async fn the_shelf_pages_products_with_their_variants() {
     use pos_application::config::ConfigService;
+    use pos_application::queries::Shelf;
     use std::collections::BTreeMap;
     let shop = common::shop().await;
     let catalog = service(&shop);
@@ -221,11 +225,11 @@ async fn the_quick_select_grid_pages_flagged_products_with_their_variants() {
     };
     let owner = &shop.owner;
     let drinks = cfg
-        .save_category(owner, None, "Drinks", None, None)
+        .save_category(owner, None, "Drinks", None, Default::default(), None)
         .await
         .unwrap();
     let bakery = cfg
-        .save_category(owner, None, "Bakery", None, None)
+        .save_category(owner, None, "Bakery", None, Default::default(), None)
         .await
         .unwrap();
     let make = |name: &str, cat: Option<pos_domain::CategoryId>, quick: bool, variants: Vec<VariantInput>| {
@@ -285,37 +289,185 @@ async fn the_quick_select_grid_pages_flagged_products_with_their_variants() {
         .unwrap();
     catalog.archive(owner, gone.id, gone.version).await.unwrap();
 
-    let all = catalog.quick_select(owner, None, 0, 48).await.unwrap();
-    let names: Vec<&str> = all.products.iter().map(|p| p.name.as_str()).collect();
-    assert_eq!(
-        names,
-        ["Bun", "Coffee", "Smoothie", "Tea"],
-        "flagged and active only, by name"
-    );
-    assert_eq!(all.total, 4);
-    let tabs: Vec<&str> = all.categories.iter().map(|(_, n)| n.as_str()).collect();
-    assert_eq!(tabs, ["Bakery", "Drinks"]);
-    let smoothie = &all.products[2];
-    let labels: Vec<&str> = smoothie.variants.iter().map(|v| v.label.as_str()).collect();
-    assert_eq!(labels.len(), 2, "both sizes, for the variant picker: {labels:?}");
-
-    let drinks_tab = catalog
-        .quick_select(owner, Some(drinks.category_id), 0, 2)
+    // Milk sits one level down, and still belongs to Drinks.
+    let dairy = cfg
+        .save_category(
+            owner,
+            None,
+            "Dairy",
+            Some(drinks.category_id),
+            Default::default(),
+            None,
+        )
         .await
         .unwrap();
-    assert_eq!(drinks_tab.total, 3);
-    let page1: Vec<&str> = drinks_tab.products.iter().map(|p| p.name.as_str()).collect();
+    let milk = make(
+        "Milk",
+        Some(dairy.category_id),
+        false,
+        vec![VariantInput::simple(Money::from_minor(90))],
+    );
+    catalog.create(owner, milk).await.unwrap();
+    cfg.save_category(owner, None, "Nothing in it", None, Default::default(), None)
+        .await
+        .unwrap();
+
+    let names = |page: &pos_application::queries::ShelfPage| -> Vec<String> {
+        page.products.iter().map(|p| p.name.clone()).collect()
+    };
+    let quick = catalog.shelf(owner, Shelf::Quick, 0, 48).await.unwrap();
     assert_eq!(
-        page1,
-        ["Coffee", "Smoothie"],
+        names(&quick),
+        ["Bun", "Coffee", "Smoothie", "Tea"],
+        "marked and active only"
+    );
+    assert_eq!((quick.total, quick.quick), (4, 4));
+    let tabs: Vec<&str> = quick.categories.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(tabs, ["Bakery", "Drinks"], "top level, with something to sell");
+    assert_eq!(
+        quick.products[2].variants.len(),
+        2,
+        "both sizes, for the variant picker"
+    );
+
+    let all = catalog.shelf(owner, Shelf::All, 0, 48).await.unwrap();
+    assert_eq!(names(&all), ["Bun", "Coffee", "Milk", "Smoothie", "Tea", "Water"]);
+    assert_eq!((all.total, all.quick), (6, 4));
+
+    let on = Shelf::Category(drinks.category_id);
+    let page1 = catalog.shelf(owner, on, 0, 3).await.unwrap();
+    assert_eq!(page1.total, 5);
+    assert_eq!(
+        names(&page1),
+        ["Coffee", "Milk", "Smoothie"],
         "a page counts products, not variants"
     );
-    let page2 = catalog
-        .quick_select(owner, Some(drinks.category_id), 2, 2)
+    let page2 = catalog.shelf(owner, on, 3, 3).await.unwrap();
+    assert_eq!(names(&page2), ["Tea", "Water"]);
+}
+
+/// CAT-010: what is chosen on a product or its category (or that category's parent) is what
+/// every list shows, and a photo is this till's own: it changes no version and syncs nothing.
+#[tokio::test]
+async fn a_product_looks_the_way_it_was_chosen_everywhere() {
+    use pos_application::config::ConfigService;
+    use pos_application::queries::Shelf;
+    use pos_domain::catalog::{Chosen, Glyph, Tint};
+    let shop = common::shop().await;
+    let catalog = service(&shop);
+    let cfg = ConfigService {
+        store: Arc::new(shop.store.clone()),
+        config: Arc::new(shop.store.clone()),
+    };
+    let owner = &shop.owner;
+    let look = async |id| {
+        let page = catalog.shelf(owner, Shelf::All, 0, 10).await.unwrap();
+        let tile = page.products.iter().find(|p| p.product_id == id).unwrap().clone();
+        let row = catalog
+            .list(owner, &ProductFilter::default(), 0, 10)
+            .await
+            .unwrap()
+            .rows
+            .into_iter()
+            .find(|r| r.product_id == id)
+            .unwrap();
+        let found = catalog.lookup_code(owner, "SKU-1").await.unwrap().unwrap();
+        assert_eq!(
+            (tile.look, tile.variants[0].look, row.look),
+            (found.look, found.look, found.look)
+        );
+        tile.look
+    };
+
+    let mut variant = VariantInput::simple(Money::from_minor(90));
+    variant.sku = Some("SKU-1".into());
+    let mut i = input(&shop, "Fresh milk", ProductType::Stock, vec![variant]);
+    let food = cfg
+        .save_category(owner, None, "Food", None, Default::default(), None)
         .await
         .unwrap();
+    let dairy = cfg
+        .save_category(
+            owner,
+            None,
+            "Dairy",
+            Some(food.category_id),
+            Default::default(),
+            None,
+        )
+        .await
+        .unwrap();
+    i.category_id = Some(dairy.category_id);
+    let p = catalog.create(owner, i.clone()).await.unwrap();
+    let l = look(p.id).await;
     assert_eq!(
-        page2.products.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
-        ["Tea"]
+        (l.icon, l.colour, l.photo),
+        (Glyph::Milk, Tint::Blue, None),
+        "from its name"
     );
+
+    let gift = Chosen {
+        icon: Some(Glyph::Gift),
+        colour: Some(Tint::Green),
+    };
+    let saved = cfg
+        .save_category(
+            owner,
+            Some(food.category_id),
+            "Food",
+            None,
+            gift,
+            Some(food.version),
+        )
+        .await
+        .unwrap();
+    assert_eq!((saved.icon, saved.colour), (gift.icon, gift.colour));
+    let l = look(p.id).await;
+    assert_eq!(
+        (l.icon, l.colour),
+        (Glyph::Gift, Tint::Green),
+        "from the parent of its category"
+    );
+
+    i.icon = Some(Glyph::Water);
+    i.variants[0].id = Some(p.variants[0].id);
+    let p = catalog.update(owner, p.id, p.version, i).await.unwrap();
+    assert_eq!(catalog.get(owner, p.id).await.unwrap(), p, "kept as chosen");
+    let l = look(p.id).await;
+    assert_eq!(
+        (l.icon, l.colour),
+        (Glyph::Water, Tint::Blue),
+        "its own choice comes first"
+    );
+
+    // Photos.
+    let outbox = async || -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM outbox_events")
+            .fetch_one(shop.store.db().readers())
+            .await
+            .unwrap()
+    };
+    let pending = outbox().await;
+    let shot = vec![7u8; 500];
+    catalog.set_photo(owner, p.id, Some(shot.clone())).await.unwrap();
+    assert_eq!(catalog.photo(owner, p.id).await.unwrap(), Some(shot));
+    let first = look(p.id).await.photo.unwrap().taken_at;
+    catalog
+        .set_photo(owner, p.id, Some(vec![8u8; 500]))
+        .await
+        .unwrap();
+    assert!(
+        look(p.id).await.photo.unwrap().taken_at > first,
+        "a new photo has a new number"
+    );
+    assert_eq!(catalog.get(owner, p.id).await.unwrap().version, p.version);
+    catalog.set_photo(owner, p.id, None).await.unwrap();
+    assert_eq!(
+        (catalog.photo(owner, p.id).await.unwrap(), look(p.id).await.photo),
+        (None, None)
+    );
+    assert_eq!(outbox().await, pending);
+    let cashier = shop.as_role(Role::Cashier);
+    let err = catalog.set_photo(&cashier, p.id, None).await.unwrap_err();
+    assert_eq!(err.error_code(), ErrorCode::PermissionDenied);
 }

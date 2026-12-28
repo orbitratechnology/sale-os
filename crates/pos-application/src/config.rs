@@ -241,6 +241,7 @@ impl ConfigService {
         id: Option<CategoryId>,
         name: &str,
         parent: Option<CategoryId>,
+        look: pos_domain::catalog::Chosen,
         base_version: Option<u64>,
     ) -> Result<CategoryRecord, AppError> {
         ctx.authorize(Permission::CatalogEdit)?;
@@ -255,6 +256,8 @@ impl ConfigService {
                     parent_id: parent,
                     name,
                     sort_order: 0,
+                    icon: look.icon,
+                    colour: look.colour,
                     archived: false,
                     version: 1,
                     created_at: ctx.now(),
@@ -272,6 +275,8 @@ impl ConfigService {
                     CategoryRecord {
                         parent_id: parent,
                         name,
+                        icon: look.icon,
+                        colour: look.colour,
                         version: old.version + 1,
                         updated_at: ctx.now(),
                         ..old.clone()

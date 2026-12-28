@@ -1,7 +1,7 @@
 //! One field for everything that is looked up: a barcode or SKU typed or scanned into it, or a
 //! few letters of a name.
 
-use super::cart::{Cart, cart, new_scan};
+use super::cart::{Cart, Message, cart, new_scan};
 use crate::till::money;
 use crate::ui::{self, Tone, icons};
 use nsh_base::theme;
@@ -189,8 +189,16 @@ pub fn find() -> impl IntoElement {
         s.hits.with(|h| !h.is_empty()) || s.answered.with(|a| a.as_ref().is_some_and(|a| !a.is_empty()))
     });
     let anchor = element_ref();
+    // A code nobody knows: the field shakes its head.
+    let shake = motion();
+    effect(move || {
+        if matches!(c.message(), Some(Message::NotFound { .. })) {
+            let _ = shake.play(ui::refuses());
+        }
+    });
     view()
         .element_ref(&anchor)
+        .bind_motion(&shake)
         .child(
             ui::text_box(|| t!("checkout.find_or_scan"))
                 .element_ref(&s.field)
@@ -287,12 +295,13 @@ fn result(
         .flex_row()
         .items_center()
         .gap_3()
-        .px_3()
+        .px_2()
         .py_1()
-        .min_h(px(44.0))
+        .min_h(px(52.0))
         .rounded(px(6.0))
         .hover(|s| s.bg(move || theme().accent))
         .style_when(on, |s| s.bg(ui::selected))
+        .child(ui::picture(move || hit.with(|h| h.look), ui::Slot::Medium))
         .child(
             view()
                 .flex_1()

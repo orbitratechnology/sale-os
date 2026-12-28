@@ -97,7 +97,9 @@ pub fn products() -> impl IntoElement {
                     || t!("common.products"),
                     rows,
                     vec![
-                        ui::column(|| t!("common.product"), 240.0, |p: &Product| p.name.clone()).grow(),
+                        ui::column(|| t!("common.product"), 240.0, |p: &Product| p.name.clone())
+                            .grow()
+                            .marked(|p| ui::Mark::Product(p.look())),
                         ui::column(|| "SKU".into(), 160.0, sku),
                         ui::column(
                             || t!("common.price"),
@@ -108,6 +110,7 @@ pub fn products() -> impl IntoElement {
                         ui::column(|| t!("common.status"), 120.0, state).tone(|_| Tone::Neutral),
                     ],
                     move |p| Brief {
+                        mark: Some(ui::Mark::Product(p.look())),
                         title: p.name.clone(),
                         detail: sku(p),
                         value: price(p, exponent(office)),

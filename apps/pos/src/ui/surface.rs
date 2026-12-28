@@ -2,6 +2,8 @@
 
 use super::button::{Kind, button, tool_button};
 use super::icons::{self, icon, quiet_icon};
+use super::picture::Slot;
+use super::table::Mark;
 use super::tokens::{self, Tone};
 use super::typography::{caption, heading, muted, strong, title};
 use nsh_base::{dialog, theme};
@@ -204,7 +206,7 @@ pub fn modal(
                 .border_1()
                 .border_color(move || theme().border)
                 .bg(move || theme().popover)
-                .shadow_lg()
+                .shadow_2xl()
                 .child(
                     row()
                         .justify_between()
@@ -231,13 +233,14 @@ pub fn dialog_actions(cancel: impl Fn() + 'static, action: impl IntoElement) -> 
         .child(action)
 }
 
-/// A screen: its title and actions, then what it shows.
+/// A screen: its mark, the same as in the sidebar, its title and actions, then what it shows.
 pub fn page(
+    mark: Mark,
     name: impl IntoReactive<SharedString>,
     actions: impl IntoElement,
     content: impl IntoElement,
 ) -> View {
-    frame(name, None::<View>, actions, content)
+    frame(name, mark.show(Slot::Small), actions, content)
 }
 
 /// A screen under another one: with the way back before its title.
@@ -249,7 +252,7 @@ pub fn page_under(
     content: impl IntoElement,
 ) -> View {
     let back = tool_button(icons::ARROW_LEFT, back, on_back);
-    frame(name, Some(back), actions, content)
+    frame(name, back, actions, content)
 }
 
 /// A part that scrolls. On a phone, dragging it puts the keyboard away, and a tap on a button in
@@ -268,7 +271,7 @@ pub fn bar(content: View) -> nsh_base::TitleBarElement {
 
 fn frame(
     name: impl IntoReactive<SharedString>,
-    back: Option<impl IntoElement>,
+    before: impl IntoElement,
     actions: impl IntoElement,
     content: impl IntoElement,
 ) -> View {
@@ -282,7 +285,7 @@ fn frame(
             .min_h(px(52.0))
             .px_5()
             .py_2()
-            .children(back)
+            .child(before)
             // Actions that leave no room for the name go under it, on a phone.
             .child(title(name).flex_grow(1.0).number_of_lines(1))
             .child(view().flex_shrink(1.0).max_w(relative(1.0)).child(actions))))

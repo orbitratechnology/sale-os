@@ -43,6 +43,8 @@ async fn reprice(r: &Register, id: ProductId, price: i64) {
         unit: p.unit,
         tax_category_id: p.tax_category_id,
         quick_select: p.quick_select,
+        icon: p.icon,
+        colour: p.colour,
         variants: vec![pos_domain::catalog::VariantInput::simple(Money::from_minor(
             price,
         ))],
@@ -139,6 +141,8 @@ async fn a_barcode_two_registers_gave_two_products_moves_to_one_of_them() {
             unit: pos_domain::catalog::Unit::Ea,
             tax_category_id: one.tax_category,
             quick_select: false,
+            icon: None,
+            colour: None,
             variants: vec![v],
         }
     };

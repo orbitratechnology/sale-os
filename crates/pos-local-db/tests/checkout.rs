@@ -63,6 +63,8 @@ async fn product(t: &Till, name: &str, price: i64, code: &str, ptype: ProductTyp
                 unit: Unit::Ea,
                 tax_category_id: t.shop.tax_category,
                 quick_select: false,
+                icon: None,
+                colour: None,
                 variants: vec![v],
             },
         )
@@ -301,6 +303,8 @@ async fn the_sale_keeps_its_snapshot_when_the_product_changes() {
         unit: Unit::Ea,
         tax_category_id: t.shop.tax_category,
         quick_select: false,
+        icon: None,
+        colour: None,
         variants: vec![VariantInput::simple(Money::from_minor(999))],
     };
     input.variants[0].id = Some(tea.variants[0].id);

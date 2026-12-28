@@ -10,6 +10,7 @@ pub fn account() -> impl IntoElement {
     let office = office();
     let ending = signal(None::<Business>);
     ui::page(
+        ui::Mark::Icon(crate::ui::icons::USER, pos_domain::catalog::Tint::Slate),
         || Page::Account.name(),
         view(),
         ui::scroller()

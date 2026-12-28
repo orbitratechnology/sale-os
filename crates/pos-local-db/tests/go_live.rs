@@ -53,6 +53,8 @@ async fn only_the_owner_with_their_pin_and_nothing_in_progress() {
             unit: Unit::Ea,
             tax_category_id: shop.tax_category,
             quick_select: false,
+            icon: None,
+            colour: None,
             variants: vec![v],
         },
     )

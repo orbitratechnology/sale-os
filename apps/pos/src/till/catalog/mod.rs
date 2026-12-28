@@ -4,6 +4,8 @@ mod categories;
 mod draft;
 mod editor;
 mod import;
+mod look;
+mod many;
 mod products;
 
 pub use categories::categories;
@@ -63,6 +65,8 @@ mod tests {
         let id = || CategoryId::generate(&UuidV7Generator);
         let (drinks, soft, old) = (id(), id(), id());
         let category = |category_id, name: &str, parent_id, archived| CategoryDto {
+            icon: None,
+            colour: None,
             category_id,
             parent_id,
             name: name.into(),

@@ -13,9 +13,22 @@
       "format": "uuid",
       "type": "string"
     },
+    "colour": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "createdAt": {
       "format": "int64",
       "type": "integer"
+    },
+    "icon": {
+      "description": "The chosen icon and colour, by code; absent when automatic. A code this version does not\nknow is kept here and shown as automatic.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "name": {
       "type": "string"

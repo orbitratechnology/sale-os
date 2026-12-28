@@ -13,8 +13,8 @@ use pos_application::records::StaffRecord;
 pub use pos_device_hw::HidPosDevice;
 use pos_domain::cart::AddVia;
 use pos_domain::catalog::{
-    Barcode, BarcodeInput, BarcodeQualifier, Product, ProductInput, ProductType, Symbology, Unit, Variant,
-    VariantInput,
+    Barcode, BarcodeInput, BarcodeQualifier, Glyph, Look, Product, ProductInput, ProductType, Symbology,
+    Tint, Unit, Variant, VariantInput,
 };
 use pos_domain::pricing::{Discount, DiscountValue, TaxLine, TaxMode};
 use pos_domain::settlement::{TenderInput, TenderKind};
@@ -212,6 +212,9 @@ pub struct ProductDto {
     pub unit: Unit,
     pub tax_category_id: TaxCategoryId,
     pub quick_select: bool,
+    /// Chosen by hand; `None` is automatic.
+    pub icon: Option<Glyph>,
+    pub colour: Option<Tint>,
     pub archived: bool,
     pub version: u32,
     pub variants: Vec<VariantDto>,
@@ -256,6 +259,8 @@ impl ProductDto {
             unit: p.unit,
             tax_category_id: p.tax_category_id,
             quick_select: p.quick_select,
+            icon: p.icon,
+            colour: p.colour,
             archived: p.archived,
             version: version_out(p.version)?,
             variants: p.variants.iter().map(VariantDto::from_variant).collect(),
@@ -303,6 +308,11 @@ pub struct ProductInputDto {
     pub unit: Unit,
     pub tax_category_id: TaxCategoryId,
     pub quick_select: bool,
+    /// The picture chosen by hand; absent for automatic.
+    #[serde(default)]
+    pub icon: Option<Glyph>,
+    #[serde(default)]
+    pub colour: Option<Tint>,
     /// The first variant becomes the default.
     pub variants: Vec<VariantInputDto>,
 }
@@ -372,6 +382,8 @@ impl ProductInputDto {
             unit: self.unit,
             tax_category_id: self.tax_category_id,
             quick_select: self.quick_select,
+            icon: self.icon,
+            colour: self.colour,
             variants,
         })
     }
@@ -395,6 +407,7 @@ pub struct CatalogHitDto {
     /// Search results only (E09-T04): sellable stock on hand at this location, in
     /// thousandths, for stock-tracked items; `null` otherwise.
     pub on_hand: Option<Quantity>,
+    pub look: Look,
 }
 
 impl From<CatalogHit> for CatalogHitDto {
@@ -416,6 +429,7 @@ impl From<CatalogHit> for CatalogHitDto {
             }
             .into(),
             on_hand: None,
+            look: h.look,
         }
     }
 }
@@ -481,6 +495,7 @@ pub struct ProductRowDto {
     /// Its last edit here conflicts with the cloud's version (E18): a badge; the till keeps
     /// using the local values.
     pub sync_conflict: bool,
+    pub look: Look,
 }
 
 /// What a new product starts as.
@@ -522,6 +537,7 @@ impl ProductPageDto {
                     negative_stock: r.negative_stock,
                     low_stock: r.low_stock,
                     sync_conflict: r.sync_conflict,
+                    look: r.look,
                 })
             })
             .collect::<Result<_, ApiError>>()?;
@@ -559,6 +575,7 @@ pub struct CartViewDto {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CartLineDto {
+    pub look: Look,
     pub line_id: CartLineId,
     pub variant_id: VariantId,
     pub product_id: ProductId,
@@ -667,6 +684,7 @@ impl CartViewDto {
                     .checked_add(p.order_discount_alloc)
                     .map_err(|e| ApiError::from_error(&e))?;
                 Ok(CartLineDto {
+                    look: l.variant.look,
                     line_id: l.id,
                     variant_id: l.variant.variant_id,
                     product_id: l.variant.product_id,
@@ -949,6 +967,7 @@ pub struct ReturnableSaleDto {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReturnableLineDto {
+    pub look: Look,
     pub sale_line_id: pos_domain::SaleLineId,
     pub line_no: u32,
     pub name: String,
@@ -974,6 +993,7 @@ impl ReturnableSaleDto {
                 .lines
                 .iter()
                 .map(|l| ReturnableLineDto {
+                    look: l.look,
                     sale_line_id: l.sale_line_id,
                     line_no: l.line_no,
                     name: l.name.clone(),
@@ -1197,6 +1217,7 @@ pub struct SaleDetailDto {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaleDetailLineDto {
+    pub look: Look,
     pub line_no: u32,
     pub name: String,
     pub label: String,
@@ -1276,6 +1297,7 @@ impl SaleDetailDto {
                 .lines
                 .iter()
                 .map(|l| SaleDetailLineDto {
+                    look: l.look,
                     line_no: l.line_no,
                     name: l.name.clone(),
                     label: l.variant_label.clone(),
@@ -1719,6 +1741,7 @@ pub enum TopByDto {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TopProductDto {
+    pub look: Look,
     pub variant_id: VariantId,
     pub name: String,
     pub label: String,
@@ -1739,6 +1762,7 @@ impl TopProductsDto {
             rows: rows
                 .iter()
                 .map(|r| TopProductDto {
+                    look: r.look,
                     variant_id: r.variant_id,
                     name: r.name.clone(),
                     label: r.label.clone(),
@@ -1754,6 +1778,7 @@ impl TopProductsDto {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StockRowDto {
+    pub look: Look,
     pub variant_id: VariantId,
     pub name: String,
     pub label: String,
@@ -1780,6 +1805,7 @@ impl StockReportDto {
             rows: rows
                 .iter()
                 .map(|r| StockRowDto {
+                    look: r.look,
                     variant_id: r.variant_id,
                     name: r.name.clone(),
                     label: r.label.clone(),
@@ -1920,6 +1946,7 @@ pub struct StockDocumentDto {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StockDocumentLineDto {
+    pub look: Look,
     pub variant_id: VariantId,
     pub name: String,
     pub sku: Option<String>,
@@ -1947,6 +1974,7 @@ impl StockDocumentDto {
                 .lines
                 .into_iter()
                 .map(|l| StockDocumentLineDto {
+                    look: l.look,
                     variant_id: l.variant_id,
                     name: l.name,
                     sku: l.sku,
@@ -2129,6 +2157,9 @@ pub struct CategoryDto {
     pub name: String,
     pub archived: bool,
     pub version: u32,
+    /// Chosen by hand; `None` is automatic.
+    pub icon: Option<Glyph>,
+    pub colour: Option<Tint>,
 }
 
 impl CategoryDto {
@@ -2139,6 +2170,8 @@ impl CategoryDto {
             name: r.name.clone(),
             archived: r.archived,
             version: version_out(r.version)?,
+            icon: r.icon,
+            colour: r.colour,
         })
     }
 }

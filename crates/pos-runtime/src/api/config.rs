@@ -20,6 +20,8 @@ pub async fn category_save(
     category_id: Option<CategoryId>,
     name: String,
     parent_id: Option<CategoryId>,
+    icon: Option<pos_domain::catalog::Glyph>,
+    colour: Option<pos_domain::catalog::Tint>,
     base_version: Option<u32>,
 ) -> Result<CategoryDto, ApiError> {
     card_guard::check("category_save", &json!({"name": &name}))?;
@@ -27,7 +29,14 @@ pub async fn category_save(
     let r = services
         .app()?
         .config
-        .save_category(&ctx, category_id, &name, parent_id, base_version.map(u64::from))
+        .save_category(
+            &ctx,
+            category_id,
+            &name,
+            parent_id,
+            pos_domain::catalog::Chosen { icon, colour },
+            base_version.map(u64::from),
+        )
         .await
         .map_err(err)?;
     CategoryDto::from_record(&r)

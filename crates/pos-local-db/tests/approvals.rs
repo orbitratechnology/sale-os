@@ -98,6 +98,8 @@ async fn item(t: &Till, name: &str, price_minor: i64) -> VariantId {
                 unit: Unit::Ea,
                 tax_category_id: t.shop.tax_category,
                 quick_select: false,
+                icon: None,
+                colour: None,
                 variants: vec![VariantInput::simple(Money::from_minor(price_minor))],
             },
         )
@@ -517,6 +519,8 @@ async fn a_cashier_creates_a_product_for_an_unknown_barcode_with_a_manager_appro
             unit: Unit::Ea,
             tax_category_id: t.shop.tax_category,
             quick_select: false,
+            icon: None,
+            colour: None,
             variants: vec![v],
         }
     };

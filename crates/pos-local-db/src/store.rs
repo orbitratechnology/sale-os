@@ -436,10 +436,10 @@ pub(crate) async fn run_ops(
                 st.step()?;
                 sqlx::query(
                     "INSERT INTO categories (category_id, business_id, parent_id, name, sort_order, status, version,
-                       sync_status, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9)
+                       icon, colour, sync_status, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?10, ?11, 'pending', ?8, ?9)
                      ON CONFLICT (category_id) DO UPDATE SET parent_id = ?3, name = ?4, sort_order = ?5, status = ?6,
-                       version = ?7, sync_status = 'pending', updated_at = ?9",
+                       version = ?7, icon = ?10, colour = ?11, sync_status = 'pending', updated_at = ?9",
                 )
                 .bind(r.category_id.to_string())
                 .bind(r.business_id.to_string())
@@ -450,6 +450,8 @@ pub(crate) async fn run_ops(
                 .bind(as_i64(r.version)?)
                 .bind(r.created_at.as_millis())
                 .bind(r.updated_at.as_millis())
+                .bind(r.icon.map(|i| i.code()))
+                .bind(r.colour.map(|c| c.code()))
                 .execute(&mut *tx)
                 .await
                 .map_err(map_sqlx)?;
@@ -542,11 +544,12 @@ pub(crate) async fn run_ops(
                 st.step()?;
                 sqlx::query(
                     "INSERT INTO products (product_id, business_id, name, description, category_id, product_type, unit_code,
-                       tax_category_id, quick_select, status, version, sync_status, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'pending', ?12, ?12)
+                       tax_category_id, quick_select, status, version, icon, colour, sync_status, created_at,
+                       updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?13, ?14, 'pending', ?12, ?12)
                      ON CONFLICT (product_id) DO UPDATE SET name = ?3, description = ?4, category_id = ?5,
                        product_type = ?6, unit_code = ?7, tax_category_id = ?8, quick_select = ?9, status = ?10,
-                       version = ?11, sync_status = 'pending', updated_at = ?12",
+                       version = ?11, icon = ?13, colour = ?14, sync_status = 'pending', updated_at = ?12",
                 )
                 .bind(&pid)
                 .bind(&bid)
@@ -560,6 +563,8 @@ pub(crate) async fn run_ops(
                 .bind(if p.archived { "archived" } else { "active" })
                 .bind(as_i64(p.version)?)
                 .bind(ctx.occurred_at.as_millis())
+                .bind(p.icon.map(|i| i.code()))
+                .bind(p.colour.map(|c| c.code()))
                 .execute(&mut *tx)
                 .await
                 .map_err(map_sqlx)?;
@@ -1397,6 +1402,25 @@ pub(crate) async fn run_ops(
                     .execute(&mut *tx)
                     .await
                     .map_err(map_sqlx)?;
+            }
+            WriteOp::PutProductPhoto { product_id, jpeg } => {
+                st.step()?;
+                match jpeg {
+                    Some(jpeg) => sqlx::query(
+                        // `taken_at` names the photo for screens that kept the old one, so two
+                        // taken in the same millisecond still differ.
+                        "INSERT INTO product_photos (product_id, jpeg, taken_at) VALUES (?1, ?2, ?3)
+                         ON CONFLICT (product_id) DO UPDATE SET jpeg = ?2, taken_at = max(?3, taken_at + 1)",
+                    )
+                    .bind(product_id.to_string())
+                    .bind(jpeg)
+                    .bind(ctx.occurred_at.as_millis()),
+                    None => sqlx::query("DELETE FROM product_photos WHERE product_id = ?")
+                        .bind(product_id.to_string()),
+                }
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
             }
             WriteOp::PutPrintJob { job, detail } => {
                 st.step()?;

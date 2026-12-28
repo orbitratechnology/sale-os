@@ -77,7 +77,7 @@ commands! {
     cash_session_z_export_pdf(session_id: Option<pos_domain::CashSessionId>, paper: PdfPaperDto);
     app_info();
     categories_list();
-    category_save(category_id: Option<CategoryId>, name: String, parent_id: Option<CategoryId>, base_version: Option<u32>);
+    category_save(category_id: Option<CategoryId>, name: String, parent_id: Option<CategoryId>, icon: Option<pos_domain::catalog::Glyph>, colour: Option<pos_domain::catalog::Tint>, base_version: Option<u32>);
     category_archive(category_id: CategoryId, base_version: u32);
     tax_config_get();
     tax_rate_save(tax_rate_id: Option<TaxRateId>, name: String, rate_ppm: u32, from: Option<String>, to: Option<String>, base_version: Option<u32>);
@@ -126,7 +126,11 @@ commands! {
     product_update(product_id: ProductId, base_version: u32, product: ProductInputDto);
     product_archive(product_id: ProductId, base_version: u32);
     catalog_lookup_code(code: String);
-    catalog_quick_select(category_id: Option<pos_domain::CategoryId>, offset: u32, limit: u32);
+    catalog_shelf(shelf: ShelfDto, offset: u32, limit: u32);
+    product_photo_get(product_id: ProductId);
+    product_photo_set(product_id: ProductId, image: Vec<u8>);
+    product_photo_clear(product_id: ProductId);
+    product_photos_match(files: Vec<String>);
     catalog_search(query: String, limit: u32);
     scan_submit(scan_event_id: ScanEventId, raw: String, source: ScanSourceDto);
     cart_add_weighed(variant_id: VariantId, via: WeighViaDto, scan_event_id: Option<ScanEventId>, typed_qty: Option<pos_domain::Quantity>);

@@ -2,6 +2,7 @@
 //! left out, so the cloud can add to an answer without breaking them.
 
 use pos_domain::Secret;
+use pos_domain::catalog::{Chosen, Glyph, Look, ProductType, Tint};
 use serde::{Deserialize, Deserializer};
 use uuid::Uuid;
 
@@ -87,11 +88,32 @@ fn products<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Product>, D::Error> {
 
 /// The parts of `product.upserted` that are shown.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Product {
     pub id: Uuid,
     pub name: String,
     pub archived: bool,
+    #[serde(default)]
+    pub product_type: String,
+    /// The icon and the colour chosen for it, as `pos_domain::catalog` codes them. A register
+    /// may be newer than this and know more of them.
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub colour: Option<String>,
     pub variants: Vec<Variant>,
+}
+
+impl Product {
+    /// How it is shown. Photos stay on the registers.
+    pub fn look(&self) -> Look {
+        let chosen = Chosen {
+            icon: self.icon.as_deref().and_then(Glyph::from_code),
+            colour: self.colour.as_deref().and_then(Tint::from_code),
+        };
+        let kind = ProductType::from_code(&self.product_type).unwrap_or(ProductType::Stock);
+        Look::of(&self.name, kind, chosen, &[])
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

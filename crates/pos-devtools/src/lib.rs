@@ -354,7 +354,7 @@ pub async fn seed(dir: &Path, profile: Profile, seed: u64) -> Result<Summary> {
     let mut categories = BTreeMap::new();
     for name in ["Groceries", "Drinks", "Household", "Clothing", "Stationery"] {
         let c = config
-            .save_category(&owner, None, name, None, None)
+            .save_category(&owner, None, name, None, Default::default(), None)
             .await
             .map_err(err("adding a category"))?;
         categories.insert(name, c.category_id);
@@ -420,6 +420,8 @@ fn product(
         unit,
         tax_category_id: tax,
         quick_select: quick,
+        icon: None,
+        colour: None,
         variants,
     }
 }

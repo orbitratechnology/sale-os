@@ -1,8 +1,10 @@
 //! Every component in every state, to look at the set as a whole (`--gallery` in debug builds).
 
+use super::Slot;
 use super::*;
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use pos_domain::catalog::{Look, Tint};
 
 #[component]
 pub fn Gallery() -> impl IntoElement {
@@ -163,6 +165,8 @@ fn specimens() -> impl IntoElement {
                         )),
                 )
             }))
+            .child(pictures())
+            .child(moving())
             .child(rows())
             .child(places())
             .child(answers())
@@ -172,6 +176,84 @@ fn specimens() -> impl IntoElement {
                 "Add one, or import a CSV file.",
             ))),
     )
+}
+
+/// What stands for things: products, kinds of things and people, in every size and colour.
+fn pictures() -> impl IntoElement {
+    let shelf = signal(0_u8);
+    let part = |n: u8, src, tint, name: &'static str| {
+        chip(
+            src,
+            tint,
+            move || name.into(),
+            computed(move || shelf.get() == n),
+            move || shelf.set(n),
+        )
+    };
+    let goods = Rows::new();
+    goods.all(vec![
+        "Ceylon tea 200 g",
+        "Bread loaf",
+        "Umbrella",
+        "Haircut",
+        "Unnamed thing",
+    ]);
+    view()
+        .gap_4()
+        .child(
+            row()
+                .flex_wrap()
+                .gap_2()
+                .children(Tint::ALL.map(|t| mark(icons::PACKAGE, t, Slot::Medium)))
+                .children(
+                    [Slot::Small, Slot::Medium, Slot::Large]
+                        .map(|slot| picture(|| Look::from_name("Ceylon tea"), slot)),
+                )
+                .child(initials(|| "Kamala Perera".into(), Slot::Medium)),
+        )
+        .child(
+            row()
+                .gap_2()
+                .child(part(0, icons::STAR, Tint::Amber, "Quick items"))
+                .child(part(1, icons::LAYOUT_GRID, Tint::Slate, "All")),
+        )
+        .child(view().h(px(190.0)).child(tiles(
+            || "Goods".into(),
+            goods,
+            |name: &&str| Tile {
+                look: Look::from_name(name),
+                name: (*name).into(),
+                price: "250.00".into(),
+                count: name.starts_with("Bread").then(|| "2".into()),
+            },
+            |_| Press::Act(Box::new(|| ())),
+        )))
+}
+
+/// How high things stand, and the three movements that say what changed.
+fn moving() -> impl IntoElement {
+    let play = |name: &'static str, spec: fn() -> nsh_core::animation::MotionSpec| {
+        let m = motion();
+        view()
+            .bind_motion(&m)
+            .child(button(Kind::Secondary, name, move || {
+                let _ = m.play(spec());
+            }))
+    };
+    row()
+        .flex_wrap()
+        .gap_4()
+        .children(
+            [
+                ("Resting", Lift::Resting),
+                ("Floating", Lift::Floating),
+                ("Dialog", Lift::Dialog),
+            ]
+            .map(|(name, lift)| lifted(card().p_4(), lift).child(body(name))),
+        )
+        .child(play("Arrives", arrives))
+        .child(play("Pulses", pulses))
+        .child(play("Refuses", refuses))
 }
 
 /// Rows: a table that scrolls, a short one with its total, and lines inside something else.
@@ -197,6 +279,7 @@ fn rows() -> impl IntoElement {
         ]
     };
     let brief = |r: &(&str, &str, &str)| Brief {
+        mark: Some(Mark::Product(Look::from_name(r.0))),
         title: r.0.into(),
         detail: format!("{} on hand", r.1),
         value: r.2.into(),
@@ -235,9 +318,17 @@ fn places() -> impl IntoElement {
                 .w(px(200.0))
                 .p_2()
                 .gap(px(2.0))
-                .child(nav_item(icons::SCAN_BARCODE, || "Till".into(), here, None, || ()))
+                .child(nav_item(
+                    icons::SCAN_BARCODE,
+                    Tint::Blue,
+                    || "Till".into(),
+                    here,
+                    None,
+                    || (),
+                ))
                 .child(nav_item(
                     icons::RECEIPT,
+                    Tint::Teal,
                     || "Sales".into(),
                     there,
                     Some("f8"),
@@ -248,6 +339,7 @@ fn places() -> impl IntoElement {
                         .gap_1()
                         .child(nav_icon(
                             icons::SCAN_BARCODE,
+                            Tint::Blue,
                             || "Till, folded".into(),
                             here,
                             None,
@@ -255,6 +347,7 @@ fn places() -> impl IntoElement {
                         ))
                         .child(nav_icon(
                             icons::RECEIPT,
+                            Tint::Teal,
                             || "Sales, folded".into(),
                             there,
                             Some("f8"),

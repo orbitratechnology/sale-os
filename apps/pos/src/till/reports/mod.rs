@@ -9,8 +9,9 @@ use super::errors::describe;
 use super::native::native;
 use super::records::{Loaded, load};
 use super::state::{Till, till};
-use super::{money, words};
+use super::{marks, money, words};
 use crate::clock;
+use crate::till::shell::Command;
 use crate::ui::{self, Brief, Kind, Period, icons};
 use nsh_core::prelude::*;
 use pos_domain::Money;
@@ -92,6 +93,7 @@ fn screen(apart: bool) -> impl IntoElement {
         )
     });
     ui::page(
+        Command::Reports.mark(),
         || t!("common.reports"),
         ui::row()
             .gap_2()
@@ -355,6 +357,7 @@ fn daily(summary: Loaded<SalesSummaryDto>) -> AnyElement {
                         .figures(),
                     ],
                     move |d| Brief {
+                        mark: None,
                         title: d.date.clone(),
                         detail: words::joined([
                             sold(&d.figures, e),
@@ -452,6 +455,7 @@ fn payments(store: Till, mix: Loaded<TenderMixDto>) -> AnyElement {
                         140.0,
                         |r: &TenderMixRowDto| words::tender(r.kind),
                     )
+                    .marked(|r| marks::tender(r.kind))
                     .grow(),
                     ui::column(|| t!("reports.confirmed_by"), 170.0, by),
                     ui::column(|| t!("reports.taken"), 160.0, taken).figures(),
@@ -464,6 +468,7 @@ fn payments(store: Till, mix: Loaded<TenderMixDto>) -> AnyElement {
                     .figures(),
                 ],
                 move |r| Brief {
+                    mark: Some(marks::tender(r.kind)),
                     title: words::tender(r.kind),
                     detail: words::joined([by(r), taken(r), back(r)]),
                     value: money::amount(r.net, e),
@@ -513,6 +518,7 @@ fn top(store: Till, best: Loaded<TopProductsDto>) -> AnyElement {
                     .figures(),
                 ],
                 move |r| Brief {
+                    mark: Some(ui::Mark::Product(r.1.look)),
                     title: format!("{}. {}", r.0 + 1, named(r)),
                     detail: money::quantity(r.1.quantity),
                     value: money::amount(r.1.value, e),

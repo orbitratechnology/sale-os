@@ -2476,6 +2476,7 @@ dependencies = [
  "byteorder-lite",
  "color_quant",
  "gif",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png",
@@ -4112,6 +4113,7 @@ checksum = "60f6ce597ecdcc9a098e7fddacb1065093a3d66446fa16c675e7e71d1b5c28e6"
 name = "pos-app"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "chrono-tz",
  "image",
@@ -4137,6 +4139,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "url",
  "uuid",
 ]
 
@@ -4354,6 +4357,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "flate2",
+ "image",
  "pos-application",
  "pos-device-hw",
  "pos-device-ports",

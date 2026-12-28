@@ -287,6 +287,7 @@ mod tests {
     fn variant(price: i64, track: bool) -> SellableVariant {
         let ids: &dyn IdGenerator = &UuidV7Generator;
         SellableVariant {
+            look: crate::catalog::Look::from_name("Item"),
             variant_id: VariantId::generate(ids),
             product_id: ProductId::generate(ids),
             name: "Tea".into(),

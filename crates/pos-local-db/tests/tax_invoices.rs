@@ -52,6 +52,8 @@ async fn shop() -> common::Shop {
                     unit: Unit::Ea,
                     tax_category_id: tax,
                     quick_select: false,
+                    icon: None,
+                    colour: None,
                     variants: vec![v],
                 },
             )

@@ -133,7 +133,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         (
             "category_save",
             Perm(CatalogEdit),
-            json!({"categoryId": null, "name": " ", "parentId": null, "baseVersion": null}),
+            json!({"categoryId": null, "name": " ", "parentId": null, "icon": null, "colour": null, "baseVersion": null}),
         ),
         (
             "category_archive",
@@ -222,9 +222,30 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         ),
         ("catalog_lookup_code", Perm(CatalogView), json!({"code": "NOPE"})),
         (
-            "catalog_quick_select",
+            "catalog_shelf",
             Perm(CatalogView),
-            json!({"categoryId": null, "offset": 0, "limit": 24}),
+            json!({"shelf": {"on": "quick"}, "offset": 0, "limit": 24}),
+        ),
+        (
+            "product_photo_get",
+            Perm(CatalogView),
+            json!({"productId": UNKNOWN_ID}),
+        ),
+        // Not a picture: refused after the role check, before anything is stored.
+        (
+            "product_photo_set",
+            Perm(CatalogEdit),
+            json!({"productId": UNKNOWN_ID, "image": [1, 2, 3]}),
+        ),
+        (
+            "product_photo_clear",
+            Perm(CatalogEdit),
+            json!({"productId": UNKNOWN_ID}),
+        ),
+        (
+            "product_photos_match",
+            Perm(CatalogEdit),
+            json!({"files": ["nothing.jpg"]}),
         ),
         (
             "catalog_search",
@@ -1937,7 +1958,7 @@ fn a_card_number_typed_anywhere_is_refused_and_stored_nowhere() {
                 continue;
             }
             let mut a = args.clone();
-            let typed = if key == "raw" || key == "query" || key == "barcode" {
+            let typed = if ["raw", "query", "barcode", "files"].contains(&key.as_str()) {
                 SWIPE
             } else {
                 PAN
@@ -3033,4 +3054,94 @@ fn a_scale_on_a_serial_port_weighs_items_sold_by_weight_end_to_end() {
     )
     .unwrap();
     assert_eq!(again["outcome"], "duplicate");
+}
+
+/// CAT-010: photos named after products find them, a stored photo is small, and a backup carries
+/// it: photos live in the database, and nothing else is copied.
+#[test]
+fn photos_find_their_products_and_come_back_with_a_backup() {
+    let (dir, w) = start();
+    let created = invoke(
+        &w,
+        "setup_create_workspace",
+        json!({"input": workspace_input("Shop", "1234")}),
+    )
+    .unwrap();
+    let owner = created["ownerUserId"].as_str().unwrap().to_owned();
+    invoke(&w, "auth_login", json!({"userId": owner, "pin": "1234"})).unwrap();
+    let tax = invoke(&w, "tax_list", json!({})).unwrap()[0]["taxCategoryId"].clone();
+    let make = |name: &str, sku: &str, barcode: &str| {
+        let mut p = cases().into_iter().find(|c| c.0 == "product_create").unwrap().2;
+        p["product"]["taxCategoryId"] = tax.clone();
+        p["product"]["name"] = json!(name);
+        p["product"]["variants"][0]["sku"] = json!(sku);
+        p["product"]["variants"][0]["barcodes"] =
+            json!([{"raw": barcode, "symbology": null, "qualifier": "primary", "packQty": null}]);
+        invoke(&w, "product_create", p).unwrap()["productId"].clone()
+    };
+    let tea = make("Ceylon Tea 200 g", "TEA-200", "4006381333931");
+    let milk = make("Fresh milk 1 l", "MILK-1", "9780201379624");
+    let found = invoke(
+        &w,
+        "product_photos_match",
+        json!({"files": [
+            "4006381333931.jpg", "tea-200.PNG", "C:\\photos\\ceylon tea 200g (2).jpeg", "fresh_milk_1l.webp",
+            "IMG_4821.jpg", "fresh.jpg", ".jpg"
+        ]}),
+    )
+    .unwrap();
+    let ids: Vec<Value> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["productId"].clone())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            tea.clone(),
+            tea.clone(),
+            tea.clone(),
+            milk,
+            Value::Null,
+            Value::Null,
+            Value::Null
+        ]
+    );
+
+    let mut shot = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_fn(1600, 1200, |x, y| image::Rgb([(x / 7) as u8, (y / 5) as u8, 90]))
+        .write_to(&mut shot, image::ImageFormat::Jpeg)
+        .unwrap();
+    invoke(
+        &w,
+        "product_photo_set",
+        json!({"productId": tea, "image": shot.into_inner()}),
+    )
+    .unwrap();
+    let stored = invoke(&w, "product_photo_get", json!({"productId": tea})).unwrap();
+    let len = stored.as_array().unwrap().len();
+    assert!((500..40_000).contains(&len), "{len} bytes");
+
+    let backup = invoke(&w, "backup_now", json!({})).unwrap()["id"].clone();
+    invoke(&w, "product_photo_clear", json!({"productId": tea})).unwrap();
+    assert_eq!(
+        invoke(&w, "product_photo_get", json!({"productId": tea})).unwrap(),
+        Value::Null
+    );
+    invoke(
+        &w,
+        "backup_restore",
+        json!({"backupId": backup, "confirmLoss": true}),
+    )
+    .unwrap();
+
+    // The app starts again on what came back.
+    let hasher: Arc<dyn PinHasher> = Arc::new(Argon2PinHasher::with_params(256, 1, 1));
+    let w: Till = Arc::new(runtime().block_on(AppServices::start_with_hasher(dir.path(), None, hasher)));
+    invoke(&w, "auth_login", json!({"userId": owner, "pin": "1234"})).unwrap();
+    assert_eq!(
+        invoke(&w, "product_photo_get", json!({"productId": tea})).unwrap(),
+        stored
+    );
 }

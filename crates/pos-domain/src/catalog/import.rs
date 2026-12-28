@@ -865,6 +865,8 @@ pub fn product_input(rows: &[&ParsedRow], existing_ids: &[Option<crate::VariantI
         unit: Unit::from_code(&first.unit).unwrap_or(Unit::Ea),
         tax_category_id: first.tax_category_id,
         quick_select: false,
+        icon: None,
+        colour: None,
         variants,
     }
 }

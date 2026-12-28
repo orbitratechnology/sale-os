@@ -95,7 +95,7 @@ pub fn text_box(name: impl Fn() -> String + 'static) -> Input {
         .text_sm()
         .text_color(move || theme().foreground)
         .placeholder_color(move || color(theme().muted_foreground))
-        .bg(move || theme().background)
+        .bg(move || theme().card)
         .border_1()
         .border_color(move || theme().input)
         .rounded(move || theme().radius)
@@ -189,14 +189,17 @@ fn picker(
         .accessibility_label(move || Some(SharedString::from(spoken())))
         .offset(px(4.0))
         .popup_style(|s| {
-            s.p_1()
-                .rounded(move || theme().radius)
-                .border_1()
-                .border_color(move || theme().border)
-                .bg(move || theme().popover)
-                .text_color(move || theme().popover_foreground)
-                .shadow_md()
+            super::menu::floating(
+                s.p_1()
+                    .rounded(px(10.0))
+                    .border_1()
+                    .border_color(move || theme().border)
+                    .bg(move || theme().popover)
+                    .text_color(move || theme().popover_foreground),
+            )
         })
+        .popup_starting_style(tokens::unborn)
+        .popup_ending_style(|s| s.opacity(0.0))
         .item_class("rounded-md focus:bg-accent selected:font-medium disabled:opacity-50")
         .trigger(
             view()
@@ -209,7 +212,7 @@ fn picker(
                 .rounded(move || theme().radius)
                 .border_1()
                 .border_color(move || theme().input)
-                .bg(move || theme().background)
+                .bg(move || theme().card)
                 .hover(|s| s.bg(move || theme().accent))
                 .children(says_name.then(|| super::muted(move || name())))
                 .child(
@@ -246,7 +249,7 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
             s.top(px(2.0))
                 .bottom(px(2.0))
                 .rounded(px(6.0))
-                .bg(move || theme().background)
+                .bg(move || theme().card)
                 .shadow_xs()
         });
     for (id, label) in items {
@@ -342,7 +345,7 @@ pub fn option_card(
             if chosen.get() {
                 tokens::selected()
             } else {
-                theme().background
+                theme().card
             }
         })
         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))

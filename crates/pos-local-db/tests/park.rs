@@ -29,6 +29,8 @@ async fn product(shop: &common::Shop, name: &str, minor: i64) -> VariantId {
             unit: Unit::Ea,
             tax_category_id: shop.tax_category,
             quick_select: false,
+            icon: None,
+            colour: None,
             variants: vec![VariantInput::simple(Money::from_minor(minor))],
         },
     )

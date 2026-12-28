@@ -32,6 +32,7 @@ fn typing_on_screen() -> bool {
 /// Everything inside the window once the runtime is up.
 pub fn shop(services: Services) -> View {
     let store = Till::provide(services.clone());
+    super::photos::provide(store);
     let overlays = Overlays::provide();
     let native = Native::provide(store, services);
     // The window's title names the screen, for the taskbar and for screen readers.

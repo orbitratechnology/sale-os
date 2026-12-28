@@ -6,6 +6,7 @@ use super::receipts::{self, Paper};
 use super::records::load;
 use super::state::{Screen, Till, till};
 use super::words;
+use crate::till::shell::Command;
 use crate::ui::{self, Kind, Tone, Width, icons};
 use nsh_core::LiveRegion;
 use nsh_core::prelude::*;
@@ -115,6 +116,7 @@ pub fn drawer() -> impl IntoElement {
         });
     };
     ui::page(
+        Command::Drawer.mark(),
         || t!("common.cash_drawer"),
         view(),
         view()

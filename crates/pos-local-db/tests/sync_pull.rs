@@ -87,6 +87,8 @@ fn product_input(name: &str, price: i64, tax_category: pos_domain::TaxCategoryId
         unit: Unit::Ea,
         tax_category_id: tax_category,
         quick_select: false,
+        icon: None,
+        colour: None,
         variants: vec![VariantInput::simple(Money::from_minor(price))],
     }
 }

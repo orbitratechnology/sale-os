@@ -40,16 +40,16 @@
   },
   "ios": {
     "infoPlist": {
-      "NSCameraUsageDescription": "Sale OS uses the camera to scan barcodes.",
+      "NSCameraUsageDescription": "Sale OS uses the camera to scan barcodes and take photos of products.",
       "NSLocalNetworkUsageDescription": "Sale OS prints receipts on the printers in your shop."
     },
     "infoPlistStrings": {
       "si": {
-        "NSCameraUsageDescription": "තීරු කේත ස්කෑන් කිරීමට Sale OS කැමරාව භාවිත කරයි.",
+        "NSCameraUsageDescription": "තීරු කේත ස්කෑන් කිරීමට සහ භාණ්ඩවල ඡායාරූප ගැනීමට Sale OS කැමරාව භාවිත කරයි.",
         "NSLocalNetworkUsageDescription": "Sale OS ඔබේ සාප්පුවේ මුද්‍රණ යන්ත්‍රවලින් රිසිට්පත් මුද්‍රණය කරයි."
       },
       "ta": {
-        "NSCameraUsageDescription": "பார்கோடுகளை ஸ்கேன் செய்ய Sale OS கேமராவைப் பயன்படுத்துகிறது.",
+        "NSCameraUsageDescription": "பார்கோடுகளை ஸ்கேன் செய்யவும் பொருட்களைப் படம் எடுக்கவும் Sale OS கேமராவைப் பயன்படுத்துகிறது.",
         "NSLocalNetworkUsageDescription": "Sale OS உங்கள் கடையின் அச்சுப்பொறிகளில் ரசீதுகளை அச்சிடுகிறது."
       }
     }

@@ -15,6 +15,7 @@ dispatch = []
 [dependencies]
 async-trait.workspace = true
 base64.workspace = true
+image.workspace = true
 pos-application.workspace = true
 pos-device-hw.workspace = true
 pos-device-ports.workspace = true

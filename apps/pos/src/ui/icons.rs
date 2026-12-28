@@ -2,6 +2,7 @@
 //! control has a name of its own.
 
 use nsh_core::prelude::*;
+use pos_domain::catalog::Glyph;
 
 macro_rules! icons {
     ($($name:ident = $file:literal),* $(,)?) => {
@@ -105,14 +106,127 @@ icons! {
     WALLET = "icons/wallet.svg",
     WIFI = "icons/wifi.svg",
     X = "icons/x.svg",
+    STAR = "icons/star.svg",
+    IMAGES = "icons/images.svg",
+    WAND_SPARKLES = "icons/wand-sparkles.svg",
+    PALETTE = "icons/palette.svg",
+    FLAG = "icons/flag.svg",
+    LAYERS = "icons/layers.svg",
+    PACKAGE_X = "icons/package-x.svg",
+}
+
+macro_rules! glyphs {
+    ($($name:ident = $file:literal),* $(,)?) => {
+        /// The picture of a kind of product.
+        pub fn glyph(of: Glyph) -> ImageAsset {
+            match of { $(Glyph::$name => asset!($file),)* }
+        }
+
+        #[cfg(test)]
+        const FILES: &[(Glyph, &str)] = &[$((Glyph::$name, $file)),*];
+    };
+}
+
+glyphs! {
+    Audio = "icons/headphones.svg",
+    Baby = "icons/baby.svg",
+    Bag = "icons/shopping-bag.svg",
+    Banana = "icons/banana.svg",
+    Battery = "icons/battery.svg",
+    Beauty = "icons/sparkles.svg",
+    Beer = "icons/beer.svg",
+    Bicycle = "icons/bike.svg",
+    Biscuit = "icons/cookie.svg",
+    Book = "icons/book-open.svg",
+    Bread = "icons/croissant.svg",
+    Building = "icons/brick-wall.svg",
+    Cake = "icons/cake-slice.svg",
+    Chicken = "icons/drumstick.svg",
+    Citrus = "icons/citrus.svg",
+    Cleaning = "icons/spray-can.svg",
+    Clothes = "icons/shirt.svg",
+    Coconut = "icons/tree-palm.svg",
+    Computer = "icons/monitor.svg",
+    Delivery = "icons/truck.svg",
+    Egg = "icons/egg.svg",
+    FastFood = "icons/sandwich.svg",
+    Fire = "icons/flame.svg",
+    FirstAid = "icons/bandage.svg",
+    Fish = "icons/fish.svg",
+    Flower = "icons/flower-2.svg",
+    Fruit = "icons/apple.svg",
+    Furniture = "icons/sofa.svg",
+    Gift = "icons/gift.svg",
+    Goods = "icons/package.svg",
+    Grain = "icons/wheat.svg",
+    Grape = "icons/grape.svg",
+    Greens = "icons/salad.svg",
+    Grocery = "icons/shopping-basket.svg",
+    Hair = "icons/scissors.svg",
+    HotDrink = "icons/coffee.svg",
+    IceCream = "icons/ice-cream-cone.svg",
+    Jewellery = "icons/gem.svg",
+    Kitchen = "icons/utensils.svg",
+    Laundry = "icons/washing-machine.svg",
+    Light = "icons/lightbulb.svg",
+    Meal = "icons/soup.svg",
+    Meat = "icons/beef.svg",
+    Medicine = "icons/pill.svg",
+    Milk = "icons/milk.svg",
+    Newspaper = "icons/newspaper.svg",
+    Nut = "icons/nut.svg",
+    Oil = "icons/droplet.svg",
+    Paint = "icons/paint-roller.svg",
+    Paper = "icons/file-text.svg",
+    Pen = "icons/pen.svg",
+    Pencil = "icons/pencil.svg",
+    Pet = "icons/paw-print.svg",
+    Phone = "icons/smartphone.svg",
+    Plant = "icons/sprout.svg",
+    Power = "icons/plug.svg",
+    Pulse = "icons/bean.svg",
+    Repair = "icons/wrench.svg",
+    Service = "icons/briefcase.svg",
+    Shoes = "icons/footprints.svg",
+    Smoking = "icons/cigarette.svg",
+    Snack = "icons/popcorn.svg",
+    Soap = "icons/soap-dispenser-droplet.svg",
+    SoftDrink = "icons/cup-soda.svg",
+    Spice = "icons/leaf.svg",
+    Sweet = "icons/candy.svg",
+    Ticket = "icons/ticket.svg",
+    Toilet = "icons/toilet.svg",
+    Tool = "icons/hammer.svg",
+    Toothcare = "icons/toothbrush.svg",
+    Toy = "icons/toy-brick.svg",
+    Umbrella = "icons/umbrella.svg",
+    Vegetable = "icons/carrot.svg",
+    Vehicle = "icons/car.svg",
+    Watch = "icons/watch.svg",
+    Water = "icons/glass-water.svg",
+    Wine = "icons/wine.svg",
 }
 
 /// An icon in the colour of `color`.
-pub fn icon(src: ImageAsset, color: impl Fn() -> AdaptiveColor + 'static) -> impl IntoElement {
+pub fn icon(src: ImageAsset, color: impl Fn() -> AdaptiveColor + 'static) -> nsh_core::element::Image {
     image(src).size(px(16.0)).flex_shrink(0.0).tint_color(color)
 }
 
 /// An icon in the text's secondary colour.
-pub fn quiet_icon(src: ImageAsset) -> impl IntoElement {
+pub fn quiet_icon(src: ImageAsset) -> nsh_core::element::Image {
     icon(src, || nsh_base::theme().muted_foreground)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A glyph is stored and synced by its code, and the code names its file.
+    #[test]
+    fn a_glyph_shows_the_file_its_code_names() {
+        for (glyph, file) in FILES {
+            assert_eq!(*file, format!("icons/{}.svg", glyph.code()));
+        }
+        assert_eq!(FILES.len(), Glyph::ALL.len());
+    }
 }

@@ -93,6 +93,7 @@ fn about(d: &Device) -> String {
 
 fn past(d: &Device) -> Brief {
     Brief {
+        mark: Some(ui::Mark::Icon(icons::STORE, pos_domain::catalog::Tint::Slate)),
         title: name(d),
         detail: system(d),
         value: String::new(),
