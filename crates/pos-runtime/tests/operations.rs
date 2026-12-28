@@ -1905,6 +1905,38 @@ fn text_positions(args: &Value) -> Vec<(String, String, String)> {
     out
 }
 
+/// Every file under `roots` with what is in it. SQLite takes its working files away a moment
+/// after the till has closed; when one goes while this reads, it starts again from a new list, so
+/// that no file is left out.
+fn everything_in(roots: &[&std::path::Path]) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    fn read(roots: &[&std::path::Path]) -> std::io::Result<Vec<(std::path::PathBuf, Vec<u8>)>> {
+        let mut files = Vec::new();
+        let mut folders: Vec<_> = roots.iter().map(|r| r.to_path_buf()).collect();
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(&folder)? {
+                let path = entry?.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    let bytes = std::fs::read(&path)?;
+                    files.push((path, bytes));
+                }
+            }
+        }
+        Ok(files)
+    }
+    for _ in 0..100 {
+        match read(roots) {
+            Ok(files) => return files,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+    panic!("the files kept changing after the till had closed");
+}
+
 /// E19-T05 / PAY-005: a test card number typed into any text argument of any command is
 /// refused before the command runs (a swipe, for scans and searches); and afterwards it is
 /// nowhere on disk: not in the database, its WAL, the backups, or the logs.
@@ -1993,36 +2025,26 @@ fn a_card_number_typed_anywhere_is_refused_and_stored_nowhere() {
 
     drop(w);
     drop(log); // flushes the log file
-    let mut files = Vec::new();
-    for root in [dir.path(), logs.path()] {
-        let mut stack = vec![root.to_path_buf()];
-        while let Some(d) = stack.pop() {
-            for entry in std::fs::read_dir(&d).unwrap() {
-                let p = entry.unwrap().path();
-                if p.is_dir() {
-                    stack.push(p);
-                } else {
-                    files.push(p);
-                }
-            }
-        }
-    }
-    assert!(files.iter().any(|f| f.extension().is_some_and(|e| e == "db")));
+    let files = everything_in(&[dir.path(), logs.path()]);
     assert!(
-        files.iter().any(|f| f.starts_with(logs.path())),
+        files
+            .iter()
+            .any(|(f, _)| f.extension().is_some_and(|e| e == "db"))
+    );
+    assert!(
+        files.iter().any(|(f, _)| f.starts_with(logs.path())),
         "the test wrote no logs to check"
     );
-    for f in &files {
-        let bytes = std::fs::read(f).unwrap();
-        let text = String::from_utf8_lossy(&bytes);
+    for (f, bytes) in &files {
+        let text = String::from_utf8_lossy(bytes);
         for needle in ["4111111111111111", "4111 1111 1111 1111", "4111-1111-1111-1111"] {
             assert!(!text.contains(needle), "{} holds the card number", f.display());
         }
     }
     let logged: String = files
         .iter()
-        .filter(|f| f.starts_with(logs.path()))
-        .map(|f| std::fs::read_to_string(f).unwrap())
+        .filter(|(f, _)| f.starts_with(logs.path()))
+        .map(|(_, bytes)| std::str::from_utf8(bytes).unwrap())
         .collect();
     assert!(
         logged.contains("card data refused"),
