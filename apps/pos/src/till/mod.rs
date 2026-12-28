@@ -1,5 +1,7 @@
 //! The till: everything on a desktop, a tablet and a phone. (The web has the back office.)
 
+#[cfg(target_os = "android")]
+mod android;
 pub mod approval;
 mod audit;
 mod bridge;
@@ -9,6 +11,8 @@ mod catalog;
 pub mod checkout;
 mod conflicts;
 pub mod errors;
+#[cfg(target_os = "ios")]
+mod ios;
 pub mod native;
 pub mod receipts;
 mod record;
@@ -97,11 +101,19 @@ async fn start(dir: PathBuf, bridge: Bridge, desktop: bool) -> AppServices {
     }
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "Sale OS starting");
     let restart = bridge.clone();
-    AppServices::start(&dir, log)
+    let services = AppServices::start(&dir, log)
         .await
         .with_ui_version(Some("nsh 0.11".to_owned()))
         .with_file_dialog(Arc::new(bridge))
-        .with_restart(Arc::new(move || restart.restart()))
+        .with_restart(Arc::new(move || restart.restart()));
+    #[cfg(target_os = "android")]
+    {
+        services.set_usb(Arc::new(android::usb::AndroidUsb::default()));
+        services.set_phone_folder(Arc::new(android::folder::AndroidFolder));
+    }
+    #[cfg(target_os = "ios")]
+    services.set_phone_folder(Arc::new(ios::IosFolder));
+    services
 }
 
 fn logs(dir: &Path) -> Option<LogGuard> {

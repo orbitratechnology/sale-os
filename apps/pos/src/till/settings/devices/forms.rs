@@ -3,6 +3,7 @@
 use super::Bench;
 use crate::till::errors::describe;
 use crate::ui::{self, Kind as Look};
+use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 use pos_runtime::api::device;
 use pos_runtime::api::device::{DeviceDto, DiscoveryDto, PrinterProfileDto};
@@ -91,6 +92,11 @@ fn connections() -> Vec<(String, String)> {
             ),
         ]);
     }
+    // Android has no printer drivers: the till writes to the printer itself. Apple gives apps no
+    // way to do that.
+    if os() == Os::Android {
+        all.push(("usb".to_owned(), t!("settings.usb_cable")));
+    }
     all
 }
 
@@ -106,6 +112,8 @@ struct Printer {
     flow: Signal<String>,
     path: Signal<String>,
     queue: Signal<String>,
+    /// The USB printer chosen, as `pos-device-hw` keeps it; `Null` until one is.
+    usb: Signal<Value>,
     profile: Signal<String>,
     columns: Signal<String>,
     cut: Signal<String>,
@@ -122,6 +130,13 @@ impl Printer {
             }
             "deviceFile" => json!({ "kind": "deviceFile", "path": get(self.path) }),
             "spooler" => json!({ "kind": "spooler", "queue": get(self.queue) }),
+            "usb" => {
+                let mut chosen = self.usb.get_untracked();
+                if let Some(chosen) = chosen.as_object_mut() {
+                    chosen.insert("kind".into(), "usb".into());
+                }
+                chosen
+            }
             _ => {
                 json!({ "kind": "network", "host": get(self.host), "port": get(self.port).parse::<u16>().unwrap_or(9100) })
             }
@@ -143,6 +158,7 @@ impl Printer {
             "serial" => self.serial,
             "deviceFile" => self.path,
             "spooler" => self.queue,
+            "usb" => return self.usb.with(Value::is_object),
             _ => self.host,
         };
         at.with(|s| !s.trim().is_empty())
@@ -185,6 +201,11 @@ pub(super) fn printer(bench: Bench, was: Option<&DeviceDto>, config: &Value) -> 
             }
             .to_owned(),
         ),
+        usb: signal(if kind == "usb" {
+            config["connection"].clone()
+        } else {
+            Value::Null
+        }),
         connection: signal(kind),
     };
     let models = signal(Rc::new(Vec::<PrinterProfileDto>::new()));
@@ -203,6 +224,10 @@ pub(super) fn printer(bench: Bench, was: Option<&DeviceDto>, config: &Value) -> 
         .gap_4()
         .child(find(p))
         .child(pick(|| t!("settings.connection"), connections, p.connection))
+        .children(
+            (os() == Os::Ios)
+                .then(|| ui::caption(|| t!("settings.an_iphone_or_ipad_prints_over_the_network_only"))),
+        )
         .child(dynamic(move || {
             let kind = p.connection.get();
             Some(untracked(|| place(p, &kind)).into_element())
@@ -290,6 +315,7 @@ fn place(p: Printer, kind: &str) -> View {
         "serial" => "settings.for_older_serial_printers_and_usb",
         "deviceFile" => "settings.writes_straight_to_the_device_dev",
         "spooler" => "settings.sends_receipts_raw_through_the_system",
+        "usb" => "settings.android_asks_before_it_lets_the_till_use",
         _ => "settings.raw_tcp_usually_port_9100_works",
     };
     let fields = match kind {
@@ -316,6 +342,15 @@ fn place(p: Printer, kind: &str) -> View {
             )),
         "deviceFile" => labelled(|| t!("settings.device"), p.path, || "/dev/usb/lp0".into()),
         "spooler" => labelled(|| t!("settings.printer"), p.queue, || "EPSON TM-T20III".into()),
+        "usb" => view().child(ui::body(move || {
+            p.usb.with(|chosen| match chosen {
+                Value::Null => t!("settings.plug_the_printer_in_and_find_it"),
+                chosen => match chosen["name"].as_str() {
+                    Some(name) => name.to_owned(),
+                    None => t!("settings.usb_cable"),
+                },
+            })
+        })),
         _ => pair(
             labelled(
                 || t!("settings.ip_address_or_name"),
@@ -469,6 +504,21 @@ fn results(p: Printer, all: &DiscoveryDto) -> View {
                     p.connection.set("network".into());
                     p.host.set(host.clone());
                     p.port.set(port.clone());
+                    if let Some(profile) = &profile {
+                        p.profile.set(profile.clone());
+                    }
+                });
+            }),
+        );
+    }
+    for u in &all.usb_printers {
+        let (chosen, profile) = (json!(u.settings), u.profile_id.clone());
+        offer(
+            format!("USB · {}", u.settings.name.as_deref().unwrap_or("?")),
+            Box::new(move || {
+                batch(|| {
+                    p.connection.set("usb".into());
+                    p.usb.set(chosen.clone());
                     if let Some(profile) = &profile {
                         p.profile.set(profile.clone());
                     }

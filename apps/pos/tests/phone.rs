@@ -6,8 +6,10 @@ mod support;
 use nsh_core::platform::{Languages, Locale, Os};
 use nsh_core::prelude::{Bounds, Points, Size, px};
 use nsh_core::{JsonValue, ViewKind};
+use pos_runtime::{Chosen, FolderFile, PhoneFolder, Place, api, usb};
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use support::{At, TestTill};
 
@@ -376,4 +378,149 @@ fn the_back_button_steps_back_and_then_leaves() {
 fn back(till: &mut TestTill) {
     till.app.back().unwrap();
     till.settle();
+}
+
+/// One receipt printer on a cable, which takes whatever is sent.
+#[derive(Clone, Debug, Default)]
+struct OnACable(std::sync::Arc<Mutex<Vec<u8>>>);
+
+impl usb::UsbBus for OnACable {
+    fn printers(&self) -> Result<Vec<usb::UsbPrinter>, usb::TransportError> {
+        Ok(vec![usb::UsbPrinter {
+            vendor_id: 0x04B8,
+            product_id: 0x0E15,
+            manufacturer: Some("EPSON".into()),
+            product: Some("TM-T88V".into()),
+            serial_number: None,
+        }])
+    }
+
+    fn open(
+        &self,
+        _: &usb::UsbSettings,
+        _: std::time::Duration,
+    ) -> Result<Box<dyn usb::UsbPipe>, usb::TransportError> {
+        Ok(Box::new(self.clone()))
+    }
+}
+
+impl usb::UsbPipe for OnACable {
+    fn answers(&self) -> bool {
+        false
+    }
+
+    fn write(&mut self, bytes: &[u8], _: std::time::Duration) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn read(&mut self, _: usize, _: std::time::Duration) -> std::io::Result<Vec<u8>> {
+        Ok(Vec::new())
+    }
+}
+
+#[test]
+fn a_usb_printer_is_found_set_up_and_printed_on() {
+    let mut till = device(390.0, 844.0, "en-LK");
+    let printer = OnACable::default();
+    till.services.set_usb(std::sync::Arc::new(printer.clone()));
+    till.keys(&["ctrl+,"]);
+    till.settle();
+    till.press("Devices");
+    till.see("label:Set up Receipt printer");
+    till.press("label:Set up Receipt printer");
+    till.settle();
+    till.press("Find printers and ports");
+    till.see("USB · EPSON TM-T88V");
+    till.press("label:Use USB · EPSON TM-T88V");
+    till.settle();
+    till.see("text:/Android asks whether Sale OS may use the printer.*/");
+    till.press("Save printer");
+    till.see("Saved. The next receipt prints here.");
+
+    let kept = till.run(api::device::devices_list(&till.services)).unwrap();
+    let config = &kept[0].config;
+    assert_eq!(config["connection"]["kind"], "usb");
+    assert_eq!(config["connection"]["vendorId"], 0x04B8);
+    assert_eq!(config["profileId"], "TM-T88V");
+    let printed = till.run(api::device::printer_test(&till.services));
+    assert!(printed.is_ok(), "{printed:?}");
+    assert!(!printer.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn an_iphone_says_why_it_has_no_usb_printer() {
+    let mut till = TestTill::stocked_with(At::Till, |config| {
+        config.environment.os = Os::Ios;
+        config.viewport = Size {
+            width: px(390.0),
+            height: px(844.0),
+        };
+    });
+    till.keys(&["cmd+,"]);
+    till.settle();
+    till.press("Devices");
+    till.see("label:Set up Receipt printer");
+    till.press("label:Set up Receipt printer");
+    till.see("text:/An iPhone or iPad prints on network printers only.*/");
+}
+
+/// A folder the system opens for the till, in memory.
+#[derive(Clone, Debug, Default)]
+struct Stick(std::sync::Arc<Mutex<std::collections::BTreeMap<String, Vec<u8>>>>);
+
+impl PhoneFolder for Stick {
+    fn choose(&self) -> Chosen {
+        Box::pin(async {
+            Ok(Some(Place {
+                key: "stick".into(),
+                name: "Kingston 32 GB".into(),
+            }))
+        })
+    }
+
+    fn files(&self, _: &Place) -> std::io::Result<Vec<FolderFile>> {
+        let all = self.0.lock().unwrap();
+        Ok(all
+            .iter()
+            .map(|(name, bytes)| FolderFile {
+                name: name.clone(),
+                size: bytes.len() as u64,
+            })
+            .collect())
+    }
+
+    fn put(&self, _: &Place, name: &str, from: &Path) -> std::io::Result<()> {
+        let bytes = std::fs::read(from)?;
+        self.0.lock().unwrap().insert(name.to_owned(), bytes);
+        Ok(())
+    }
+
+    fn get(&self, _: &Place, name: &str, to: &Path) -> std::io::Result<()> {
+        std::fs::write(to, &self.0.lock().unwrap()[name])
+    }
+
+    fn remove(&self, _: &Place, name: &str) -> std::io::Result<()> {
+        self.0.lock().unwrap().remove(name);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_phone_copies_its_backups_to_a_second_folder() {
+    let mut till = device(390.0, 844.0, "en-LK");
+    let stick = Stick::default();
+    till.services.set_phone_folder(std::sync::Arc::new(stick.clone()));
+    till.keys(&["ctrl+,"]);
+    till.settle();
+    till.press("Backups");
+    till.see("text:/No second folder: .*Android does not allow the Download folder.*/s");
+    till.press("Choose a folder…");
+    till.see("Copies also go to Kingston 32 GB.");
+    till.press("Back up now");
+    till.settle();
+    let names: Vec<String> = stick.0.lock().unwrap().keys().cloned().collect();
+    assert_eq!(names.len(), 2, "a backup and its description: {names:?}");
+    till.press("Stop copying");
+    till.see("text:/No second folder: .*/s");
 }

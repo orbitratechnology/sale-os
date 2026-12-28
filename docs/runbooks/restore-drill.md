@@ -20,6 +20,12 @@ When the owner has chosen a **second folder** (Settings → Backups), every new 
 copied there, such as a USB stick that goes home at night. A backup is written under a temporary
 name and renamed when complete, so a file named like a backup is always whole.
 
+On a phone or tablet the folder belongs to the system (Files on an iPhone or iPad, the folder
+picker on Android), where nothing can be renamed safely. There the description is written last:
+**a backup without its `.json` was cut off, and Sale OS never offers it.** Android does not give
+apps the Download folder or the top of the device's storage. To check or restore a backup that is
+only in the folder, the till first copies it into `<app data>/backup-work`, and removes it after.
+
 ## Restoring (the owner, in the app)
 
 1. Settings → **Backups**. Pick the backup from just before the problem; **Check** it (a full

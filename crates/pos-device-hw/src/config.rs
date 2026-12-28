@@ -3,8 +3,9 @@
 
 use crate::printer::{DrawerOpenLevel, HwPrinter, PrinterTimeouts};
 use crate::profiles::{self, FontChoice};
+use crate::transport::usb::{NoUsb, UsbBus, UsbSettings};
 use crate::transport::{
-    DeviceFileTransport, SerialTransport, SpoolerTransport, TcpTransport, Transport, spooler,
+    DeviceFileTransport, SerialTransport, SpoolerTransport, TcpTransport, Transport, UsbTransport, spooler,
 };
 use pos_device_ports::{CommandDialect, CutSupport, DeviceError, DrawerPin};
 use serde::{Deserialize, Serialize};
@@ -151,6 +152,8 @@ pub enum PrinterConnection {
     Serial(SerialSettings),
     DeviceFile(DeviceFileSettings),
     Spooler(SpoolerSettings),
+    /// A USB printer the app drives itself (Android).
+    Usb(UsbSettings),
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -456,6 +459,11 @@ impl PrinterConfig {
                     errors.push(FieldError::new("connection.queue", m));
                 }
             }
+            PrinterConnection::Usb(u) => {
+                if u.vendor_id == 0 {
+                    errors.push(FieldError::new("connection.vendorId", "choose a printer"));
+                }
+            }
         }
         match profiles::profile(&self.profile_id) {
             None => errors.push(FieldError::new("profileId", "unknown printer model")),
@@ -477,8 +485,9 @@ impl PrinterConfig {
         if errors.is_empty() { Ok(()) } else { Err(errors) }
     }
 
-    /// The transport these settings describe (not opened).
-    pub fn transport(&self) -> Arc<dyn Transport> {
+    /// The transport these settings describe (not opened). `usb` reaches the printers this
+    /// device drives itself.
+    pub fn transport(&self, usb: Arc<dyn UsbBus>) -> Arc<dyn Transport> {
         let probe = self
             .capabilities()
             .is_some_and(|c| c.status_query && c.dialect == CommandDialect::EscPos);
@@ -490,6 +499,7 @@ impl PrinterConfig {
                 SpoolerTransport::new(s.queue.clone())
                     .with_confirm_timeout(Duration::from_millis(u64::from(self.timeouts.spool_confirm_ms))),
             ),
+            PrinterConnection::Usb(u) => Arc::new(UsbTransport::new(usb, u.clone(), probe)),
         }
     }
 
@@ -522,6 +532,11 @@ impl PrinterConfig {
 /// Validates `config` and builds the printer. Invalid settings give `Unsupported` with the
 /// field errors joined; use [`PrinterConfig::validate`] to show them per field.
 pub fn build_printer(config: &PrinterConfig) -> Result<Arc<HwPrinter>, DeviceError> {
+    build_printer_on(config, Arc::new(NoUsb))
+}
+
+/// As [`build_printer`], on a device that drives USB printers itself.
+pub fn build_printer_on(config: &PrinterConfig, usb: Arc<dyn UsbBus>) -> Result<Arc<HwPrinter>, DeviceError> {
     config.validate().map_err(|errors| {
         DeviceError::Unsupported(format!(
             "invalid printer settings: {}",
@@ -535,7 +550,7 @@ pub fn build_printer(config: &PrinterConfig) -> Result<Arc<HwPrinter>, DeviceErr
     let caps = config
         .capabilities()
         .ok_or_else(|| DeviceError::Unsupported(format!("unknown printer model {}", config.profile_id)))?;
-    let printer = HwPrinter::new(config.transport(), caps)
+    let printer = HwPrinter::new(config.transport(usb), caps)
         .with_drawer_pin(config.drawer_pin.into())
         .with_drawer_open_level(config.drawer_open_level)
         .with_timeouts(config.timeouts.to_timeouts())

@@ -78,4 +78,10 @@ It cannot prove what only a device shows. By hand, on each system:
 - tray, notifications, closing to the tray, the customer's screen on a second display;
 - on a phone and a tablet: ten items in a row with the camera, in good and in low light; a network
   printer, the share sheet, rotation, and coming back after an hour in the background;
+- on an Android device with a USB receipt printer on an OTG cable: allow it, print, cut, open the
+  drawer; pull the cable out while it prints (the receipt must say it may have printed), plug it in
+  again and print; two printers of one model, if the shop has them;
+- on an Android device and on an iPhone or iPad with a USB stick: choose a folder on it for the
+  second copies, back up, restart the app, back up again, check and restore a backup that is only
+  on the stick; pull the stick out and back up (Settings must say the copy failed);
 - a screen reader (Narrator, VoiceOver, TalkBack) through sign-in and one sale.

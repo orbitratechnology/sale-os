@@ -19,7 +19,7 @@ in encrypted SQLite on the till, and an Axum/PostgreSQL cloud keeps several till
 | What it is | A till | A till | The owner's back office |
 | Data | Encrypted SQLite, key in the system's keychain | The same, key in the Keystore / Keychain | The cloud's |
 | Scanning | Keyboard, serial and USB HID scanners | Bluetooth keyboard scanners, camera | — |
-| Receipt printers | Network, serial, USB, system printers | Network | — |
+| Receipt printers | Network, serial, USB, system printers | Network; USB on Android | — |
 | Also | Tray, menus, customer screen, reports in a window of their own, notifications, scales, pole displays | Notifications, share sheet | — |
 
 ## Set up

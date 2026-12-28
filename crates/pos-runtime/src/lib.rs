@@ -10,10 +10,21 @@ pub mod db_key;
 mod dispatch;
 pub mod dto;
 mod error;
+mod phone_folder;
 mod services;
 mod sync_loop;
+
+/// What the app fills in where it drives USB printers itself (Android): see
+/// [`AppServices::set_usb`].
+pub mod usb {
+    pub use pos_device_hw::TransportError;
+    pub use pos_device_hw::transport::usb::{
+        UsbBus, UsbInterface, UsbPipe, UsbPrinter, UsbSettings, choose_channel,
+    };
+}
 
 #[cfg(feature = "dispatch")]
 pub use dispatch::{COMMANDS, dispatch};
 pub use error::{ApiError, ErrorDetails};
+pub use phone_folder::{Chosen, FolderFile, PhoneFolder, Place};
 pub use services::{AppServices, FileDialog, Session};

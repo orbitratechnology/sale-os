@@ -160,6 +160,9 @@ async fn open_file(path: &Path, key: Option<&DbKey>) -> Result<sqlx::SqliteConne
 /// memory when a database is opened with a crafted sibling `-wal` file. A backup is one
 /// self-contained file (`VACUUM INTO`), so only that file is copied, into a new folder of our
 /// own: a `-wal` placed next to the original is never read.
+///
+/// The folder is made in `work`, one of the app's own: Android before 13 names a temporary folder
+/// that apps may not write to.
 struct Staged {
     dir: PathBuf,
     file: PathBuf,
@@ -171,10 +174,11 @@ impl Drop for Staged {
     }
 }
 
-fn stage(path: &Path) -> Result<Staged, StoreError> {
+fn stage(path: &Path, work: &Path) -> Result<Staged, StoreError> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    std::fs::create_dir_all(work).map_err(io("stage backup"))?;
+    let dir = work.join(format!(
         "sale-os-stage-{}-{}-{}",
         std::process::id(),
         now_ms(),
@@ -355,10 +359,10 @@ pub fn copy_to(backup: &BackupInfo, folder: &Path) -> Result<BackupInfo, StoreEr
 }
 
 /// A full `integrity_check` of a backup file, and whether this app can open it. The file is
-/// checked as a private copy (see [`Staged`]).
+/// checked as a private copy in `work` (see [`Staged`]).
 /// An encrypted backup that `key` does not open is refused with [`StoreError::Locked`].
-pub async fn verify(path: &Path, key: Option<&DbKey>) -> Result<Verification, StoreError> {
-    let staged = stage(path)?;
+pub async fn verify(path: &Path, key: Option<&DbKey>, work: &Path) -> Result<Verification, StoreError> {
+    let staged = stage(path, work)?;
     check(&staged.file, key).await
 }
 
@@ -381,8 +385,12 @@ async fn check(path: &Path, key: Option<&DbKey>) -> Result<Verification, StoreEr
 
 /// How a database file is linked to the cloud: `(link_state, device_id)` from its
 /// `sync_state` (`("unlinked", None)` if it has none).
-pub async fn link_of(path: &Path, key: Option<&DbKey>) -> Result<(String, Option<String>), StoreError> {
-    let staged = stage(path)?;
+pub async fn link_of(
+    path: &Path,
+    key: Option<&DbKey>,
+    work: &Path,
+) -> Result<(String, Option<String>), StoreError> {
+    let staged = stage(path, work)?;
     let mut c = open_file(&staged.file, key).await?;
     let row: Option<(String, Option<String>)> =
         sqlx::query_as("SELECT link_state, device_id FROM sync_state WHERE id = 1")
@@ -549,7 +557,7 @@ mod tests {
         let mut wal = original.as_os_str().to_owned();
         wal.push("-wal");
         std::fs::write(&wal, b"stranger").unwrap();
-        let staged = stage(&original).unwrap();
+        let staged = stage(&original, &dir.path().join("work")).unwrap();
         let folder = staged.dir.clone();
         assert_eq!(std::fs::read(&staged.file).unwrap(), b"abc");
         let names: Vec<_> = std::fs::read_dir(&folder)

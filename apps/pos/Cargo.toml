@@ -51,6 +51,15 @@ nsh-platform-windows = { version = "0.11.1", default-features = false, features 
 nsh-core = { workspace = true, features = ["svg"] }
 nsh-extra = { workspace = true, features = ["share"] }
 
+# A folder in Files for the second copies of backups (`src/till/ios.rs`): the picker and the
+# bookmark, which are `unsafe` to call. Reviewed at this version, so pinned.
+[target.'cfg(target_os = "ios")'.dependencies]
+frust-file-dialogs = "=0.6.10"
+
+# Android's own API, for USB printers and folders (`src/till/android`). The version `nsh build` links.
+[target.'cfg(target_os = "android")'.dependencies]
+nsh-platform-android = { version = "0.11.1", default-features = false }
+
 [dev-dependencies]
 # Without its JavaScript engine: this app has none.
 nsh-engine = { version = "0.11.1", default-features = false }

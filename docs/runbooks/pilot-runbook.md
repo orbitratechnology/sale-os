@@ -62,7 +62,7 @@ The steps below are for Windows, where the pilot is; the others are the same but
 5. **Logo.** Settings → Business → Choose a logo… (PNG or JPEG). It is printed on receipts
    saved as PDF.
 6. **Second backup folder.** Settings → Backups → Choose a folder… (a USB stick, ideally
-   BitLocker To Go).
+   BitLocker To Go). Phones and tablets have it too: make a folder on the stick first.
 7. **Practise** a few sales, a return, and a drawer open and close. Then **Go live** (the
    SANDBOX banner → Go live…). Sandbox sales stay excluded from reports.
 

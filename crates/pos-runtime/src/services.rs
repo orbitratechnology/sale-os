@@ -46,6 +46,8 @@ pub struct AppServices {
     session: RwLock<Option<Session>>,
     /// Asks where to save a file (the native dialog in the app; none in tests).
     pub(crate) file_dialog: Arc<dyn FileDialog>,
+    /// The USB printers the app drives itself (Android).
+    pub(crate) usb: Arc<crate::api::device::Usb>,
     /// The background push worker (E17-T03). `None` when the database failed to open.
     pub(crate) sync: Option<crate::sync_loop::SyncRunner>,
     /// The cloud this app links to (`POS_CLOUD_URL`), and the link wizard (E17-T08). `None`
@@ -210,6 +212,19 @@ impl AppServices {
         self
     }
 
+    /// Copies backups to a second folder that the system opens (phones and tablets).
+    pub fn set_phone_folder(&self, folder: Arc<dyn crate::PhoneFolder>) {
+        if let Some(backups) = &self.backups {
+            backups.set_phone(folder);
+        }
+    }
+
+    /// Prints on the USB printers of `bus` (Android, where the system has no printer driver).
+    /// The first `bus` stays.
+    pub fn set_usb(&self, bus: Arc<dyn crate::usb::UsbBus>) {
+        self.usb.set(bus);
+    }
+
     /// As [`AppServices::start`] with a chosen PIN hasher. Tests use cheap Argon2 parameters;
     /// the app always uses the production cost (ADR-013).
     pub async fn start_with_hasher(
@@ -269,6 +284,7 @@ impl AppServices {
         }
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7Generator);
+        let usb = Arc::new(crate::api::device::Usb::default());
         let app = store.as_ref().map(|s| {
             let a = Arc::new(s.clone());
             let approvals = Arc::new(Approvals::default());
@@ -400,7 +416,7 @@ impl AppServices {
                 devices: pos_application::devices::DeviceService {
                     store: a.clone(),
                     devices: a,
-                    driver: Arc::new(crate::api::device::HwDriver),
+                    driver: Arc::new(crate::api::device::HwDriver { usb: usb.clone() }),
                     printer,
                     display: Arc::new(pos_application::customer_display::CustomerDisplay::default()),
                     scale,
@@ -500,6 +516,7 @@ impl AppServices {
             app,
             session: RwLock::new(None),
             file_dialog: Arc::new(NoDialog),
+            usb,
             backups,
             closing: std::sync::atomic::AtomicBool::new(false),
             restart: Arc::new(|| tracing::warn!("restart requested; no app to restart")),

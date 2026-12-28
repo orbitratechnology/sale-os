@@ -17,7 +17,7 @@ What there is, how it is known to work, and what is open. Plans and acceptance c
 | **After the sale**: receipts, returns, stock, cash sessions, reports, audit, Sri Lankan tax invoices | E11 to E15 | `records.rs`; `crates/pos-receipts/tests`: bytes, PDF, previews |
 | **Devices**: network, serial, USB and system printers, drawers, serial and USB HID scanners, scales, pole displays | E20, E21 | `crates/pos-device-hw/tests`, against emulators; [the list of devices](../hardware/README.md) |
 | **Native**: menus, tray, notifications, a customer's screen, reports in their own window, one copy at a time, a backup before closing | E01, [ADR-025](../adr/0025-native-shell-everywhere.md) | `native.rs`, `window.rs`; the window on a virtual screen (`cargo xtask window-smoke`) |
-| **Phones and tablets**: the till with a tab bar and sheets, live camera scanning, network printers | ADR-025 | `phone.rs`; the Android and iOS packages |
+| **Phones and tablets**: the till with a tab bar and sheets, live camera scanning, network printers, USB printers on Android, backups to a second folder | ADR-025 | `phone.rs`; the Android and iOS packages |
 | **Cloud and sync**: accounts, linking, push, pull, conflicts, reports, retention | E16 to E18 | `apps/cloud-api/tests`, `crates/sync-e2e/tests`: several tills over a network that fails |
 | **The owner's back office** on the web | [ADR-026](../adr/0026-the-web-is-the-owners-back-office.md) | `office.rs`; every page in Chromium (`apps/cloud-api/tests/back_office.rs`) |
 | **Languages**: English, Sinhala, Tamil | D-02 | `words.rs`: every text in every language, no overflow. Accepted by the owner on 2026-12-28 |
@@ -59,7 +59,9 @@ report is in [`docs/acceptance`](../acceptance/2026-12-27-linux.md).
 - The developer's scanner panel (E07-T03): tests type scans into the real screens instead.
 - "Verified" marks in the app from the list of devices (E20-T01): there is nothing verified yet.
 - Owners stay signed in on the web for 15 minutes; more needs a refresh cookie in the API.
-- A phone has no second backup folder, and the update prompt is in English.
+- The update prompt on a phone is in English.
+- An iPhone or iPad prints on network printers only.
+- USB printers and the second backup folder are not yet tried on real phones ([releasing](../releasing.md)).
 - On Linux the app ends if the desktop's message bus goes away while it runs, at logout (`gio` 0.22;
   a fix in gtk-rs). Sales are safe on disk.
 

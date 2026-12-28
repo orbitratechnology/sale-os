@@ -1,5 +1,6 @@
 //! Byte transports to a device: TCP raw (port 9100), serial (RS-232, USB virtual COM,
-//! Bluetooth SPP), device files (`/dev/usb/lp0`, `/dev/lp0`, `LPT1`) and the OS spooler.
+//! Bluetooth SPP), device files (`/dev/usb/lp0`, `/dev/lp0`, `LPT1`), USB printers driven
+//! directly (Android) and the OS spooler.
 //!
 //! A transport opens a [`Link`] for one exchange (one print job, one status query, one
 //! drawer kick) and closes it afterwards: printers often accept one client at a time, and a
@@ -11,11 +12,13 @@ pub mod device_file;
 pub mod serial;
 pub mod spooler;
 pub mod tcp;
+pub mod usb;
 
 pub use device_file::DeviceFileTransport;
 pub use serial::SerialTransport;
 pub use spooler::SpoolerTransport;
 pub use tcp::TcpTransport;
+pub use usb::UsbTransport;
 
 use pos_device_ports::DeviceError;
 use std::fmt;
@@ -105,7 +108,7 @@ pub trait Link: Send {
 #[async_trait::async_trait]
 pub trait Transport: Send + Sync + fmt::Debug {
     /// The `print_jobs.adapter` value for printers on this transport: `escpos_net`,
-    /// `escpos_serial`, `escpos_file` or `os_spooler`.
+    /// `escpos_serial`, `escpos_file`, `escpos_usb` or `os_spooler`.
     fn adapter(&self) -> &'static str;
 
     /// A short description for people and `print_jobs.target`, e.g. `192.168.1.50:9100`.

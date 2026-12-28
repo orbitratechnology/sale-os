@@ -40,6 +40,9 @@ JavaScript engine, or Rust, with none.
 - **The repository is Rust only:** tests, tools and checks too. CI needs no other language.
 - UI tests are `cargo test`: they press, type and scan in the real screens on a real database
   without a window, so they run on every system's runner.
+- `unsafe` stays forbidden in our code. Android's folders and USB ports are reached through the safe
+  part of `jni` (`apps/pos/src/till/android`). The folder picker and its bookmark on iOS come from
+  `frust-file-dialogs`, reviewed at 0.6.10 and pinned to it; it is built for iOS only.
 - NSH is young (0.11). Its crates, `nsh.json` and the CLI in CI are pinned to one minor version;
   moving to the next is a task of its own, with the full suite as the check.
 - Linux needs GTK 4.14 (Ubuntu 24.04 or newer) and macOS version 14.

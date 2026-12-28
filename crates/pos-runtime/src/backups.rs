@@ -3,14 +3,16 @@
 //! owner's second folder (a USB stick or external drive) when one is set.
 //!
 //! The second folder is remembered in `backup-config.json` next to the database, outside it,
-//! so it is known even when the database is the thing that is damaged.
+//! so it is known even when the database is the thing that is damaged. On a phone the folder is
+//! one the system opens for the app ([`crate::phone_folder`]).
 
+use crate::phone_folder::{self, Fetched, PhoneFolder, Place};
 use pos_local_db::LocalDb;
 use pos_local_db::backup::{self, BackupInfo, BackupKind};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 const HOUR_MS: i64 = 3_600_000;
@@ -22,9 +24,32 @@ const TICK: Duration = Duration::from_secs(300);
 #[serde(rename_all = "camelCase")]
 struct Config {
     secondary_folder: Option<PathBuf>,
+    /// The second folder on a phone, in place of `secondary_folder`.
+    #[serde(default)]
+    secondary_place: Option<Place>,
     /// When the owner confirmed writing the recovery key down (ADR-023), epoch ms.
     #[serde(default)]
     recovery_key_confirmed_at: Option<i64>,
+}
+
+/// Where the second copies go.
+#[derive(Clone)]
+enum Second {
+    Folder(PathBuf),
+    Phone(Arc<dyn PhoneFolder>, Place),
+}
+
+/// Where a backup is.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum At {
+    Here,
+    Second,
+}
+
+/// A backup as a file that can be opened, for as long as this is kept.
+pub(crate) struct Opened {
+    pub path: PathBuf,
+    _fetched: Option<Fetched>,
 }
 
 /// The last copy to the second folder, for the settings page.
@@ -37,6 +62,10 @@ pub(crate) struct SecondaryState {
 pub(crate) struct Backups {
     db: LocalDb,
     config_path: PathBuf,
+    /// For copies that are looked into, and what is fetched from a phone's second folder.
+    work: PathBuf,
+    phone: OnceLock<Arc<dyn PhoneFolder>>,
+    known: Arc<Mutex<phone_folder::Known>>,
     secondary: Mutex<SecondaryState>,
     /// The last attempt made no backup.
     failed: AtomicBool,
@@ -76,9 +105,15 @@ pub(crate) fn due(backups: &[BackupInfo], now: i64, outbox_sequence: i64) -> Opt
 
 impl Backups {
     pub(crate) fn new(db: LocalDb, data_dir: &Path) -> Arc<Self> {
+        let work = data_dir.join("backup-work");
+        // What a crash left: copies of the shop's data.
+        let _ = std::fs::remove_dir_all(&work);
         Arc::new(Self {
             db,
             config_path: data_dir.join("backup-config.json"),
+            work,
+            phone: OnceLock::new(),
+            known: Arc::default(),
             secondary: Mutex::new(SecondaryState::default()),
             failed: AtomicBool::new(false),
             running: tokio::sync::Mutex::new(()),
@@ -116,24 +151,100 @@ impl Backups {
         let made = self.db.backup(kind).await;
         self.failed.store(made.is_err(), Ordering::Relaxed);
         let made = made?;
-        if let Some(folder) = self.secondary_folder() {
-            let result = backup::copy_to(&made, &folder);
-            let mut s = self
-                .secondary
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            match result {
-                Ok(_) => {
-                    s.last_ok_at = Some(made.meta.created_at);
-                    s.problem = None;
-                }
-                Err(e) => {
-                    tracing::warn!(error = %e, "copy to the second backup folder failed");
-                    s.problem = Some(e.to_string());
-                }
-            }
+        if self.second().is_some() {
+            let _ = self.copy(&made).await;
         }
         Ok(made)
+    }
+
+    /// Copies a backup to the second folder, and remembers how that went.
+    async fn copy(&self, made: &BackupInfo) -> Result<(), String> {
+        let result = match self.second() {
+            None => return Ok(()),
+            Some(Second::Folder(folder)) => {
+                let made = made.clone();
+                blocking(move || {
+                    backup::copy_to(&made, &folder)
+                        .map(drop)
+                        .map_err(|e| e.to_string())
+                })
+                .await
+            }
+            Some(Second::Phone(phone, place)) => {
+                let (made, work, known) = (made.clone(), self.work.clone(), self.known.clone());
+                let (used, was) = (phone.clone(), place.clone());
+                let done = blocking(move || {
+                    // Not held while copying: a slow stick would stop the settings page.
+                    let mut mine = known.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                    let done = phone_folder::copy(phone.as_ref(), &place, &made, &work, &mut mine, now_ms());
+                    *known.lock().unwrap_or_else(PoisonError::into_inner) = mine;
+                    done.map_err(|e| e.to_string())
+                })
+                .await;
+                if done.is_ok() {
+                    self.renew(used, was).await;
+                }
+                done
+            }
+        };
+        let mut s = self.secondary.lock().unwrap_or_else(PoisonError::into_inner);
+        match &result {
+            Ok(()) => {
+                s.last_ok_at = Some(made.meta.created_at);
+                s.problem = None;
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "copy to the second backup folder failed");
+                s.problem = Some(e.clone());
+            }
+        }
+        result
+    }
+
+    /// Keeps the folder's new key, when the system replaced the old one.
+    async fn renew(&self, phone: Arc<dyn PhoneFolder>, was: Place) {
+        let old = was.key.clone();
+        let Ok(Some(new)) = blocking(move || Ok(phone.renewed(&was))).await else {
+            return;
+        };
+        let mut config = self.config();
+        if config.secondary_place.as_ref().is_some_and(|p| p.key == old) {
+            config.secondary_place = Some(new);
+            if let Err(e) = self.save(&config) {
+                tracing::warn!(error = %e, "the second backup folder's new key was not kept");
+            }
+        }
+    }
+
+    /// A first copy straight away, so a wrong folder shows at once.
+    pub(crate) async fn copy_newest(&self) -> Result<(), String> {
+        let _one = self.running.lock().await;
+        match self.db.backups().into_iter().next() {
+            Some(newest) => self.copy(&newest).await,
+            None => Ok(()),
+        }
+    }
+
+    /// How this phone opens a second folder. The first stays.
+    pub(crate) fn set_phone(&self, phone: Arc<dyn PhoneFolder>) {
+        let _ = self.phone.set(phone);
+    }
+
+    pub(crate) fn phone(&self) -> Option<Arc<dyn PhoneFolder>> {
+        self.phone.get().cloned()
+    }
+
+    fn second(&self) -> Option<Second> {
+        let config = self.config();
+        match (config.secondary_place, self.phone()) {
+            (Some(place), Some(phone)) => Some(Second::Phone(phone, place)),
+            _ => config.secondary_folder.map(Second::Folder),
+        }
+    }
+
+    /// A folder of our own for copies that are looked into. Emptied at every start.
+    pub(crate) fn work(&self) -> &Path {
+        &self.work
     }
 
     pub(crate) fn db(&self) -> &LocalDb {
@@ -147,14 +258,18 @@ impl Backups {
             .unwrap_or_default()
     }
 
-    pub(crate) fn secondary_folder(&self) -> Option<PathBuf> {
-        self.config().secondary_folder
+    /// The second folder, as the system names it.
+    pub(crate) fn second_name(&self) -> Option<String> {
+        self.second().map(|s| match s {
+            Second::Folder(path) => path.display().to_string(),
+            Second::Phone(_, place) => place.name,
+        })
     }
 
     pub(crate) fn secondary_state(&self) -> SecondaryState {
         self.secondary
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
 
@@ -163,15 +278,35 @@ impl Backups {
         self.failed.load(Ordering::Relaxed) || self.secondary_state().problem.is_some()
     }
 
-    /// Sets (or with `None` clears) the second folder.
-    pub(crate) fn set_secondary_folder(&self, folder: Option<PathBuf>) -> std::io::Result<()> {
+    /// Sets the second folder on a computer.
+    pub(crate) fn set_folder(&self, folder: PathBuf) -> std::io::Result<()> {
+        self.set_second(Some(folder), None)
+    }
+
+    /// Sets the second folder on a phone.
+    pub(crate) fn set_place(&self, place: Place) -> std::io::Result<()> {
+        self.set_second(None, Some(place))
+    }
+
+    pub(crate) fn clear_second(&self) -> std::io::Result<()> {
+        self.set_second(None, None)
+    }
+
+    fn set_second(&self, folder: Option<PathBuf>, place: Option<Place>) -> std::io::Result<()> {
         let mut config = self.config();
+        let before = std::mem::replace(&mut config.secondary_place, place);
         config.secondary_folder = folder;
         self.save(&config)?;
-        *self
-            .secondary
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = SecondaryState::default();
+        if let (Some(phone), Some(before)) = (self.phone(), before)
+            && config
+                .secondary_place
+                .as_ref()
+                .is_none_or(|now| now.key != before.key)
+        {
+            phone.forget(&before);
+        }
+        self.known.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        *self.secondary.lock().unwrap_or_else(PoisonError::into_inner) = SecondaryState::default();
         Ok(())
     }
 
@@ -192,26 +327,72 @@ impl Backups {
         self.save(&config)
     }
 
-    /// The backups on this computer and in the second folder, newest first.
-    pub(crate) fn all(&self) -> Vec<(BackupInfo, bool)> {
-        let mut out: Vec<(BackupInfo, bool)> = self.db.backups().into_iter().map(|b| (b, false)).collect();
-        if let Some(folder) = self.secondary_folder() {
-            let here: Vec<String> = out.iter().map(|(b, _)| b.id.clone()).collect();
-            out.extend(
-                backup::list(&folder)
-                    .into_iter()
-                    .filter(|b| !here.contains(&b.id))
-                    .map(|b| (b, true)),
-            );
-        }
+    /// The backups on this device and in the second folder, newest first.
+    pub(crate) async fn all(&self) -> Vec<(BackupInfo, At)> {
+        let there = match self.second() {
+            None => Vec::new(),
+            Some(Second::Folder(folder)) => blocking(move || Ok(backup::list(&folder)))
+                .await
+                .unwrap_or_default(),
+            Some(Second::Phone(phone, place)) => {
+                let (work, known) = (self.work.clone(), self.known.clone());
+                let listed = blocking(move || {
+                    let mut mine = known.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                    let found = phone_folder::list(phone.as_ref(), &place, &work, &mut mine);
+                    known.lock().unwrap_or_else(PoisonError::into_inner).extend(mine);
+                    found.map_err(|e| e.to_string())
+                });
+                listed.await.unwrap_or_else(|e| {
+                    // An unplugged stick, mostly. The next copy says so on the settings page.
+                    tracing::warn!(error = %e, "the second backup folder could not be read");
+                    Vec::new()
+                })
+            }
+        };
+        let mut out: Vec<(BackupInfo, At)> = self.db.backups().into_iter().map(|b| (b, At::Here)).collect();
+        let here: Vec<String> = out.iter().map(|(b, _)| b.id.clone()).collect();
+        out.extend(
+            there
+                .into_iter()
+                .filter(|b| !here.contains(&b.id))
+                .map(|b| (b, At::Second)),
+        );
         out.sort_by_key(|b| std::cmp::Reverse(b.0.meta.created_at));
         out
     }
 
     /// Finds a backup by the id the settings page showed.
-    pub(crate) fn find(&self, id: &str) -> Option<BackupInfo> {
-        self.all().into_iter().map(|(b, _)| b).find(|b| b.id == id)
+    pub(crate) async fn find(&self, id: &str) -> Option<(BackupInfo, At)> {
+        self.all().await.into_iter().find(|(b, _)| b.id == id)
     }
+
+    /// Makes a backup a file to open: from a phone's second folder it is fetched first.
+    pub(crate) async fn open(&self, (backup, at): &(BackupInfo, At)) -> Result<Opened, String> {
+        if let (At::Second, Some(Second::Phone(phone, place))) = (at, self.second()) {
+            let (backup, work) = (backup.clone(), self.work.clone());
+            let (path, fetched) = blocking(move || {
+                phone_folder::fetch(phone.as_ref(), &place, &backup, &work).map_err(|e| e.to_string())
+            })
+            .await?;
+            return Ok(Opened {
+                path,
+                _fetched: Some(fetched),
+            });
+        }
+        Ok(Opened {
+            path: backup.path.clone(),
+            _fetched: None,
+        })
+    }
+}
+
+/// Work on files, which can take long on a stick or a network folder.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()))
 }
 
 #[cfg(test)]

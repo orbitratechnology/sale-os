@@ -6,6 +6,7 @@ use crate::clock;
 use crate::till::errors::describe;
 use crate::till::records::{self, Loaded};
 use crate::ui::{self, Kind, Tone, Width, icons, part, setting, stack};
+use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 use pos_runtime::ApiError;
 use pos_runtime::api::backup;
@@ -211,7 +212,7 @@ fn panels(safe: Safe, now: &BackupStatusDto) -> View {
                 Some(why) => t!("settings.this_till_s_data_is_not_encrypted_why", why = why),
                 None => t!("settings.this_tills_data_is_not_encrypted"),
             };
-            if os() == nsh_core::platform::Os::Windows {
+            if os() == Os::Windows {
                 format!("{says}\n{}", t!("settings.use_bitlocker_on_this_computer_and"))
             } else {
                 says
@@ -239,32 +240,34 @@ fn panels(safe: Safe, now: &BackupStatusDto) -> View {
                     || t!("settings.sale_os_backs_up_this_till"),
                     press(|| t!("settings.back_up_now"), Safe::back_up),
                 )),
-                // Phones and tablets have no folder to choose.
-                os().is_desktop().then(|| {
-                    setting(
-                        || t!("settings.second_folder"),
-                        move || match &folder {
-                            Some(f) => t!("settings.copies_also_go_to_folder", folder = f),
-                            None => t!("settings.no_second_folder_if_this_computers"),
-                        },
-                        if has_folder {
-                            ui::row()
-                                .gap_2()
-                                .child(press(
-                                    || t!("settings.stop_copying"),
-                                    |s| {
-                                        s.change(
-                                            |s| async move { backup::backup_clear_folder(&s).await },
-                                            || None,
-                                        );
-                                    },
-                                ))
-                                .child(press(|| t!("settings.change"), choose_folder))
-                        } else {
-                            ui::row().child(press(|| t!("settings.choose_a_folder"), choose_folder))
-                        },
-                    )
-                }),
+                Some(setting(
+                    || t!("settings.second_folder"),
+                    move || match &folder {
+                        Some(f) => t!("settings.copies_also_go_to_folder", folder = f),
+                        None if os() == Os::Android => format!(
+                            "{}\n{}",
+                            t!("settings.no_second_folder_if_this_device"),
+                            t!("settings.android_does_not_give_out_the_download_folder")
+                        ),
+                        None => t!("settings.no_second_folder_if_this_device"),
+                    },
+                    if has_folder {
+                        ui::row()
+                            .gap_2()
+                            .child(press(
+                                || t!("settings.stop_copying"),
+                                |s| {
+                                    s.change(
+                                        |s| async move { backup::backup_clear_folder(&s).await },
+                                        || None,
+                                    );
+                                },
+                            ))
+                            .child(press(|| t!("settings.change"), choose_folder))
+                    } else {
+                        ui::row().child(press(|| t!("settings.choose_a_folder"), choose_folder))
+                    },
+                )),
                 now.encrypted.then(|| {
                     setting(
                         || t!("shell.recovery_key"),

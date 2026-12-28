@@ -2,6 +2,7 @@
 //! folder (chosen in the system dialog, opened by Rust), a full check of a backup, and restore.
 
 use crate::api::app::err;
+use crate::backups::{At, Opened};
 use crate::{ApiError, AppServices, card_guard};
 use pos_domain::{ErrorCode, Permission, Timestamp};
 use pos_local_db::backup::{self, BackupInfo, BackupKind};
@@ -63,14 +64,14 @@ pub struct BackupCheckDto {
     pub too_new: bool,
 }
 
-fn dto((b, second_only): (BackupInfo, bool)) -> BackupDto {
+fn dto((b, at): (BackupInfo, At)) -> BackupDto {
     BackupDto {
         id: b.id,
         kind: b.meta.kind.as_str().into(),
         created_at: Timestamp::from_millis(b.meta.created_at).to_rfc3339(),
         size_kb: u32::try_from(b.size_bytes / 1024).unwrap_or(u32::MAX),
         sales: u32::try_from(b.meta.sales).unwrap_or(u32::MAX),
-        second_folder_only: second_only,
+        second_folder_only: at == At::Second,
     }
 }
 
@@ -97,8 +98,8 @@ async fn status(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
         .map_err(|e| err(e.into()))?
         .link_state;
     Ok(BackupStatusDto {
-        backups: b.all().into_iter().map(dto).collect(),
-        second_folder: b.secondary_folder().map(|p| p.display().to_string()),
+        backups: b.all().await.into_iter().map(dto).collect(),
+        second_folder: b.second_name(),
         second_folder_problem: b.secondary_state().problem,
         linked: link == "linked",
         encrypted: b.db().key().is_some(),
@@ -129,26 +130,34 @@ pub async fn backup_now(services: &AppServices) -> Result<BackupDto, ApiError> {
         .created(&ctx, &made.id, made.meta.sales)
         .await
         .map_err(err)?;
-    Ok(dto((made, false)))
+    Ok(dto((made, At::Here)))
 }
 
 /// Asks for the second folder in the system dialog; cancelling changes nothing.
 pub async fn backup_choose_folder(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
     owner(services).await?;
     let b = backups(services)?;
-    if let Ok(Some(folder)) = services.file_dialog.folder().await {
-        b.set_secondary_folder(Some(folder))
-            .map_err(|e| ApiError::coded(ErrorCode::StoreIo, e.to_string()))?;
-        // A first copy straight away, so a wrong folder shows at once.
-        if let Some(newest) = b.db().backups().into_iter().next()
-            && let Some(folder) = b.secondary_folder()
-            && let Err(e) = backup::copy_to(&newest, &folder)
-        {
-            return Err(ApiError::coded(
-                ErrorCode::StoreIo,
-                format!("Backups cannot be written to that folder: {e}"),
-            ));
+    let io = |e: std::io::Error| ApiError::coded(ErrorCode::StoreIo, e.to_string());
+    let chosen = if let Some(phone) = b.phone() {
+        let answer = phone.choose().await;
+        match answer.map_err(|e| ApiError::coded(ErrorCode::StoreIo, e))? {
+            Some(place) => {
+                b.set_place(place).map_err(io)?;
+                true
+            }
+            None => false,
         }
+    } else if let Ok(Some(folder)) = services.file_dialog.folder().await {
+        b.set_folder(folder).map_err(io)?;
+        true
+    } else {
+        false
+    };
+    if chosen && let Err(e) = b.copy_newest().await {
+        return Err(ApiError::coded(
+            ErrorCode::StoreIo,
+            format!("Backups cannot be written to that folder: {e}"),
+        ));
     }
     status(services).await
 }
@@ -157,9 +166,24 @@ pub async fn backup_choose_folder(services: &AppServices) -> Result<BackupStatus
 pub async fn backup_clear_folder(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
     owner(services).await?;
     backups(services)?
-        .set_secondary_folder(None)
+        .clear_second()
         .map_err(|e| ApiError::coded(ErrorCode::StoreIo, e.to_string()))?;
     status(services).await
+}
+
+/// A backup by its id, as a file to open.
+async fn opened(b: &crate::backups::Backups, id: &str) -> Result<(BackupInfo, Opened), ApiError> {
+    let found = b
+        .find(id)
+        .await
+        .ok_or_else(|| ApiError::coded(ErrorCode::NotFound, "no such backup"))?;
+    let file = b.open(&found).await.map_err(|e| {
+        ApiError::coded(
+            ErrorCode::StoreIo,
+            format!("The backup could not be read from the second folder: {e}"),
+        )
+    })?;
+    Ok((found.0, file))
 }
 
 /// A full `integrity_check` of one backup.
@@ -167,10 +191,8 @@ pub async fn backup_verify(services: &AppServices, backup_id: String) -> Result<
     card_guard::check("backup_verify", &json!({"backupId": &backup_id}))?;
     owner(services).await?;
     let b = backups(services)?;
-    let found = b
-        .find(&backup_id)
-        .ok_or_else(|| ApiError::coded(ErrorCode::NotFound, "no such backup"))?;
-    let v = backup::verify(&found.path, b.db().key())
+    let (_, file) = opened(b, &backup_id).await?;
+    let v = backup::verify(&file.path, b.db().key(), b.work())
         .await
         .map_err(|e| ApiError::from_error(&e))?;
     Ok(BackupCheckDto {
@@ -194,10 +216,8 @@ pub async fn backup_restore(
     let ctx = owner(services).await?;
     let st = status(services).await?;
     let b = backups(services)?;
-    let found = b
-        .find(&backup_id)
-        .ok_or_else(|| ApiError::coded(ErrorCode::NotFound, "no such backup"))?;
-    let v = backup::verify(&found.path, b.db().key())
+    let (found, file) = opened(b, &backup_id).await?;
+    let v = backup::verify(&file.path, b.db().key(), b.work())
         .await
         .map_err(|e| ApiError::from_error(&e))?;
     if !v.restorable() {
@@ -211,7 +231,7 @@ pub async fn backup_restore(
         ));
     }
     if st.linked {
-        linked_restore_allowed(services, b.db(), &found.path).await?;
+        linked_restore_allowed(services, b, &file.path).await?;
     } else if !confirm_loss {
         return Err(ApiError::coded(
             ErrorCode::ValidationFailed,
@@ -221,7 +241,7 @@ pub async fn backup_restore(
     let db = b.db().clone();
     let opts = db.options();
     db.close().await;
-    let report = backup::restore(&opts, &found.path)
+    let report = backup::restore(&opts, &file.path)
         .await
         .map_err(|e| ApiError::from_error(&e))?;
     // The restored database records who restored what, then the app starts again on it.
@@ -256,13 +276,13 @@ pub async fn backup_restore(
 /// cloud answers (its later sales must come back from there).
 async fn linked_restore_allowed(
     services: &AppServices,
-    db: &LocalDb,
+    b: &crate::backups::Backups,
     backup_path: &std::path::Path,
 ) -> Result<(), ApiError> {
-    let (state, device) = backup::link_of(backup_path, db.key())
+    let (state, device) = backup::link_of(backup_path, b.db().key(), b.work())
         .await
         .map_err(|e| ApiError::from_error(&e))?;
-    let current = backup::device_of(db)
+    let current = backup::device_of(b.db())
         .await
         .map_err(|e| ApiError::from_error(&e))?;
     if state != "linked" || device != current {

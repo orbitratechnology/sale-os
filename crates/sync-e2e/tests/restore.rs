@@ -52,7 +52,9 @@ async fn a_linked_till_restores_and_gets_its_later_sales_back_from_the_cloud() {
     // The restore, as the app does it: close, replace, reopen, schedule the replay.
     let db = r.store.db().clone();
     let opts = db.options();
-    let (state, device) = backup::link_of(&made.path, db.key()).await.unwrap();
+    let (state, device) = backup::link_of(&made.path, db.key(), &std::env::temp_dir())
+        .await
+        .unwrap();
     assert_eq!(state, "linked");
     assert_eq!(device, backup::device_of(&db).await.unwrap());
     db.close().await;
