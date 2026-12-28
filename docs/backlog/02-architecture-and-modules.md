@@ -14,12 +14,13 @@ dependency rules, and how an operation flows through the system.
     /src/scan              keyboard-scanner detection (ADR-027)
     /locales               the words: English, Sinhala, Tamil
     /tests                 the real screens on a real database, without a window
-  /cloud-api               Axum service (--role api | --role worker)
+  /cloud-api               The cloud's API (Axum), on three small traits; also a development server
+  /cloud-worker            Its Cloudflare side: Workers, Durable Objects, D1 (ADR-028)
 /crates
   /pos-domain              Pure domain: types, rules, calculations. No IO, no async.
   /pos-application         Use cases, permissions, WriteSet, port traits (store, queries, clock, ids, devices)
   /pos-local-db            SQLite implementation of store + query ports; migrations; backup
-  /pos-cloud-db            PostgreSQL repositories, migrations, RLS session helpers
+  /pos-cloud-db            The cloud's SQLite: a business's tables, the directory, sign-in limits
   /pos-sync                Event envelope, event payload types, schema versioning, sync protocol DTOs, conflict types
   /pos-device-ports        Barcode / receipt-output / payment / cash-drawer port traits and event types
   /pos-device-virtual      Virtual scanner, virtual printer, mock payment provider, network fault injector
@@ -51,10 +52,11 @@ dependency rules, and how an operation flows through the system.
 | `pos-device-ports` | Async port traits, `ScanEvent`, `PrintStatus`, `PaymentStatus`, capability profiles | Contain implementations |
 | `pos-device-virtual` | Simulators that implement the ports, with a scriptable scenario API | Ship to release builds unless `devtools` is enabled |
 | `pos-device-hw` | Transports (raw TCP, serial/COM, device files, OS spooler RAW), ESC/POS and Star printers with status and drawer kick, model profiles and identification, discovery, serial scanners (ADR-024) | Encode receipts (that is `pos-receipts`), know about sales, or use `unsafe` |
-| `pos-cloud-db` | Tenant-scoped repositories, inbox, change log, projections, RLS helpers | Accept a `business_id` from anything except the auth principal |
+| `pos-cloud-db` | The tables and queries of one business (inbox, feed, projections), of the directory and of sign-in limits, over a small `Db` trait | Know which platform it runs on |
 | `pos-runtime` | Start-up and migration, `AppServices`, the session, sync and print workers, backups, database keys, and one function per operation (`api::*`): check the permission, call the service, shape the answer | Contain business rules, or depend on a UI toolkit |
 | `apps/pos` | Start-up of the app, screens, scanner capture, formatting, navigation, native integration (tray, menus, notifications, windows, files, camera) | Contain business rules or do arithmetic on money; decide permissions (it may only *hide* controls); reach a database, a device or a crate behind `pos-runtime` directly |
-| `apps/cloud-api` | HTTP routing, auth middleware, tenant session, event appliers (using `pos-domain` validation), reports, worker role | Bypass `pos-domain` validation for ingested events |
+| `apps/cloud-api` | HTTP routing, checking tokens, handing a request to its business, event appliers (using `pos-domain` validation), reports, deletion | Bypass `pos-domain` validation for ingested events; choose a business from anything but the token |
+| `apps/cloud-worker` | The Cloudflare side of `cloud-api`'s traits: Durable Objects, D1, alarms, logs | Hold a rule of its own |
 
 ## 3. Dependency rules (enforced in CI by `cargo deny` bans and an `xtask check-deps` graph test)
 
@@ -71,7 +73,8 @@ pos-cloud-db      ← pos-domain, pos-sync
 pos-runtime       ← everything till-side; no UI toolkit (never nsh)
 pos-cloud-client  ← pos-domain, pos-sync   (the owner's calls; no transport, runs in a browser)
 pos-app           ← pos-runtime, pos-domain, pos-observability, pos-cloud-client (the NSH app, `apps/pos`)
-cloud-api         ← pos-domain, pos-sync, pos-cloud-db   (never pos-local-db, never nsh)
+cloud-api         ← pos-domain, pos-sync, pos-cloud-db, pos-observability   (never pos-local-db, never nsh)
+cloud-worker      ← cloud-api, pos-cloud-db, pos-observability   (WebAssembly: no C, no sockets)
 pos-observability ← (no internal deps; used by pos-runtime, the app and cloud-api)
 pos-testkit       ← dev-dependency only
 pos-devtools      ← pos-domain, pos-application, pos-local-db   (a developer tool; nothing depends on it)

@@ -4,13 +4,15 @@
 
 use axum::body::Body;
 use axum::http::{Request, header};
-use cloud_api::{AppState, Config, router};
+use cloud_api::Config;
+use cloud_api::local::Cloud;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-async fn post(state: &AppState, path: &str, body: Value, ip: &str) -> Value {
-    let res = router(state.clone())
+async fn post(state: &Cloud, path: &str, body: Value, ip: &str) -> Value {
+    let res = state
+        .router()
         .oneshot(
             Request::post(path)
                 .header(header::CONTENT_TYPE, "application/json")
@@ -24,20 +26,16 @@ async fn post(state: &AppState, path: &str, body: Value, ip: &str) -> Value {
     serde_json::from_slice(&bytes).unwrap_or(Value::Null)
 }
 
-async fn state(url: &str) -> AppState {
-    let pool = pos_cloud_db::connect_lazy(url).unwrap();
-    pos_cloud_db::migrate(&pool).await.unwrap();
-    let mut cfg = Config::for_tests();
-    cfg.trust_proxy = true;
-    AppState::new(cfg, Some(pool))
+fn state() -> Cloud {
+    Cloud::in_memory(Config {
+        address_header: Some("x-forwarded-for"),
+        ..Config::for_tests()
+    })
+    .unwrap()
 }
 
 #[test]
 fn logs_never_contain_passwords_or_tokens() {
-    let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
-        eprintln!("skipping: TEST_DATABASE_URL not set");
-        return;
-    };
     let e = format!("owner-{}@example.com", uuid::Uuid::now_v7().simple());
     let secret = "unusual-secret-passphrase-42";
     let mut token = String::new();
@@ -47,7 +45,7 @@ fn logs_never_contain_passwords_or_tokens() {
             .build()
             .unwrap();
         rt.block_on(async {
-            let s = state(&url).await;
+            let s = state();
             post(
                 &s,
                 "/v1/auth/signup",

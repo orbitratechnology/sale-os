@@ -1,0 +1,16 @@
+/*
+  content-security-policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  x-content-type-options: nosniff
+  referrer-policy: no-referrer
+  x-frame-options: DENY
+  strict-transport-security: max-age=31536000
+
+# Their names carry a digest of what is in them. The page itself is asked for again each time.
+/nsh*
+  cache-control: public, max-age=31536000, immutable
+/browser.*
+  cache-control: public, max-age=31536000, immutable
+/assets/*
+  cache-control: public, max-age=31536000, immutable
+/icons/*
+  cache-control: public, max-age=31536000, immutable

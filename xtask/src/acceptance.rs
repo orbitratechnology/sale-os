@@ -6,10 +6,8 @@
 //! runs every check and writes a report (`report.md` and `report.json`) for the pilot
 //! go/no-go decision.
 //!
-//! A check passes only when the tests it names **ran** and passed:
-//! - a name that matches no test is `missing` (a renamed test cannot pass silently);
-//! - the cloud and sync tests skip themselves without PostgreSQL, so without
-//!   `TEST_DATABASE_URL` they are `not run`, never passed.
+//! A check passes only when the tests it names **ran** and passed: a name that matches no test
+//! is `missing` (a renamed test cannot pass silently).
 //!
 //! Any AT that is not wholly passed makes the command fail.
 //!
@@ -38,7 +36,6 @@ enum Check {
         target: Target,
         name: &'static str,
         prefix: bool,
-        database: bool,
         /// Also run tests marked `#[ignore]` (the nightly fault matrix belongs to AT-06).
         ignored: bool,
     },
@@ -52,7 +49,6 @@ const fn rust(package: &'static str, test: &'static str, name: &'static str) -> 
         target: Target::Test(test),
         name,
         prefix: false,
-        database: false,
         ignored: false,
     }
 }
@@ -62,18 +58,16 @@ const fn lib(package: &'static str, name: &'static str) -> Check {
         target: Target::Lib,
         name,
         prefix: true,
-        database: false,
         ignored: false,
     }
 }
-/// Rust tests against the real cloud (PostgreSQL).
+/// Rust tests against the cloud's own code, over HTTP.
 const fn cloud(package: &'static str, test: &'static str, name: &'static str, prefix: bool) -> Check {
     Check::Rust {
         package,
         target: Target::Test(test),
         name,
         prefix,
-        database: true,
         ignored: false,
     }
 }
@@ -160,7 +154,6 @@ const SUITE: &[At] = &[
             target: Target::Test("faults"),
             name: "at06_",
             prefix: true,
-            database: true,
             ignored: true,
         }],
     },
@@ -267,7 +260,6 @@ enum Outcome {
     Failed(String),
     /// No test has this name.
     Missing,
-    NotRun(String),
 }
 
 impl Outcome {
@@ -277,7 +269,6 @@ impl Outcome {
             Outcome::Passed(n) => format!("passed ({n})"),
             Outcome::Failed(why) => format!("FAILED: {why}"),
             Outcome::Missing => "MISSING: no test has this name".into(),
-            Outcome::NotRun(why) => format!("NOT RUN: {why}"),
         }
     }
     fn status(&self) -> &'static str {
@@ -285,7 +276,6 @@ impl Outcome {
             Outcome::Passed(_) => "passed",
             Outcome::Failed(_) => "failed",
             Outcome::Missing => "missing",
-            Outcome::NotRun(_) => "not_run",
         }
     }
 }
@@ -384,14 +374,8 @@ impl Runner<'_> {
                 target,
                 name,
                 prefix,
-                database,
                 ignored,
-            } => {
-                if database && std::env::var_os("TEST_DATABASE_URL").is_none() {
-                    return Outcome::NotRun("needs PostgreSQL (TEST_DATABASE_URL is not set)".into());
-                }
-                self.rust(package, target, name, prefix, ignored)
-            }
+            } => self.rust(package, target, name, prefix, ignored),
             Check::CrashHarness => self.crash_harness(),
         }
     }
@@ -499,7 +483,6 @@ fn describe(check: &Check) -> String {
             target,
             name,
             prefix,
-            database,
             ignored: _,
         } => {
             let target = match target {
@@ -511,8 +494,7 @@ fn describe(check: &Check) -> String {
             } else {
                 name.to_owned()
             };
-            let db = if database { " [PostgreSQL]" } else { "" };
-            format!("`{target}` `{name}`{db}")
+            format!("`{target}` `{name}`")
         }
         Check::CrashHarness => "crash harness (kill during writes, verify on restart)".into(),
     }
@@ -522,7 +504,6 @@ struct Env {
     commit: String,
     os: String,
     rustc: String,
-    database: bool,
     finished: String,
     seconds: u64,
 }
@@ -549,7 +530,6 @@ fn environment(root: &Path, seconds: u64) -> Env {
         },
         os: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         rustc: capture("rustc", &["--version"], root),
-        database: std::env::var_os("TEST_DATABASE_URL").is_some(),
         finished: chrono::Utc::now().format("%Y-%m-%d %H:%M UTC").to_string(),
         seconds,
     }
@@ -558,13 +538,8 @@ fn environment(root: &Path, seconds: u64) -> Env {
 fn verdict(outcomes: &[(Check, Outcome)]) -> &'static str {
     if outcomes.iter().all(|(_, o)| matches!(o, Outcome::Passed(_))) {
         "PASS"
-    } else if outcomes
-        .iter()
-        .any(|(_, o)| matches!(o, Outcome::Failed(_) | Outcome::Missing))
-    {
-        "FAIL"
     } else {
-        "INCOMPLETE"
+        "FAIL"
     }
 }
 
@@ -581,15 +556,6 @@ fn markdown(env: &Env, results: &[(&At, Vec<(Check, Outcome)>)]) -> String {
     let _ = writeln!(s, "| Commit | `{}` |", env.commit);
     let _ = writeln!(s, "| Machine | {} |", env.os);
     let _ = writeln!(s, "| Rust | {} |", env.rustc);
-    let _ = writeln!(
-        s,
-        "| PostgreSQL | {} |",
-        if env.database {
-            "yes (TEST_DATABASE_URL)"
-        } else {
-            "no: the cloud checks did not run"
-        }
-    );
     let _ = writeln!(s, "| Finished | {} ({} s) |\n", env.finished, env.seconds);
     let _ = writeln!(s, "| AT | Statement | Result |\n|---|---|---|");
     for (at, outcomes) in results {
@@ -610,7 +576,6 @@ fn report_json(env: &Env, results: &[(&At, Vec<(Check, Outcome)>)]) -> Value {
         "commit": env.commit,
         "os": env.os,
         "rustc": env.rustc,
-        "postgres": env.database,
         "finished": env.finished,
         "seconds": env.seconds,
         "acceptanceTests": results.iter().map(|(at, outcomes)| json!({
@@ -639,16 +604,9 @@ mod tests {
     }
 
     #[test]
-    fn not_run_is_never_a_pass() {
+    fn a_missing_test_is_never_a_pass() {
         let c = Check::CrashHarness;
-        assert_eq!(
-            verdict(&[(c, Outcome::Passed(1)), (c, Outcome::NotRun("x".into()))]),
-            "INCOMPLETE"
-        );
-        assert_eq!(
-            verdict(&[(c, Outcome::Missing), (c, Outcome::NotRun("x".into()))]),
-            "FAIL"
-        );
+        assert_eq!(verdict(&[(c, Outcome::Passed(1)), (c, Outcome::Missing)]), "FAIL");
         assert_eq!(verdict(&[(c, Outcome::Passed(3))]), "PASS");
     }
 }

@@ -480,26 +480,23 @@ pub trait CredentialStore: Send + Sync {          // OS keychain (ADR-013)
 pub struct Backoff { base: Duration /*2s*/, cap: Duration /*5m*/ }  // full jitter: sleep = rand(0, min(cap, base·2^n))
 ```
 
-## 12. Cloud — `cloud-api` event appliers (E17-T04..T06)
+## 12. Cloud — `cloud-api` event appliers (E17-T04..T06) and its platform
+
+How an event is taken in: [05](05-cloud-database.md#an-event-step-by-step).
 
 ```rust
-pub struct Principal { pub business_id: BusinessId, pub register_id: RegisterId, pub device_id: DeviceId }
-
-#[async_trait]
 pub trait EventApplier: Send + Sync {
     fn event_type(&self) -> &'static str;
     fn supported_versions(&self) -> RangeInclusive<u32>;
-    async fn apply(&self, tx: &mut TenantTx<'_>, p: &Principal, env: &EventEnvelope) -> Result<ApplyOutcome, ApplyError>;
+    /// Runs inside the event's transaction, in the business's own database.
+    fn apply(&self, db: &dyn Sql, me: &DevicePrincipal, env: &EventEnvelope, payload: &Payload)
+        -> Result<ApplyOutcome, ApplyError>;
 }
-pub enum ApplyOutcome { Applied{ server_seq: Option<i64>, new_version: Option<u64> },
-                        Conflict{ server_version: u64, server_snapshot: serde_json::Value, reason: ConflictReason } }
-pub enum ApplyError { Rejected{ code: &'static str, detail: String } /* permanent */, Transient(anyhow::Error) }
 
-/// Ingestion loop per register (ADR-010): for each event in local_sequence order:
-///   BEGIN; SET LOCAL app.business_id; lock register_sync_state row FOR UPDATE;
-///   if inbox has event_id → return stored result (verify payload hash) ;
-///   if local_sequence != ack+1 → OutOfOrder (stop batch);
-///   outcome = applier.apply(...) ; insert inbox row ; ack = local_sequence ; COMMIT.
-///   Rejected ⇒ still insert inbox row with status rejected + COMMIT (handled).
-///   Transient ⇒ ROLLBACK, stop batch, return results so far.
+/// Where the cloud runs (ADR-028). `apps/cloud-worker` has Cloudflare's; `cloud_api::local` has
+/// ordinary SQLite, for tests and development.
+pub trait Sql        { /* one business's database: query, script, atomic */ }
+pub trait Shared     { /* the directory: query */ }
+pub trait Businesses { /* hand a request to a business */ }
+pub trait Host       { /* wake me at this time; remove all I have stored */ }
 ```

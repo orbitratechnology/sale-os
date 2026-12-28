@@ -1,20 +1,20 @@
-use super::identity::IdentityError;
-use super::jwt::Claims;
-use super::{AuthState, USER_TOKEN_SECS, now_secs};
+use super::identity::{IdentityError, desk_for};
+use super::jwt::{Claims, TokenSigner};
+use super::sign_in::{Answer, Ask};
+use super::{USER_TOKEN_SECS, now_secs};
 use crate::extract::ApiJson;
-use crate::{AppState, Problem};
-use axum::extract::{ConnectInfo, FromRequestParts, State};
+use crate::{Front, Problem};
+use axum::extract::{FromRef, FromRequestParts, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use pos_domain::ErrorCode;
 use serde::{Deserialize, Serialize};
-use std::net::SocketAddr;
-use std::time::{Duration, Instant};
+use std::sync::Arc;
 
-pub fn routes() -> Router<AppState> {
+pub fn routes() -> Router<Front> {
     Router::new()
         .route("/auth/signup", post(signup))
         .route("/auth/login", post(login))
@@ -41,50 +41,64 @@ pub struct LoginResponse {
     pub expires_in: i64,
 }
 
-/// The client's address: the connection's, or `X-Forwarded-For` behind a trusted proxy.
+/// The client's address: the connection's, or what the platform says it is.
 struct ClientIp(String);
 
-impl FromRequestParts<AppState> for ClientIp {
+impl FromRequestParts<Front> for ClientIp {
     type Rejection = std::convert::Infallible;
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(parts: &mut Parts, state: &Front) -> Result<Self, Self::Rejection> {
         let forwarded = state
-            .auth
-            .trust_proxy
-            .then(|| parts.headers.get("x-forwarded-for"))
-            .flatten()
+            .config
+            .address_header
+            .and_then(|name| parts.headers.get(name))
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.split(',').next())
             .map(|v| v.trim().to_owned());
-        let direct = parts
-            .extensions
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|c| c.0.ip().to_string());
-        Ok(ClientIp(forwarded.or(direct).unwrap_or_else(|| "unknown".into())))
+        Ok(ClientIp(
+            forwarded
+                .or_else(|| connected(parts))
+                .unwrap_or_else(|| "unknown".into()),
+        ))
     }
 }
 
-fn limited(wait: Duration) -> Response {
+/// Who opened the connection, where this process has one: a Worker does not.
+#[cfg(feature = "local")]
+fn connected(parts: &Parts) -> Option<String> {
+    use axum::extract::ConnectInfo;
+    let from = parts.extensions.get::<ConnectInfo<std::net::SocketAddr>>()?;
+    Some(from.0.ip().to_string())
+}
+
+#[cfg(not(feature = "local"))]
+fn connected(_: &Parts) -> Option<String> {
+    None
+}
+
+fn limited(wait_ms: i64) -> Response {
+    let secs = (wait_ms / 1000).max(1);
     let mut res = Problem::new(
         StatusCode::TOO_MANY_REQUESTS,
         ErrorCode::AuthRateLimited,
         "Too many attempts",
-        Some(format!("try again in {} seconds", wait.as_secs().max(1))),
+        Some(format!("try again in {} seconds", secs)),
     )
     .into_response();
-    if let Ok(v) = HeaderValue::from_str(&wait.as_secs().max(1).to_string()) {
+    if let Ok(v) = HeaderValue::from_str(&secs.to_string()) {
         res.headers_mut().insert(header::RETRY_AFTER, v);
     }
     res
 }
 
-fn unavailable() -> Response {
-    Problem::new(
-        StatusCode::SERVICE_UNAVAILABLE,
-        ErrorCode::Internal,
-        "Service unavailable",
-        None,
-    )
-    .into_response()
+/// Counts an attempt at `desk`; what to answer when it may not go on.
+async fn counted(state: &Front, desk: &str, key: String) -> Result<(), Response> {
+    match state.sign_in.ask(desk, Ask::Attempt { key }).await {
+        Ok(Answer::Attempt { wait_ms: None }) => Ok(()),
+        Ok(Answer::Attempt { wait_ms: Some(ms) }) => Err(limited(ms)),
+        // Not counted: let no one in rather than let anyone try for ever.
+        Ok(_) => Err(identity_error(IdentityError::Store("no count came back".into()))),
+        Err(e) => Err(identity_error(IdentityError::Store(e))),
+    }
 }
 
 fn identity_error(e: IdentityError) -> Response {
@@ -117,18 +131,12 @@ fn identity_error(e: IdentityError) -> Response {
     }
 }
 
-async fn signup(State(state): State<AppState>, ip: ClientIp, ApiJson(c): ApiJson<Credentials>) -> Response {
-    let auth: &AuthState = &state.auth;
-    if let Err(wait) = auth
-        .limiter
-        .attempt(&format!("signup-ip:{}", ip.0), Instant::now())
-    {
-        return limited(wait);
+async fn signup(State(state): State<Front>, ip: ClientIp, ApiJson(c): ApiJson<Credentials>) -> Response {
+    let desk = format!("ip:{}", ip.0);
+    if let Err(refused) = counted(&state, &desk, format!("signup-ip:{}", ip.0)).await {
+        return refused;
     }
-    let Some(identity) = &auth.identity else {
-        return unavailable();
-    };
-    match identity.signup(&c.email, &c.password).await {
+    match state.identity.signup(&c.email, &c.password).await {
         Ok(id) => {
             tracing::info!(account_id = %id, "account created");
             (
@@ -143,26 +151,23 @@ async fn signup(State(state): State<AppState>, ip: ClientIp, ApiJson(c): ApiJson
     }
 }
 
-async fn login(State(state): State<AppState>, ip: ClientIp, ApiJson(c): ApiJson<Credentials>) -> Response {
-    let auth: &AuthState = &state.auth;
-    let now = Instant::now();
-    let by_ip = auth.limiter.attempt(&format!("login-ip:{}", ip.0), now);
-    let by_email = auth
-        .limiter
-        .attempt(&format!("login-email:{}", c.email.trim().to_lowercase()), now);
-    if let Err(wait) = by_ip.and(by_email) {
-        return limited(wait);
+async fn login(State(state): State<Front>, ip: ClientIp, ApiJson(c): ApiJson<Credentials>) -> Response {
+    // The address first: one that is blocked cannot use up an owner's own attempts.
+    let desk = format!("ip:{}", ip.0);
+    if let Err(refused) = counted(&state, &desk, format!("login-ip:{}", ip.0)).await {
+        return refused;
     }
-    let Some(identity) = &auth.identity else {
-        return unavailable();
-    };
-    match identity.login(&c.email, &c.password).await {
+    let desk = desk_for(&c.email);
+    if let Err(refused) = counted(&state, &desk, format!("login-{desk}")).await {
+        return refused;
+    }
+    match state.identity.login(&c.email, &c.password).await {
         Ok(id) => {
             let now = now_secs();
-            let token = auth.signer.sign(&Claims {
+            let token = state.signer.sign(&Claims {
                 sub: id.to_string(),
                 kind: "user".into(),
-                iss: auth.signer.issuer().to_owned(),
+                iss: state.signer.issuer().to_owned(),
                 iat: now,
                 exp: now + USER_TOKEN_SECS,
                 business_id: None,
@@ -186,29 +191,33 @@ pub struct UserPrincipal {
     pub account_id: uuid::Uuid,
 }
 
-impl FromRequestParts<AppState> for UserPrincipal {
+/// The bearer token of a request.
+pub fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+}
+
+impl<S> FromRequestParts<S> for UserPrincipal
+where
+    S: Send + Sync,
+    Arc<TokenSigner>: FromRef<S>,
+{
     type Rejection = Problem;
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
-        let required = || {
-            Problem::new(
-                StatusCode::UNAUTHORIZED,
-                ErrorCode::AuthRequired,
-                "Sign in required",
-                None,
-            )
-        };
-        let token = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .ok_or_else(required)?;
-        let claims = state
-            .auth
-            .signer
-            .verify(token, "user", now_secs())
-            .map_err(|_| required())?;
-        let account_id = claims.sub.parse().map_err(|_| required())?;
-        Ok(UserPrincipal { account_id })
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let signer = Arc::<TokenSigner>::from_ref(state);
+        bearer(&parts.headers)
+            .and_then(|token| signer.verify(token, "user", now_secs()).ok())
+            .and_then(|claims| claims.sub.parse().ok())
+            .map(|account_id| UserPrincipal { account_id })
+            .ok_or_else(|| {
+                Problem::new(
+                    StatusCode::UNAUTHORIZED,
+                    ErrorCode::AuthRequired,
+                    "Sign in required",
+                    None,
+                )
+            })
     }
 }

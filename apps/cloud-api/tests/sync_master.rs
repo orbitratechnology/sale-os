@@ -1,5 +1,5 @@
 //! E17-T06: master-data appliers with version checks (ADR-011), uniqueness across registers,
-//! and the cloud's own product edits. PostgreSQL required (`TEST_DATABASE_URL`).
+//! and the cloud's own product edits.
 
 mod common;
 
@@ -20,20 +20,25 @@ fn statuses(body: &Value) -> Vec<String> {
         .collect()
 }
 
-async fn product_row(s: &cloud_api::AppState, t: &Tenant, id: Uuid) -> (i64, String) {
-    sqlx::query_as("SELECT version, name FROM products WHERE business_id = $1 AND product_id = $2")
-        .bind(t.business)
-        .bind(id)
-        .fetch_one(s.db.as_ref().unwrap())
-        .await
-        .unwrap()
+/// A stored aggregate's version, and one field of its snapshot.
+fn stored(s: &cloud_api::local::Cloud, t: &Tenant, kind: &str, id: Uuid, field: &str) -> (i64, String) {
+    let db = s.business(t.business).unwrap().db;
+    let rows = db
+        .query(
+            "SELECT version, CAST(snapshot ->> ?3 AS TEXT) FROM master WHERE kind = ?1 AND id = ?2",
+            vec![kind.into(), id.into(), field.into()],
+        )
+        .unwrap();
+    (rows[0].int(0).unwrap(), rows[0].text(1).unwrap())
+}
+
+fn product_row(s: &cloud_api::local::Cloud, t: &Tenant, id: Uuid) -> (i64, String) {
+    stored(s, t, "product", id, "name")
 }
 
 #[tokio::test]
 async fn edits_on_the_current_version_apply_and_move_it_on() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let t = tenant(&s, "Versions").await;
     let (id, variant) = (Uuid::now_v7(), Uuid::now_v7());
     let events: Vec<_> = (0..4)
@@ -54,23 +59,20 @@ async fn edits_on_the_current_version_apply_and_move_it_on() {
     assert_eq!(statuses(&b), ["applied"; 4]);
     // Base 3 with the cloud at 3: applied, now 4.
     assert_eq!(b["results"][3]["serverVersion"], 4);
-    assert_eq!(product_row(&s, &t, id).await, (4, "Cola v4".into()));
+    assert_eq!(product_row(&s, &t, id), (4, "Cola v4".into()));
     assert_eq!(
         business_count(
             &s,
             &t,
-            "SELECT count(*) FROM change_log WHERE business_id = $1 AND aggregate_type = 'product'"
-        )
-        .await,
+            "SELECT count(*) FROM feed WHERE aggregate_type = 'product'"
+        ),
         4
     );
 }
 
 #[tokio::test]
 async fn an_edit_on_an_old_version_conflicts_and_changes_nothing() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let one = tenant(&s, "Stale").await;
     let two = second_register(&s, &one).await;
     let (id, variant) = (Uuid::now_v7(), Uuid::now_v7());
@@ -85,8 +87,7 @@ async fn an_edit_on_an_old_version_conflicts_and_changes_nothing() {
         })
         .collect();
     push(&s, &one, &events).await;
-    let feed_before =
-        business_count(&s, &one, "SELECT count(*) FROM change_log WHERE business_id = $1").await;
+    let feed_before = business_count(&s, &one, "SELECT count(*) FROM feed");
     // Register 2 edited version 3 offline; the cloud is at 4.
     let stale = product_event(
         &two,
@@ -104,18 +105,13 @@ async fn an_edit_on_an_old_version_conflicts_and_changes_nothing() {
     assert_eq!(r["serverSnapshot"]["name"], "Cola");
     // Acknowledged (the register settles it), and the cloud record is untouched.
     assert_eq!(b["ackSequence"], 1);
-    assert_eq!(product_row(&s, &one, id).await, (4, "Cola".into()));
-    assert_eq!(
-        business_count(&s, &one, "SELECT count(*) FROM change_log WHERE business_id = $1").await,
-        feed_before
-    );
+    assert_eq!(product_row(&s, &one, id), (4, "Cola".into()));
+    assert_eq!(business_count(&s, &one, "SELECT count(*) FROM feed"), feed_before);
 }
 
 #[tokio::test]
 async fn the_same_barcode_or_sku_on_two_products_conflicts_for_the_second_register() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let one = tenant(&s, "Barcodes").await;
     let two = second_register(&s, &one).await;
     let (a, b_id) = (Uuid::now_v7(), Uuid::now_v7());
@@ -169,7 +165,7 @@ async fn the_same_barcode_or_sku_on_two_products_conflicts_for_the_second_regist
         assert_eq!(c["serverVersion"], 1);
     }
     assert_eq!(
-        business_count(&s, &one, "SELECT count(*) FROM products WHERE business_id = $1").await,
+        business_count(&s, &one, "SELECT count(*) FROM master WHERE kind = 'product'"),
         1
     );
     // Archiving the first product frees the barcode; moving it within a product is no clash.
@@ -190,9 +186,7 @@ async fn the_same_barcode_or_sku_on_two_products_conflicts_for_the_second_regist
 
 #[tokio::test]
 async fn staff_changes_and_pin_hashes_reach_the_cloud() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let t = tenant(&s, "Staff").await;
     let user = Uuid::now_v7();
     let staff = |base: u64, hash: &str, active: bool| {
@@ -221,29 +215,16 @@ async fn staff_changes_and_pin_hashes_reach_the_cloud() {
     ];
     let (_, b) = push(&s, &t, &events).await;
     assert_eq!(statuses(&b), ["applied"; 3]);
-    let row: (String, String, i64) = sqlx::query_as(
-        "SELECT pin_hash, status, version FROM staff_users WHERE business_id = $1 AND user_id = $2",
-    )
-    .bind(t.business)
-    .bind(user)
-    .fetch_one(s.db.as_ref().unwrap())
-    .await
-    .unwrap();
     assert_eq!(
-        row,
-        (
-            "$argon2id$v=19$m=256,t=1,p=1$c2FsdHNhbHQ$second".into(),
-            "inactive".into(),
-            3
-        )
+        stored(&s, &t, "staff_user", user, "pinHash"),
+        (3, "$argon2id$v=19$m=256,t=1,p=1$c2FsdHNhbHQ$second".into())
     );
+    assert_eq!(stored(&s, &t, "staff_user", user, "active").1, "0");
 }
 
 #[tokio::test]
 async fn the_end_of_day_master_data_lands_on_the_rows_the_link_created() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let t = tenant(&s, "Linked").await;
     let (_, b) = push(&s, &t, &end_of_day(&t)).await;
     assert!(statuses(&b).iter().all(|st| st == "applied"), "{b}");
@@ -251,44 +232,31 @@ async fn the_end_of_day_master_data_lands_on_the_rows_the_link_created() {
     // The link made the business, location and register at version 0; the register's own
     // first snapshots took them to 1.
     assert_eq!(
-        q("SELECT version FROM businesses WHERE business_id = $1 AND snapshot IS NOT NULL").await,
+        q("SELECT version FROM master WHERE kind = 'business' AND snapshot IS NOT NULL"),
         1
     );
     assert_eq!(
-        q("SELECT count(*) FROM locations WHERE business_id = $1 AND version = 1 AND snapshot IS NOT NULL")
-            .await,
+        q("SELECT count(*) FROM master WHERE kind = 'location' AND version = 1 AND snapshot IS NOT NULL"),
         1
     );
     assert_eq!(
-        q("SELECT count(*) FROM registers WHERE business_id = $1 AND version = 1 AND snapshot IS NOT NULL")
-            .await,
+        q("SELECT count(*) FROM master WHERE kind = 'register' AND version = 1 AND snapshot IS NOT NULL"),
         1
     );
     assert_eq!(
-        q("SELECT count(*) FROM business_settings WHERE business_id = $1").await,
+        q("SELECT count(*) FROM master WHERE kind = 'setting'"),
         18,
         "every registered setting (18 since tax.registered, D-02)"
     );
-    assert_eq!(
-        q("SELECT count(*) FROM staff_users WHERE business_id = $1").await,
-        1
-    );
-    assert_eq!(
-        q("SELECT count(*) FROM tax_rates WHERE business_id = $1").await,
-        1
-    );
-    assert_eq!(
-        q("SELECT count(*) FROM tax_categories WHERE business_id = $1").await,
-        1
-    );
-    assert_eq!(q("SELECT count(*) FROM products WHERE business_id = $1").await, 4);
+    assert_eq!(q("SELECT count(*) FROM master WHERE kind = 'staff_user'"), 1);
+    assert_eq!(q("SELECT count(*) FROM master WHERE kind = 'tax_rate'"), 1);
+    assert_eq!(q("SELECT count(*) FROM master WHERE kind = 'tax_category'"), 1);
+    assert_eq!(q("SELECT count(*) FROM master WHERE kind = 'product'"), 4);
 }
 
 #[tokio::test]
 async fn malformed_master_events_are_rejected() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let t = tenant(&s, "BadMaster").await;
     let (id, v) = (Uuid::now_v7(), Uuid::now_v7());
     // The payload's version does not follow the base.
@@ -315,9 +283,7 @@ async fn malformed_master_events_are_rejected() {
 
 #[tokio::test]
 async fn the_cloud_edits_products_through_the_same_rules() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let t = tenant(&s, "CloudEdit").await;
     let (id, v) = (Uuid::now_v7(), Uuid::now_v7());
     let save = |base: u64, name: &str, barcode: Option<&str>| {
@@ -370,9 +336,8 @@ async fn the_cloud_edits_products_through_the_same_rules() {
     let origins: i64 = business_count(
         &s,
         &t,
-        "SELECT count(*) FROM change_log WHERE business_id = $1 AND aggregate_type = 'product' AND origin_register IS NULL",
-    )
-    .await;
+        "SELECT count(*) FROM feed WHERE aggregate_type = 'product' AND register_id IS NULL",
+    );
     assert_eq!(origins, 1);
     // Another owner cannot edit this business's catalogue.
     let stranger = tenant(&s, "Stranger").await;
@@ -389,9 +354,7 @@ async fn the_cloud_edits_products_through_the_same_rules() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_registers_racing_for_one_barcode_get_one_winner() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let one = tenant(&s, "Race").await;
     let two = second_register(&s, &one).await;
     for round in 0..5 {

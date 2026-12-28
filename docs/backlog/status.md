@@ -18,7 +18,7 @@ What there is, how it is known to work, and what is open. Plans and acceptance c
 | **Devices**: network, serial, USB and system printers, drawers, serial and USB HID scanners, scales, pole displays | E20, E21 | `crates/pos-device-hw/tests`, against emulators; [the list of devices](../hardware/README.md) |
 | **Native**: menus, tray, notifications, a customer's screen, reports in their own window, one copy at a time, a backup before closing | E01, [ADR-025](../adr/0025-native-shell-everywhere.md) | `native.rs`, `window.rs`; the window on a virtual screen (`cargo xtask window-smoke`) |
 | **Phones and tablets**: the till with a tab bar and sheets, live camera scanning, network printers, USB printers on Android, backups to a second folder | ADR-025 | `phone.rs`; the Android and iOS packages |
-| **Cloud and sync**: accounts, linking, push, pull, conflicts, reports, retention | E16 to E18 | `apps/cloud-api/tests`, `crates/sync-e2e/tests`: several tills over a network that fails |
+| **Cloud and sync**: accounts, linking, push, pull, conflicts, reports, retention, on Cloudflare | E16 to E18, [ADR-028](../adr/0028-the-cloud-on-cloudflare.md) | `apps/cloud-api/tests`, `crates/sync-e2e/tests`: several tills over a network that fails; `live.rs` against the real Worker ([measurements](../runbooks/cloud.md#measurements)) |
 | **The owner's back office** on the web | [ADR-026](../adr/0026-the-web-is-the-owners-back-office.md) | `office.rs`; every page in Chromium (`apps/cloud-api/tests/back_office.rs`) |
 | **Languages**: English, Sinhala, Tamil | D-02 | `words.rs`: every text in every language, no overflow. Accepted by the owner on 2026-12-28 |
 | **Speed** | E19-T01 | [Performance runs](../perf/README.md); `work.rs` compares the work of each step on every change |
@@ -44,7 +44,7 @@ report is in [`docs/acceptance`](../acceptance/2026-12-27-linux.md).
 | What | Task |
 |---|---|
 | Accounts, certificates, signing, the stores; with them updates, which are built and off | E19-T06 |
-| Hosting the cloud, then its metrics and its verified backups | D-06, E16-T07 to T09 |
+| The cloud for real shops: production on Cloudflare, its address, its metrics ([runbook](../runbooks/cloud.md)) | E16-T07 to T09 |
 
 **Needs someone else:**
 

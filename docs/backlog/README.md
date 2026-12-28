@@ -16,7 +16,7 @@ PRD traceability, and acceptance criteria that a reviewer can check.
 | 02 | [Architecture & modules](02-architecture-and-modules.md) | Crates, packages, dependency rules, the single write path |
 | 03 | [Decisions (ADRs) & open questions](03-decisions.md) | Fixed engineering decisions and recommended defaults for PRD §19 open questions |
 | 04 | [Local database (SQLite)](04-local-database.md) | Ordered migrations with DDL, invariants, indexes, durability settings |
-| 05 | [Cloud database (PostgreSQL)](05-cloud-database.md) | Tenancy, inbox, change log, projections, RLS |
+| 05 | [Cloud databases](05-cloud-database.md) | The directory, a business's own database, inbox, feed |
 | 06 | [Rust interfaces](06-rust-interfaces.md) | Domain types, pricing/tax/return rules, application services, ports |
 | 07 | [Contracts: operations, REST, events](07-contracts.md) | The till's operations, error codes, REST API, sync event catalogue |
 | 08 | [Test strategy & acceptance mapping](08-test-strategy.md) | Test layers, fixtures, and how PRD §16.4 acceptance tests are automated |

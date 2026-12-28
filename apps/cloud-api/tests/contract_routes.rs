@@ -3,21 +3,21 @@
 //! through the router, and each response must have a status the operation declares (or its
 //! `default`), the declared content type, and a body matching that response's schema. A
 //! route added to the contract without a case here fails the test. Every response example
-//! must match its own schema too. PostgreSQL required (`TEST_DATABASE_URL`); the checks that
-//! need no database are in `contract.rs`.
+//! must match its own schema too. The checks that need no
+//! business are in `contract.rs`.
 
 mod common;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use cloud_api::AppState;
+use cloud_api::local::Cloud;
 use common::contract::{Answer, Contract, send};
 use common::{end_of_day, fact_appliers, product_payload, state_with, tenant};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-async fn ask(s: &AppState, method: Method, uri: &str, token: Option<&str>, body: Option<Value>) -> Answer {
+async fn ask(s: &Cloud, method: Method, uri: &str, token: Option<&str>, body: Option<Value>) -> Answer {
     let mut r = Request::builder().method(method).uri(uri);
     if let Some(t) = token {
         r = r.header(header::AUTHORIZATION, format!("Bearer {t}"));
@@ -33,9 +33,7 @@ async fn ask(s: &AppState, method: Method, uri: &str, token: Option<&str>, body:
 
 #[tokio::test]
 async fn every_route_answers_as_the_contract_says() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let contract = Contract::load();
     let t = tenant(&s, "Contract").await;
     let other = tenant(&s, "Other").await;

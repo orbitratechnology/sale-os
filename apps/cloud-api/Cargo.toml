@@ -1,36 +1,53 @@
 [package]
 name = "cloud-api"
-description = "Sale OS cloud API (Axum): auth, sync ingestion, reports. Modular monolith (ADR-017)."
+description = "Sale OS cloud API (Axum): auth, sync ingestion, reports. Runs in apps/cloud-worker (ADR-028)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The whole API in one process on ordinary SQLite: tests and the development server.
+local = [
+  "dep:pos-observability",
+  "dep:tokio",
+  "dep:tower",
+  "dep:tower-http",
+  "axum/http1",
+  "axum/tokio",
+  "pos-cloud-db/local",
+]
+
+[[bin]]
+name = "cloud-api"
+path = "src/main.rs"
+required-features = ["local"]
+
 [dependencies]
 anyhow.workspace = true
 argon2.workspace = true
 async-trait.workspace = true
-axum.workspace = true
+axum = { workspace = true, features = ["json", "original-uri", "query"] }
 base64.workspace = true
+chrono.workspace = true
 ed25519-dalek.workspace = true
 pos-cloud-db.workspace = true
 pos-domain.workspace = true
-pos-observability.workspace = true
+pos-observability = { workspace = true, optional = true }
 pos-sync.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-chrono.workspace = true
-sqlx = { workspace = true, features = ["postgres"] }
-tokio = { workspace = true, features = ["net", "signal"] }
 thiserror.workspace = true
-tower.workspace = true
-tower-http = { version = "0.6", features = ["fs"] }
+tokio = { workspace = true, features = ["net", "signal"], optional = true }
+tower = { workspace = true, optional = true }
+tower-http = { version = "0.6", features = ["fs"], optional = true }
 tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+cloud-api = { path = ".", features = ["local"] }
 sha2.workspace = true
 futures-util = "0.3"
 http-body-util = "0.1"

@@ -4,13 +4,13 @@
 //!
 //! The same seed makes the same requests, apart from the new shop each operation works on.
 //! `CONTRACT_CASES` and `CONTRACT_SEED` ask for more, or others; `--nocapture` shows what came
-//! back. PostgreSQL required (`TEST_DATABASE_URL`).
+//! back.
 
 mod common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use cloud_api::AppState;
+use cloud_api::local::Cloud;
 use common::contract::{Contract, send};
 use common::{Tenant, end_of_day, fact_appliers, product_payload, state_with, tenant};
 use futures_util::future::join_all;
@@ -306,7 +306,7 @@ fn token<'a>(contract: &Contract, op: &str, shop: &'a Tenant) -> Option<&'a str>
 }
 
 /// What came of one operation: its faults, and how often it gave each status.
-async fn fuzz(s: &AppState, contract: &Contract, op: &str, seed: u64) -> (Vec<String>, BTreeMap<u16, usize>) {
+async fn fuzz(s: &Cloud, contract: &Contract, op: &str, seed: u64) -> (Vec<String>, BTreeMap<u16, usize>) {
     let shop = tenant(s, "Fuzz").await;
     let (method, _) = op.split_once(' ').unwrap();
     let mut maker = Maker {
@@ -356,9 +356,7 @@ async fn fuzz(s: &AppState, contract: &Contract, op: &str, seed: u64) -> (Vec<St
 
 #[tokio::test]
 async fn made_up_requests_get_declared_answers() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let contract = Contract::load();
     let seed = number("CONTRACT_SEED", 16);
     let mut faults = Vec::new();
@@ -386,9 +384,7 @@ async fn made_up_requests_get_declared_answers() {
 /// Bodies that are not JSON, or not what they say; and tokens that are none.
 #[tokio::test]
 async fn what_is_not_a_request_is_refused_as_a_problem() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let contract = Contract::load();
     let shop = tenant(&s, "Fuzz").await;
     let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));

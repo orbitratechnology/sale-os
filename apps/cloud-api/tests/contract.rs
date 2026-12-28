@@ -5,7 +5,8 @@ mod common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use cloud_api::{AppState, Config, router};
+use cloud_api::Config;
+use cloud_api::local::Cloud;
 use common::assert_matches_spec;
 use common::contract::Contract;
 use http_body_util::BodyExt;
@@ -13,8 +14,8 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use tower::ServiceExt;
 
-async fn get(state: AppState, uri: &str) -> (StatusCode, Value) {
-    let res = router(state)
+async fn get(app: axum::Router, uri: &str) -> (StatusCode, Value) {
+    let res = app
         .oneshot(Request::get(uri).body(Body::empty()).unwrap())
         .await
         .unwrap();
@@ -23,8 +24,8 @@ async fn get(state: AppState, uri: &str) -> (StatusCode, Value) {
     (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
 
-fn state(config: Config) -> AppState {
-    AppState::new(config, None)
+fn state(config: Config) -> axum::Router {
+    Cloud::in_memory(config).unwrap().router()
 }
 
 #[tokio::test]
@@ -33,10 +34,7 @@ async fn health_matches_schema_when_up_and_degraded() {
     assert_eq!(status, StatusCode::OK);
     assert_matches_spec("HealthResponse", &body);
 
-    let mut cfg = Config::for_tests();
-    cfg.database_url = Some("postgres://nobody@127.0.0.1:1/none".into());
-    let db = Some(pos_cloud_db::connect_lazy(cfg.database_url.as_deref().unwrap()).unwrap());
-    let (status, body) = get(AppState::new(cfg, db), "/v1/health").await;
+    let (status, body) = get(common::down().router(), "/v1/health").await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_matches_spec("HealthResponse", &body);
 }
@@ -58,7 +56,7 @@ async fn error_bodies_match_the_problem_schema() {
         .header("content-type", "application/json")
         .body(Body::from(r#"{"aMinor":"1","bMinor":"1","currency":"usd"}"#))
         .unwrap();
-    let res = router(state(Config::for_tests())).oneshot(req).await.unwrap();
+    let res = state(Config::for_tests()).oneshot(req).await.unwrap();
     let body: Value = serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_matches_spec("Problem", &body);
 }

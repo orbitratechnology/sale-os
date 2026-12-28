@@ -1,9 +1,9 @@
 # Sale OS threat model and security review (E19-T05)
 
 - **Date:** 2026-11-18; the app's part reviewed again on 2026-12-27 for the native app (ADR-025)
-  and the back office (ADR-026), the cloud's input on 2026-12-28
+  and the back office (ADR-026); the cloud on 2026-12-28, for Cloudflare (ADR-028)
 - **Scope:** the till (one native Rust program on each system), its local SQLite database and
-  backups, sync, the cloud API (Axum + PostgreSQL with row-level security) and the back office it
+  backups, sync, the cloud API (Axum on Cloudflare Workers, a database for each business) and the back office it
   serves to browsers.
 - **Method:** STRIDE per component, then the audits the task lists: the content policy,
   updater signing, offline PIN attack cost, dependency advisories, log redaction, card data.
@@ -16,7 +16,7 @@
  Cashier / owner ──▶ screens ──call──▶ pos-runtime ──▶ SQLite (pos.db, WAL, backups/)
                      (one process)     session, role,   │
                                        card guard       ├─▶ second backup folder (USB)
-                                          ▲             └─▶ HTTPS ──▶ cloud API ──▶ PostgreSQL (RLS)
+                                          ▲             └─▶ HTTPS ──▶ cloud API ──▶ the business's own database
                                           │                              ▲
                 system keychain: database key, device refresh token      │ same origin, content policy
                                                      Owner's browser ────┘ (back office, wasm)
@@ -28,7 +28,8 @@
 | Browser → cloud API | The owner's calls | Same origin only (no CORS); a content policy of the site's own files and API; the 15-minute token stays in memory |
 | Rust → disk | SQLite, backups, exports, logs | Files in the user's app-data folder; network paths refused; exports and backups only where the owner picks in the system dialog; Android keeps the app out of cloud backups |
 | Till → cloud | Events, pulls, reports, sign-in | HTTPS only (plain HTTP refused except to this computer); short-lived access tokens in memory; a rotating refresh token in the OS keychain, stored hashed in the cloud; no redirects followed |
-| Cloud API → PostgreSQL | Every query | Row-level security keyed on the token's business; isolation tests (AT-12) on every secured route |
+| Cloud API → a business | The whole request | The token's signature chooses the business, and nothing in the request does; the business checks the token again against its own records; each database holds one business; isolation tests (AT-12) on every secured route |
+| Cloudflare's account → the cloud | Deployments, secrets, every business's data | The account's own sign-in and API tokens. Whoever holds it holds the cloud: two-factor sign-in, and tokens for one project |
 
 ## 2. Assets
 
@@ -59,7 +60,7 @@
 | | *Tampering* in transit | TLS (rustls, OS roots); **F-02, fixed:** HTTPS enforced; **F-03, fixed:** no redirects | — |
 | | *Repudiation* | Every event carries register, actor and sequence; inbox is idempotent | — |
 | | Replay of old events | Idempotent by event id; per-register sequence; restore replay re-creates only this register's own events | — |
-| **Cloud API** | *Elevation* across tenants | Row-level security on every tenant table; `SET LOCAL` business per transaction; AT-12 isolation tests per route; made-up requests against the contract | **F-10**: no external pen test yet |
+| **Cloud API** | *Elevation* across tenants | A database for each business, chosen by the signed token; AT-12 isolation tests per route; made-up requests against the contract | **F-10**: no external pen test yet |
 | | Credential stuffing on sign-in | Per-email and per-IP rate limits; the same answer and timing for a wrong password and an unknown email | — |
 | | *Information disclosure* in errors | Problem+JSON with codes; another business's records answer as not found | — |
 | **Supply chain** | Vulnerable dependencies | `cargo deny` (advisories, licenses, sources) in CI. No JavaScript package ships with, builds or tests the app (F-04) | — |
@@ -79,8 +80,8 @@
 | F-08 | Low | The content policy allowed inline styles. | **Gone (2026-12-27).** The till shows no web page, and the back office has a stricter policy (§5). |
 | F-09 | — | The packages are not code-signed, and updates are built but off, until the owner has certificates and an update key. | Tracked in E19-T06 (release blocker); steps in docs/releasing.md. |
 | F-11 | Medium | RUSTSEC-2026-0459: the bundled SQLite (before 3.54) can return stale process memory when a database is opened beside a crafted `-wal`. No `sqlx` release takes the fixed `libsqlite3-sys` yet, and the backup check and restore opened backups in place, which could be on a stick someone else wrote. | **Mitigated (2026-11-19).** Backups from elsewhere are checked as a private copy of the single file; restore copies the file into the data folder first, then checks and describes that copy. Test: a stranger's `-wal` beside a backup is never read. Remove the `deny.toml` exception when `sqlx` moves to `libsqlite3-sys` 0.39. |
-| F-12 | Medium | Text with a NUL character, which PostgreSQL cannot store, gave a server error, and an event holding one was answered "try again later": the till would have sent it for ever and synced nothing after it. Found by the made-up requests. | **Fixed (2026-12-28).** Such a request is refused as invalid; such an event is recorded as rejected and the next one goes on. Test: `an_event_with_a_nul_character_is_settled_and_the_next_one_goes_on`. |
-| F-10 | — | No external penetration test of the cloud API's tenancy and auth. In-house: RLS, AT-12 isolation on every route, contract fuzzing, auth tests. | **Open: needs a third party** before the cloud goes beyond the pilot. |
+| F-12 | Medium | Text with a NUL character, which the first database could not store, gave a server error, and an event holding one was answered "try again later": the till would have sent it for ever and synced nothing after it. Found by the made-up requests. | **Fixed (2026-12-28).** Such a request is refused as invalid; such an event is recorded as rejected and the next one goes on. Test: `an_event_with_a_nul_character_is_settled_and_the_next_one_goes_on`. |
+| F-10 | — | No external penetration test of the cloud API's tenancy and auth. In-house: a database for each business, AT-12 isolation on every route, contract fuzzing, auth tests. | **Open: needs a third party** before the cloud goes beyond the pilot. |
 
 ## 5. Audits
 

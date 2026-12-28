@@ -21,8 +21,8 @@ Template: [0000-template.md](0000-template.md)
 | ADR-013 | [Authentication and credentials](0013-authentication-and-credentials.md) | Proposed |
 | ADR-014 | [Receipt rendering](0014-receipt-rendering.md) | Proposed |
 | ADR-015 | [Local search](0015-local-search.md) | Proposed |
-| ADR-016 | [Cloud tenancy](0016-cloud-tenancy.md) | Proposed |
-| ADR-017 | [Deployment shape](0017-deployment-shape.md) | Proposed |
+| ADR-016 | [Cloud tenancy](0016-cloud-tenancy.md) | Superseded by ADR-028 |
+| ADR-017 | [Deployment shape](0017-deployment-shape.md) | Superseded by ADR-028 |
 | ADR-019 | [Product aggregate always has at least one variant](0019-product-aggregate-always-has-at-least-one-variant.md) | Proposed |
 | ADR-020 | [Stock buckets](0020-stock-buckets.md) | Proposed |
 | ADR-022 | [Keyboard-wedge scan detection](0022-keyboard-wedge-scan-detection.md) | Amended by ADR-027 |
@@ -31,5 +31,6 @@ Template: [0000-template.md](0000-template.md)
 | ADR-025 | [The app is one Rust program on Native Shell (NSH)](0025-native-shell-everywhere.md) | Accepted |
 | ADR-026 | [The web version is the owner's back office](0026-the-web-is-the-owners-back-office.md) | Accepted, confirmed by the owner |
 | ADR-027 | [Keyboard-wedge scans in the native app](0027-scan-detection-in-nsh.md) | Accepted |
+| ADR-028 | [The cloud runs on Cloudflare, with a database for each business](0028-the-cloud-on-cloudflare.md) | Accepted, chosen by the owner |
 
 The numbers 012, 018 and 021 are retired: ADR-025 replaced what they decided.

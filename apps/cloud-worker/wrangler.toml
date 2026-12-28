@@ -1,0 +1,44 @@
+# The cloud on Cloudflare (ADR-028); docs/runbooks/cloud.md says how to deploy it.
+#
+# This is staging. Production is to be an environment of its own below, with its own database,
+# bucket and signing key. Secrets are never here: `wrangler secret put POS_JWT_SIGNING_KEY`.
+name = "sale-os-staging"
+main = "build/index.js"
+compatibility_date = "2026-12-15"
+workers_dev = true
+preview_urls = false
+
+[build]
+command = "sh build.sh"
+
+# The back office. Everything but the API is served from these files without running the Worker,
+# which Cloudflare does not count or charge for.
+[assets]
+directory = "build/site"
+not_found_handling = "single-page-application"
+run_worker_first = ["/v1/*"]
+
+[vars]
+POS_MIN_APP_VERSION = "0.1.0"
+
+[[durable_objects.bindings]]
+name = "BUSINESS"
+class_name = "Business"
+
+[[durable_objects.bindings]]
+name = "SIGN_IN"
+class_name = "SignInDesk"
+
+# Append-only: Cloudflare remembers which of these it has applied.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Business", "SignInDesk"]
+
+[[d1_databases]]
+binding = "DIRECTORY"
+database_name = "sale-os-staging-directory"
+database_id = "2c45beba-8f7c-4406-9b94-9fee5ccf94fd"
+migrations_dir = "../../crates/pos-cloud-db/directory"
+
+[observability]
+enabled = true

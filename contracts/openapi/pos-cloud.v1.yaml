@@ -19,7 +19,7 @@ info:
     identifier: LicenseRef-Proprietary
 servers:
   - url: https://api.sale-os.example
-    description: Placeholder until D-06 (hosting region) is decided.
+    description: Placeholder until production has its address (docs/runbooks/cloud.md).
 tags:
   - name: service
     description: Health and version policy.
@@ -42,7 +42,7 @@ paths:
       security: []
       responses:
         "200":
-          description: The API is up. `database` is `ok` or `not_configured`.
+          description: The API is up, and its database with it.
           content:
             application/json:
               schema:
@@ -1141,7 +1141,7 @@ components:
           description: Version of the running API build.
         database:
           type: string
-          enum: [ok, unavailable, not_configured]
+          enum: [ok, unavailable]
     VersionPolicy:
       type: object
       additionalProperties: false

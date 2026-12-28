@@ -1,4 +1,5 @@
-//! The NUL character: JSON can say `\u0000`, PostgreSQL can store it in neither text nor `jsonb`.
+//! The NUL character: JSON can say `\u0000`, but text that holds one is cut short or refused by
+//! much of what may read it later, so the cloud accepts none.
 
 const ESCAPED: &str = "\\u0000";
 

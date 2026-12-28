@@ -2,7 +2,7 @@
 
 One workflow, [`release.yml`](../.github/workflows/release.yml), packages Sale OS for every system
 with `nsh package` and writes checksums. It runs for a tag `v*`, from the Actions tab, and when the
-file itself changes. The web back office is part of the cloud's image (`apps/cloud-api/Dockerfile`).
+file itself changes. The web back office goes out with the cloud ([runbook](runbooks/cloud.md)).
 
 ## Making a release
 
@@ -36,7 +36,7 @@ repository's settings (Secrets and variables → Actions).
 | iOS | `IOS_CERTIFICATE`, `IOS_CERTIFICATE_PASSWORD`, `IOS_IDENTITY` (`Apple Distribution: …`), `IOS_PROFILE` (the `.mobileprovision`, base64) | Apple Developer Program |
 | Android | `ANDROID_KEYSTORE` (base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` | `keytool -genkeypair -keystore release.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`. **Keep it: an installed app only accepts updates signed with the same key** |
 | Updates | `UPDATE_KEY`; variable `UPDATE_BASE_URL` | See below |
-| The cloud | variable `POS_CLOUD_URL`, such as `https://pos.example.com` | The hosted `cloud-api` (D-06). A package remembers the address it was built with; `POS_CLOUD_URL` in the environment wins over it |
+| The cloud | variable `POS_CLOUD_URL`, such as `https://pos.example.com` | The cloud's address ([runbook](runbooks/cloud.md)). A package remembers the address it was built with; `POS_CLOUD_URL` in the environment wins over it |
 
 Uploading to Google Play and App Store Connect is `nsh publish android` and `nsh publish ios`
 ([NSH: Publishing](https://nsh.dev/docs/publish)). They need the store records first, so the

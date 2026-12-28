@@ -1,4 +1,4 @@
-//! Shared fixtures for the cloud API tests that need PostgreSQL (`TEST_DATABASE_URL`): a
+//! Shared fixtures for the cloud API tests: a
 //! business with an owner and a linked register, HTTP calls through the router, and test
 //! appliers for the sync ingestion framework (E17-T04).
 #![allow(dead_code)]
@@ -6,15 +6,17 @@
 pub mod browser;
 pub mod contract;
 
-use async_trait::async_trait;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use cloud_api::devices::DevicePrincipal;
+use cloud_api::auth::sign_in::{Answer, Ask, SignIn};
+use cloud_api::business::DevicePrincipal;
+use cloud_api::front::Businesses;
+use cloud_api::local::Cloud;
 use cloud_api::sync::{Appliers, ApplyError, ApplyOutcome, EventApplier};
-use cloud_api::{AppState, Config, router};
+use cloud_api::{Config, Front};
 use http_body_util::BodyExt;
-use pos_cloud_db::TenantTx;
-use pos_cloud_db::sync::{NewChange, append_change};
+use pos_cloud_db::sync::{NewChange, Source, append_change};
+use pos_cloud_db::{DbError, Row, Shared, Sql};
 use pos_sync::{EventEnvelope, Payload, codes};
 use serde_json::{Value, json};
 use std::ops::RangeInclusive;
@@ -22,21 +24,51 @@ use std::sync::Arc;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-/// The state against the test database, with `appliers`; `None` (skip) without one.
-pub async fn state_with(appliers: Appliers) -> Option<AppState> {
-    let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
-        eprintln!("skipping: TEST_DATABASE_URL not set");
-        return None;
-    };
-    let pool = pos_cloud_db::connect_lazy(&url).unwrap();
-    pos_cloud_db::migrate(&pool).await.unwrap();
-    let mut cfg = Config::for_tests();
-    cfg.trust_proxy = true;
-    Some(AppState::new(cfg, Some(pool)).with_appliers(appliers))
+/// Everything the front relies on, and none of it there.
+struct Down;
+
+#[async_trait::async_trait]
+impl Shared for Down {
+    async fn query(&self, _: &str, _: Vec<pos_cloud_db::Value>) -> Result<Vec<Row>, DbError> {
+        Err(DbError::Failed("no answer".into()))
+    }
+}
+
+#[async_trait::async_trait]
+impl SignIn for Down {
+    async fn ask(&self, _: &str, _: Ask) -> Result<Answer, String> {
+        Err("no answer".into())
+    }
+}
+
+#[async_trait::async_trait]
+impl Businesses for Down {
+    async fn call(&self, _: uuid::Uuid, _: Request<Body>) -> Result<axum::response::Response, String> {
+        Err("no answer".into())
+    }
+}
+
+/// A front whose directory, sign-in and businesses all fail to answer.
+pub fn down() -> Front {
+    let config = Arc::new(Config::for_tests());
+    Front::new(config, Arc::new(Down), Arc::new(Down), Arc::new(Down))
+}
+
+/// Settings under which each test call comes from an address of its own choosing.
+pub fn config() -> Config {
+    Config {
+        address_header: Some("x-forwarded-for"),
+        ..Config::for_tests()
+    }
+}
+
+/// A cloud of its own for one test, with `appliers`.
+pub fn state_with(appliers: Appliers) -> Cloud {
+    Cloud::with(config(), appliers, None).unwrap()
 }
 
 pub async fn call(
-    s: &AppState,
+    s: &Cloud,
     method: Method,
     path: &str,
     token: Option<&str>,
@@ -60,7 +92,7 @@ pub async fn call(
         None => r.body(Body::empty()),
     }
     .unwrap();
-    let res = router(s.clone()).oneshot(req).await.unwrap();
+    let res = s.router().oneshot(req).await.unwrap();
     let status = res.status();
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     (status, String::from_utf8_lossy(&bytes).into_owned())
@@ -83,7 +115,7 @@ pub struct Tenant {
     pub refresh_token: String,
 }
 
-pub async fn tenant(s: &AppState, name: &str) -> Tenant {
+pub async fn tenant(s: &Cloud, name: &str) -> Tenant {
     let email = format!("owner-{}@example.com", Uuid::now_v7().simple());
     let creds = json!({"email": &email, "password": PASSWORD});
     call(s, Method::POST, "/v1/auth/signup", None, Some(creds.clone())).await;
@@ -174,7 +206,7 @@ pub fn setting_event(t: &Tenant, seq: u64, base: u64) -> EventEnvelope {
 }
 
 /// Pushes `events` as `t`'s device; returns the status and the parsed body.
-pub async fn push(s: &AppState, t: &Tenant, events: &[EventEnvelope]) -> (StatusCode, Value) {
+pub async fn push(s: &Cloud, t: &Tenant, events: &[EventEnvelope]) -> (StatusCode, Value) {
     let body = json!({"registerId": t.register, "events": events});
     let (code, text) = call(
         s,
@@ -190,7 +222,6 @@ pub async fn push(s: &AppState, t: &Tenant, events: &[EventEnvelope]) -> (Status
 /// Facts for tests: one change-feed row per event, steered by the payload's `action`.
 pub struct TestFacts;
 
-#[async_trait]
 impl EventApplier for TestFacts {
     fn event_type(&self) -> &'static str {
         "audit.recorded"
@@ -198,9 +229,9 @@ impl EventApplier for TestFacts {
     fn supported_versions(&self) -> RangeInclusive<u32> {
         1..=1
     }
-    async fn apply(
+    fn apply(
         &self,
-        tx: &mut TenantTx<'_>,
+        db: &dyn Sql,
         me: &DevicePrincipal,
         env: &EventEnvelope,
         payload: &Payload,
@@ -209,7 +240,7 @@ impl EventApplier for TestFacts {
             unreachable!("registered for audit.recorded")
         };
         let seq = append_change(
-            tx,
+            db,
             &NewChange {
                 event_type: "audit.recorded",
                 schema_version: 1,
@@ -217,12 +248,12 @@ impl EventApplier for TestFacts {
                 aggregate_id: &env.aggregate_id,
                 version: None,
                 kind: "fact",
-                origin_register: Some(me.register_id),
-                origin_event_id: Some(env.event_id),
-                snapshot: &env.payload,
+                source: Source::Event {
+                    register_id: me.register_id,
+                    local_sequence: i64::try_from(env.local_sequence).unwrap(),
+                },
             },
-        )
-        .await?;
+        )?;
         match a.action.as_str() {
             "transient" => Err(ApplyError::Transient {
                 code: codes::SERVER_BUSY,
@@ -243,7 +274,6 @@ impl EventApplier for TestFacts {
 /// Master data for tests: a setting the server holds at version 0.
 pub struct TestSettings;
 
-#[async_trait]
 impl EventApplier for TestSettings {
     fn event_type(&self) -> &'static str {
         "setting.updated"
@@ -251,9 +281,9 @@ impl EventApplier for TestSettings {
     fn supported_versions(&self) -> RangeInclusive<u32> {
         1..=1
     }
-    async fn apply(
+    fn apply(
         &self,
-        _tx: &mut TenantTx<'_>,
+        _db: &dyn Sql,
         _me: &DevicePrincipal,
         env: &EventEnvelope,
         _payload: &Payload,
@@ -279,12 +309,14 @@ pub fn test_appliers() -> Appliers {
         .with(Arc::new(TestSettings))
 }
 
-/// Raw counts as the migration owner (bypasses RLS), for exactly-once checks.
-pub async fn count(s: &AppState, sql: &str, id: Uuid) -> i64 {
-    sqlx::query_scalar(sql)
-        .bind(id)
-        .fetch_one(s.db.as_ref().unwrap())
-        .await
+/// A number from `t`'s business's own database; `sql` may take one `?`, an id.
+pub fn count(s: &Cloud, t: &Tenant, sql: &str, id: Uuid) -> i64 {
+    number(s, t, sql, vec![id.into()])
+}
+
+fn number(s: &Cloud, t: &Tenant, sql: &str, params: Vec<pos_cloud_db::Value>) -> i64 {
+    s.business(t.business).unwrap().db.query(sql, params).unwrap()[0]
+        .int(0)
         .unwrap()
 }
 
@@ -323,7 +355,7 @@ pub fn end_of_day(t: &Tenant) -> Vec<EventEnvelope> {
 }
 
 /// Another register (and device) of `t`'s business, at the same location.
-pub async fn second_register(s: &AppState, t: &Tenant) -> Tenant {
+pub async fn second_register(s: &Cloud, t: &Tenant) -> Tenant {
     let register = Uuid::now_v7();
     let (code, creds) = call(
         s,
@@ -449,9 +481,9 @@ pub fn receipt_event(t: &Tenant, seq: u64, variant: Uuid, qty_milli: i64) -> Eve
     fact(t, seq, "inventory.document_posted", "inventory_document", doc, p)
 }
 
-/// A count for `t`'s business, as the migration owner: `sql` with `$1` = business id.
-pub async fn business_count(s: &AppState, t: &Tenant, sql: &str) -> i64 {
-    count(s, sql, t.business).await
+/// A number from `t`'s business's own database.
+pub fn business_count(s: &Cloud, t: &Tenant, sql: &str) -> i64 {
+    number(s, t, sql, vec![])
 }
 
 // ---------- master data (E17-T06) ----------

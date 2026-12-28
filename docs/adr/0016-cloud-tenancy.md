@@ -1,6 +1,6 @@
 # ADR-016: Cloud tenancy
 
-- **Status:** Proposed — needs acceptance by the tech lead and one other engineer (E00-T03)
+- **Status:** Superseded by ADR-028: each business has a database of its own
 - **Date:** 2026-11-05
 - **Source:** [docs/backlog/03-decisions.md](../backlog/03-decisions.md), PRD §8–§14
 

@@ -385,7 +385,7 @@ If the user starts without internet, local setup must still be possible. Cloud a
 | Desktop domain/core | Rust | Authoritative local business rules, commands, sync engine, future device adapters |
 | Local database | SQLite | Durable operational data and outbox |
 | Cloud API | Rust + Axum | Authenticated APIs, sync ingestion, reports, business settings |
-| Cloud database | PostgreSQL | Central business data and event/inbox storage |
+| Cloud | Cloudflare Workers, a SQLite database for each business, D1 for the owners | Central business data and event/inbox storage (ADR-028) |
 | Data access | SQLx or an equivalent maintained Rust SQL layer | Database access and migrations |
 | API contract | REST + OpenAPI | Versioned client/server contract |
 | Background work | Rust async worker within the desktop client; cloud worker where needed | Sync, retries, uploads, reconciliation |
@@ -423,8 +423,8 @@ This stack deliberately keeps business rules in Rust so the same domain crate ca
 +---------------------------------------------------------------+
 |                         Cloud Platform                        |
 |  +----------------------+       +---------------------------+ |
-|  | Rust / Axum API      | ----> | PostgreSQL                | |
-|  | Auth + Sync + Reports|       | Tenant data + event inbox | |
+|  | Rust / Axum API      | ----> | A database each business  | |
+|  | Auth + Sync + Reports|       | Its data + event inbox    | |
 |  +----------------------+       +---------------------------+ |
 |                  |                                            |
 |                  v                                            |
@@ -455,7 +455,7 @@ This stack deliberately keeps business rules in Rust so the same domain crate ca
   /pos-domain             # Shared domain types and business rules
   /pos-application        # Use cases / application services
   /pos-local-db           # SQLite repositories and migrations
-  /pos-cloud-db           # PostgreSQL repositories and migrations
+  /pos-cloud-db           # The cloud's SQLite tables and queries
   /pos-sync               # Event envelopes, sync protocol, conflict types
   /pos-device-ports       # Scanner/printer/payment abstractions
   /pos-device-virtual     # Simulated devices and test doubles
@@ -546,7 +546,7 @@ The final physical schema should use UUIDs (or similarly collision-resistant IDs
 
 ## 10.2 Tenant isolation
 
-Every business-owned record must carry a business_id. Every request must derive the authenticated business scope from the server-side device/user identity, not trust a business_id supplied by the client. Use database constraints and, where appropriate, PostgreSQL Row-Level Security as a defense-in-depth layer [6]. Test cross-tenant access attempts explicitly.
+Every business-owned record must carry a business_id. Every request must derive the authenticated business scope from the server-side device/user identity, not trust a business_id supplied by the client. Each business has a database of its own (ADR-028). Test cross-tenant access attempts explicitly.
 
 ## 10.3 Suggested API groups
 
@@ -594,7 +594,7 @@ If any step fails, roll back the entire transaction. The UI must not tell the ca
 - Delivery is at-least-once; exactly-once network delivery is not assumed.
 - Every event has event_id, business_id, location_id, register_id, local_sequence, event_type, schema_version, occurred_at, and payload.
 - The server stores a unique inbox key for event_id (scoped to business/register as appropriate).
-- The server applies the event and records its acknowledgement in the same PostgreSQL transaction.
+- The server applies the event and records its acknowledgement in the same transaction.
 - A repeated event_id returns the original acknowledgement without applying the effect again.
 - The register advances its acknowledged sequence only after receiving server confirmation.
 - Failed transient requests retry with exponential backoff and jitter; permanent validation errors are placed in a visible repair queue.
@@ -920,7 +920,7 @@ Report screens must state whether numbers are device-local, last-synced cloud to
 | User deletes or damages local data | Offline sales may be lost | Automatic local backup, encrypted cloud sync, restore drills |
 | Misleading payment state | Cashier may believe an unapproved card payment succeeded | Explicit external/manual vs provider-confirmed states |
 | Excessive scope | Product becomes an ERP before core checkout is reliable | Scope guardrail and release non-goals |
-| Tenant data exposure | SaaS business data is sensitive | Server-derived tenant identity, database constraints/RLS, security tests |
+| Tenant data exposure | SaaS business data is sensitive | Server-derived tenant identity, a database for each business, security tests |
 
 # 19. Product decisions and open questions
 
@@ -935,7 +935,7 @@ Report screens must state whether numbers are device-local, last-synced cloud to
 - No restaurant, KDS, appointments, payroll, or advanced ERP in MVP.
 - Software simulators for scanner, printer, payment, and network conditions.
 - No physical peripheral is required to complete core development or use manual checkout.
-- Local SQLite and cloud PostgreSQL.
+- SQLite on the till and in the cloud (Cloudflare, ADR-028).
 - NSH app in Rust on a Rust core; Rust/Axum cloud API.
 
 ## Decisions to finalize before implementation
@@ -945,7 +945,7 @@ Report screens must state whether numbers are device-local, last-synced cloud to
 3. Whether MVP requires one or multiple concurrent registers per location in the pilot; the data model supports multiple, but offline stock policy must be communicated.
 4. Whether cloud account creation is mandatory before the first local sale or can be linked later.
 5. First supported Windows versions and minimum hardware profile.
-6. Initial cloud hosting region, backup retention, and operational budget.
+6. Initial cloud hosting region, backup retention, and operational budget (answered: D-06, Cloudflare).
 7. First physical scanner and printer models to purchase for Stage 5.
 8. Whether a real payment provider is required for pilot or cash/manual external tender is acceptable.
 
@@ -964,10 +964,10 @@ The following sources inform implementation constraints and interoperability. Th
 3. **Native Shell - Packaging:** https://nsh.dev/docs/packaging - installers, signing and distribution per platform.
 4. **SQLite - Write-Ahead Logging:** https://www.sqlite.org/wal.html - WAL concurrency and checkpoint considerations.
 5. **SQLite - Transactions:** https://www.sqlite.org/lang_transaction.html - transaction boundaries and commit/rollback behaviour.
-6. **PostgreSQL - Row Security Policies:** https://www.postgresql.org/docs/current/ddl-rowsecurity.html - tenant isolation defense in depth.
+6. **Cloudflare - Durable Objects, SQLite storage:** https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/ - a database for each business.
 7. **GS1 - Barcodes:** https://www.gs1.org/standards/barcodes - barcode carriers, identifiers, attributes, and GS1 syntax.
 8. **Epson - ePOS-Print API User's Manual:** https://files.support.epson.com/pdf/pos/bulk/tm-i_epos-print_um_en_revk.pdf - example of manufacturer-specific printer APIs and capabilities.
-9. **PostgreSQL - Constraints:** https://www.postgresql.org/docs/current/ddl-constraints.html - uniqueness and data integrity constraints.
+9. **SQLite - CREATE TABLE, constraints:** https://www.sqlite.org/lang_createtable.html - uniqueness and data integrity constraints.
 
 ---
 

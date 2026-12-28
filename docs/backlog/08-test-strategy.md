@@ -9,12 +9,13 @@
 | Store integration | `sqlx` on temp-file SQLite | `crates/pos-local-db/tests` | Every PR | Migrations (fresh and upgrade), constraints, triggers, `apply` atomicity with `FailAt(n)`, invariants (PRD §16.2) |
 | Application | Services wired with the real store and fake clock/IDs | `crates/pos-application`, `crates/pos-local-db/tests` | Every PR | Use cases end to end below the screens |
 | Operations | Every operation of `pos-runtime`, by name, on a real database | `crates/pos-runtime/tests/operations.rs` | Every PR | Every operation × every role (AT-11), errors map to codes, no card number gets in, flows end to end |
-| Cloud integration | Postgres + `cloud-api` in-process | `apps/cloud-api/tests` | Every PR (smoke), nightly (full) | The contract, made-up requests, ingestion idempotency, RLS and tenancy (AT-12), appliers, pull |
+| Cloud integration | `cloud-api` in-process on SQLite, a database for each business | `apps/cloud-api/tests`, `crates/pos-cloud-db/tests` | Every PR | The contract, made-up requests, ingestion idempotency, tenancy (AT-12), appliers, pull, rows written for a sale |
+| Cloud on its own runtime | `wrangler dev`, then staging | `crates/sync-e2e/tests/live.rs` | By hand before a deployment ([runbook](../runbooks/cloud.md)) | A shop from sign-up to deletion through the real Worker |
 | Till ↔ cloud | The till's core + real `cloud-api` + `FaultyTransport` | `crates/sync-e2e/tests` | Nightly; smoke on PR | AT-06 and AT-07, replay and convergence under faults |
 | Screens | NSH's headless engine: real screens and layout, a real database, no window | `apps/pos/tests`, `apps/pos/src/**` | Every PR, on Windows, macOS and Linux | Cashier and owner flows by keyboard, scanner, mouse and touch; phone and tablet; the three languages without overflow; names for screen readers |
 | Screens' work | The engine's work counts | `apps/pos/tests/work.rs` | Every PR | A scan costs the same in a long cart; a long catalogue makes only the rows in view |
 | Window | The packaged engine under Xvfb | `cargo xtask window-smoke` | Every PR | The till opens its window and stays up |
-| Back office | Its web package in Chromium against `cloud-api` and Postgres | `apps/cloud-api/tests/back_office.rs` | Every PR | Sign-in, every page, back; no console error and no content-policy violation |
+| Back office | Its web package in Chromium against `cloud-api` | `apps/cloud-api/tests/back_office.rs` | Every PR | Sign-in, every page, back; no console error and no content-policy violation |
 | Crash and durability | `xtask crash-harness`, VM power-off campaign | `xtask/`, `docs/perf` | Nightly (100 kills), Stage 4 campaign | No partial commits, no lost acknowledged sales |
 | Performance | `pos-bench` for the database; `work.rs` timings for the screens | `crates/pos-bench`, `docs/perf` | Weekly, plus Stage 4 on reference hardware | PRD §14 targets |
 | Security | `cargo deny`, `gitleaks`, PAN canary test, external pen test | CI + Stage 4 | Every PR / Stage 4 | PRD §13 |
@@ -54,7 +55,7 @@ reference machine.
 > **As built (E19-T12):** `cargo xtask acceptance` runs every AT and writes a report. The tests
 > it runs are listed by name in `xtask/src/acceptance.rs` (the names below were the plan; the
 > built tests kept the names they were given in their own tasks). A name that matches no test
-> fails the run, and the cloud checks count as *not run* without PostgreSQL, never as passed.
+> fails the run.
 > CI runs it on Windows and Linux (job `acceptance`) and keeps the report as an artefact.
 
 | AT | PRD statement (abridged) | Automated test | Layer | First green in |
@@ -70,7 +71,7 @@ reference machine.
 | AT-09 | ESC/POS output captured via the virtual printer | `receipts::at09_escpos_capture_matches_golden` | Golden | Stage 2 (E13-T06) |
 | AT-10 | A return creates a linked return/refund and the correct stock movement | `app::at10_return_dispositions` (restock / damaged / none) | App | Stage 2 (E12-T02) |
 | AT-11 | A cashier cannot do manager-only operations by calling the operation itself | `operations::each_role_gets_exactly_what_the_matrix_grants` (every command × every role) | Operations | Every operation of `pos-runtime`, by name, on a real database | `crates/pos-runtime/tests/operations.rs` | Every PR | Every operation × every role (AT-11), errors map to codes, no card number gets in, flows end to end |
-| AT-12 | A business cannot read another business's cloud data | `cloud::at12_cross_tenant_all_routes` + `cloud::at12_rls_sql_level` | Cloud integration | Stage 3 (E16-T05) |
+| AT-12 | A business cannot read another business's cloud data | `cloud::at12_cross_tenant_all_routes` + `cloud::a_business_checks_the_caller_itself` | Cloud integration | Stage 3 (E16-T05) |
 | AT-13 | The UI distinguishes pending vs synchronized, and external confirmation vs processor approval | `e2e::at13_sync_state_labels` + `e2e::at13_external_tender_label` + `domain::provider_confirmation_requires_payment_port` | E2E + domain | Stage 3 (E17-T09); the label part in Stage 2 (E10-T03) |
 
 ## 4. Quality gates per PR

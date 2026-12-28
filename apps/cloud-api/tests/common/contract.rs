@@ -2,7 +2,7 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use cloud_api::{AppState, router};
+use cloud_api::local::Cloud;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -29,12 +29,12 @@ fn seg(s: &str) -> String {
 }
 
 /// Sends `request` from a client address of its own, so that the sign-in limits never interfere.
-pub async fn send(s: &AppState, mut request: Request<Body>) -> Answer {
+pub async fn send(s: &Cloud, mut request: Request<Body>) -> Answer {
     let id = Uuid::now_v7();
     let [.., a, b] = *id.as_bytes();
     let from = format!("10.99.{a}.{b}").parse().unwrap();
     request.headers_mut().insert("x-forwarded-for", from);
-    let res = router(s.clone()).oneshot(request).await.unwrap();
+    let res = s.router().oneshot(request).await.unwrap();
     let status = res.status();
     let content_type = res
         .headers()

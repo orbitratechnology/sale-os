@@ -3,32 +3,30 @@
 //! with the cloud as their origin, so registers pull them like any other change. The list
 //! (E16-T06, `GET /v1/catalog/products`) is read-only for the owner in the MVP.
 
-use crate::auth::UserPrincipal;
-use crate::devices::{internal, pool};
+use crate::Problem;
+use crate::business::{Business, Owner, problem};
 use crate::extract::{ApiJson, ApiQuery};
 use crate::sync::master::{Origin, upsert};
 use crate::sync::{ApplyError, ApplyOutcome};
-use crate::{AppState, Problem};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::post;
 use axum::{Json, Router};
-use pos_cloud_db::devices::is_member;
 use pos_cloud_db::master::list_products;
-use pos_cloud_db::{Principal, TenantTx};
-use pos_domain::{BusinessId, ErrorCode};
+use pos_cloud_db::transaction;
+use pos_domain::ErrorCode;
 use pos_sync::{Payload, codes};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub fn routes() -> Router<AppState> {
+pub(crate) fn routes() -> Router<Business> {
     Router::new().route("/catalog/products", post(save_product).get(products))
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SaveProduct {
-    business_id: Uuid,
+pub(crate) struct SaveProduct {
+    pub business_id: Uuid,
     /// The whole product, as in `product.upserted` v1, with `version = expectedVersion + 1`.
     product: serde_json::Value,
     /// The version the edit was based on (0 to create).
@@ -67,14 +65,9 @@ struct ProductPage {
 const PAGE_SIZE_DEFAULT: i64 = 50;
 const PAGE_SIZE_MAX: i64 = 200;
 
-fn not_found() -> Problem {
-    // Someone else's business, or none: the same answer.
-    Problem::new(StatusCode::NOT_FOUND, ErrorCode::NotFound, "Not found", None)
-}
-
 async fn products(
-    State(state): State<AppState>,
-    user: UserPrincipal,
+    State(b): State<Business>,
+    owner: Owner,
     ApiQuery(q): ApiQuery<ProductsQuery>,
 ) -> Result<Json<ProductPage>, Problem> {
     let page = q.page.unwrap_or(1);
@@ -88,22 +81,9 @@ async fn products(
     if query.chars().count() > 200 {
         return Err(Problem::validation("query is longer than 200 characters"));
     }
-    let mut tx = TenantTx::begin(
-        pool(&state)?,
-        &Principal {
-            business_id: BusinessId::from_uuid(q.business_id),
-        },
-    )
-    .await
-    .map_err(internal)?;
-    if !is_member(&mut tx, user.account_id).await.map_err(internal)? {
-        return Err(not_found());
-    }
+    owner.of_active(q.business_id)?;
     let offset = (page - 1).saturating_mul(page_size);
-    let (rows, total) = list_products(&mut tx, query, page_size, offset)
-        .await
-        .map_err(internal)?;
-    tx.commit().await.map_err(internal)?;
+    let (rows, total) = list_products(&*b.db, query, page_size, offset)?;
     Ok(Json(ProductPage {
         items: rows
             .into_iter()
@@ -119,13 +99,9 @@ async fn products(
     }))
 }
 
-fn conflict(code: ErrorCode, title: &str) -> Problem {
-    Problem::new(StatusCode::CONFLICT, code, title, None)
-}
-
 async fn save_product(
-    State(state): State<AppState>,
-    user: UserPrincipal,
+    State(b): State<Business>,
+    owner: Owner,
     ApiJson(req): ApiJson<SaveProduct>,
 ) -> Result<Json<SavedProduct>, Problem> {
     let payload = pos_sync::parse_payload("product.upserted", 1, &req.product)
@@ -133,53 +109,39 @@ async fn save_product(
     let Payload::ProductUpsertedV1(product) = &payload else {
         return Err(Problem::validation("not a product"));
     };
-    let pool = pool(&state)?;
-    let mut tx = TenantTx::begin(
-        pool,
-        &Principal {
-            business_id: BusinessId::from_uuid(req.business_id),
-        },
-    )
-    .await
-    .map_err(internal)?;
-    if !is_member(&mut tx, user.account_id).await.map_err(internal)? {
-        return Err(not_found());
-    }
-    let id = product.id.to_string();
-    let origin = Origin {
-        register: None,
-        event: None,
-    };
-    match upsert(
-        &mut tx,
-        origin,
-        "product",
-        &id,
-        req.expected_version,
-        &payload,
-        &req.product,
-    )
-    .await
-    {
-        Ok(ApplyOutcome::Applied { new_version, .. }) => {
-            tx.commit().await.map_err(internal)?;
-            Ok(Json(SavedProduct {
-                product_id: product.id,
-                version: new_version.unwrap_or(product.version),
-                product: req.product,
-            }))
+    owner.of_active(req.business_id)?;
+    let conflict = |code, title| problem(StatusCode::CONFLICT, code, title);
+    let version = transaction(&*b.db, || {
+        match upsert(
+            &*b.db,
+            req.business_id,
+            Origin::Cloud,
+            "product",
+            &product.id.to_string(),
+            req.expected_version,
+            &payload,
+            &req.product,
+        ) {
+            Ok(ApplyOutcome::Applied { new_version, .. }) => Ok(new_version.unwrap_or(product.version)),
+            Ok(ApplyOutcome::Conflict { reason, .. }) => Err(match reason {
+                codes::BARCODE_TAKEN => {
+                    conflict(ErrorCode::CatalogDuplicateBarcode, "Barcode already in use")
+                }
+                codes::SKU_TAKEN => conflict(ErrorCode::CatalogDuplicateSku, "SKU already in use"),
+                _ => conflict(ErrorCode::ConflictVersion, "Changed since it was loaded"),
+            }),
+            Err(ApplyError::Rejected { detail, .. }) => Err(Problem::validation(detail)),
+            Err(ApplyError::Transient { detail, .. }) => Err(Problem::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                ErrorCode::Internal,
+                "Try again",
+                Some(detail),
+            )),
         }
-        Ok(ApplyOutcome::Conflict { reason, .. }) => Err(match reason {
-            codes::BARCODE_TAKEN => conflict(ErrorCode::CatalogDuplicateBarcode, "Barcode already in use"),
-            codes::SKU_TAKEN => conflict(ErrorCode::CatalogDuplicateSku, "SKU already in use"),
-            _ => conflict(ErrorCode::ConflictVersion, "Changed since it was loaded"),
-        }),
-        Err(ApplyError::Rejected { detail, .. }) => Err(Problem::validation(detail)),
-        Err(ApplyError::Transient { detail, .. }) => Err(Problem::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            ErrorCode::Internal,
-            "Try again",
-            Some(detail),
-        )),
-    }
+    })?;
+    Ok(Json(SavedProduct {
+        product_id: product.id,
+        version,
+        product: req.product.clone(),
+    }))
 }

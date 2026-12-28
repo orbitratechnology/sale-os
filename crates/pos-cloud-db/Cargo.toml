@@ -1,23 +1,30 @@
 [package]
 name = "pos-cloud-db"
-description = "PostgreSQL repositories, migrations and tenant-scoped transactions for the cloud API."
+description = "The cloud's SQLite tables and queries: one database per business, and the shared directory of owners."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Ordinary SQLite in place of Cloudflare's, for tests and the development server.
+local = ["dep:rusqlite", "dep:libsqlite3-sys"]
+
 [dependencies]
+async-trait.workspace = true
 chrono.workspace = true
 pos-domain.workspace = true
 pos-sync.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sqlx = { workspace = true, features = ["postgres", "tls-rustls-ring-webpki", "uuid", "chrono", "json"] }
 thiserror.workspace = true
 uuid.workspace = true
+rusqlite = { workspace = true, optional = true }
+libsqlite3-sys = { workspace = true, optional = true }
 
 [dev-dependencies]
+pos-cloud-db = { path = ".", features = ["local"] }
 tokio.workspace = true
 
 [lints]

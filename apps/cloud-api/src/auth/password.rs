@@ -4,19 +4,12 @@
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::{Algorithm, Argon2, Params, Version};
-use std::collections::HashSet;
-use std::sync::LazyLock;
 
 pub const MIN_LEN: usize = 10;
 pub const MAX_LEN: usize = 128;
 
-static COMMON: LazyLock<HashSet<String>> = LazyLock::new(|| {
-    include_str!("../../data/common-passwords-10k.txt")
-        .lines()
-        .map(|l| l.trim().to_lowercase())
-        .filter(|l| !l.is_empty())
-        .collect()
-});
+/// One a line, in lower case or not.
+const COMMON: &str = include_str!("../../data/common-passwords-10k.txt");
 
 /// Why a password is refused, in words for the owner.
 pub fn check(password: &str) -> Result<(), &'static str> {
@@ -27,14 +20,14 @@ pub fn check(password: &str) -> Result<(), &'static str> {
     if n > MAX_LEN {
         return Err("use at most 128 characters");
     }
-    if COMMON.contains(&password.to_lowercase()) {
+    if COMMON.lines().any(|l| l.trim().eq_ignore_ascii_case(password)) {
         return Err("this password is too common; choose another");
     }
     Ok(())
 }
 
-/// Argon2id with the configured cost. Hashing and verifying are deliberately slow; callers
-/// run them on a blocking thread.
+/// Argon2id with the configured cost. Hashing and verifying are deliberately slow: see
+/// [`super::sign_in`] for where they run.
 pub struct Hasher {
     argon: Argon2<'static>,
 }

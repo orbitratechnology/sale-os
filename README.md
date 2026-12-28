@@ -3,13 +3,14 @@
 A point of sale for retail shops that keeps selling without the internet. The till runs natively
 on Windows, macOS, Linux, Android and iOS; owners look after the business from any browser.
 Everything is Rust: the screens are built with [Native Shell (NSH)](https://nsh.dev), the data is
-in encrypted SQLite on the till, and an Axum/PostgreSQL cloud keeps several tills in step.
+in encrypted SQLite on the till, and a cloud on Cloudflare Workers keeps several tills in step.
 
 - Product requirements: [docs/PRD.md](docs/PRD.md)
 - Architecture: [docs/backlog/02-architecture-and-modules.md](docs/backlog/02-architecture-and-modules.md)
   and the [decisions](docs/adr/README.md)
 - Progress: [docs/backlog/status.md](docs/backlog/status.md)
 - Releasing, signing and updates: [docs/releasing.md](docs/releasing.md)
+- Running the cloud: [docs/runbooks/cloud.md](docs/runbooks/cloud.md)
 - Installing and supporting a shop: [docs/runbooks/pilot-runbook.md](docs/runbooks/pilot-runbook.md)
 
 ## What runs where
@@ -32,7 +33,7 @@ in encrypted SQLite on the till, and an Axum/PostgreSQL cloud keeps several till
 | macOS | 14 or newer | Xcode Command Line Tools; Xcode for iOS |
 | `nsh` | 0.11 | Only to package, and for phones and the web: [installation](https://nsh.dev/docs/installation) |
 | Android | SDK 36, NDK 27 or newer | `TARGET_RANLIB` set to the NDK's `llvm-ranlib` (OpenSSL is built from source) |
-| PostgreSQL | 16 | Only for the cloud's tests |
+| Node | 22 | Only to deploy the cloud ([runbook](docs/runbooks/cloud.md)) |
 
 ## Every day
 
@@ -57,15 +58,13 @@ cargo xtask seed --profile bench50k --yes # 50,000 products
 cargo xtask db-reset --yes                # nothing: the till opens its setup
 ```
 
-The cloud, with the back office:
+The cloud, with the back office, on this computer:
 
 ```sh
 (cd apps/pos && nsh package --target web)
-export DATABASE_URL=postgres://… POS_JWT_SIGNING_KEY=$(head -c 32 /dev/urandom | base64)
-cargo run -p cloud-api migrate
-POS_WEB_DIR="apps/pos/.nsh/out/Sale OS" cargo run -p cloud-api   # http://localhost:8080
-POS_CLOUD_URL=http://localhost:8080 cargo run -p pos-app         # a till that can link to it
-export TEST_DATABASE_URL=postgres://…
+export POS_JWT_SIGNING_KEY=$(head -c 32 /dev/urandom | base64) POS_DATA_DIR=target/cloud
+POS_WEB_DIR="apps/pos/.nsh/out/Sale OS" cargo run -p cloud-api --features local  # http://localhost:8787
+POS_CLOUD_URL=http://localhost:8787 cargo run -p pos-app         # a till that can link to it
 cargo test -p cloud-api -p pos-cloud-db -p sync-e2e
 cargo test -p cloud-api --test back_office -- --ignored          # every page in Chromium
 ```
@@ -74,7 +73,7 @@ cargo test -p cloud-api --test back_office -- --ignored          # every page in
 
 - `apps/pos`: the app. `src/till` is the till, `src/office` the back office, `src/ui` the
   components both are made of, `locales` the words in English, Sinhala and Tamil
-- `apps/cloud-api`: the cloud
+- `apps/cloud-api`: the cloud, tried on ordinary SQLite; `apps/cloud-worker`: the same on Cloudflare
 - `crates/pos-domain`: the rules, as pure functions; `crates/pos-application`: what people do with
   them; `crates/pos-local-db`: SQLite
 - `crates/pos-runtime`: the till without a screen, which the app calls

@@ -4,7 +4,7 @@
 //!
 //! ```sh
 //! (cd apps/pos && nsh package --target web)
-//! TEST_DATABASE_URL=postgres://... cargo test -p cloud-api --test back_office -- --ignored
+//! cargo test -p cloud-api --test back_office -- --ignored
 //! ```
 //!
 //! `POS_WEB_DIR` names another package, `CHROMIUM` a browser that is not on the `PATH`, and
@@ -12,17 +12,15 @@
 
 mod common;
 
-use cloud_api::router;
 use common::browser::Browser;
 use common::{PASSWORD, fact_appliers, state_with, tenant};
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the web package (nsh package --target web) and Chromium"]
 async fn the_owner_signs_in_and_moves_between_the_pages() {
-    let mut s = state_with(fact_appliers()).await.expect("set TEST_DATABASE_URL");
+    let s = state_with(fact_appliers());
     let shop = tenant(&s, "Smoke Café").await;
     let site = std::env::var_os("POS_WEB_DIR").map_or_else(
         || PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../pos/.nsh/out/Sale OS")),
@@ -33,10 +31,12 @@ async fn the_owner_signs_in_and_moves_between_the_pages() {
         "no web package in {}",
         site.display()
     );
-    Arc::get_mut(&mut s.config).unwrap().web_dir = Some(site);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
-    let app = router(s).into_make_service_with_connect_info::<SocketAddr>();
+    let app = s
+        .with_site(site)
+        .router()
+        .into_make_service_with_connect_info::<SocketAddr>();
     tokio::spawn(async move { axum::serve(listener, app).await });
 
     let shots = std::env::var_os("BACK_OFFICE_SHOTS").map(PathBuf::from);

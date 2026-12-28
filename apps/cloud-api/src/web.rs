@@ -4,7 +4,6 @@
 //! and the manifest are asked for again each time. A path the app made up (`/products`) gets the
 //! page, as a reload there must.
 
-use crate::AppState;
 use axum::Router;
 use axum::extract::Request;
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
@@ -16,11 +15,11 @@ use tower_http::services::{ServeDir, ServeFile};
 
 /// Nothing but the site's own files and API: no inline code, no other origin, no framing.
 /// `wasm-unsafe-eval` lets the page compile its WebAssembly and nothing else.
-const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; \
+pub const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; \
      img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; \
      base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-const HEADERS: [(HeaderName, &str); 5] = [
+pub const HEADERS: [(HeaderName, &str); 5] = [
     (header::CONTENT_SECURITY_POLICY, POLICY),
     (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
     (header::REFERRER_POLICY, "no-referrer"),
@@ -29,7 +28,17 @@ const HEADERS: [(HeaderName, &str); 5] = [
     (header::STRICT_TRANSPORT_SECURITY, "max-age=31536000"),
 ];
 
-pub fn site(dir: &Path) -> Router<AppState> {
+/// Refuses a folder that holds no site.
+pub fn check(dir: &Path) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        dir.join("index.html").is_file(),
+        "no index.html in {}",
+        dir.display()
+    );
+    Ok(())
+}
+
+pub fn site(dir: &Path) -> Router {
     let files = ServeDir::new(dir).precompressed_br().precompressed_gzip();
     let page = ServeFile::new(dir.join("index.html"))
         .precompressed_br()

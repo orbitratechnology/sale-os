@@ -1,5 +1,5 @@
-//! A real cloud (the API on a local port, over HTTP, against `TEST_DATABASE_URL`) and real
-//! registers (SQLite in temp dirs) wired the way the app wires them.
+//! A real cloud (the API on a local port, over HTTP) and real registers (SQLite in temp dirs)
+//! wired the way the app wires them.
 #![allow(dead_code)]
 
 pub mod proxy;
@@ -30,36 +30,45 @@ use tempfile::TempDir;
 /// The cloud API serving on a free local port.
 pub struct Cloud {
     pub url: String,
-    pub pool: sqlx::PgPool,
+    pub local: cloud_api::local::Cloud,
 }
 
-pub async fn cloud() -> Option<Cloud> {
-    let Ok(db) = std::env::var("TEST_DATABASE_URL") else {
-        eprintln!("skipping: TEST_DATABASE_URL not set");
-        return None;
-    };
-    let pool = pos_cloud_db::connect_lazy(&db).unwrap();
-    pos_cloud_db::migrate(&pool).await.unwrap();
-    let state = cloud_api::AppState::new(cloud_api::Config::for_tests(), Some(pool.clone()));
+async fn serve(cloud: &cloud_api::local::Cloud) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = cloud
+        .router()
+        .into_make_service_with_connect_info::<std::net::SocketAddr>();
     tokio::spawn(async move {
-        axum::serve(listener, cloud_api::router(state)).await.unwrap();
+        axum::serve(listener, app).await.unwrap();
     });
-    Some(Cloud { url, pool })
+    url
+}
+
+pub async fn cloud() -> Cloud {
+    let local = cloud_api::local::Cloud::in_memory(cloud_api::Config::for_tests()).unwrap();
+    Cloud {
+        url: serve(&local).await,
+        local,
+    }
 }
 
 impl Cloud {
-    /// Another server on the same database, with its own configuration (E19-T09: a raised
+    /// Another server on the same databases, with its own configuration (E19-T09: a raised
     /// minimum app version). Returns its URL.
     pub async fn serve_with(&self, config: cloud_api::Config) -> String {
-        let state = cloud_api::AppState::new(config, Some(self.pool.clone()));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move {
-            axum::serve(listener, cloud_api::router(state)).await.unwrap();
-        });
-        url
+        serve(&self.local.with_config(config)).await
+    }
+
+    /// Rows of a query on a business's own database.
+    pub fn rows(&self, business: uuid::Uuid, sql: &str) -> Vec<pos_cloud_db::Row> {
+        let db = self.local.business(business).unwrap().db;
+        db.query(sql, vec![]).unwrap()
+    }
+
+    /// One number from it.
+    pub fn number(&self, business: uuid::Uuid, sql: &str) -> i64 {
+        self.rows(business, sql)[0].int(0).unwrap()
     }
 
     /// A new owner account; returns its credentials.

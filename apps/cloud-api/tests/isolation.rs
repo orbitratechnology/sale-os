@@ -1,7 +1,6 @@
-//! E16-T05 / AT-12: one business can never read or change another's data, at the SQL level
-//! (every table with `business_id`) and the HTTP level (every secured route in the OpenAPI
-//! contract, called with business A's token and business B's ids). PostgreSQL required
-//! (`TEST_DATABASE_URL`); skipped without it.
+//! E16-T05 / AT-12: one business can never read or change another's data. Each has a database
+//! of its own, which knows its owner and its devices and refuses everyone else; and every
+//! secured route in the OpenAPI contract is called with business A's token and B's ids.
 
 mod common;
 
@@ -11,14 +10,35 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-async fn state() -> Option<cloud_api::AppState> {
-    common::state_with(fact_appliers()).await
+fn state() -> cloud_api::local::Cloud {
+    common::state_with(fact_appliers())
+}
+
+/// Everything in a business's database, as text, a table each.
+fn contents(s: &cloud_api::local::Cloud, business: Uuid) -> BTreeMap<String, String> {
+    let db = s.business(business).unwrap().db;
+    db.query(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'migrations'",
+        vec![],
+    )
+    .unwrap()
+    .iter()
+    .map(|r| {
+        let table = r.text(0).unwrap();
+        let rows = db.query(&format!("SELECT * FROM {table}"), vec![]).unwrap();
+        let text = if rows.is_empty() {
+            String::new()
+        } else {
+            format!("{rows:?}")
+        };
+        (table, text)
+    })
+    .collect()
 }
 
 #[tokio::test]
-async fn at12_sql_no_table_shows_another_business_rows() {
-    let Some(s) = state().await else { return };
-    let pool = s.db.clone().unwrap();
+async fn at12_each_business_has_a_database_of_its_own() {
+    let s = state();
     let (a, b) = (tenant(&s, "A").await, tenant(&s, "B").await);
     // B's register has pushed a whole day (sales, returns, stock, the drawer, a flag) and an
     // audit entry: rows in the inbox, the feed and every fact table.
@@ -53,50 +73,67 @@ async fn at12_sql_no_table_shows_another_business_rows() {
     let (code, body) = push(&s, &b, &day).await;
     assert_eq!(code, StatusCode::OK);
     assert_eq!(body["ackSequence"], day.len(), "{body}");
-    let tables: Vec<String> = sqlx::query_scalar(
-        "SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = 'public' AND c.relkind = 'r'
-            AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'business_id' AND NOT a.attisdropped)
-          ORDER BY 1",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    assert!(tables.len() >= 6, "{tables:?}");
-    for table in &tables {
-        // B has rows here (seen without RLS, as the migration owner)...
-        let b_rows: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table} WHERE business_id = $1"))
-            .bind(b.business)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert!(b_rows > 0, "the fixture should give B rows in {table}");
-        // ...and A's transaction sees none of them, by id or in total.
-        let mut tx = pool.begin().await.unwrap();
-        sqlx::query("SET LOCAL ROLE pos_app")
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        sqlx::query("SELECT set_config('app.business_id', $1, true)")
-            .bind(a.business.to_string())
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        let seen: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table} WHERE business_id = $1"))
-            .bind(b.business)
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap();
-        assert_eq!(seen, 0, "{table}: A sees B's rows");
-        let foreign: i64 =
-            sqlx::query_scalar(&format!("SELECT count(*) FROM {table} WHERE business_id <> $1"))
-                .bind(a.business)
-                .fetch_one(&mut *tx)
-                .await
-                .unwrap();
-        assert_eq!(foreign, 0, "{table}: A sees another business's rows");
-        tx.rollback().await.unwrap();
+    let (of_a, of_b) = (contents(&s, a.business), contents(&s, b.business));
+    let empty: Vec<&String> = of_b
+        .iter()
+        .filter(|(_, t)| t.is_empty())
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(
+        empty,
+        Vec::<&String>::new(),
+        "the fixture should give B rows in every table"
+    );
+    for (mine, theirs) in [(&of_a, &b), (&of_b, &a)] {
+        for (table, text) in mine {
+            for id in [theirs.business, theirs.register, theirs.device, theirs.location] {
+                assert!(
+                    !text.contains(&id.to_string()),
+                    "{table} holds another business's rows"
+                );
+            }
+        }
     }
+}
+
+/// Even handed a request meant for another business, a business answers only its own people,
+/// and one that was never created stays that way.
+#[tokio::test]
+async fn a_business_checks_the_caller_itself() {
+    let s = state();
+    let (a, b) = (tenant(&s, "A").await, tenant(&s, "B").await);
+    let nowhere = Uuid::now_v7();
+    for (business, uri, token) in [
+        (b.business, "/v1/sync/ack", &a.device_token),
+        (
+            b.business,
+            "/v1/reports/sales?from=2026-01-01&to=2026-01-02&groupBy=day",
+            &a.device_token,
+        ),
+        (b.business, "/v1/businesses", &a.user_token),
+        (b.business, "/v1/devices", &a.user_token),
+        (nowhere, "/v1/sync/ack", &a.device_token),
+        (nowhere, "/v1/businesses", &a.user_token),
+    ] {
+        let req = axum::http::Request::get(uri)
+            .header("authorization", format!("Bearer {token}"))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let there = s.business(business).unwrap();
+        let res = tower::ServiceExt::oneshot(there.router(), req).await.unwrap();
+        assert!(
+            [StatusCode::UNAUTHORIZED, StatusCode::NOT_FOUND].contains(&res.status()),
+            "{uri}: {}",
+            res.status()
+        );
+    }
+    let tables = s
+        .business(nowhere)
+        .unwrap()
+        .db
+        .query("SELECT name FROM sqlite_master", vec![])
+        .unwrap();
+    assert!(tables.is_empty(), "{tables:?}");
 }
 
 /// Every operation in the contract that needs a token, as `METHOD path`.
@@ -124,7 +161,7 @@ fn secured_operations() -> Vec<String> {
 
 #[tokio::test]
 async fn at12_http_every_secured_route_refuses_another_business() {
-    let Some(s) = state().await else { return };
+    let s = state();
     let (a, b) = (tenant(&s, "A").await, tenant(&s, "B").await);
     // B has data in the feed and snapshots that A's pulls must never show.
     let (code, _) = push(&s, &b, &end_of_day(&b)).await;
@@ -313,15 +350,16 @@ async fn at12_http_every_secured_route_refuses_another_business() {
 
 #[test]
 fn a_body_naming_another_business_or_register_is_forbidden() {
-    use cloud_api::devices::{DevicePrincipal, same_tenant};
+    use cloud_api::business::DevicePrincipal;
+    use cloud_api::devices::same_tenant;
     let me = DevicePrincipal {
-        business_id: pos_domain::BusinessId::from_uuid(Uuid::now_v7()),
+        business_id: Uuid::now_v7(),
         register_id: Uuid::now_v7(),
         device_id: Uuid::now_v7(),
     };
-    assert!(same_tenant(&me, Some(*me.business_id.as_uuid()), Some(me.register_id)).is_ok());
+    assert!(same_tenant(&me, Some(me.business_id), Some(me.register_id)).is_ok());
     assert!(same_tenant(&me, None, None).is_ok());
     let p = same_tenant(&me, Some(Uuid::now_v7()), Some(me.register_id)).unwrap_err();
     assert_eq!((p.status, p.code.as_str()), (403, "PERMISSION_DENIED"));
-    assert!(same_tenant(&me, Some(*me.business_id.as_uuid()), Some(Uuid::now_v7())).is_err());
+    assert!(same_tenant(&me, Some(me.business_id), Some(Uuid::now_v7())).is_err());
 }

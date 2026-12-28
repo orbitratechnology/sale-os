@@ -7,14 +7,16 @@
 //! is transient (`ORIGINAL_SALE_PENDING`).
 
 use super::{Appliers, ApplyError, ApplyOutcome, EventApplier};
-use crate::devices::DevicePrincipal;
-use async_trait::async_trait;
-use pos_cloud_db::TenantTx;
-use pos_cloud_db::facts::{self as db, RollupDelta, WentNegative};
-use pos_cloud_db::sync::{NewChange, append_change};
-use pos_sync::events::{SaleMode, StockMovementV1};
+use crate::business::DevicePrincipal;
+use chrono::{DateTime, NaiveDate};
+use pos_cloud_db::business::register_location;
+use pos_cloud_db::facts::{self as db, DayDelta, Fact as Id, WentNegative};
+use pos_cloud_db::sync::{NewChange, Source, append_change};
+use pos_cloud_db::{Sql, now_ms};
+use pos_sync::events::{SaleMode, StockMovementV1, TenderStatus, TenderV1};
 use pos_sync::{EventEnvelope, Payload, codes, verify};
 use serde_json::json;
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -44,23 +46,15 @@ fn refused(r: verify::Refusal) -> ApplyError {
     }
 }
 
-/// Database errors: a key that is already taken or a reference to nothing is the event's
-/// fault (rejected); anything else may pass (transient).
-fn db_err(e: sqlx::Error) -> ApplyError {
-    if let sqlx::Error::Database(d) = &e {
-        match d.code().as_deref() {
-            Some("23505") => return invalid("a fact with this id was already recorded"),
-            Some("23503") => return invalid("the fact refers to something this business does not have"),
-            _ => {}
-        }
-    }
-    ApplyError::from(e)
+/// The event's place in its register's order, which is where its payload is kept.
+fn sequence(env: &EventEnvelope) -> i64 {
+    i64::try_from(env.local_sequence).unwrap_or(i64::MAX)
 }
 
 /// The fact is this device's register's, at that register's location, and the envelope
 /// describes it.
-async fn check_place(
-    tx: &mut TenantTx<'_>,
+fn check_place(
+    db: &dyn Sql,
     me: &DevicePrincipal,
     env: &EventEnvelope,
     register_id: Uuid,
@@ -70,7 +64,7 @@ async fn check_place(
     if register_id != me.register_id {
         return Err(invalid("the fact is for another register"));
     }
-    let at = db::register_location(tx, register_id).await.map_err(db_err)?;
+    let at = register_location(db, register_id)?;
     let location = location_id.unwrap_or(env.location_id);
     if at != Some(location) || env.location_id != location {
         return Err(invalid("the fact is for another location"));
@@ -81,11 +75,19 @@ async fn check_place(
     Ok(())
 }
 
+/// `YYYY-MM-DD` and nothing else: the figures are ordered and grouped by its text.
+fn is_date(s: &str) -> bool {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok_and(|d| d.to_string() == s)
+}
+
 fn check_times(times: &[i64], dates: &[&str]) -> Result<(), ApplyError> {
-    if times.iter().any(|t| db::time(*t).is_none()) {
+    if times
+        .iter()
+        .any(|t| DateTime::from_timestamp_millis(*t).is_none())
+    {
         return Err(invalid("a time is out of range"));
     }
-    if dates.iter().any(|d| db::date(d).is_none()) {
+    if dates.iter().any(|d| !is_date(d)) {
         return Err(invalid("a business date is not YYYY-MM-DD"));
     }
     Ok(())
@@ -99,13 +101,13 @@ fn movement_times(ms: &[StockMovementV1]) -> (Vec<i64>, Vec<&str>) {
 }
 
 /// Moves stock and flags balances that went negative.
-async fn move_stock(
-    tx: &mut TenantTx<'_>,
+fn move_stock(
+    db: &dyn Sql,
     ms: &[StockMovementV1],
     register_id: Uuid,
     event_id: Uuid,
 ) -> Result<(), ApplyError> {
-    let negative = db::apply_movements(tx, ms, register_id).await.map_err(db_err)?;
+    let negative = db::move_stock(db, ms)?;
     for WentNegative {
         location_id,
         variant_id,
@@ -113,42 +115,45 @@ async fn move_stock(
     } in negative
     {
         db::insert_flag(
-            tx,
+            db,
             "negative_stock",
             variant_id,
             &json!({"locationId": location_id, "variantId": variant_id, "onHandMilli": on_hand_milli,
                     "registerId": register_id}),
             event_id,
-        )
-        .await
-        .map_err(db_err)?;
+            now_ms(),
+        )?;
     }
     Ok(())
 }
 
 /// The change-feed row other registers pull.
-async fn feed(
-    tx: &mut TenantTx<'_>,
+fn feed(
+    db: &dyn Sql,
     me: &DevicePrincipal,
     env: &EventEnvelope,
     aggregate_type: &str,
 ) -> Result<i64, ApplyError> {
-    append_change(
-        tx,
+    Ok(append_change(
+        db,
         &NewChange {
             event_type: &env.event_type,
-            schema_version: i32::try_from(env.schema_version).unwrap_or(1),
+            schema_version: env.schema_version,
             aggregate_type,
             aggregate_id: &env.aggregate_id,
             version: None,
             kind: "fact",
-            origin_register: Some(me.register_id),
-            origin_event_id: Some(env.event_id),
-            snapshot: &env.payload,
+            source: Source::Event {
+                register_id: me.register_id,
+                local_sequence: sequence(env),
+            },
         },
-    )
-    .await
-    .map_err(db_err)
+    )?)
+}
+
+/// The tenders that count: money that changed hands.
+fn confirmed(tenders: &[TenderV1]) -> impl Iterator<Item = &TenderV1> {
+    tenders.iter().filter(|t| t.status == TenderStatus::Confirmed)
 }
 
 fn applied(server_seq: Option<i64>) -> Result<ApplyOutcome, ApplyError> {
@@ -161,7 +166,6 @@ fn applied(server_seq: Option<i64>) -> Result<ApplyOutcome, ApplyError> {
 /// One applier per fact type; the payload decides what it does.
 struct Fact(&'static str);
 
-#[async_trait]
 impl EventApplier for Fact {
     fn event_type(&self) -> &'static str {
         self.0
@@ -171,116 +175,117 @@ impl EventApplier for Fact {
         1..=1
     }
 
-    async fn apply(
+    fn apply(
         &self,
-        tx: &mut TenantTx<'_>,
+        db: &dyn Sql,
         me: &DevicePrincipal,
         env: &EventEnvelope,
         payload: &Payload,
     ) -> Result<ApplyOutcome, ApplyError> {
+        let arrived = |fact, id| db::arrived(db, fact, id, me.register_id, sequence(env));
         match payload {
             Payload::SaleCompletedV1(s) => {
-                check_place(tx, me, env, s.register_id, Some(s.location_id), s.id).await?;
+                check_place(db, me, env, s.register_id, Some(s.location_id), s.id)?;
                 let (mut times, mut dates) = movement_times(&s.stock_movements);
                 times.push(s.occurred_at);
                 dates.push(&s.business_date);
                 check_times(&times, &dates)?;
                 verify::sale(s).map_err(refused)?;
-                db::insert_sale(tx, s, env.event_id, &env.payload)
-                    .await
-                    .map_err(db_err)?;
-                move_stock(tx, &s.stock_movements, s.register_id, env.event_id).await?;
+                arrived(Id::Sale, s.id)?;
+                db::receipt_used(db, s.register_id, s.receipt_seq, sequence(env))?;
+                move_stock(db, &s.stock_movements, s.register_id, env.event_id)?;
                 if s.mode == SaleMode::Sandbox {
                     // Practice sales are kept, but count nowhere and go to no other register.
                     return applied(None);
                 }
-                let delta = RollupDelta {
+                let delta = DayDelta {
                     sales_count: 1,
                     sales_total: s.total,
                     tax: s.tax_total,
                     discount: s.line_discount_total + s.order_discount_total,
-                    ..RollupDelta::default()
+                    ..DayDelta::default()
                 };
-                db::add_to_rollup(tx, &s.business_date, s.register_id, delta)
-                    .await
-                    .map_err(db_err)?;
-                applied(Some(feed(tx, me, env, "sale").await?))
+                db::add_to_day(db, &s.business_date, s.register_id, delta)?;
+                for t in confirmed(&s.tenders) {
+                    db::add_to_tenders(db, &s.business_date, &t.kind, t.amount, false)?;
+                }
+                applied(Some(feed(db, me, env, "sale")?))
             }
             Payload::ReturnCompletedV1(r) => {
-                check_place(tx, me, env, r.register_id, Some(r.location_id), r.id).await?;
+                check_place(db, me, env, r.register_id, Some(r.location_id), r.id)?;
                 let (mut times, mut dates) = movement_times(&r.stock_movements);
                 times.push(r.occurred_at);
                 dates.push(&r.business_date);
                 check_times(&times, &dates)?;
                 verify::return_(r).map_err(refused)?;
-                if !db::sale_exists(tx, r.original_sale).await.map_err(db_err)? {
+                let Some(sale) = db::sale(db, r.original_sale)? else {
                     // Sold on another register that has not synced yet: try again later.
                     return Err(ApplyError::Transient {
                         code: codes::ORIGINAL_SALE_PENDING,
                         detail: format!("sale {} has not arrived yet", r.original_receipt_number),
                     });
+                };
+                let sold: BTreeMap<Uuid, i64> = sale.lines.iter().map(|l| (l.id, l.quantity)).collect();
+                let mut back: BTreeMap<Uuid, i64> = BTreeMap::new();
+                for l in &r.lines {
+                    if !sold.contains_key(&l.sale_line_id) {
+                        return Err(invalid("a return line names a line of another sale"));
+                    }
+                    *back.entry(l.sale_line_id).or_default() += l.quantity;
                 }
-                let lines: Vec<Uuid> = r.lines.iter().map(|l| l.sale_line_id).collect();
-                if db::foreign_sale_lines(tx, r.original_sale, &lines)
-                    .await
-                    .map_err(db_err)?
-                    > 0
-                {
-                    return Err(invalid("a return line names a line of another sale"));
+                arrived(Id::Return, r.id)?;
+                move_stock(db, &r.stock_movements, r.register_id, env.event_id)?;
+                for (line, quantity) in back {
+                    let returned = db::add_returned(db, line, quantity)?;
+                    if returned > sold[&line] {
+                        // On two registers offline, more came back than was sold: it happened;
+                        // flag it.
+                        db::insert_flag(
+                            db,
+                            "over_return",
+                            line,
+                            &json!({"saleId": r.original_sale, "saleLineId": line, "soldMilli": sold[&line],
+                                    "returnedMilli": returned, "returnId": r.id}),
+                            env.event_id,
+                            now_ms(),
+                        )?;
+                    }
                 }
-                db::insert_return(tx, r, env.event_id, &env.payload)
-                    .await
-                    .map_err(db_err)?;
-                move_stock(tx, &r.stock_movements, r.register_id, env.event_id).await?;
-                // Returned on two registers offline, more than was sold: it happened; flag it.
-                for (line, sold, returned) in db::over_returned(tx, r.original_sale).await.map_err(db_err)? {
-                    db::insert_flag(
-                        tx,
-                        "over_return",
-                        line,
-                        &json!({"saleId": r.original_sale, "saleLineId": line, "soldMilli": sold,
-                                "returnedMilli": returned, "returnId": r.id}),
-                        env.event_id,
-                    )
-                    .await
-                    .map_err(db_err)?;
-                }
-                let delta = RollupDelta {
+                let delta = DayDelta {
                     returns_count: 1,
                     refunds_total: r.total,
-                    ..RollupDelta::default()
+                    ..DayDelta::default()
                 };
-                db::add_to_rollup(tx, &r.business_date, r.register_id, delta)
-                    .await
-                    .map_err(db_err)?;
-                applied(Some(feed(tx, me, env, "return").await?))
+                db::add_to_day(db, &r.business_date, r.register_id, delta)?;
+                if sale.mode != SaleMode::Sandbox {
+                    for t in confirmed(&r.refunds) {
+                        db::add_to_tenders(db, &r.business_date, &t.kind, t.amount, true)?;
+                    }
+                }
+                applied(Some(feed(db, me, env, "return")?))
             }
             Payload::DocumentPostedV1(d) => {
-                check_place(tx, me, env, d.register_id, Some(d.location_id), d.id).await?;
+                check_place(db, me, env, d.register_id, Some(d.location_id), d.id)?;
                 let (mut times, mut dates) = movement_times(&d.stock_movements);
                 times.push(d.occurred_at);
                 dates.push(&d.business_date);
                 check_times(&times, &dates)?;
                 verify::document(d).map_err(refused)?;
-                db::insert_document(tx, d, env.event_id, &env.payload)
-                    .await
-                    .map_err(db_err)?;
-                move_stock(tx, &d.stock_movements, d.register_id, env.event_id).await?;
-                applied(Some(feed(tx, me, env, "inventory_document").await?))
+                arrived(Id::Document, d.id)?;
+                move_stock(db, &d.stock_movements, d.register_id, env.event_id)?;
+                applied(Some(feed(db, me, env, "inventory_document")?))
             }
             Payload::CashSessionOpenedV1(c) => {
-                check_place(tx, me, env, c.register_id, Some(c.location_id), c.session.id).await?;
+                check_place(db, me, env, c.register_id, Some(c.location_id), c.session.id)?;
                 check_times(&[c.session.opened_at], &[&c.session.business_date])?;
                 if c.session.opening_float < 0 {
                     return Err(invalid("the opening float is negative"));
                 }
-                db::insert_cash_opened(tx, c, env.event_id)
-                    .await
-                    .map_err(db_err)?;
-                applied(Some(feed(tx, me, env, "cash_session").await?))
+                arrived(Id::DrawerOpened, c.session.id)?;
+                applied(Some(feed(db, me, env, "cash_session")?))
             }
             Payload::CashSessionClosedV1(c) => {
-                check_place(tx, me, env, c.register_id, None, c.session.id).await?;
+                check_place(db, me, env, c.register_id, None, c.session.id)?;
                 check_times(&[c.session.closed_at], &[])?;
                 if c.session.counted - c.session.expected != c.session.variance {
                     return Err(ApplyError::Rejected {
@@ -288,39 +293,19 @@ impl EventApplier for Fact {
                         detail: "variance is not counted less expected".into(),
                     });
                 }
-                match db::cash_session_register(tx, c.session.id)
-                    .await
-                    .map_err(db_err)?
-                {
+                match db::register_of(db, Id::DrawerOpened, c.session.id)? {
                     Some(r) if r == c.register_id => {}
                     Some(_) => return Err(invalid("the session was opened on another register")),
                     None => return Err(invalid("closing a session that was never opened")),
                 }
-                db::insert_cash_closed(tx, c, env.event_id)
-                    .await
-                    .map_err(db_err)?;
-                applied(Some(feed(tx, me, env, "cash_session").await?))
+                arrived(Id::DrawerClosed, c.session.id)?;
+                applied(Some(feed(db, me, env, "cash_session")?))
             }
             Payload::AuditRecordedV1(a) => {
                 if env.aggregate_id != a.audit_id.to_string() {
                     return Err(invalid("the envelope's aggregateId is not the audit id"));
                 }
-                let at = chrono::DateTime::parse_from_rfc3339(&env.occurred_at)
-                    .map_err(|_| invalid("occurredAt is not an RFC 3339 time"))?
-                    .to_utc();
-                db::insert_audit(
-                    tx,
-                    a.audit_id,
-                    me.register_id,
-                    &a.action,
-                    &a.entity_type,
-                    &a.entity_id,
-                    &a.metadata,
-                    at,
-                    env.event_id,
-                )
-                .await
-                .map_err(db_err)?;
+                arrived(Id::Audit, a.audit_id)?;
                 // The local log of one register: kept for the owner, not sent to the others.
                 applied(None)
             }

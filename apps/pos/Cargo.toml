@@ -34,7 +34,7 @@ pos-runtime.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 # Barcodes from the camera's live view, on phones and tablets. A community module: read in full at
-# this version, and pinned to it (ADR-0027).
+# this version, and pinned to it (ADR-027).
 nsh-scanner = { version = "=0.3.0", features = ["linear"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
