@@ -51,15 +51,14 @@ impl LocalSql {
 
     /// The directory's tables, as `wrangler d1 migrations apply` makes them on Cloudflare.
     pub fn with_directory(self) -> Result<Self, DbError> {
-        if Sql::query(
-            &self,
-            "SELECT 1 FROM sqlite_master WHERE name = 'accounts'",
-            vec![],
-        )?
-        .is_empty()
-        {
-            for step in schema::DIRECTORY {
-                transaction(&self, || self.script(step))?;
+        let have = Sql::query(&self, "PRAGMA user_version", vec![])?;
+        let have = have.first().map_or(Ok(0), |r| r.int(0))?;
+        for (n, step) in (1..).zip(schema::DIRECTORY) {
+            if n > have {
+                transaction(&self, || {
+                    self.script(step)?;
+                    self.script(&format!("PRAGMA user_version = {n}"))
+                })?;
             }
         }
         Ok(self)

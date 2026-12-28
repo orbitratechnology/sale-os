@@ -163,6 +163,58 @@ pub async fn tenant(s: &Cloud, name: &str) -> Tenant {
     }
 }
 
+// ---------- backups ----------
+
+pub fn sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let sum = Sha256::digest(bytes);
+    sum.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The announcement of `file` as a backup made at `made_at`.
+pub fn new_backup(file: &[u8], made_at: &str) -> Value {
+    let piece = usize::try_from(pos_sync::backups::PIECE_BYTES).unwrap();
+    json!({"backupId": sha256(file), "sizeBytes": file.len(),
+           "pieces": file.chunks(piece).map(sha256).collect::<Vec<_>>(),
+           "about": {"fileName": "backup.db", "kind": "daily", "createdAt": made_at, "schemaVersion": 1,
+                     "outboxSequence": 12, "sales": 3, "appVersion": "0.1.0"}})
+}
+
+/// Asks with a body of bytes, and answers with bytes.
+pub async fn bytes(
+    s: &Cloud,
+    method: Method,
+    path: &str,
+    token: &str,
+    body: &[u8],
+) -> (StatusCode, axum::body::Bytes) {
+    let req = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::from(body.to_vec()))
+        .unwrap();
+    let res = s.router().oneshot(req).await.unwrap();
+    let status = res.status();
+    (status, res.into_body().collect().await.unwrap().to_bytes())
+}
+
+/// Sends a whole backup from `t`'s till; its id.
+pub async fn send_backup(s: &Cloud, t: &Tenant, file: &[u8], made_at: &str) -> String {
+    let token = &t.device_token;
+    let new = new_backup(file, made_at);
+    let (code, text) = call(s, Method::POST, "/v1/backups", Some(token), Some(new)).await;
+    assert_eq!(code, StatusCode::OK, "{text}");
+    let id = sha256(file);
+    let piece = usize::try_from(pos_sync::backups::PIECE_BYTES).unwrap();
+    for (n, part) in file.chunks(piece).enumerate() {
+        let path = format!("/v1/backups/{id}/pieces/{n}");
+        let (code, text) = bytes(s, Method::PUT, &path, token, part).await;
+        assert_eq!(code, StatusCode::OK, "{text:?}");
+    }
+    id
+}
+
 // ---------- sync ----------
 
 /// An `audit.recorded` event at `seq`. `action` steers [`TestFacts`]: `ok`, `transient`

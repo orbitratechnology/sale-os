@@ -51,6 +51,28 @@ sessions after the backup come back from the cloud.
 
 **Undoing a restore:** restore the "Before a restore" backup the same way.
 
+## In the cloud
+
+A linked till also sends its newest backup to the cloud once a day, encrypted (ADR-028). The cloud
+keeps the last seven. Settings → Backups says when the newest was made and what went wrong, and
+**Send now** sends one at once. A backup marked "in the cloud only" is checked and restored like any
+other; the till fetches it first.
+
+### A new device, from the cloud
+
+For a till that is lost, stolen or broken. Needed: the internet, the shop's cloud account, and the
+**recovery key** the owner wrote down.
+
+1. If the old device still works, let it send everything first (the status bar says so). What it
+   has not sent is only on it.
+2. Install Sale OS on the new device. On "Set up Sale OS" choose **Restore a till from the cloud**.
+3. Sign in, choose the till's newest backup, type the recovery key. A wrong key changes nothing.
+4. Sale OS restarts as that till; on a phone, close it and open it again. Its later sales come back
+   from the cloud with their receipt numbers before the first new sale. Check the last ones.
+
+The old device is disconnected from the cloud by this. Print a test receipt, since the printer may be
+reached differently from here, and choose the second folder again.
+
 ## Encryption and the recovery key (ADR-023)
 
 The database and every backup are encrypted. The key is in this computer's keychain, under the
@@ -102,6 +124,10 @@ Automated, run on every CI build:
   with `SYNC_REPLAY_PENDING`; then the 5 sales are back with their receipt numbers, the product
   with the bootstrap, stock counts all 5, nothing is waiting, the next sale is number 6 and the
   cloud holds 6 sales, each once.
+- `crates/sync-e2e/tests/cloud_backups.rs`: a till sends a backup, sells one more and is lost; a
+  new device restores it and has all 3 sales, goes on with number 4, and the cloud holds each sale
+  once. A wrong key changes nothing. A cut-off upload sends only what was missing. Bytes changed in
+  the store are refused.
 - `apps/pos/tests` (the settings' backups page): "Back up now", Check and the
   confirmation, on the real screens.
 

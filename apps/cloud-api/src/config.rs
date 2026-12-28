@@ -15,6 +15,9 @@ pub struct Config {
     /// `POS_DELETION_GRACE_DAYS` (E19-T10), default 30: how long a requested business
     /// deletion can be cancelled before its data is removed.
     pub deletion_grace_days: u32,
+    /// `POS_BACKUP_LIMIT_MB`, default 9000: no more backups are taken once all businesses'
+    /// would pass it. The object store's free 10 GB are charged for beyond that, not refused.
+    pub backup_limit_bytes: i64,
     /// `POS_JWT_SIGNING_KEY` (a secret): the Ed25519 private seed (32 bytes, base64).
     pub jwt_signing_key: [u8; 32],
     /// `POS_JWT_ISSUER`, default `sale-os`.
@@ -45,6 +48,8 @@ impl Config {
                 .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned()),
             update_url: get("POS_UPDATE_URL"),
             deletion_grace_days: number("POS_DELETION_GRACE_DAYS", get("POS_DELETION_GRACE_DAYS"), 30)?,
+            backup_limit_bytes: 1_000_000
+                * i64::from(number("POS_BACKUP_LIMIT_MB", get("POS_BACKUP_LIMIT_MB"), 9000)?),
             jwt_signing_key: base64::engine::general_purpose::STANDARD
                 .decode(seed.trim())
                 .ok()

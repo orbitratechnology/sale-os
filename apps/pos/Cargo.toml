@@ -61,12 +61,16 @@ frust-file-dialogs = "=0.6.10"
 nsh-platform-android = { version = "0.11.1", default-features = false }
 
 [dev-dependencies]
+# A real cloud in the process, for a till that is brought back from it.
+axum = { workspace = true, features = ["http1", "tokio"] }
+cloud-api = { path = "../cloud-api", features = ["local"] }
 # Without its JavaScript engine: this app has none.
 nsh-engine = { version = "0.11.1", default-features = false }
 nsh-testing = "0.11.1"
 pos-application.workspace = true
 pos-local-db.workspace = true
 pos-sync.workspace = true
+pos-sync-http.workspace = true
 tempfile.workspace = true
 
 [lints]

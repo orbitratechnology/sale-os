@@ -225,6 +225,15 @@ pub fn Setup() -> impl IntoElement {
     let problem = signal(None::<String>);
     let busy = signal(false);
     let forward = element_ref();
+    // A till that is already in the cloud can come back here instead.
+    let restorable = signal(false);
+    let restoring = signal(false);
+    store.start(async move {
+        let offered = store
+            .ask(|s| async move { api::restore::cloud_restore_offered(&s).await })
+            .await;
+        restorable.set(offered.unwrap_or_default());
+    });
     // The review has no field to type in: Enter creates the shop.
     effect(move || {
         if step.get() == Step::Review {
@@ -285,67 +294,80 @@ pub fn Setup() -> impl IntoElement {
         });
     };
 
-    centred(
-        view()
-            .w(relative(1.0))
-            .max_w(px(560.0))
-            .gap_6()
-            .child(
-                view()
-                    .gap_1()
-                    .child(ui::title(|| t!("setup.set_up_sale_os")).text_2xl())
-                    .child(ui::muted(|| {
-                        t!(
-                            "setup.not_linked_to_the_cloud_everything",
-                            mode = t!("setup.sandbox_mode")
-                        )
-                    })),
-            )
-            .child(steps(step))
-            .child(
-                ui::card()
-                    .p_6()
-                    .gap_4()
-                    .child(ui::heading(move || step.get().name()))
-                    .child(dynamic(move || {
-                        let now = step.get();
-                        Some(untracked(|| fields(draft, now, next)))
-                    }))
-                    .child(when(
-                        move || problem.with(Option::is_some),
-                        move || ui::banner(Tone::Danger, move || problem.get().unwrap_or_default()),
-                    ))
-                    .child(
-                        ui::row()
-                            .justify_end()
-                            .gap_2()
-                            .child(when(
-                                move || step.get() != Step::Business,
-                                move || {
-                                    ui::button(Kind::Secondary, || t!("common.back"), back).disabled(busy)
-                                },
-                            ))
-                            .child(
-                                ui::button(
-                                    Kind::Primary,
+    when(restoring, move || {
+        super::restore::restore(move || restoring.set(false))
+    })
+    .otherwise(move || {
+        centred(
+            view()
+                .w(relative(1.0))
+                .max_w(px(560.0))
+                .gap_6()
+                .child(
+                    view()
+                        .gap_1()
+                        .child(ui::title(|| t!("setup.set_up_sale_os")).text_2xl())
+                        .child(ui::muted(|| {
+                            t!(
+                                "setup.not_linked_to_the_cloud_everything",
+                                mode = t!("setup.sandbox_mode")
+                            )
+                        })),
+                )
+                .child(steps(step))
+                .child(
+                    ui::card()
+                        .p_6()
+                        .gap_4()
+                        .child(ui::heading(move || step.get().name()))
+                        .child(dynamic(move || {
+                            let now = step.get();
+                            Some(untracked(|| fields(draft, now, next)))
+                        }))
+                        .child(when(
+                            move || problem.with(Option::is_some),
+                            move || ui::banner(Tone::Danger, move || problem.get().unwrap_or_default()),
+                        ))
+                        .child(
+                            ui::row()
+                                .justify_end()
+                                .gap_2()
+                                .child(when(
+                                    move || step.get() != Step::Business,
                                     move || {
-                                        if busy.get() {
-                                            t!("setup.creating")
-                                        } else if step.get() == Step::Review {
-                                            t!("setup.create_and_sign_in")
-                                        } else {
-                                            t!("common.next")
-                                        }
+                                        ui::button(Kind::Secondary, || t!("common.back"), back).disabled(busy)
                                     },
-                                    next,
-                                )
-                                .element_ref(&forward)
-                                .disabled(busy),
-                            ),
-                    ),
-            )
-            .child(view().items_center().child(ui::language_picker())),
-    )
+                                ))
+                                .child(
+                                    ui::button(
+                                        Kind::Primary,
+                                        move || {
+                                            if busy.get() {
+                                                t!("setup.creating")
+                                            } else if step.get() == Step::Review {
+                                                t!("setup.create_and_sign_in")
+                                            } else {
+                                                t!("common.next")
+                                            }
+                                        },
+                                        next,
+                                    )
+                                    .element_ref(&forward)
+                                    .disabled(busy),
+                                ),
+                        ),
+                )
+                .child(when(restorable, move || {
+                    view().items_center().child(ui::icon_button(
+                        Kind::Ghost,
+                        icons::HISTORY,
+                        || t!("setup.restore_a_till_from_the_cloud"),
+                        move || restoring.set(true),
+                    ))
+                }))
+                .child(view().items_center().child(ui::language_picker())),
+        )
+    })
 }
 
 /// Where setup is up to: a bar per step, filled as they are done.

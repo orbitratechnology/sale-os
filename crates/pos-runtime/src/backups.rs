@@ -5,10 +5,16 @@
 //! The second folder is remembered in `backup-config.json` next to the database, outside it,
 //! so it is known even when the database is the thing that is damaged. On a phone the folder is
 //! one the system opens for the app ([`crate::phone_folder`]).
+//!
+//! A linked till also sends one a day to the cloud ([`crate::cloud_backups`]).
 
+use crate::ApiError;
+use crate::cloud_backups::{self, CloudCopies, Sent};
 use crate::phone_folder::{self, Fetched, PhoneFolder, Place};
+use pos_domain::ErrorCode;
 use pos_local_db::LocalDb;
 use pos_local_db::backup::{self, BackupInfo, BackupKind};
+use pos_local_db::crypto::{self, FileKind};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,6 +36,8 @@ struct Config {
     /// When the owner confirmed writing the recovery key down (ADR-023), epoch ms.
     #[serde(default)]
     recovery_key_confirmed_at: Option<i64>,
+    #[serde(default)]
+    cloud: Sent,
 }
 
 /// Where the second copies go.
@@ -44,6 +52,7 @@ enum Second {
 pub(crate) enum At {
     Here,
     Second,
+    Cloud,
 }
 
 /// A backup as a file that can be opened, for as long as this is kept.
@@ -62,6 +71,10 @@ pub(crate) struct SecondaryState {
 pub(crate) struct Backups {
     db: LocalDb,
     config_path: PathBuf,
+    /// One change to that file at a time.
+    changing: Mutex<()>,
+    /// The way to the cloud, when this app has one.
+    cloud: Option<CloudCopies>,
     /// For copies that are looked into, and what is fetched from a phone's second folder.
     work: PathBuf,
     phone: OnceLock<Arc<dyn PhoneFolder>>,
@@ -104,13 +117,15 @@ pub(crate) fn due(backups: &[BackupInfo], now: i64, outbox_sequence: i64) -> Opt
 }
 
 impl Backups {
-    pub(crate) fn new(db: LocalDb, data_dir: &Path) -> Arc<Self> {
+    pub(crate) fn new(db: LocalDb, data_dir: &Path, cloud: Option<CloudCopies>) -> Arc<Self> {
         let work = data_dir.join("backup-work");
         // What a crash left: copies of the shop's data.
         let _ = std::fs::remove_dir_all(&work);
         Arc::new(Self {
             db,
             config_path: data_dir.join("backup-config.json"),
+            changing: Mutex::default(),
+            cloud,
             work,
             phone: OnceLock::new(),
             known: Arc::default(),
@@ -134,6 +149,134 @@ impl Backups {
                 tokio::time::sleep(TICK).await;
             }
         });
+        // On its own: a slow line must not hold up the backups made here.
+        let me = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(120)).await;
+            while let Some(me) = me.upgrade() {
+                me.send_when_due().await;
+                drop(me);
+                tokio::time::sleep(TICK).await;
+            }
+        });
+    }
+
+    /// The device this till is linked as, when it is.
+    async fn linked_as(&self) -> Option<String> {
+        match backup::link(&self.db).await {
+            Ok((state, device)) if state == "linked" => device,
+            Ok(_) => None,
+            Err(e) => {
+                tracing::warn!(error = %e, "the till's link could not be read");
+                None
+            }
+        }
+    }
+
+    /// The day's backup for the cloud, or the one that was cut off.
+    pub(crate) async fn send_when_due(&self) {
+        let (Some(cloud), Some(device)) = (&self.cloud, self.linked_as().await) else {
+            return;
+        };
+        let now = now_ms();
+        if self.db.key().is_some() && cloud.may_try(now) && self.config().cloud.due(&device, now) {
+            let _ = self.send(None).await;
+        }
+    }
+
+    /// Sends a backup to the cloud: `this` one, or the newest that will do. How it went shows
+    /// on the settings page.
+    pub(crate) async fn send(&self, this: Option<BackupInfo>) -> Result<(), ErrorCode> {
+        let Some(cloud) = &self.cloud else {
+            return Err(ErrorCode::SyncOffline);
+        };
+        let _one = cloud.sending.lock().await;
+        let sent = self.send_one(cloud, this).await;
+        match sent {
+            Ok(()) => cloud.went_well(),
+            Err(code) => {
+                tracing::warn!(code = code.as_str(), "no backup was sent to the cloud");
+                cloud.failed(code, now_ms());
+            }
+        }
+        sent
+    }
+
+    async fn send_one(&self, cloud: &CloudCopies, this: Option<BackupInfo>) -> Result<(), ErrorCode> {
+        let device = self.linked_as().await.ok_or(ErrorCode::SyncDeviceRevoked)?;
+        let before = Some(self.config().cloud)
+            .filter(|s| s.device_id == device)
+            .unwrap_or_default();
+        let backup = match this {
+            Some(b) => b,
+            None => self.to_send(&device, &before).await?,
+        };
+        if crypto::file_kind(&backup.path) != FileKind::Encrypted {
+            tracing::error!(file = %backup.id, "not encrypted, so not sent");
+            return Err(ErrorCode::StoreIo);
+        }
+        let keep = |sent: Sent| {
+            self.change(|c| c.cloud = sent).map_err(|e| {
+                tracing::warn!(error = %e, "what was sent to the cloud could not be noted");
+                ErrorCode::StoreIo
+            })
+        };
+        keep(Sent {
+            device_id: device.clone(),
+            sending: Some(backup.id.clone()),
+            ..before
+        })?;
+        cloud.send(&backup).await?;
+        keep(Sent {
+            device_id: device,
+            sending: None,
+            made_at: backup.meta.created_at,
+            sent_at: now_ms(),
+        })
+    }
+
+    /// The backup whose upload was cut off, or the newest one, made anew when that is not of
+    /// this link: such a one could not be restored.
+    async fn to_send(&self, device: &str, before: &Sent) -> Result<BackupInfo, ErrorCode> {
+        let mut here = self.db.backups();
+        here.retain(|b| !matches!(b.meta.kind, BackupKind::PreMigration | BackupKind::PreRestore));
+        if let Some(begun) = here.iter().find(|b| before.sending.as_ref() == Some(&b.id)) {
+            return Ok(begun.clone());
+        }
+        if let Some(newest) = here.first()
+            && newest.meta.created_at > before.made_at
+            && crypto::file_kind(&newest.path) == FileKind::Encrypted
+            && let Ok((state, of)) = backup::link_of(&newest.path, self.db.key(), &self.work).await
+            && state == "linked"
+            && of.as_deref() == Some(device)
+        {
+            return Ok(newest.clone());
+        }
+        self.make(BackupKind::Hourly)
+            .await
+            .map_err(|_| ErrorCode::StoreIo)
+    }
+
+    /// The till's backups in the cloud, when it has a cloud and is linked to it.
+    pub(crate) fn cloud(&self) -> Option<&CloudCopies> {
+        self.cloud.as_ref()
+    }
+
+    /// When the last backup that arrived in the cloud was made (epoch ms).
+    pub(crate) async fn sent_made_at(&self) -> Option<i64> {
+        let device = self.linked_as().await?;
+        let sent = self.config().cloud;
+        let known = self.cloud.as_ref()?.known().unwrap_or_default();
+        known
+            .iter()
+            .map(|b| cloud_backups::info(b).meta.created_at)
+            .chain((sent.device_id == device && sent.made_at > 0).then_some(sent.made_at))
+            .max()
+    }
+
+    /// Holds off any backup while the database is replaced.
+    pub(crate) async fn hold(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.running.lock().await
     }
 
     async fn tick(&self) -> Result<(), pos_local_db::StoreError> {
@@ -207,12 +350,13 @@ impl Backups {
         let Ok(Some(new)) = blocking(move || Ok(phone.renewed(&was))).await else {
             return;
         };
-        let mut config = self.config();
-        if config.secondary_place.as_ref().is_some_and(|p| p.key == old) {
-            config.secondary_place = Some(new);
-            if let Err(e) = self.save(&config) {
-                tracing::warn!(error = %e, "the second backup folder's new key was not kept");
+        let kept = self.change(|config| {
+            if config.secondary_place.as_ref().is_some_and(|p| p.key == old) {
+                config.secondary_place = Some(new);
             }
+        });
+        if let Err(e) = kept {
+            tracing::warn!(error = %e, "the second backup folder's new key was not kept");
         }
     }
 
@@ -275,7 +419,10 @@ impl Backups {
 
     /// Whether the last attempt failed, here or in the second folder.
     pub(crate) fn trouble(&self) -> bool {
-        self.failed.load(Ordering::Relaxed) || self.secondary_state().problem.is_some()
+        self.failed.load(Ordering::Relaxed)
+            || self.secondary_state().problem.is_some()
+            // The one trouble in the cloud that will not pass by itself.
+            || self.cloud.as_ref().and_then(CloudCopies::problem) == Some(ErrorCode::SyncBackupsFull)
     }
 
     /// Sets the second folder on a computer.
@@ -293,15 +440,13 @@ impl Backups {
     }
 
     fn set_second(&self, folder: Option<PathBuf>, place: Option<Place>) -> std::io::Result<()> {
-        let mut config = self.config();
-        let before = std::mem::replace(&mut config.secondary_place, place);
-        config.secondary_folder = folder;
-        self.save(&config)?;
+        let now = place.as_ref().map(|p| p.key.clone());
+        let before = self.change(|config| {
+            config.secondary_folder = folder;
+            std::mem::replace(&mut config.secondary_place, place)
+        })?;
         if let (Some(phone), Some(before)) = (self.phone(), before)
-            && config
-                .secondary_place
-                .as_ref()
-                .is_none_or(|now| now.key != before.key)
+            && now.as_ref() != Some(&before.key)
         {
             phone.forget(&before);
         }
@@ -310,11 +455,15 @@ impl Backups {
         Ok(())
     }
 
-    fn save(&self, config: &Config) -> std::io::Result<()> {
+    fn change<T>(&self, change: impl FnOnce(&mut Config) -> T) -> std::io::Result<T> {
+        let _one = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut config = self.config();
+        let out = change(&mut config);
         std::fs::write(
             &self.config_path,
-            serde_json::to_string_pretty(config).map_err(std::io::Error::other)?,
-        )
+            serde_json::to_string_pretty(&config).map_err(std::io::Error::other)?,
+        )?;
+        Ok(out)
     }
 
     pub(crate) fn recovery_key_confirmed(&self) -> bool {
@@ -322,12 +471,11 @@ impl Backups {
     }
 
     pub(crate) fn confirm_recovery_key(&self) -> std::io::Result<()> {
-        let mut config = self.config();
-        config.recovery_key_confirmed_at = Some(now_ms());
-        self.save(&config)
+        self.change(|c| c.recovery_key_confirmed_at = Some(now_ms()))
     }
 
-    /// The backups on this device and in the second folder, newest first.
+    /// The backups on this device, in the second folder and, as last heard, in the cloud, newest
+    /// first. One that is in several places is listed for the nearest.
     pub(crate) async fn all(&self) -> Vec<(BackupInfo, At)> {
         let there = match self.second() {
             None => Vec::new(),
@@ -350,13 +498,26 @@ impl Backups {
             }
         };
         let mut out: Vec<(BackupInfo, At)> = self.db.backups().into_iter().map(|b| (b, At::Here)).collect();
-        let here: Vec<String> = out.iter().map(|(b, _)| b.id.clone()).collect();
+        let mut listed: Vec<String> = out.iter().map(|(b, _)| b.id.clone()).collect();
         out.extend(
             there
                 .into_iter()
-                .filter(|b| !here.contains(&b.id))
+                .filter(|b| !listed.contains(&b.id))
                 .map(|b| (b, At::Second)),
         );
+        if let Some(cloud) = &self.cloud
+            && self.linked_as().await.is_some()
+        {
+            listed.extend(out.iter().skip(listed.len()).map(|(b, _)| b.id.clone()));
+            out.extend(
+                cloud
+                    .known()
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|b| !listed.contains(&b.about.file_name))
+                    .map(|b| (cloud_backups::info(b), At::Cloud)),
+            );
+        }
         out.sort_by_key(|b| std::cmp::Reverse(b.0.meta.created_at));
         out
     }
@@ -366,14 +527,28 @@ impl Backups {
         self.all().await.into_iter().find(|(b, _)| b.id == id)
     }
 
-    /// Makes a backup a file to open: from a phone's second folder it is fetched first.
-    pub(crate) async fn open(&self, (backup, at): &(BackupInfo, At)) -> Result<Opened, String> {
+    /// Makes a backup a file to open: from a phone's second folder and from the cloud it is
+    /// fetched first.
+    pub(crate) async fn open(&self, (backup, at): &(BackupInfo, At)) -> Result<Opened, ApiError> {
+        if let (At::Cloud, Some(cloud)) = (at, &self.cloud) {
+            let (path, fetched) = cloud.fetch(backup, &self.work).await?;
+            return Ok(Opened {
+                path,
+                _fetched: Some(fetched),
+            });
+        }
         if let (At::Second, Some(Second::Phone(phone, place))) = (at, self.second()) {
             let (backup, work) = (backup.clone(), self.work.clone());
             let (path, fetched) = blocking(move || {
                 phone_folder::fetch(phone.as_ref(), &place, &backup, &work).map_err(|e| e.to_string())
             })
-            .await?;
+            .await
+            .map_err(|e| {
+                ApiError::coded(
+                    ErrorCode::StoreIo,
+                    format!("The backup could not be read from the second folder: {e}"),
+                )
+            })?;
             return Ok(Opened {
                 path,
                 _fetched: Some(fetched),

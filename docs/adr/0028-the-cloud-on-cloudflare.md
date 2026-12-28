@@ -22,6 +22,7 @@ Cloudflare points to Durable Objects for that.
 | Which owner has which business, and passwords' hashes | D1, the *directory* |
 | Counting sign-in attempts | A Durable Object for each email and address |
 | The back office's files | Workers static assets |
+| The tills' backups | R2, reached only through the API |
 
 - **One business, one database.** No table names the business, so no query can reach another one's
   data. The Worker checks the token's signature and hands the whole request to the business the
@@ -32,8 +33,8 @@ Cloudflare points to Durable Objects for that.
 - **A fact is stored once**, as the till sent it (`inbox`). Every row written counts against the
   plan, index rows too. A cash sale of three items writes 11 rows; the old tables would have
   written 40. A test holds that number.
-- **The code does not know Cloudflare.** `cloud-api` works on three small traits (`Db`,
-  `Businesses`, `Directory`); `cloud-worker` is their Cloudflare side and holds no rule. The tests
+- **The code does not know Cloudflare.** `cloud-api` works on small traits (`Sql`, `Shared`,
+  `Businesses`, `Host`, `SignIn`, `Vault`); `cloud-worker` is their Cloudflare side and holds no rule. The tests
   and `cargo run -p cloud-api` use the same code on ordinary SQLite.
 - **Place.** A Durable Object is made near the first request for it and stays there. The Worker
   gives no hint, so a shop's database is near the shop. Mumbai cannot be asked for by name. The
@@ -41,6 +42,27 @@ Cloudflare points to Durable Objects for that.
 - **Deleting a business** is the business's own alarm, set for the end of the grace period.
 - **`wrangler`**, Cloudflare's tool, needs Node. It deploys and runs the local Cloudflare runtime;
   nothing in the app, its build or its tests uses it.
+
+## The tills' backups
+
+- **A linked till sends one backup a day**, the newest it has, and one more whenever its owner asks.
+  It never holds up a sale.
+- **Encrypted, or not at all.** The file goes up as it is on the till, encrypted with the till's
+  own key (ADR-023), which the cloud never has. Without the recovery key nobody can open it, we
+  included. A till without encryption sends nothing and says so.
+- **In pieces of 4 MiB**, one after the other. A backup is named by its file's SHA-256, and R2
+  checks each piece's own. A cut-off upload goes on where it stopped, sending something twice
+  changes nothing, and a backup is listed only when it is whole. Larger pieces would have to fit
+  in a Durable Object's memory and be sent again whole after a cut.
+- **The last seven of each till are kept.** Each file is locked for a week in the bucket, so neither
+  a mistake nor a stolen till's credentials can delete it sooner. R2 answers "deleted" for a locked
+  file and keeps it (seen on staging), so the code looks again before it believes that.
+- **No bill by surprise.** R2 charges past 10 GB instead of stopping. The API takes no more backups
+  at 9 GB (`POS_BACKUP_LIMIT_MB`), and the till tells the owner. That is about 28 tills with
+  backups of 45 MB.
+- **On a new device** the owner signs in, picks a till and one of its backups, and types the recovery
+  key. The key is tried on the fetched copy before anything changes. Then the new device takes the
+  old one's place in the cloud, and the till's later sales come back by sync.
 
 ## What the free plan gives, for the whole account
 
@@ -64,5 +86,5 @@ the owner's decision. The measurements are in the [runbook](../runbooks/cloud.md
   small and must only add.
 - A business can hold 1 GB on the free plan and 10 GB on the paid one. A shop that comes near needs
   its old facts moved to R2; nothing does that yet.
-- Going elsewhere means writing the three traits for that place. The contract, the rules and the
+- Going elsewhere means writing those traits for that place. The contract, the rules and the
   tests stay.

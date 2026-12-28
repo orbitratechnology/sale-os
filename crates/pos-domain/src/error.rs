@@ -53,6 +53,7 @@ pub enum ErrorCode {
     SyncOffline,
     SyncReplayPending,
     SyncJoinNotAllowed,
+    SyncBackupsFull,
     NotFound,
     ConflictVersion,
     Internal,
@@ -114,6 +115,7 @@ impl ErrorCode {
             SyncOffline => "SYNC_OFFLINE",
             SyncReplayPending => "SYNC_REPLAY_PENDING",
             SyncJoinNotAllowed => "SYNC_JOIN_NOT_ALLOWED",
+            SyncBackupsFull => "SYNC_BACKUPS_FULL",
             NotFound => "NOT_FOUND",
             ConflictVersion => "CONFLICT_VERSION",
             Internal => "INTERNAL",
@@ -311,6 +313,10 @@ impl ErrorCode {
                 "This register already has live sales or products, so it cannot join another business (joining replaces its data).",
                 "Explain; offer to create a cloud business from this register instead.",
             ),
+            SyncBackupsFull => (
+                "The cloud has no room for more backups of tills.",
+                "Say so in Settings, Backups. The backups on this device go on as before.",
+            ),
             NotFound => (
                 "No such cloud record for this account or device (also the answer for another business's records).",
                 "Refresh the list.",
@@ -410,7 +416,7 @@ mod tests {
             let d = code.doc();
             assert!(!d.meaning.is_empty() && !d.ui_action.is_empty(), "{code}");
         }
-        assert_eq!(seen.len(), 49);
+        assert_eq!(seen.len(), 50);
     }
 
     #[test]

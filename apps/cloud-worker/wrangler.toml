@@ -40,5 +40,11 @@ database_name = "sale-os-staging-directory"
 database_id = "2c45beba-8f7c-4406-9b94-9fee5ccf94fd"
 migrations_dir = "../../crates/pos-cloud-db/directory"
 
+# The tills' backups. The bucket keeps every file for a week whatever happens (a bucket lock,
+# docs/runbooks/cloud.md).
+[[r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "sale-os-staging-backups"
+
 [observability]
 enabled = true

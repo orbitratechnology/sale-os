@@ -3,6 +3,7 @@
 //! business each one has. The queries here see neither: they run on [`Sql`] and [`Shared`],
 //! which Cloudflare provides live and [`local`] provides for tests and development.
 
+pub mod backups;
 pub mod business;
 pub mod directory;
 pub mod facts;

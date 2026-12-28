@@ -3,17 +3,14 @@
 //! is per register (PRD §15).
 
 use crate::Problem;
-use crate::auth::UserPrincipal;
-use crate::business::{Business, DevicePrincipal, Owner, not_found};
+use crate::business::{Business, Caller, not_found};
 use crate::extract::ApiQuery;
-use axum::extract::{FromRequestParts, State};
-use axum::http::request::Parts;
+use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, SecondsFormat};
 use pos_cloud_db::now_ms;
 use pos_cloud_db::reports::{self as db, Figures, RegisterState};
-use pos_domain::ErrorCode;
 use pos_sync::reports::{
     CURRENT_WITHIN_SECS, Completeness, GroupBy, MAX_RANGE_DAYS, RegisterCompleteness, SalesReport,
     SalesReportRow,
@@ -23,28 +20,6 @@ use uuid::Uuid;
 
 pub(crate) fn routes() -> Router<Business> {
     Router::new().route("/reports/sales", get(sales))
-}
-
-/// Whoever may read a business's reports: one of its linked registers (the business comes
-/// from the token) or its owner (the business is named by `businessId`).
-enum Caller {
-    Device(DevicePrincipal),
-    Owner(Owner),
-}
-
-impl FromRequestParts<Business> for Caller {
-    type Rejection = Problem;
-    async fn from_request_parts(parts: &mut Parts, b: &Business) -> Result<Self, Self::Rejection> {
-        match DevicePrincipal::from_request_parts(parts, b).await {
-            Ok(d) => Ok(Self::Device(d)),
-            // A revoked device stays refused; anything else may be an account token.
-            Err(e) if e.code == ErrorCode::SyncDeviceRevoked => Err(e),
-            Err(e) => match UserPrincipal::from_request_parts(parts, b).await {
-                Ok(_) => Owner::from_request_parts(parts, b).await.map(Self::Owner),
-                Err(_) => Err(e),
-            },
-        }
-    }
 }
 
 #[derive(Deserialize)]
@@ -112,16 +87,7 @@ async fn sales(
             "at most {MAX_RANGE_DAYS} days at a time"
         )));
     }
-    match &caller {
-        Caller::Device(d) if q.business_id.is_some_and(|named| named != d.business_id) => {
-            return Err(not_found());
-        }
-        Caller::Device(_) => {}
-        Caller::Owner(o) => o.of_active(
-            q.business_id
-                .ok_or_else(|| Problem::validation("businessId is required"))?,
-        )?,
-    }
+    caller.may_read(q.business_id)?;
     let business = b.record()?.ok_or_else(not_found)?;
     let (first, last) = (from.to_string(), to.to_string());
     let figures = match q.group_by {

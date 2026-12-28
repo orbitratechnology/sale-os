@@ -403,11 +403,86 @@ pub async fn link_of(
 
 /// The device id the open database is linked with, if any.
 pub async fn device_of(db: &crate::LocalDb) -> Result<Option<String>, StoreError> {
-    sqlx::query_scalar("SELECT device_id FROM sync_state WHERE id = 1")
+    link(db).await.map(|(_, device)| device)
+}
+
+/// How the open database is linked to the cloud: `(link_state, device_id)`.
+pub async fn link(db: &crate::LocalDb) -> Result<(String, Option<String>), StoreError> {
+    let row = sqlx::query_as("SELECT link_state, device_id FROM sync_state WHERE id = 1")
         .fetch_optional(db.readers())
         .await
-        .map(Option::flatten)
-        .map_err(StoreError::from_sqlx)
+        .map_err(StoreError::from_sqlx)?;
+    Ok(row.unwrap_or_else(|| ("unlinked".into(), None)))
+}
+
+/// Makes a till's database, brought back from its backup, that of the device now taking its
+/// place in the cloud. The till's events after the backup are to come back first, as after
+/// [`begin_replay`].
+pub async fn move_to_device(
+    db: &crate::LocalDb,
+    installation_id: &str,
+    device_id: &str,
+) -> Result<(), StoreError> {
+    let mut tx = db
+        .writer()
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(StoreError::from_sqlx)?;
+    sqlx::query("UPDATE device_identity SET installation_id = ? WHERE id = 1")
+        .bind(installation_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(StoreError::from_sqlx)?;
+    sqlx::query(
+        "INSERT INTO sync_state (id, link_state, device_id, replay_after) VALUES (1, 'linked', ?1, 0)
+         ON CONFLICT (id) DO UPDATE SET link_state = 'linked', device_id = ?1, link_progress = NULL,
+           last_error_code = NULL, replay_after = last_ack_sequence",
+    )
+    .bind(device_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(StoreError::from_sqlx)?;
+    tx.commit().await.map_err(StoreError::from_sqlx)
+}
+
+/// Whether a database file was never set up. `false` when it cannot be read.
+async fn has_no_shop(path: &Path, key: Option<&DbKey>) -> bool {
+    let Ok(mut c) = open_file(path, key).await else {
+        return false;
+    };
+    let shops: Result<i64, _> = sqlx::query_scalar("SELECT count(*) FROM businesses")
+        .fetch_one(&mut c)
+        .await;
+    let _ = c.close().await;
+    matches!(shops, Ok(0))
+}
+
+/// Puts a till's database in place on a device where no shop was set up. **The database there
+/// must be closed.** It holds nothing and `old_key` is given up with it, so it is not kept, and
+/// neither are the backups made of it.
+pub async fn install(
+    opts: &DbOptions,
+    old_key: Option<&DbKey>,
+    database: &Path,
+) -> Result<RestoreReport, StoreError> {
+    if opts.path.exists() && !has_no_shop(&opts.path, old_key).await {
+        return Err(StoreError::io(
+            "install a till's database",
+            std::io::Error::other("a shop is already set up here"),
+        ));
+    }
+    for b in list(&opts.backups_dir) {
+        if has_no_shop(&b.path, old_key).await {
+            crate::remove_file_patient(&b.path).map_err(io("remove an empty backup"))?;
+            let _ = std::fs::remove_file(meta_path(&b.path));
+        }
+    }
+    for suffix in ["-wal", "-shm", ""] {
+        let mut p = opts.path.as_os_str().to_owned();
+        p.push(suffix);
+        crate::remove_file_patient(&PathBuf::from(p)).map_err(io("remove the empty database"))?;
+    }
+    restore(opts, database).await
 }
 
 /// After restoring a linked register: its events after what the backup knew the cloud had are

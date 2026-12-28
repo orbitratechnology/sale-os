@@ -155,6 +155,39 @@ pub(crate) struct Cloud {
     pub link: pos_application::link::LinkService,
     pub reports: pos_application::cloud_reports::CloudReportService,
     pub owner: tokio::sync::Mutex<Option<pos_application::link::OwnerSession>>,
+    /// For the owner's calls about backups.
+    pub client: pos_sync_http::CloudClient,
+    /// A till being brought back from the cloud on this device.
+    pub restoring: tokio::sync::Mutex<crate::api::restore::Restoring>,
+}
+
+/// A cloud to link to, and where this device's credentials for it are kept.
+pub struct CloudAt {
+    client: pos_sync_http::CloudClient,
+    credentials: Arc<dyn pos_application::link::CredentialStore>,
+}
+
+impl CloudAt {
+    pub fn new(
+        url: &str,
+        credentials: Arc<dyn pos_application::link::CredentialStore>,
+    ) -> Result<Self, String> {
+        let client = pos_sync_http::CloudClient::new(url, env!("CARGO_PKG_VERSION"))?;
+        Ok(Self { client, credentials })
+    }
+
+    /// The one this app was built for or is told to use, with the keychain.
+    fn configured() -> Option<Self> {
+        let url = std::env::var("POS_CLOUD_URL")
+            .ok()
+            // An installed app has no environment of its own: the address it was built for.
+            .or_else(|| option_env!("POS_CLOUD_URL").map(str::to_owned))
+            .filter(|u| !u.trim().is_empty())?;
+        let keychain = Arc::new(pos_sync_http::KeychainCredentials::new("refresh-token"));
+        Self::new(&url, keychain)
+            .inspect_err(|e| tracing::error!(error = %e, "cloud client could not be created"))
+            .ok()
+    }
 }
 
 /// The unlocked session. Commands take the actor from here, never from arguments
@@ -242,6 +275,17 @@ impl AppServices {
         log: Option<LogGuard>,
         hasher: Arc<dyn PinHasher>,
         db_keys: Arc<dyn crate::db_key::DbKeyStore>,
+    ) -> Self {
+        Self::start_on(data_dir, log, hasher, db_keys, CloudAt::configured()).await
+    }
+
+    /// As [`AppServices::start_with`] on a chosen cloud, or none (tests).
+    pub async fn start_on(
+        data_dir: &Path,
+        log: Option<LogGuard>,
+        hasher: Arc<dyn PinHasher>,
+        db_keys: Arc<dyn crate::db_key::DbKeyStore>,
+        cloud: Option<CloudAt>,
     ) -> Self {
         let mut opts = DbOptions::in_dir(data_dir);
         let (key, encryption) = crate::db_key::key_for_start(db_keys.as_ref(), &opts.path).await;
@@ -436,28 +480,14 @@ impl AppServices {
             }
         });
         // The cloud, when one is configured: one session (and keychain entry) for this app.
-        let wiring = std::env::var("POS_CLOUD_URL")
-            .ok()
-            // An installed app has no environment of its own: the address it was built for.
-            .or_else(|| option_env!("POS_CLOUD_URL").map(str::to_owned))
-            .filter(|u| !u.trim().is_empty())
-            .and_then(
-                |url| match pos_sync_http::CloudClient::new(&url, env!("CARGO_PKG_VERSION")) {
-                    Ok(client) => Some(client),
-                    Err(e) => {
-                        tracing::error!(error = %e, "cloud client could not be created");
-                        None
-                    }
-                },
-            );
-        let credentials: Arc<dyn pos_application::link::CredentialStore> =
-            Arc::new(pos_sync_http::KeychainCredentials::new("refresh-token"));
-        let (sync, cloud) = match (store.as_ref(), wiring) {
-            (Some(s), Some(client)) => {
+        let mut copies = None;
+        let (sync, cloud) = match (store.as_ref(), cloud) {
+            (Some(s), Some(CloudAt { client, credentials })) => {
                 let session = Arc::new(pos_sync_http::DeviceSession::new(
                     client.clone(),
                     credentials.clone(),
                 ));
+                copies = Some(crate::cloud_backups::CloudCopies::new(session.clone()));
                 let runner = crate::sync_loop::SyncRunner::start(
                     s.clone(),
                     session.clone(),
@@ -471,7 +501,7 @@ impl AppServices {
                     clock: clock.clone(),
                 };
                 let link = pos_application::link::LinkService {
-                    account: Arc::new(client),
+                    account: Arc::new(client.clone()),
                     credentials,
                     store: Arc::new(s.clone()),
                     local: Arc::new(s.clone()),
@@ -485,6 +515,8 @@ impl AppServices {
                         link,
                         reports,
                         owner: tokio::sync::Mutex::new(None),
+                        client,
+                        restoring: tokio::sync::Mutex::default(),
                     }),
                 )
             }
@@ -501,7 +533,7 @@ impl AppServices {
         };
         // E19-T03: hourly (when something changed), daily and on shutdown.
         let backups = db.as_ref().ok().map(|db| {
-            let b = crate::backups::Backups::new(db.clone(), data_dir);
+            let b = crate::backups::Backups::new(db.clone(), data_dir, copies);
             b.start();
             b
         });
@@ -534,6 +566,13 @@ impl AppServices {
     /// owner's to read (`backup_status`).
     pub fn backup_trouble(&self) -> bool {
         self.backups.as_ref().is_some_and(|b| b.trouble())
+    }
+
+    /// Sends a backup to the cloud if one is due or was cut off, without waiting for the next look.
+    pub async fn send_backup_now(&self) {
+        if let Some(backups) = &self.backups {
+            backups.send_when_due().await;
+        }
     }
 
     /// The backup made each time the app closes normally (E19-T03). Never fatal, and made once

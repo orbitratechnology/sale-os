@@ -10,14 +10,18 @@
 mod common;
 
 use common::{Register, register_at};
+use pos_application::link::OwnerSession;
 use pos_application::sync::{Next, OsRandom, SyncTransport, SyncWorker, TransportError};
 use pos_domain::catalog::ProductInput;
 use pos_domain::{Money, Quantity, Secret, cart::AddVia};
+use pos_sync::backups::{BackupAbout, NewBackup, PIECE_BYTES};
 use pos_sync::reports::{GroupBy, SalesReport};
 use pos_sync::{PushRequest, PushResponse, ResultStatus};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use uuid::Uuid;
 
 /// Sends every batch three times at once, as a till on a bad line might.
 struct Thrice(Arc<pos_sync_http::DeviceSession>);
@@ -87,6 +91,72 @@ async fn reprice(r: &Register, name: &str, price: i64) {
     r.catalog().update(&r.owner, id, p.version, input).await.unwrap();
 }
 
+/// The register sends a backup of three pieces, each twice at once, and both it and the owner
+/// read it back whole.
+async fn backup(r: &Register, client: &pos_sync_http::CloudClient, owner: &OwnerSession, business: Uuid) {
+    let hex = |bytes: &[u8]| {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    // Bytes that no line could make smaller, as an encrypted file's are, and new each time.
+    let mut state = Uuid::now_v7().as_u128() | 1;
+    let file: Vec<u8> = (0..(2 * PIECE_BYTES + 1_000_000) / 8)
+        .flat_map(|_| {
+            state = state.wrapping_mul(0xda94_2042_e4dd_58b5);
+            ((state >> 64) as u64).to_le_bytes()
+        })
+        .collect();
+    let pieces: Vec<&[u8]> = file.chunks(PIECE_BYTES as usize).collect();
+    let new = NewBackup {
+        backup_id: hex(&file),
+        size_bytes: file.len() as u64,
+        pieces: pieces.iter().map(|p| hex(p)).collect(),
+        about: BackupAbout {
+            file_name: "pos.daily.1.db".into(),
+            kind: "daily".into(),
+            created_at: "2026-12-28T08:00:00Z".into(),
+            schema_version: 1,
+            outbox_sequence: 1,
+            sales: 1,
+            app_version: "0.1.0".into(),
+        },
+    };
+    let id = &new.backup_id;
+    let started = Instant::now();
+    assert_eq!(r.session.start_backup(&new).await.unwrap().have, 0);
+    let mut damaged = pieces[0].to_vec();
+    damaged[7] ^= 1;
+    assert!(r.session.send_backup_piece(id, 0, &damaged).await.is_err());
+    for (n, piece) in (0..).zip(&pieces) {
+        let (a, b) = tokio::join!(
+            r.session.send_backup_piece(id, n, piece),
+            r.session.send_backup_piece(id, n, piece)
+        );
+        assert_eq!((a.unwrap().have, b.unwrap().have), (n + 1, n + 1));
+    }
+    println!(
+        "a backup of {} bytes sent, each piece twice: {:?}",
+        file.len(),
+        started.elapsed()
+    );
+    assert!(
+        r.session.start_backup(&new).await.unwrap().complete,
+        "it is there already"
+    );
+    assert_eq!(r.session.backups().await.unwrap().len(), 1);
+    let started = Instant::now();
+    let listed = client.owner_backups(owner, business).await.unwrap();
+    assert_eq!((listed.len(), &listed[0].backup_id), (1, id));
+    let mut back = Vec::new();
+    for n in 0..3 {
+        back.extend(client.owner_backup_piece(owner, business, id, n).await.unwrap());
+    }
+    assert!(back == file, "the backup came back changed");
+    println!("and read by the owner: {:?}", started.elapsed());
+}
+
 /// Everything the register sold, as the cloud adds it up.
 async fn report(r: &Register) -> SalesReport {
     let day: String = sqlx::query_scalar("SELECT business_date FROM sales LIMIT 1")
@@ -105,7 +175,7 @@ async fn a_shop_from_its_first_day_to_its_deletion() {
     let url = std::env::var("SALE_OS_CLOUD_URL").expect("SALE_OS_CLOUD_URL");
     let sales: i64 = std::env::var("SALE_OS_CLOUD_SALES").map_or(40, |n| n.parse().unwrap());
     // The till's own client sets up TLS for the process.
-    pos_sync_http::CloudClient::new(&url, "0.1.0").unwrap();
+    let client = pos_sync_http::CloudClient::new(&url, "0.1.0").unwrap();
     let http = Http {
         url: url.clone(),
         client: reqwest::Client::new(),
@@ -114,8 +184,8 @@ async fn a_shop_from_its_first_day_to_its_deletion() {
     assert_eq!((status, &health["database"]), (200, &json!("ok")), "{health}");
 
     let started = Instant::now();
-    let email = format!("live-{}@example.com", uuid::Uuid::now_v7().simple());
-    let password = uuid::Uuid::now_v7().to_string();
+    let email = format!("live-{}@example.com", Uuid::now_v7().simple());
+    let password = Uuid::now_v7().to_string();
     let account = json!({"email": email, "password": password});
     let (status, body) = http
         .send("POST", "/v1/auth/signup", None, Some(account.clone()))
@@ -168,6 +238,8 @@ async fn a_shop_from_its_first_day_to_its_deletion() {
         (count, gross)
     };
     assert_eq!(sum(&report(&one).await), (sales, sales * 445));
+
+    backup(&one, &client, &owner, linked.business_id).await;
 
     // Register 2 joins, gets the catalogue, and both change one price while apart.
     let mut two = register_at(&url, "9999").await;

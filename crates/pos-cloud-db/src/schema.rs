@@ -4,11 +4,17 @@
 use crate::sql::{DbError, Sql, transaction};
 
 /// The migrations of a business's database, in order. Append-only once merged to main.
-pub const BUSINESS: &[&str] = &[include_str!("../business/0001_business.sql")];
+pub const BUSINESS: &[&str] = &[
+    include_str!("../business/0001_business.sql"),
+    include_str!("../business/0002_backups.sql"),
+];
 /// Those of the sign-in limits.
 pub const LIMITS: &[&str] = &[include_str!("../limits/0001_limits.sql")];
 /// Those of the directory, which `wrangler d1 migrations apply` runs on Cloudflare.
-pub const DIRECTORY: &[&str] = &[include_str!("../directory/0001_directory.sql")];
+pub const DIRECTORY: &[&str] = &[
+    include_str!("../directory/0001_directory.sql"),
+    include_str!("../directory/0002_stored.sql"),
+];
 
 /// The version of the tables, 0 for an empty database.
 fn version(db: &dyn Sql) -> Result<usize, DbError> {

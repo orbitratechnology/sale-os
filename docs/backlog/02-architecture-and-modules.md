@@ -14,7 +14,7 @@ dependency rules, and how an operation flows through the system.
     /src/scan              keyboard-scanner detection (ADR-027)
     /locales               the words: English, Sinhala, Tamil
     /tests                 the real screens on a real database, without a window
-  /cloud-api               The cloud's API (Axum), on three small traits; also a development server
+  /cloud-api               The cloud's API (Axum), on small traits; also a development server
   /cloud-worker            Its Cloudflare side: Workers, Durable Objects, D1 (ADR-028)
 /crates
   /pos-domain              Pure domain: types, rules, calculations. No IO, no async.

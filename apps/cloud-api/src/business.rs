@@ -4,6 +4,7 @@
 
 use crate::auth::jwt::{Claims, TokenSigner};
 use crate::auth::{UserPrincipal, bearer, now_secs};
+use crate::backups::Vault;
 use crate::sync::Appliers;
 use crate::{Config, Problem};
 use axum::Router;
@@ -34,6 +35,8 @@ pub struct Business {
     pub db: Arc<dyn Sql>,
     pub(crate) directory: Arc<dyn Shared>,
     pub(crate) host: Arc<dyn Host>,
+    /// The tills' backups.
+    pub(crate) vault: Arc<dyn Vault>,
     /// Sync event appliers by type (E17-T04..T06).
     pub(crate) appliers: Arc<Appliers>,
     /// The database is known to exist, with the latest tables.
@@ -46,6 +49,7 @@ impl Business {
         db: Arc<dyn Sql>,
         directory: Arc<dyn Shared>,
         host: Arc<dyn Host>,
+        vault: Arc<dyn Vault>,
     ) -> Self {
         Self {
             signer: Arc::new(TokenSigner::from_seed(
@@ -56,6 +60,7 @@ impl Business {
             db,
             directory,
             host,
+            vault,
             appliers: Arc::new(Appliers::standard()),
             open: Arc::new(AtomicBool::new(false)),
         }
@@ -72,7 +77,8 @@ impl Business {
             .merge(crate::devices::routes())
             .merge(crate::sync::routes())
             .merge(crate::catalog::routes())
-            .merge(crate::reports::routes());
+            .merge(crate::reports::routes())
+            .merge(crate::backups::routes());
         Router::new().nest("/v1", v1).with_state(self.clone())
     }
 
@@ -101,6 +107,7 @@ impl Business {
             return Ok(false);
         }
         // The data last: if a step before it fails, the host calls again.
+        crate::backups::remove(&*self.vault, &format!("{}/", b.business_id)).await?;
         directory::forget_business(&*self.directory, b.business_id)
             .await
             .map_err(|e| e.to_string())?;
@@ -242,6 +249,57 @@ impl Owner {
             Ok(())
         } else {
             Err(not_found())
+        }
+    }
+}
+
+/// Whoever may read a business's reports and backups: one of its linked registers (the business comes
+/// from the token) or its owner (the business is named by `businessId`).
+pub enum Caller {
+    Device(DevicePrincipal),
+    Owner(Owner),
+}
+
+impl FromRequestParts<Business> for Caller {
+    type Rejection = Problem;
+    async fn from_request_parts(parts: &mut Parts, b: &Business) -> Result<Self, Self::Rejection> {
+        match DevicePrincipal::from_request_parts(parts, b).await {
+            Ok(d) => Ok(Self::Device(d)),
+            // A revoked device stays refused; anything else may be an account token.
+            Err(e) if e.code == ErrorCode::SyncDeviceRevoked => Err(e),
+            Err(e) => match UserPrincipal::from_request_parts(parts, b).await {
+                Ok(_) => Owner::from_request_parts(parts, b).await.map(Self::Owner),
+                Err(_) => Err(e),
+            },
+        }
+    }
+}
+
+impl Caller {
+    /// Refuses a device that names another business than its own, and an owner who does not
+    /// name theirs.
+    pub fn may_read(&self, named: Option<Uuid>) -> Result<(), Problem> {
+        match self {
+            Self::Device(d) if named.is_some_and(|n| n != d.business_id) => Err(not_found()),
+            Self::Device(_) => Ok(()),
+            Self::Owner(o) => {
+                o.of_active(named.ok_or_else(|| Problem::validation("businessId is required"))?)
+            }
+        }
+    }
+
+    pub fn business_id(&self) -> Uuid {
+        match self {
+            Self::Device(d) => d.business_id,
+            Self::Owner(o) => o.business.business_id,
+        }
+    }
+
+    /// The one register a device may read about; the owner may read about all.
+    pub fn only_register(&self) -> Option<Uuid> {
+        match self {
+            Self::Device(d) => Some(d.register_id),
+            Self::Owner(_) => None,
         }
     }
 }

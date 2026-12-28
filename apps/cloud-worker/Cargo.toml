@@ -15,6 +15,7 @@ crate-type = ["cdylib"]
 async-trait.workspace = true
 axum.workspace = true
 cloud-api = { path = "../cloud-api" }
+futures-util = { version = "0.3", default-features = false }
 # Random numbers from the platform, for `argon2`'s salts and the ids.
 getrandom = { version = "0.2", features = ["js"] }
 pos-cloud-db.workspace = true

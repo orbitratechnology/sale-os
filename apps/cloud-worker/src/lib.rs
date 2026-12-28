@@ -6,7 +6,8 @@
 //!   near its shop's first request;
 //! - each address and email that signs in has a [`SignInDesk`] Durable Object, which counts its
 //!   attempts and hashes its passwords;
-//! - the directory of owners is a D1 database.
+//! - the directory of owners is a D1 database;
+//! - the tills' backups are in an R2 bucket.
 
 #![cfg(target_arch = "wasm32")]
 #![deny(unsafe_code)]
@@ -15,15 +16,16 @@ mod business;
 mod desk;
 mod directory;
 mod logs;
+mod passing;
 mod storage;
+mod vault;
 
 pub use business::Business;
 pub use desk::SignInDesk;
 
-use axum::body::Body;
 use cloud_api::{Config, Front};
 use std::sync::Arc;
-use worker::{Context, Env, HttpRequest, HttpResponse, event};
+use worker::{Context, Env, Request, Response, event};
 
 #[event(start)]
 fn start() {
@@ -31,20 +33,22 @@ fn start() {
 }
 
 #[event(fetch)]
-async fn fetch(req: HttpRequest, env: Env, _: Context) -> worker::Result<axum::http::Response<Body>> {
+async fn fetch(req: Request, env: Env, _: Context) -> worker::Result<Response> {
     let config = Arc::new(config(&env)?);
+    // Here rather than in a business, so that a missing bucket is found by the first request.
+    vault::Bucket::of(&env)?;
     let front = Front::new(
         config,
         Arc::new(directory::Directory::of(&env)?),
         Arc::new(desk::Desks::of(&env)?),
         Arc::new(business::Businesses::of(&env)?),
     );
-    Ok(answer(front.router(), req).await)
+    passing::response(answer(front.router(), passing::arrived(&req)?).await)
 }
 
 /// The router's answer. It cannot fail: a route that does not exist is an answer too.
-async fn answer(router: axum::Router, req: HttpRequest) -> axum::http::Response<Body> {
-    let Ok(res) = tower::ServiceExt::oneshot(router, req.map(Body::new)).await;
+async fn answer(router: axum::Router, req: axum::extract::Request) -> axum::response::Response {
+    let Ok(res) = tower::ServiceExt::oneshot(router, req).await;
     res
 }
 
@@ -60,9 +64,4 @@ fn config(env: &Env) -> worker::Result<Config> {
     // Cloudflare sets it on every request and drops one that a caller sends.
     config.address_header = Some("cf-connecting-ip");
     Ok(config)
-}
-
-/// A Durable Object's answer as the axum response the front passes on.
-fn passed_on(res: worker::Response) -> worker::Result<axum::response::Response> {
-    Ok(HttpResponse::try_from(res)?.map(Body::new))
 }

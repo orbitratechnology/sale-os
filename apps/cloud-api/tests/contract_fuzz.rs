@@ -11,8 +11,8 @@ mod common;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use cloud_api::local::Cloud;
-use common::contract::{Contract, send};
-use common::{Tenant, end_of_day, fact_appliers, product_payload, state_with, tenant};
+use common::contract::{BYTES, Contract, send};
+use common::{Tenant, end_of_day, fact_appliers, new_backup, product_payload, sha256, state_with, tenant};
 use futures_util::future::join_all;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -160,6 +160,7 @@ impl Maker<'_> {
             (_, Some("^[A-Z]{2}$")) => (*d.pick(&["LK", "GB", "ZZ"])).into(),
             (_, Some("^[A-Z]{3}$")) => (*d.pick(&["LKR", "GBP", "ZZZ"])).into(),
             (_, Some("^[A-Z0-9]{1,6}$")) => format!("R{}", d.below(100_000)),
+            (_, Some("^[0-9a-f]{64}$")) => sha256(text(d).as_bytes()),
             (_, Some("^v1:[0-9]+$")) => format!("v1:{}", d.pick(&["0", "7", "99999999999999999999999"])),
             (_, Some(other)) => panic!("{name}: say how to make {other}"),
             _ => {
@@ -188,6 +189,10 @@ impl Maker<'_> {
                 "businessId": shop.business, "expectedVersion": 0,
                 "product": product_payload(Uuid::now_v7(), Uuid::now_v7(), 0, &text(&mut self.d), None, None, false),
             })),
+            "POST /v1/backups" => {
+                let file = "a till ".repeat(1 + self.d.below(2_000));
+                Some(new_backup(file.as_bytes(), "2026-02-01T10:00:00Z"))
+            }
             _ => None,
         }
     }
@@ -314,18 +319,21 @@ async fn fuzz(s: &Cloud, contract: &Contract, op: &str, seed: u64) -> (Vec<Strin
         shop: &shop,
         d: Dice(seed),
     };
-    let has_body = contract.operation(op).get("requestBody").is_some();
+    let takes = contract.takes(op);
     let (mut faults, mut seen) = (Vec::new(), BTreeMap::new());
     for case in 0..number("CONTRACT_CASES", 150) {
         let (uri, objection) = maker.address(op);
-        let body = has_body.then(|| maker.body(op));
+        let body = takes.map(|kind| match kind {
+            BYTES => text(&mut maker.d).into(),
+            _ => maker.body(op),
+        });
         let objection = objection.or_else(|| contract.objection(op, body.as_ref()?));
         let mut request = Request::builder().method(method).uri(&uri);
         if let Some(token) = token(contract, op, &shop) {
             request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
         }
-        if has_body {
-            request = request.header(header::CONTENT_TYPE, "application/json");
+        if let Some(kind) = takes {
+            request = request.header(header::CONTENT_TYPE, kind);
         }
         let sent = body.map(|b| b.to_string()).unwrap_or_default();
         let answer = send(s, request.body(sent.clone().into()).unwrap()).await;
@@ -372,6 +380,7 @@ async fn made_up_requests_get_declared_answers() {
             "/v1/auth/device/refresh",
             "/deletion",
             "/revoke",
+            "/pieces/{n}",
         ];
         if !done && !by_chance.iter().any(|p| op.ends_with(p)) {
             faults.push(format!("{op} never succeeded"));
@@ -415,7 +424,11 @@ async fn what_is_not_a_request_is_refused_as_a_problem() {
     for op in contract.operations() {
         let (method, path) = op.split_once(' ').unwrap();
         let id = Uuid::now_v7().to_string();
-        let uri = path.replace("{deviceId}", &id).replace("{businessId}", &id);
+        let uri = path
+            .replace("{deviceId}", &id)
+            .replace("{businessId}", &id)
+            .replace("{backupId}", &sha256(b""))
+            .replace("{n}", "0");
         let request = || Request::builder().method(method).uri(&uri);
         if contract.operation(&op).get("requestBody").is_some() {
             for (kind, bytes) in bodies {

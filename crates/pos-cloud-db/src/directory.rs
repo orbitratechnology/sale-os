@@ -86,8 +86,32 @@ pub async fn businesses_of(db: &dyn Shared, owner: Uuid) -> Result<Vec<Uuid>, Db
     .collect()
 }
 
+/// The room every business's files take together.
+pub async fn stored(db: &dyn Shared) -> Result<i64, DbError> {
+    db.query("SELECT coalesce(sum(bytes), 0) FROM stored", vec![])
+        .await?
+        .first()
+        .map_or(Ok(0), |r| r.int(0))
+}
+
+/// Records the room one business's files take.
+pub async fn set_stored(db: &dyn Shared, business_id: Uuid, bytes: i64) -> Result<(), DbError> {
+    db.query(
+        "INSERT INTO stored (business_id, bytes) VALUES (?1, ?2)
+         ON CONFLICT (business_id) DO UPDATE SET bytes = ?2",
+        vec![business_id.into(), bytes.into()],
+    )
+    .await
+    .map(drop)
+}
+
 /// Forgets a business whose data has been removed.
 pub async fn forget_business(db: &dyn Shared, business_id: Uuid) -> Result<(), DbError> {
+    db.query(
+        "DELETE FROM stored WHERE business_id = ?1",
+        vec![business_id.into()],
+    )
+    .await?;
     db.query(
         "DELETE FROM businesses WHERE business_id = ?1",
         vec![business_id.into()],

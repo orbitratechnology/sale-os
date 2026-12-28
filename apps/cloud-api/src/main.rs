@@ -15,8 +15,8 @@ A development server. The cloud itself runs on Cloudflare (docs/runbooks/cloud.m
 
 Environment: POS_JWT_SIGNING_KEY (required; 32 bytes, base64), POS_BIND_ADDR (127.0.0.1:8787),
 POS_DATA_DIR (in memory without one), POS_WEB_DIR, POS_DEBUG_ROUTES, POS_MIN_APP_VERSION,
-POS_LATEST_APP_VERSION, POS_UPDATE_URL, POS_DELETION_GRACE_DAYS, POS_JWT_ISSUER,
-POS_ARGON2_MEMORY_KIB, POS_ARGON2_PASSES";
+POS_LATEST_APP_VERSION, POS_UPDATE_URL, POS_DELETION_GRACE_DAYS, POS_BACKUP_LIMIT_MB,
+POS_JWT_ISSUER, POS_ARGON2_MEMORY_KIB, POS_ARGON2_PASSES";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

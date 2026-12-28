@@ -46,7 +46,11 @@ async fn serve(cloud: &cloud_api::local::Cloud) -> String {
 }
 
 pub async fn cloud() -> Cloud {
-    let local = cloud_api::local::Cloud::in_memory(cloud_api::Config::for_tests()).unwrap();
+    cloud_with(cloud_api::Config::for_tests()).await
+}
+
+pub async fn cloud_with(config: cloud_api::Config) -> Cloud {
+    let local = cloud_api::local::Cloud::in_memory(config).unwrap();
     Cloud {
         url: serve(&local).await,
         local,

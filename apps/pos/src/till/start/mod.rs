@@ -1,6 +1,7 @@
 //! Before the till is open: starting, a database that cannot be read, setup, sign-in.
 
 mod pin_pad;
+mod restore;
 mod setup;
 mod sign_in;
 mod unlock;

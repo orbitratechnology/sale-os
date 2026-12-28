@@ -5,8 +5,8 @@ are SQLite. The tables are in `crates/pos-cloud-db`, and their files say what ea
 
 | Database | Runs as | Holds | File |
 |---|---|---|---|
-| **A business** | A Durable Object for each | Its registers and devices, catalogue, sync, figures | [`business/0001_business.sql`](../../crates/pos-cloud-db/business/0001_business.sql) |
-| **The directory** | One D1 database | Owners, and which business each has | [`directory/0001_directory.sql`](../../crates/pos-cloud-db/directory/0001_directory.sql) |
+| **A business** | A Durable Object for each | Its registers and devices, catalogue, sync, figures, the list of its tills' backups | [`business/0001_business.sql`](../../crates/pos-cloud-db/business/0001_business.sql), [`0002_backups.sql`](../../crates/pos-cloud-db/business/0002_backups.sql) |
+| **The directory** | One D1 database | Owners, which business each has, and how much room its backups take | [`directory/0001_directory.sql`](../../crates/pos-cloud-db/directory/0001_directory.sql), [`0002_stored.sql`](../../crates/pos-cloud-db/directory/0002_stored.sql) |
 | **A sign-in desk** | A Durable Object for each email and address | Attempts and waiting times. It empties itself a day after it is last needed | [`limits/0001_limits.sql`](../../crates/pos-cloud-db/limits/0001_limits.sql) |
 
 ## Whose data a request reaches

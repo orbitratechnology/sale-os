@@ -223,3 +223,29 @@ pub fn subject(kind: &str) -> String {
         other => other.replace('_', " "),
     }
 }
+
+/// How large a backup is.
+pub fn file_size(kb: u32) -> String {
+    if kb < 1024 {
+        format!("{kb} KB")
+    } else {
+        format!("{}.{} MB", kb / 1024, (kb % 1024) * 10 / 1024)
+    }
+}
+
+pub fn sales(n: u32) -> String {
+    if n == 1 {
+        t!("settings.1_sale")
+    } else {
+        t!("settings.n_sales", n = n)
+    }
+}
+
+/// Said once a backup is in place; a phone does not let an app start itself again.
+pub fn restored() -> String {
+    if os().is_desktop() {
+        t!("settings.restored_sale_os_is_restarting")
+    } else {
+        t!("settings.restored_open_again")
+    }
+}

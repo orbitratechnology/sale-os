@@ -83,6 +83,9 @@ pub struct Registered {
 pub enum LinkError {
     #[error("the email or the password is wrong")]
     CredentialsInvalid,
+    /// The owner's sign-in has run out.
+    #[error("sign in to the cloud again")]
+    SignInAgain,
     #[error("too many sign-in attempts; try again later")]
     RateLimited,
     #[error("another cloud account owns a business with this id")]
@@ -107,6 +110,7 @@ impl LinkError {
     pub fn code(&self) -> ErrorCode {
         match self {
             LinkError::CredentialsInvalid => ErrorCode::AuthCredentialsInvalid,
+            LinkError::SignInAgain => ErrorCode::AuthRequired,
             LinkError::RateLimited => ErrorCode::AuthRateLimited,
             LinkError::BusinessTaken => ErrorCode::SyncBusinessIdTaken,
             LinkError::RegisterInUse => ErrorCode::SyncRegisterInUse,

@@ -73,6 +73,7 @@ async fn at12_each_business_has_a_database_of_its_own() {
     let (code, body) = push(&s, &b, &day).await;
     assert_eq!(code, StatusCode::OK);
     assert_eq!(body["ackSequence"], day.len(), "{body}");
+    common::send_backup(&s, &b, BACKUP, "2026-11-17T18:30:00Z").await;
     let (of_a, of_b) = (contents(&s, a.business), contents(&s, b.business));
     let empty: Vec<&String> = of_b
         .iter()
@@ -136,6 +137,8 @@ async fn a_business_checks_the_caller_itself() {
     assert!(tables.is_empty(), "{tables:?}");
 }
 
+const BACKUP: &[u8] = b"everything B's till holds";
+
 /// Every operation in the contract that needs a token, as `METHOD path`.
 fn secured_operations() -> Vec<String> {
     let path = concat!(
@@ -166,6 +169,8 @@ async fn at12_http_every_secured_route_refuses_another_business() {
     // B has data in the feed and snapshots that A's pulls must never show.
     let (code, _) = push(&s, &b, &end_of_day(&b)).await;
     assert_eq!(code, StatusCode::OK);
+    let backup = common::send_backup(&s, &b, BACKUP, "2026-11-17T18:30:00Z").await;
+    let another = common::send_backup(&s, &b, b"the day before", "2026-11-16T18:30:00Z").await;
     // For each secured operation: A's call aimed at B. Adding a secured route to the
     // contract without a case here fails the test.
     let cases: BTreeMap<&str, (Method, String, Option<Value>)> = BTreeMap::from([
@@ -270,6 +275,36 @@ async fn at12_http_every_secured_route_refuses_another_business() {
                 None,
             ),
         ),
+        // B's till sent a backup: A's owner lists and reads it, and A's till adds to it.
+        (
+            "GET /v1/backups",
+            (
+                Method::GET,
+                format!("/v1/backups?businessId={}", b.business),
+                None,
+            ),
+        ),
+        (
+            "GET /v1/backups/{backupId}/pieces/{n}",
+            (
+                Method::GET,
+                format!("/v1/backups/{backup}/pieces/0?businessId={}", b.business),
+                None,
+            ),
+        ),
+        (
+            "PUT /v1/backups/{backupId}/pieces/{n}",
+            (Method::PUT, format!("/v1/backups/{another}/pieces/0"), None),
+        ),
+        // The same file announced by A is A's own: the answer says nothing of B's.
+        (
+            "POST /v1/backups",
+            (
+                Method::POST,
+                "/v1/backups".into(),
+                Some(common::new_backup(BACKUP, "2026-11-17T18:30:00Z")),
+            ),
+        ),
     ]);
     let secured = secured_operations();
     let covered: Vec<String> = cases.keys().map(|k| (*k).to_owned()).collect();
@@ -282,7 +317,10 @@ async fn at12_http_every_secured_route_refuses_another_business() {
         b.device.to_string(),
     ];
     for (op, (method, path, body)) in cases {
-        let token = if path.starts_with("/v1/sync/") {
+        let of_a_device = path.starts_with("/v1/sync/")
+            || method == Method::PUT
+            || (method == Method::POST && path == "/v1/backups");
+        let token = if of_a_device {
             &a.device_token
         } else {
             &a.user_token
@@ -309,7 +347,8 @@ async fn at12_http_every_secured_route_refuses_another_business() {
             // A's own listings show A (A has pushed nothing, so its pulls are empty).
             let pull = op.starts_with("GET /v1/sync/changes")
                 || op.starts_with("GET /v1/sync/bootstrap")
-                || op.starts_with("GET /v1/sync/replay");
+                || op.starts_with("GET /v1/sync/replay")
+                || (op == "POST /v1/backups" && text.contains("\"have\":0"));
             assert!(
                 pull || text.contains(&a.business.to_string()) || text.contains(&a.register.to_string()),
                 "{op}: {text}"

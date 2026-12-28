@@ -3,8 +3,9 @@
 
 use super::Desk;
 use crate::clock;
-use crate::till::errors::describe;
+use crate::till::errors::{describe, describe_code};
 use crate::till::records::{self, Loaded};
+use crate::till::words::{file_size, restored, sales};
 use crate::ui::{self, Kind, Tone, Width, icons, part, setting, stack};
 use nsh_core::platform::Os;
 use nsh_core::prelude::*;
@@ -31,14 +32,6 @@ struct Safe {
     restarting: Signal<bool>,
 }
 
-fn size(kb: u32) -> String {
-    if kb < 1024 {
-        format!("{kb} KB")
-    } else {
-        format!("{}.{} MB", kb / 1024, (kb % 1024) * 10 / 1024)
-    }
-}
-
 fn why(kind: &str) -> String {
     match kind {
         "hourly" => t!("settings.hourly"),
@@ -48,14 +41,6 @@ fn why(kind: &str) -> String {
         "manual" => t!("settings.made_by_hand"),
         "pre_restore" => t!("settings.before_a_restore"),
         other => other.to_owned(),
-    }
-}
-
-fn sales(n: u32) -> String {
-    if n == 1 {
-        t!("settings.1_sale")
-    } else {
-        t!("settings.n_sales", n = n)
     }
 }
 
@@ -85,7 +70,7 @@ impl Safe {
             |s| async move { backup::backup_now(&s).await },
             move |answer| match answer {
                 Ok(b) => {
-                    let size = size(b.size_kb);
+                    let size = file_size(b.size_kb);
                     self.desk.till.notices.done(if b.sales == 1 {
                         t!("settings.backed_up_n_sale_size", n = b.sales, size = size)
                     } else {
@@ -94,6 +79,38 @@ impl Safe {
                     self.now.again();
                 }
                 Err(e) => self.desk.failed(&e),
+            },
+        );
+    }
+
+    /// Which backups the cloud has is asked apart, so the page does not wait for the network.
+    fn look_in_cloud(self) {
+        let till = self.desk.till;
+        self.desk.start(async move {
+            // When it cannot be reached, what is here is still shown.
+            if let Ok(found) = till
+                .ask(|s| async move { backup::backup_look_in_cloud(&s).await })
+                .await
+                && found.cloud.is_some()
+            {
+                self.now.again();
+            }
+        });
+    }
+
+    fn send(self) {
+        self.desk.run(
+            |s| async move { backup::backup_send_to_cloud(&s).await },
+            move |answer| {
+                match answer {
+                    Ok(_) => self
+                        .desk
+                        .till
+                        .notices
+                        .done(t!("settings.backup_sent_to_the_cloud")),
+                    Err(e) => self.desk.failed(&e),
+                }
+                self.now.again();
             },
         );
     }
@@ -177,11 +194,8 @@ pub(super) fn backups() -> impl IntoElement {
         checks: signal(Vec::new()),
         restarting: signal(false),
     };
-    when(
-        move || safe.restarting.get(),
-        || ui::banner(Tone::Good, || t!("settings.restored_sale_os_is_restarting")),
-    )
-    .otherwise(move || {
+    safe.look_in_cloud();
+    when(move || safe.restarting.get(), || ui::banner(Tone::Good, restored)).otherwise(move || {
         view()
             .gap_5()
             .child(when(
@@ -228,6 +242,14 @@ fn panels(safe: Safe, now: &BackupStatusDto) -> View {
             t!("settings.the_last_copy_to_the_second", why = why)
         }));
     }
+    if let Some(code) = now.cloud.as_ref().and_then(|c| c.problem) {
+        warnings.push(ui::banner(Tone::Warning, move || {
+            t!(
+                "settings.the_last_backup_did_not_reach_the_cloud",
+                why = describe_code(code)
+            )
+        }));
+    }
     let folder = now.second_folder.clone();
     let has_folder = folder.is_some();
     view()
@@ -268,6 +290,19 @@ fn panels(safe: Safe, now: &BackupStatusDto) -> View {
                         ui::row().child(press(|| t!("settings.choose_a_folder"), choose_folder))
                     },
                 )),
+                now.cloud.as_ref().map(|c| {
+                    let (last, encrypted) = (c.last_at.clone(), now.encrypted);
+                    setting(
+                        || t!("settings.backups_in_the_cloud"),
+                        move || match &last {
+                            _ if !encrypted => t!("settings.not_sent_this_till_is_not_encrypted"),
+                            Some(at) => t!("settings.one_a_day_the_last_is_of", when = clock::moment(at)),
+                            None => t!("settings.one_a_day_none_sent_yet"),
+                        },
+                        press(|| t!("settings.send_now"), Safe::send)
+                            .disabled(move || !encrypted || safe.desk.busy.get()),
+                    )
+                }),
                 now.encrypted.then(|| {
                     setting(
                         || t!("shell.recovery_key"),
@@ -342,9 +377,12 @@ fn line(safe: Safe, b: BackupDto) -> AnyElement {
     let detail = {
         let b = b.clone();
         move || {
-            let mut all = vec![why(&b.kind), sales(b.sales), size(b.size_kb)];
+            let mut all = vec![why(&b.kind), sales(b.sales), file_size(b.size_kb)];
             if b.second_folder_only {
                 all.push(t!("settings.second_folder_only"));
+            }
+            if b.cloud_only {
+                all.push(t!("settings.in_the_cloud_only"));
             }
             all.join(" · ")
         }

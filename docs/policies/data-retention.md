@@ -28,6 +28,7 @@ hashes. No card data is ever stored (PCI scope statement, `docs/security/threat-
 | Device registrations and refresh tokens (stored as SHA-256 hashes) | While the business is active; revoked ones stay as history | Deletion of the business |
 | Owner accounts (email, Argon2id password hash) | Until the account is deleted | Account deletion: not built yet (see Gaps) |
 | Sign-in attempts of an email or an address | A day after they last mattered | Sale OS |
+| Tills' backups, encrypted with a key only the shop has | The newest 7 of each till; an unfinished upload 2 days. A file stays for at least 7 days even when asked to be deleted | Sale OS, as new ones arrive; deletion of the business |
 | Going back in time (Cloudflare) | Owners' directory: 7 days. A business's database: up to 30 days, as Cloudflare documents | Cloudflare |
 | The cloud's logs: addresses of requests and ids, no content of sales | A few days (Cloudflare Workers Logs) | Cloudflare |
 
@@ -42,8 +43,8 @@ hashes. No card data is ever stored (PCI scope statement, `docs/security/threat-
    - the business no longer appears in the owner's reports or listings.
 3. **Grace period: 30 days** (`POS_DELETION_GRACE_DAYS`). The owner can cancel during it
    (`DELETE /v1/businesses/{id}/deletion`). The tills must then be linked again.
-4. At the end of the grace period the business wakes by itself, takes itself out of the owners'
-   directory and removes **its whole database**. Each business has its own, so others are
+4. At the end of the grace period the business wakes by itself, deletes its tills' backups and
+   makes sure they are gone, takes itself out of the owners' directory and removes **its whole database**. Each business has its own, so others are
    untouched (`apps/cloud-api/tests/retention.rs`). If it fails, it tries again every hour.
 5. What Cloudflare keeps for going back in time expires as in the table above.
 

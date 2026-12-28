@@ -444,6 +444,20 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             Perm(SettingsEdit),
             json!({"backupId": "none.db", "confirmLoss": false}),
         ),
+        ("backup_look_in_cloud", Perm(SettingsEdit), json!({})),
+        ("backup_send_to_cloud", Perm(SettingsEdit), json!({})),
+        // Only on a device without a shop; refused (as a validation error) otherwise.
+        ("cloud_restore_offered", Public, json!({})),
+        (
+            "cloud_restore_sign_in",
+            Public,
+            json!({"email": "a@example.com", "password": "none"}),
+        ),
+        (
+            "cloud_restore",
+            Public,
+            json!({"businessId": UNKNOWN_ID, "backupId": "none", "recoveryKey": "none"}),
+        ),
         ("data_export_full", Perm(SettingsEdit), json!({})),
         ("security_recovery_key", Perm(SettingsEdit), json!({})),
         ("diagnostics_export", Session, json!({})),

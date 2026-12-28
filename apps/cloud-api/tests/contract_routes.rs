@@ -12,7 +12,7 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use cloud_api::local::Cloud;
 use common::contract::{Answer, Contract, send};
-use common::{end_of_day, fact_appliers, product_payload, state_with, tenant};
+use common::{end_of_day, fact_appliers, new_backup, product_payload, sha256, state_with, tenant};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -23,6 +23,8 @@ async fn ask(s: &Cloud, method: Method, uri: &str, token: Option<&str>, body: Op
         r = r.header(header::AUTHORIZATION, format!("Bearer {t}"));
     }
     let r = match body {
+        // Bytes, which this test writes as text.
+        Some(Value::String(b)) => r.body(b.into()),
         Some(b) => r
             .header(header::CONTENT_TYPE, "application/json")
             .body(b.to_string().into()),
@@ -46,6 +48,7 @@ async fn every_route_answers_as_the_contract_says() {
     let gone = tenant(&s, "Gone").await;
     let gone_user = Some(gone.user_token.clone());
     let new_business = Uuid::now_v7();
+    let backup = sha256(b"a till");
 
     // (operation, method, uri, token, body, expected status). Order matters where one call
     // sets up the next; revocation and refresh rotation come last.
@@ -349,6 +352,78 @@ async fn every_route_answers_as_the_contract_says() {
             422,
         ),
         (
+            "POST /v1/backups",
+            Method::POST,
+            "/v1/backups".into(),
+            device.clone(),
+            Some(new_backup(b"a till", "2026-11-17T18:30:00Z")),
+            200,
+        ),
+        (
+            "POST /v1/backups",
+            Method::POST,
+            "/v1/backups".into(),
+            device.clone(),
+            Some(new_backup(b"", "2026-11-17T18:30:00Z")),
+            422,
+        ),
+        (
+            "PUT /v1/backups/{backupId}/pieces/{n}",
+            Method::PUT,
+            format!("/v1/backups/{backup}/pieces/0"),
+            device.clone(),
+            Some("a cat!".into()),
+            422,
+        ),
+        (
+            "PUT /v1/backups/{backupId}/pieces/{n}",
+            Method::PUT,
+            format!("/v1/backups/{backup}/pieces/0"),
+            device.clone(),
+            Some("x".repeat(4 * 1024 * 1024 + 1).into()),
+            413,
+        ),
+        (
+            "PUT /v1/backups/{backupId}/pieces/{n}",
+            Method::PUT,
+            format!("/v1/backups/{backup}/pieces/0"),
+            device.clone(),
+            Some("a till".into()),
+            200,
+        ),
+        (
+            "GET /v1/backups",
+            Method::GET,
+            "/v1/backups".into(),
+            device.clone(),
+            None,
+            200,
+        ),
+        (
+            "GET /v1/backups",
+            Method::GET,
+            "/v1/backups".into(),
+            user.clone(),
+            None,
+            422,
+        ),
+        (
+            "GET /v1/backups/{backupId}/pieces/{n}",
+            Method::GET,
+            format!("/v1/backups/{backup}/pieces/0?businessId={biz}"),
+            user.clone(),
+            None,
+            200,
+        ),
+        (
+            "GET /v1/backups/{backupId}/pieces/{n}",
+            Method::GET,
+            format!("/v1/backups/{backup}/pieces/1"),
+            device.clone(),
+            None,
+            404,
+        ),
+        (
             "POST /v1/auth/device/refresh",
             Method::POST,
             "/v1/auth/device/refresh".into(),
@@ -455,7 +530,9 @@ async fn every_route_answers_as_the_contract_says() {
         let (method, path) = op.split_once(' ').unwrap();
         let uri = path
             .replace("{deviceId}", &Uuid::now_v7().to_string())
-            .replace("{businessId}", &Uuid::now_v7().to_string());
+            .replace("{businessId}", &Uuid::now_v7().to_string())
+            .replace("{backupId}", &backup)
+            .replace("{n}", "0");
         let res = ask(&s, method.parse().unwrap(), &uri, None, None).await;
         if res.status != StatusCode::UNAUTHORIZED {
             failures.push(format!("{op} without a token: {} {}", res.status, res.body));

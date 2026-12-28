@@ -73,7 +73,7 @@ pub trait PhoneFolder: Send + Sync {
 pub(crate) struct Fetched(PathBuf);
 
 impl Fetched {
-    fn new(work: &Path) -> io::Result<Self> {
+    pub(crate) fn new(work: &Path) -> io::Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         std::fs::create_dir_all(work)?;
         let dir = work.join(format!(
@@ -85,6 +85,10 @@ impl Fetched {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir(&dir)?;
         Ok(Self(dir))
+    }
+
+    pub(crate) fn dir(&self) -> &Path {
+        &self.0
     }
 }
 

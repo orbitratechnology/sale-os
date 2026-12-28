@@ -95,6 +95,55 @@ impl nsh_core::element::Component for Shop {
     }
 }
 
+/// A cloud of its own on this computer, with one owner's account.
+pub struct Cloud {
+    url: String,
+    pub email: &'static str,
+    pub password: &'static str,
+}
+
+impl Cloud {
+    async fn start() -> Self {
+        let cloud = cloud_api::local::Cloud::in_memory(cloud_api::Config::for_tests()).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        let app = cloud
+            .router()
+            .into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let me = Self {
+            url: format!("http://{at}"),
+            email: "nuwan@example.com",
+            password: "correct horse battery",
+        };
+        me.sign_up(at).await;
+        me
+    }
+
+    /// The till has no way to make an account: the back office does.
+    async fn sign_up(&self, at: std::net::SocketAddr) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let body = format!(r#"{{"email":"{}","password":"{}"}}"#, self.email, self.password);
+        let ask = format!(
+            "POST /v1/auth/signup HTTP/1.1\r\nHost: {at}\r\nContent-Type: application/json\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let mut line = tokio::net::TcpStream::connect(at).await.unwrap();
+        line.write_all(ask.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        line.read_to_string(&mut answer).await.unwrap();
+        assert!(answer.starts_with("HTTP/1.1 201"), "{answer}");
+    }
+
+    async fn till(&self, dir: &std::path::Path) -> AppServices {
+        let hasher = Arc::new(pos_application::auth::Argon2PinHasher::with_params(8, 1, 1));
+        let credentials = Arc::new(pos_sync_http::MemoryCredentials::default());
+        let at = pos_runtime::CloudAt::new(&self.url, credentials).unwrap();
+        AppServices::start_on(dir, None, hasher, Arc::new(MemoryDbKey::default()), Some(at)).await
+    }
+}
+
 /// How far the shop is when the window opens.
 #[derive(Clone, Copy, PartialEq)]
 pub enum At {
@@ -173,6 +222,40 @@ impl TestTill {
         let mut till = Self::window(runtime, dir, Files::default(), services, |_| {});
         till.settle();
         (till, recovery)
+    }
+
+    /// A till that is linked to a cloud of its own.
+    pub fn linked() -> (Self, Cloud) {
+        let runtime: &'static Runtime = Box::leak(Box::new(Runtime::new().unwrap()));
+        let dir = tempfile::tempdir().unwrap();
+        let cloud = runtime.block_on(Cloud::start());
+        let services = runtime.block_on(async {
+            let s = cloud.till(dir.path()).await;
+            let made = api::app::setup_create_workspace(&s, shop()).await.unwrap();
+            api::app::auth_login(&s, made.owner_user_id, OWNER_PIN.into())
+                .await
+                .unwrap();
+            stock(&s).await;
+            api::sync::sync_link_start(&s, cloud.email.into(), cloud.password.into())
+                .await
+                .unwrap();
+            api::sync::sync_link_complete(&s, api::sync::LinkMode::Create, None, false)
+                .await
+                .unwrap();
+            Arc::new(s)
+        });
+        let mut till = Self::window(runtime, dir, Files::default(), services, |_| {});
+        till.settle();
+        (till, cloud)
+    }
+
+    /// A new device that has never been set up, with the same cloud to reach.
+    pub fn new_device(&self, cloud: &Cloud) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let services = Arc::new(self.run(cloud.till(dir.path())));
+        let mut till = Self::window(self.runtime, dir, Files::default(), services, |_| {});
+        till.settle();
+        till
     }
 
     fn window(

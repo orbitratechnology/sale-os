@@ -2,7 +2,10 @@
 //! first request it gets, which is the shop's own, and keeps it there.
 
 use crate::directory::Directory;
+use crate::passing;
 use crate::storage::ObjectSql;
+use crate::vault::Bucket;
+use axum::body::Body;
 use axum::extract::Request as ApiRequest;
 use axum::response::Response as ApiResponse;
 use cloud_api::business::{Business as Api, Host};
@@ -31,8 +34,7 @@ impl cloud_api::front::Businesses for Businesses {
     async fn call(&self, business_id: Uuid, req: ApiRequest) -> Result<ApiResponse, String> {
         SendFuture::new(async {
             let there = self.0.get_by_name(&business_id.to_string())?;
-            let res = there.fetch_with_request(Request::try_from(req)?).await?;
-            crate::passed_on(res)
+            passing::received(there.fetch_with_request(passing::request(req)?).await?)
         })
         .await
         .map_err(|e: worker::Error| e.to_string())
@@ -76,13 +78,14 @@ impl DurableObject for Business {
             db.clone(),
             Arc::new(directory),
             Arc::new(Object(SendWrapper(state.storage()))),
+            Arc::new(Bucket::of(&env).expect("the front opens the bucket first")),
         );
         Self { state, db, api }
     }
 
     async fn fetch(&self, req: Request) -> worker::Result<Response> {
         let path = req.path();
-        let res = crate::answer(self.api.router(), HttpRequest::try_from(req)?).await;
+        let res = crate::answer(self.api.router(), HttpRequest::try_from(req)?.map(Body::new)).await;
         // The day's allowance is counted in these.
         let rows = self.db.written();
         if rows > 0 {

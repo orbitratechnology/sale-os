@@ -9,6 +9,7 @@
 //! for tests and development.
 
 pub mod auth;
+pub mod backups;
 pub mod business;
 pub mod catalog;
 pub mod config;

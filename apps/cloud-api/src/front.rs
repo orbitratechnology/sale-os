@@ -29,6 +29,10 @@ pub trait Businesses: Send + Sync {
     async fn call(&self, business_id: Uuid, req: Request) -> Result<Response, String>;
 }
 
+/// What the host put on a request for itself; [`Businesses::call`] finds it there again.
+#[derive(Clone)]
+pub struct HostNote(pub Arc<dyn std::any::Any + Send + Sync>);
+
 /// Shared request state.
 #[derive(Clone)]
 pub struct Front {
@@ -96,7 +100,9 @@ impl Front {
             .route("/sync/bootstrap", get(by_device))
             .route("/sync/replay", get(by_device))
             .route("/catalog/products", post(save_product).get(by_query))
-            .route("/reports/sales", get(report))
+            .route("/reports/sales", get(by_either))
+            .route("/backups", post(by_device).get(by_either))
+            .route("/backups/{backup_id}/pieces/{n}", get(by_either).put(by_device))
             .route_layer(axum::middleware::from_fn_with_state(self.clone(), version_gate));
         Router::new()
             .nest("/v1", v1.merge(gated))
@@ -110,7 +116,11 @@ impl Front {
         if let Some(OriginalUri(uri)) = parts.extensions.remove() {
             parts.uri = uri;
         }
+        let note = parts.extensions.remove::<HostNote>();
         parts.extensions.clear();
+        if let Some(note) = note {
+            parts.extensions.insert(note);
+        }
         let req = Request::from_parts(parts, body);
         match self.businesses.call(business_id, req).await {
             Ok(answer) => answer,
@@ -232,7 +242,7 @@ struct MayName {
 }
 
 /// A linked register about its own business, or an owner about the one in the query.
-async fn report(State(front): State<Front>, req: Request) -> Result<Response, Problem> {
+async fn by_either(State(front): State<Front>, req: Request) -> Result<Response, Problem> {
     let (mut parts, body) = req.into_parts();
     let business_id = match DeviceToken::from_request_parts(&mut parts, &front).await {
         Ok(token) => token.business_id,

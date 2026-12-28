@@ -17,6 +17,9 @@ pub struct Contract {
     validators: RefCell<HashMap<String, Rc<jsonschema::Validator>>>,
 }
 
+/// What is sent and answered as it is, and not as JSON.
+pub const BYTES: &str = "application/octet-stream";
+
 pub struct Answer {
     pub status: StatusCode,
     content_type: Option<String>,
@@ -106,6 +109,12 @@ impl Contract {
         v
     }
 
+    /// The kind of body the operation takes, if it takes one.
+    pub fn takes(&self, op: &str) -> Option<&str> {
+        let content = self.operation(op)["requestBody"]["content"].as_object()?;
+        content.keys().next().map(String::as_str)
+    }
+
     /// What the contract has against `body` in a request.
     pub fn objection(&self, op: &str, body: &Value) -> Option<String> {
         let at = Self::pointer(op) + "/requestBody/content/application~1json/schema";
@@ -153,6 +162,9 @@ impl Contract {
                 res.content_type
             )];
         };
+        if ct == BYTES {
+            return vec![];
+        }
         let Ok(body) = serde_json::from_str(&res.body) else {
             return vec![format!("{key}: the body is not JSON: {}", res.body)];
         };

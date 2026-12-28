@@ -5,6 +5,7 @@
 pub mod api;
 mod backups;
 pub mod card_guard;
+mod cloud_backups;
 pub mod db_key;
 #[cfg(feature = "dispatch")]
 mod dispatch;
@@ -27,4 +28,4 @@ pub mod usb {
 pub use dispatch::{COMMANDS, dispatch};
 pub use error::{ApiError, ErrorDetails};
 pub use phone_folder::{Chosen, FolderFile, PhoneFolder, Place};
-pub use services::{AppServices, FileDialog, Session};
+pub use services::{AppServices, CloudAt, FileDialog, Session};

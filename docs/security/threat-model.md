@@ -28,6 +28,7 @@
 | Browser → cloud API | The owner's calls | Same origin only (no CORS); a content policy of the site's own files and API; the 15-minute token stays in memory |
 | Rust → disk | SQLite, backups, exports, logs | Files in the user's app-data folder; network paths refused; exports and backups only where the owner picks in the system dialog; Android keeps the app out of cloud backups |
 | Till → cloud | Events, pulls, reports, sign-in | HTTPS only (plain HTTP refused except to this computer); short-lived access tokens in memory; a rotating refresh token in the OS keychain, stored hashed in the cloud; no redirects followed |
+| Till → the cloud's backups | The encrypted database, a piece at a time | A till reads and sends only its own register's; the owner reads their business's; the key stays on the till and on the owner's paper; SHA-256 of every piece, and of the whole before it is opened |
 | Cloud API → a business | The whole request | The token's signature chooses the business, and nothing in the request does; the business checks the token again against its own records; each database holds one business; isolation tests (AT-12) on every secured route |
 | Cloudflare's account → the cloud | Deployments, secrets, every business's data | The account's own sign-in and API tokens. Whoever holds it holds the cloud: two-factor sign-in, and tokens for one project |
 
@@ -61,6 +62,9 @@
 | | *Repudiation* | Every event carries register, actor and sequence; inbox is idempotent | — |
 | | Replay of old events | Idempotent by event id; per-register sequence; restore replay re-creates only this register's own events | — |
 | **Cloud API** | *Elevation* across tenants | A database for each business, chosen by the signed token; AT-12 isolation tests per route; made-up requests against the contract | **F-10**: no external pen test yet |
+| | *Tampering*: a stolen till or account deletes the backups | No call deletes one; only newer ones push it out, and the bucket holds every file for a week | The holder of Cloudflare's account can lift the lock |
+| | *Information disclosure*: the stored backups are read | Encrypted on the till (ADR-023); the cloud has no key | A recovery key and the owner's password together open them |
+| | *Denial of service*: uploads fill the store | 1 GB for each backup, seven for each till, 9 GB for all | One business can use up the room of all; the owner is told, and backups on the tills go on |
 | | Credential stuffing on sign-in | Per-email and per-IP rate limits; the same answer and timing for a wrong password and an unknown email | — |
 | | *Information disclosure* in errors | Problem+JSON with codes; another business's records answer as not found | — |
 | **Supply chain** | Vulnerable dependencies | `cargo deny` (advisories, licenses, sources) in CI. No JavaScript package ships with, builds or tests the app (F-04) | — |
