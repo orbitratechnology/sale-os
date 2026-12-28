@@ -5,7 +5,7 @@ pub mod catalog;
 pub mod config;
 pub mod devices;
 pub mod extract;
-mod nul;
+mod nul_text;
 mod problem;
 pub mod reports;
 mod routes;

@@ -45,7 +45,7 @@ where
         let axum::Json(v) = axum::Json::<T>::from_request(whole, state)
             .await
             .map_err(|e: JsonRejection| refused(e.status(), e.body_text()))?;
-        if std::str::from_utf8(&bytes).is_ok_and(crate::nul::in_json) {
+        if std::str::from_utf8(&bytes).is_ok_and(crate::nul_text::in_json) {
             return Err(holds_nul());
         }
         Ok(Self(v))

@@ -356,10 +356,10 @@ async fn ingest_one(
 /// The event as the inbox can record it, when it holds a NUL character somewhere.
 fn without_nul(env: &EventEnvelope) -> Result<Option<EventEnvelope>, sqlx::Error> {
     let text = serde_json::to_string(env).map_err(|e| sqlx::Error::Encode(Box::new(e)))?;
-    if !crate::nul::in_json(&text) {
+    if !crate::nul_text::in_json(&text) {
         return Ok(None);
     }
-    serde_json::from_str(&crate::nul::replaced(&text))
+    serde_json::from_str(&crate::nul_text::replaced(&text))
         .map(Some)
         .map_err(|e| sqlx::Error::Decode(Box::new(e)))
 }
