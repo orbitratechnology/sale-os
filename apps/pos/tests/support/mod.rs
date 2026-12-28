@@ -227,6 +227,31 @@ impl TestTill {
         });
     }
 
+    /// [`Self::more_goods`], each with a photo of its own.
+    #[allow(dead_code)]
+    pub fn more_goods_with_photos(&self, n: usize) {
+        self.run(async {
+            for i in 1..=n {
+                let (name, code) = (format!("Shelf item {i:04}"), format!("ITEM{i:04}"));
+                let goods = product(&self.services, &name, &code, 10_000, Unit::Ea, Some(&code), false);
+                let made = api::sale::product_create(&self.services, goods.await)
+                    .await
+                    .unwrap();
+                // As busy as a real photo, so that it is as large as one.
+                let picture = image::RgbImage::from_fn(320, 320, |x, y| {
+                    let grain = (x * 31 + y * 17 + i as u32 * 7) % 23;
+                    let shade = (x / 3 + y / 5 + i as u32) % 200 + grain;
+                    image::Rgb([shade as u8, (y / 2 + grain) as u8, (220 - shade) as u8])
+                });
+                let mut bytes = std::io::Cursor::new(Vec::new());
+                picture.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+                api::photo::product_photo_set(&self.services, made.product_id, bytes.into_inner())
+                    .await
+                    .unwrap();
+            }
+        });
+    }
+
     /// The same goods in a window the size of a phone.
     pub fn on_a_phone() -> Self {
         let mut till = Self::open(At::Till, true, |config| {

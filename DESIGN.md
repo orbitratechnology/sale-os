@@ -112,7 +112,7 @@ Do not add one without a row here, and a reason why the eye should go there.
 ## Before a screen is done
 
 - [ ] What the person came for is the first thing they see, and one press away.
-- [ ] It works with the keyboard alone, and the focus can be seen.
+- [ ] It works with the keyboard alone, the focus can be seen, and a scan is heard after every press.
 - [ ] Light and dark; 1366×768, a narrow window, a tablet, a phone.
 - [ ] English, Sinhala and Tamil: words wrap and are not cut where they matter.
 - [ ] Empty, loading and failed each say what to do next.

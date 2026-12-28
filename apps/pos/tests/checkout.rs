@@ -442,3 +442,29 @@ fn a_phone_sells_with_the_same_steps() {
     till.press("New sale");
     till.see("Scan the first item");
 }
+
+#[test]
+fn a_scan_is_heard_after_any_press() {
+    let mut till = TestTill::stocked(At::Till);
+    till.see("Scan the first item");
+    // Each is a press that puts nothing on the bill and opens nothing that stays.
+    let presses = ["All", "Quick items", "Show only the icons", "Commands"];
+    for (n, what) in presses.iter().enumerate() {
+        till.press(what);
+        if *what == "Commands" {
+            till.keys(&["escape"]);
+        }
+        till.scan("4791234567891");
+        till.see(if n == 0 { "1 item" } else { "Ceylon tea 100 g" });
+        till.settle();
+        assert_eq!(
+            till.cart().lines[0].quantity.milli(),
+            (n as i64 + 1) * 1000,
+            "after {what}"
+        );
+    }
+    // Typing goes on in the field that has the keyboard.
+    till.keys(&["f2"]);
+    till.scan("rice");
+    assert_eq!(till.cart().lines[0].quantity.milli(), 4000);
+}

@@ -18,6 +18,8 @@ use nsh_base::theme;
 use nsh_core::desktop::WindowAttributes;
 use nsh_core::element::desktop::current_window;
 use nsh_core::prelude::*;
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// The keyboard on the screen is up.
@@ -98,6 +100,22 @@ fn open(overlays: Overlays) -> impl IntoElement {
     let paused = move || {
         waiting() || typing.any() || !store.hears() && (!store.at_till() || cart.paying() && !cart.done())
     };
+    // Whether a pressed button takes the keyboard is up to the system: on some, the press leaves it
+    // with nobody, and the next scan would be lost without a word. Then it comes back here. Menus
+    // and dialogs count as inside; what opens meanwhile and takes the keyboard, keeps it.
+    let nobody = Rc::new(Cell::new(false));
+    let held = nobody.clone();
+    cart.home().on_focus_in(move || held.set(false));
+    cart.home().on_focus_out(move || {
+        nobody.set(true);
+        let nobody = nobody.clone();
+        spawn(async move {
+            next_frame().await;
+            if nobody.get() && !untracked(paused) {
+                cart.home().focus();
+            }
+        });
+    });
     scan_area(
         move || scanner(store),
         paused,

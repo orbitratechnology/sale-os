@@ -5,6 +5,7 @@
 mod support;
 
 use nsh_core::WorkCounts;
+use nsh_core::prelude::{Point, px};
 use std::time::{Duration, Instant};
 use support::{At, TestTill};
 
@@ -14,6 +15,16 @@ fn open() -> TestTill {
     let mut till = TestTill::stocked(At::Till);
     till.see("Scan the first item");
     till.settle();
+    till
+}
+
+/// Without motion. The test engine waits until nothing moves before it goes on; a cashier does
+/// not, so that wait is no part of how long a step takes.
+fn standing_still() -> TestTill {
+    let mut till = open();
+    till.app
+        .set_environment("less motion", |env| env.reduce_motion = true)
+        .unwrap();
     till
 }
 
@@ -75,7 +86,7 @@ fn a_long_catalogue_makes_only_the_rows_in_view() {
 #[test]
 #[ignore = "prints times: cargo test --release -p pos-app --test work -- --ignored --nocapture"]
 fn how_long_a_step_takes() {
-    let mut till = open();
+    let mut till = standing_still();
     // No slowest: when the till answers before the test engine looks again, the engine waits
     // 100 to 200 ms for things to calm down, and that time is its own.
     let timed = |till: &mut TestTill, name: &str, step: &mut dyn FnMut(&mut TestTill, usize)| {
@@ -111,4 +122,45 @@ fn how_long_a_step_takes() {
         till.keys(&["escape"]);
         till.see("Pay");
     });
+}
+
+#[test]
+#[ignore = "prints times and sizes: cargo test --release -p pos-app --test work -- --ignored --nocapture"]
+fn a_thousand_products_with_photos() {
+    let mut till = standing_still();
+    let backup = |till: &TestTill| {
+        till.run(async { pos_runtime::api::backup::backup_now(&till.services).await })
+            .unwrap()
+            .size_kb
+    };
+    let without = backup(&till);
+    till.more_goods_with_photos(1_000);
+    println!(
+        "backup: {without} KB without photos, {} KB with 1,000",
+        backup(&till)
+    );
+
+    till.press("All");
+    till.see("Shelf item 0001");
+    till.settle();
+    let mut took: Vec<Duration> = (0..60)
+        .map(|_| {
+            let from = Instant::now();
+            till.app
+                .wheel(
+                    "label:Products >> nth=1",
+                    Point {
+                        x: px(0.0),
+                        y: px(400.0),
+                    },
+                )
+                .unwrap();
+            from.elapsed()
+        })
+        .collect();
+    took.sort();
+    println!(
+        "a turn of the wheel through the tiles: median {:.1?}, fastest {:.1?}",
+        took[30], took[0]
+    );
 }
