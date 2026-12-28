@@ -1,7 +1,7 @@
 //! Form controls. Every one has a visible label, and says its problem in words next to it.
 
 use super::icons::{self, quiet_icon};
-use super::tokens::{self, Tone};
+use super::tokens::{self, Lift, Lifts, Tone};
 use super::typography::{caption, strong, toned};
 use nsh_base::{
     SelectElement, SelectEntry, SelectItem, TabsElement, checkbox, input, radio, select, switch, tab, tabs,
@@ -250,7 +250,7 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
                 .bottom(px(2.0))
                 .rounded(px(6.0))
                 .bg(move || theme().card)
-                .shadow_xs()
+                .lift(Lift::Resting)
         });
     for (id, label) in items {
         let (value, on_change) = (value.clone(), on_change.clone());
@@ -385,7 +385,7 @@ pub fn toggle_row(
             s.size(px(16.0))
                 .rounded_full()
                 .bg(move || theme().background)
-                .shadow_sm()
+                .lift(Lift::Resting)
                 .transition_transform()
                 .checked(|s| s.translate_x(px(16.0)))
         })

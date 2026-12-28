@@ -305,7 +305,7 @@ pub fn settings(at: Option<&str>) -> impl IntoElement {
                         .flex_row()
                         .child(
                             ui::scroller()
-                                .w(px(208.0))
+                                .w(px(224.0))
                                 .flex_shrink(0.0)
                                 .border_r_1()
                                 .border_color(move || theme().border)
@@ -382,8 +382,11 @@ fn sheet(place: Place, business: Option<business::Business>) -> View {
         .gap_5()
         .child(
             view()
-                .gap_1()
-                .child(when(|| !phone(), move || ui::heading(move || place.name())))
+                .gap_2()
+                .child(when(
+                    || !phone(),
+                    move || ui::marked(place.icon(), place.tint(), ui::heading(move || place.name())),
+                ))
                 .child(ui::muted(move || place.help())),
         )
         .child(what)

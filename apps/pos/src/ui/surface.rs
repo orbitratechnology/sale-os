@@ -1,13 +1,14 @@
 //! Containers: cards, banners, badges, empty states, dialogs and the page frame.
 
 use super::button::{Kind, button, tool_button};
-use super::icons::{self, icon, quiet_icon};
-use super::picture::Slot;
+use super::icons::{self, icon};
+use super::picture::{Slot, mark};
 use super::table::Mark;
-use super::tokens::{self, Tone};
-use super::typography::{caption, heading, muted, strong, title};
+use super::tokens::{self, Lift, Lifts, Tone};
+use super::typography::{caption, figure, heading, muted, strong, title};
 use nsh_base::{dialog, theme};
 use nsh_core::{LiveRegion, prelude::*};
+use pos_domain::catalog::Tint;
 
 /// Groups what belongs together. Never one inside another.
 pub fn card() -> View {
@@ -54,14 +55,20 @@ pub fn badge(tone: Tone, label: impl IntoReactive<SharedString>) -> View {
         )
 }
 
+/// A word about how something is: its sign, the word and the colour, never the colour alone.
+pub fn state(tone: Tone, says: impl IntoReactive<SharedString>) -> View {
+    row()
+        .gap_1()
+        .children(
+            tone.sign()
+                .map(|sign| image(sign).size(px(14.0)).tint_color(move || tone.ink())),
+        )
+        .child(super::typography::toned(tone, says).text_xs())
+}
+
 /// A message that stays: what happened, and what to do.
 pub fn banner(tone: Tone, message: impl IntoReactive<SharedString>) -> View {
-    let mark = match tone {
-        Tone::Neutral => icons::INFO,
-        Tone::Good => icons::CIRCLE_CHECK,
-        Tone::Warning => icons::TRIANGLE_ALERT,
-        Tone::Danger => icons::CIRCLE_ALERT,
-    };
+    let mark = tone.sign().unwrap_or(icons::INFO);
     row()
         .gap_2()
         .px_3()
@@ -84,6 +91,26 @@ pub fn banner(tone: Tone, message: impl IntoReactive<SharedString>) -> View {
         )
 }
 
+/// A figure to see from afar: what it is, how much, and what else to know about it.
+pub fn headline(of: Mark, name: String, value: String, detail: String) -> View {
+    let spoken = format!("{name} {value}");
+    card()
+        .flex_1()
+        .min_w(px(180.0))
+        .p_4()
+        .gap_1()
+        .accessible(true)
+        .label(SharedString::from(spoken))
+        .child(
+            row()
+                .gap_2()
+                .child(of.show(Slot::Small))
+                .child(muted(name).flex_1()),
+        )
+        .child(figure(value).text_2xl().font_weight(FontWeight::SEMIBOLD))
+        .children((!detail.is_empty()).then(|| caption(detail)))
+}
+
 /// What a list shows when it has nothing: why, and what to do next.
 pub fn empty(
     src: ImageAsset,
@@ -96,7 +123,7 @@ pub fn empty(
         .justify_center()
         .gap_1()
         .p_8()
-        .child(view().pb_2().child(quiet_icon(src)))
+        .child(mark(src, Tint::Slate, Slot::Large).mb_3())
         .child(strong(what).text_center())
         .child(muted(next).text_center())
 }
@@ -206,7 +233,7 @@ pub fn modal(
                 .border_1()
                 .border_color(move || theme().border)
                 .bg(move || theme().popover)
-                .shadow_2xl()
+                .lift(Lift::Dialog)
                 .child(
                     row()
                         .justify_between()

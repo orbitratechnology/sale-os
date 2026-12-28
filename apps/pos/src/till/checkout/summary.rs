@@ -57,7 +57,9 @@ pub fn summary(lines: bool) -> impl IntoElement {
                         .child(view().gap_1().child(rows(c))),
                 )
                 .child(
+                    // Beside each other where the words fit, else one under the other.
                     ui::row()
+                        .flex_wrap()
                         .gap_2()
                         .child(
                             ui::icon_button(
@@ -72,7 +74,7 @@ pub fn summary(lines: bool) -> impl IntoElement {
                                 },
                             )
                             .disabled(empty)
-                            .flex_1(),
+                            .flex_grow(1.0),
                         )
                         .child(
                             ui::icon_button(
@@ -83,7 +85,7 @@ pub fn summary(lines: bool) -> impl IntoElement {
                             )
                             .disabled(empty)
                             .children(ui::hint("f5"))
-                            .flex_1(),
+                            .flex_grow(1.0),
                         ),
                 )
                 .child(due(c))

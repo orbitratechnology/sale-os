@@ -11,6 +11,7 @@ use crate::ui::{self, Kind, Tone, Width, icons};
 use nsh_core::LiveRegion;
 use nsh_core::prelude::*;
 use pos_domain::Money;
+use pos_domain::catalog::Tint;
 use pos_runtime::dto::{CashSessionDto, CashStateDto, ClosedCashDto, SessionTotalsDto};
 use pos_runtime::{ApiError, api};
 use std::rc::Rc;
@@ -93,10 +94,7 @@ pub fn drawer() -> impl IntoElement {
                 let answer = store
                     .ask(|s| async move { api::cash::cash_session_open(&s, float).await })
                     .await;
-                d.settle(answer, |_| {
-                    state.again();
-                    store.notices.done(t!("cash.the_drawer_is_open"));
-                });
+                d.settle(answer, |_| state.again());
             });
         });
     };
@@ -153,10 +151,11 @@ fn start(d: Drawer, now: &CashStateDto, open: impl Fn() + Copy + 'static) -> Vie
     let needed = now.required;
     let last = signal(false);
     view()
-        .gap_6()
-        .max_w(px(520.0))
+        .gap_4()
+        .max_w(px(480.0))
         .child(
-            view()
+            ui::card()
+                .p_5()
                 .gap_4()
                 .role(AccessibilityRole::Group)
                 .label(|| SharedString::from(t!("cash.open_the_drawer")))
@@ -169,7 +168,11 @@ fn start(d: Drawer, now: &CashStateDto, open: impl Fn() + Copy + 'static) -> Vie
                         )
                     })
                 } else {
-                    view().child(ui::muted(|| t!("cash.the_drawer_is_closed")))
+                    ui::marked(
+                        icons::LOCK,
+                        Tint::Slate,
+                        ui::heading(|| t!("cash.the_drawer_is_closed")),
+                    )
                 })
                 .child(ui::field(
                     name.clone(),
@@ -190,8 +193,9 @@ fn start(d: Drawer, now: &CashStateDto, open: impl Fn() + Copy + 'static) -> Vie
             view()
                 .gap_4()
                 .child(
-                    ui::button(
+                    ui::icon_button(
                         Kind::Ghost,
+                        icons::RECEIPT,
                         move || {
                             if last.get() {
                                 t!("cash.hide_last_z_summary")
@@ -234,51 +238,58 @@ fn running(d: Drawer, now: &CashStateDto, s: &CashSessionDto) -> View {
         .as_ref()
         .zip(now.expected)
         .map(|(totals, expected)| standing(store, totals, expected));
-    view()
-        .gap_5()
-        .child(ui::muted(t!(
-            "cash.session_number_opened_time_by_name",
-            number = s.number,
-            time = s.opened_local,
-            name = s.opened_by_name,
-            amount = store.money(s.opening_float)
-        )))
-        .child(
-            view()
-                .gap_6()
-                .style_when(wide, |s| s.flex_row().items_start())
-                .child(
-                    view()
-                        .gap_4()
-                        .style_when(wide, |s| s.w(px(420.0)))
-                        .role(AccessibilityRole::Group)
-                        .label(|| SharedString::from(t!("cash.close_the_drawer")))
-                        .child(parked(d))
-                        .child(ui::field(
-                            name.clone(),
-                            ui::none,
-                            move || d.problem.get(),
-                            ui::number_text(name, d.amount)
-                                .placeholder(|| t!("cash.count_the_drawer"))
-                                .auto_focus(true)
-                                .on_submit(move |_: &str| ask()),
-                        ))
-                        .child(ui::field(
-                            || t!("common.note_optional"),
-                            ui::none,
-                            ui::none,
-                            ui::text_input(|| t!("common.note_optional"), d.note)
-                                .max_length(200)
-                                .on_submit(move |_: &str| ask()),
-                        ))
-                        .child(
-                            ui::icon_button(Kind::Primary, icons::LOCK, || t!("cash.close_drawer"), ask)
-                                .min_h(ui::tall_height())
-                                .disabled(move || d.busy.get() || d.amount.with(|a| a.trim().is_empty())),
-                        ),
-                )
-                .children(so_far.map(|v| v.style_when(wide, |s| s.w(px(380.0))))),
-        )
+    view().gap_4().child(
+        view()
+            .gap_4()
+            .style_when(wide, |s| s.flex_row().items_start())
+            .child(
+                ui::card()
+                    .p_5()
+                    .gap_4()
+                    .style_when(wide, |s| s.w(px(420.0)))
+                    .role(AccessibilityRole::Group)
+                    .label(|| SharedString::from(t!("cash.close_the_drawer")))
+                    .child(ui::marked(
+                        icons::LOCK_OPEN,
+                        Tint::Green,
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(ui::heading(|| t!("cash.the_drawer_is_open")))
+                            .child(ui::caption(t!(
+                                "cash.session_number_opened_time_by_name",
+                                number = s.number,
+                                time = s.opened_local,
+                                name = s.opened_by_name,
+                                amount = store.money(s.opening_float)
+                            ))),
+                    ))
+                    .child(parked(d))
+                    .child(ui::field(
+                        name.clone(),
+                        ui::none,
+                        move || d.problem.get(),
+                        ui::number_text(name, d.amount)
+                            .placeholder(|| t!("cash.count_the_drawer"))
+                            .auto_focus(true)
+                            .on_submit(move |_: &str| ask()),
+                    ))
+                    .child(ui::field(
+                        || t!("common.note_optional"),
+                        ui::none,
+                        ui::none,
+                        ui::text_input(|| t!("common.note_optional"), d.note)
+                            .max_length(200)
+                            .on_submit(move |_: &str| ask()),
+                    ))
+                    .child(
+                        ui::icon_button(Kind::Primary, icons::LOCK, || t!("cash.close_drawer"), ask)
+                            .min_h(ui::tall_height())
+                            .disabled(move || d.busy.get() || d.amount.with(|a| a.trim().is_empty())),
+                    ),
+            )
+            .children(so_far.map(|v| v.style_when(wide, |s| s.w(px(380.0))))),
+    )
 }
 
 fn parked(d: Drawer) -> impl IntoElement {
@@ -302,7 +313,7 @@ fn parked(d: Drawer) -> impl IntoElement {
 fn standing(store: Till, totals: &SessionTotalsDto, expected: Money) -> View {
     let refunds = store.money(totals.refunds_total);
     ui::card()
-        .p_4()
+        .p_5()
         .role(AccessibilityRole::Group)
         .label(|| SharedString::from(t!("cash.so_far")))
         .child(ui::heading(|| t!("cash.so_far")).pb_1())

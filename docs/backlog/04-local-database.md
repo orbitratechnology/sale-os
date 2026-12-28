@@ -295,7 +295,7 @@ CREATE TABLE products (
   product_type     TEXT NOT NULL CHECK (product_type IN ('stock','non_stock','service')),  -- CAT-006
   unit_code        TEXT NOT NULL REFERENCES units(unit_code),
   tax_category_id  TEXT NOT NULL REFERENCES tax_categories(tax_category_id),
-  quick_select     INTEGER NOT NULL DEFAULT 0 CHECK (quick_select IN (0,1)),              -- POS-002 quick-select grid
+  quick_select     INTEGER NOT NULL DEFAULT 0 CHECK (quick_select IN (0,1)),              -- POS-002 quick items
   status           TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
   version          INTEGER NOT NULL DEFAULT 1,      -- aggregate version: product + variants + barcodes
   sync_status      TEXT NOT NULL DEFAULT 'pending' CHECK (sync_status IN ('pending','synced','conflict')),

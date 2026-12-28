@@ -280,7 +280,7 @@
     "scans_go_here": "Scans go here",
     "service": "Service",
     "several_barcodes_may_be_separated_by": "Several barcodes may be separated by | or ;",
-    "show_on_the_quick_select_grid": "Show on the quick-select grid",
+    "show_with_the_quick_items": "Show with the quick items",
     "skip_them": "Skip them",
     "skipped": "Skipped",
     "sku_code_already_belongs_to_another": "SKU %{code} already belongs to another product.",

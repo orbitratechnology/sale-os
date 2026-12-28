@@ -314,26 +314,23 @@ fn kinds(p: Post) -> impl IntoElement {
             p.problem.set(None);
         });
     };
-    when(
-        || window().width.0 < 760.0,
-        move || {
-            ui::choice(
-                name,
-                || {
-                    words::DOCUMENTS
-                        .iter()
-                        .map(|k| (k.as_str().to_owned(), kind_name(*k)))
-                        .collect()
-                },
-                move || p.kind.get().as_str().to_owned(),
-                move |v| {
-                    if let Some(k) = words::DOCUMENTS.into_iter().find(|k| k.as_str() == v) {
-                        choose(k);
-                    }
-                },
-            )
-        },
-    )
+    when(crate::ui::phone, move || {
+        ui::choice(
+            name,
+            || {
+                words::DOCUMENTS
+                    .iter()
+                    .map(|k| (k.as_str().to_owned(), kind_name(*k)))
+                    .collect()
+            },
+            move || p.kind.get().as_str().to_owned(),
+            move |v| {
+                if let Some(k) = words::DOCUMENTS.into_iter().find(|k| k.as_str() == v) {
+                    choose(k);
+                }
+            },
+        )
+    })
     .otherwise(move || {
         let items = words::DOCUMENTS
             .into_iter()

@@ -1,6 +1,6 @@
 //! Short messages over the screen: something was done (often with Undo), or failed in passing.
 
-use crate::ui::{self, Tone};
+use crate::ui::{self, Lifts, Tone};
 use nsh_base::{Anchor, ToastManager, ToastMotion, ToastOptions, ToastStackState, theme, toast, toast_stack};
 use nsh_core::{prelude::*, time::now};
 use std::rc::Rc;
@@ -123,60 +123,85 @@ pub fn notices(store: Notices) -> impl IntoElement {
                 .collect::<Vec<_>>()
         })
     };
-    toast_stack()
-        // Escape belongs to the screen, whatever notice is up; notices leave by themselves.
-        .close_on_escape(false)
-        .placement(Anchor::BottomCenter)
-        .state(state)
-        .w(px(400.0))
-        .child(each(
-            shown,
-            |(id, _, _)| *id,
-            move |item, _| {
-                let (id, notice, _) = untracked(|| item.get());
-                let label = notice.text.clone();
-                let tone = notice.tone;
-                let line = ui::row()
-                    .gap_3()
-                    .child(ui::icon(
-                        match tone {
-                            Tone::Danger => ui::icons::CIRCLE_ALERT,
-                            Tone::Good => ui::icons::CIRCLE_CHECK,
-                            _ => ui::icons::INFO,
-                        },
-                        move || tone.ink(),
-                    ))
-                    .child(ui::body(notice.text.clone()).flex_1());
-                let line = match notice.action {
-                    Some((name, act)) => line.child(ui::button(ui::Kind::Secondary, name, move || {
-                        store.dismiss(id);
-                        act();
-                    })),
-                    None => line,
-                };
-                toast()
-                    .transition_status(move || item.get().2)
-                    .role(if tone == Tone::Danger {
-                        AccessibilityRole::Alert
+    // They float: nothing moves for them. In the middle at the bottom they cover neither Pay nor
+    // the lock; on a phone Pay is there, so they come over the list, under the title and the row
+    // to search and scan: whoever reads "No barcode in that photo" can press the camera again.
+    let small = ui::phone;
+    view()
+        .absolute()
+        .left_0()
+        .right_0()
+        .px_4()
+        .items_center()
+        .pointer_events(PointerEvents::BoxNone)
+        .style_with(move |s| {
+            if small() {
+                s.top(px(132.0))
+            } else {
+                s.bottom(px(40.0))
+            }
+        })
+        .when(!os().is_desktop(), |v| v.pt_safe_area())
+        .child(
+            toast_stack()
+                // Escape belongs to the screen, whatever notice is up; notices leave by themselves.
+                .close_on_escape(false)
+                .placement(move || {
+                    if small() {
+                        Anchor::TopCenter
                     } else {
-                        AccessibilityRole::Status
-                    })
-                    .accessibility_label(move || Some(label.clone()))
-                    .on_dismiss_request(move || store.dismiss(id))
-                    .rounded(px(10.0))
-                    .border_1()
-                    .border_color(move || theme().border)
-                    .px_4()
-                    .py_2()
-                    .min_h(px(48.0))
-                    .justify_center()
-                    .bg(move || theme().popover)
-                    .shadow_lg()
-                    .transition_all()
-                    .duration(180.0)
-                    .starting_class("opacity-0 translate-y-4")
-                    .ending_class("opacity-0")
-                    .child(line)
-            },
-        ))
+                        Anchor::BottomCenter
+                    }
+                })
+                .state(state)
+                .w_full()
+                .max_w(px(400.0))
+                .child(each(
+                    shown,
+                    |(id, _, _)| *id,
+                    move |item, _| {
+                        let (id, notice, _) = untracked(|| item.get());
+                        let label = notice.text.clone();
+                        let tone = notice.tone;
+                        let line = ui::row()
+                            .gap_3()
+                            .child(ui::icon(tone.sign().unwrap_or(ui::icons::INFO), move || {
+                                tone.ink()
+                            }))
+                            .child(ui::body(notice.text.clone()).flex_1());
+                        let line = match notice.action {
+                            Some((name, act)) => {
+                                line.child(ui::button(ui::Kind::Secondary, name, move || {
+                                    store.dismiss(id);
+                                    act();
+                                }))
+                            }
+                            None => line,
+                        };
+                        toast()
+                            .transition_status(move || item.get().2)
+                            .role(if tone == Tone::Danger {
+                                AccessibilityRole::Alert
+                            } else {
+                                AccessibilityRole::Status
+                            })
+                            .accessibility_label(move || Some(label.clone()))
+                            .on_dismiss_request(move || store.dismiss(id))
+                            .rounded(px(10.0))
+                            .border_1()
+                            .border_color(move || theme().border)
+                            .px_4()
+                            .py_2()
+                            .min_h(px(48.0))
+                            .justify_center()
+                            .bg(move || theme().popover)
+                            .lift(ui::Lift::Floating)
+                            .transition_all()
+                            .duration(ui::Pace::Fast.ms())
+                            .starting_class("opacity-0 translate-y-4")
+                            .ending_class("opacity-0")
+                            .child(line)
+                    },
+                )),
+        )
 }

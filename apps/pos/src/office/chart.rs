@@ -3,7 +3,7 @@
 
 use crate::clock;
 use crate::money;
-use crate::ui;
+use crate::ui::{self, Lifts};
 use chrono::NaiveDate;
 use nsh_base::plot::{
     AxisPlacement, BandScale, BarCornerRadii, Scale, TickFormat, TooltipPlacement, bar, grid, plot, plot_axis,
@@ -99,7 +99,7 @@ pub fn by_day(report: &SalesReport) -> Option<View> {
     let left = px(f32::from(u8::try_from(longest).unwrap_or(16)) * 6.5 + 4.0);
     let count = days.len();
     let ticks = computed(move || {
-        let fit = if window().width.0 < 760.0 { 4 } else { 8 };
+        let fit = if crate::ui::phone() { 4 } else { 8 };
         let step = count.div_ceil(fit).max(1);
         (0..count)
             .step_by(step)
@@ -133,7 +133,7 @@ pub fn by_day(report: &SalesReport) -> Option<View> {
                 .border_1()
                 .border_color(move || theme().border)
                 .bg(move || theme().popover)
-                .shadow_md()
+                .lift(ui::Lift::Floating)
                 .px_3()
                 .py_2()
                 .child(ui::caption(move || {

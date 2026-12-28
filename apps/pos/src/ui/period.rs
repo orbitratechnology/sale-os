@@ -1,7 +1,7 @@
 //! A span of days, for lists and reports: one control instead of two date fields.
 
 use super::icons::{self, quiet_icon};
-use super::tokens;
+use super::tokens::{self, Lift, Lifts};
 use super::typography::{body, caption, muted, strong};
 use crate::clock;
 use chrono::{Datelike, Days, NaiveDate};
@@ -119,7 +119,7 @@ fn dressed(picker: DatePickerElement, name: impl Fn() -> String + 'static) -> Da
                 .border_color(move || theme().border)
                 .bg(move || theme().popover)
                 .text_color(move || theme().popover_foreground)
-                .shadow_md()
+                .lift(Lift::Floating)
         })
         .backdrop_style(|s| s.bg(tokens::scrim))
         .content_class("flex-row gap-3")

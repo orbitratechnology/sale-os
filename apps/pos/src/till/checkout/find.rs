@@ -3,7 +3,7 @@
 
 use super::cart::{Cart, Message, cart, new_scan};
 use crate::till::money;
-use crate::ui::{self, Tone, icons};
+use crate::ui::{self, Lifts, Tone, icons};
 use nsh_base::theme;
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
@@ -256,7 +256,7 @@ fn results(s: Search, anchor: ElementRef) -> impl IntoElement {
         .border_1()
         .border_color(move || theme().border)
         .bg(move || theme().popover)
-        .shadow_lg()
+        .lift(ui::Lift::Floating)
         .role(AccessibilityRole::Listbox)
         .label(|| SharedString::from(t!("checkout.search_results")))
         .child(

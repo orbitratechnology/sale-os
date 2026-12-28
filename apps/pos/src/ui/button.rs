@@ -289,11 +289,8 @@ pub fn minor_button(
     label: impl Fn() -> String + Copy + 'static,
     on_press: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
-    when(
-        || window().width.0 < 760.0,
-        move || tool_button(src, label, on_press),
-    )
-    .otherwise(move || icon_button(Kind::Ghost, src, label, on_press))
+    when(tokens::phone, move || tool_button(src, label, on_press))
+        .otherwise(move || icon_button(Kind::Ghost, src, label, on_press))
 }
 
 /// A tool on a phone: its icon with its name under it.
@@ -329,5 +326,10 @@ pub fn tip(label: impl Fn() -> String + 'static) -> nsh_base::TooltipElement {
 /// The key that does the same as the button it is in, written as this system writes it. Nothing
 /// where there is no keyboard to press it on.
 pub fn hint(key: &str) -> Option<impl IntoElement + use<>> {
-    (!tokens::touch()).then(|| text(key_label(key)).text_xs().opacity(0.65))
+    (!tokens::touch()).then(|| text(key_label(key)).text_xs().opacity(0.75))
+}
+
+/// The same outside a button, whose text colour it would take.
+pub fn key(key: &str) -> Option<impl IntoElement + use<>> {
+    (!tokens::touch()).then(|| super::caption(key_label(key)))
 }

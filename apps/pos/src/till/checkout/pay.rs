@@ -56,25 +56,33 @@ fn method_name(kind: TenderKind) -> String {
 /// Notes people pay with, in whole units.
 const NOTES: [i64; 10] = [1, 5, 10, 20, 50, 100, 500, 1000, 2000, 5000];
 
-/// Amounts someone is likely to hand over: the next multiples of the notes that are worth
-/// something beside the amount. Never the exact amount, which has its own button.
+/// Three amounts someone is likely to hand over, never the exact one, which has its own button:
+/// the smallest single note that covers it, and round amounts under it; the next note when there
+/// is room for it.
 fn quick_cash(due: i64, exponent: u8) -> Vec<i64> {
     let unit = 10_i64.pow(u32::from(exponent));
     if due <= 0 {
         return Vec::new();
     }
+    let notes = NOTES.map(|n| n * unit);
     let up = |step: i64| (due / step + i64::from(due % step != 0)).saturating_mul(step);
-    let mut all: Vec<_> = NOTES
-        .iter()
-        .map(|n| n * unit)
-        .filter(|note| note * 50 >= due)
+    let mut round: Vec<_> = notes
+        .into_iter()
+        // Nobody adds a note worth next to nothing beside the amount.
+        .filter(|note| note * 20 >= due)
         .map(up)
         .filter(|a| *a != due)
         .collect();
-    all.sort_unstable();
-    all.dedup();
-    all.truncate(3);
-    all
+    round.sort_unstable();
+    round.dedup();
+    let singles: Vec<_> = notes.into_iter().filter(|note| *note > due).collect();
+    if let Some(one) = singles.first() {
+        round.retain(|a| a < one);
+        round.drain(..round.len().saturating_sub(2));
+        round.extend(singles);
+    }
+    round.truncate(3);
+    round
 }
 
 #[derive(Clone, Copy)]
@@ -449,7 +457,7 @@ fn taking(p: Pay) -> impl IntoElement {
                     })
                     .flex_1(),
                 )
-                .children(ui::hint("escape")),
+                .children(ui::key("escape")),
         ))
         .child(
             ui::scroller().flex_1().child(
@@ -932,9 +940,12 @@ mod tests {
     #[test]
     fn quick_amounts_are_what_people_hand_over() {
         assert_eq!(quick_cash(1_234, 2), [1_300, 1_500, 2_000]);
-        assert_eq!(quick_cash(2_050, 2), [2_100, 2_500, 3_000]);
+        assert_eq!(quick_cash(2_050, 2), [3_000, 4_000, 5_000]);
         assert_eq!(quick_cash(78_000, 2), [80_000, 100_000, 200_000]);
-        assert_eq!(quick_cash(114_500, 2), [115_000, 120_000, 150_000]);
+        // The 1,000 note is always there for what it covers.
+        assert_eq!(quick_cash(81_000, 2), [85_000, 90_000, 100_000]);
+        assert_eq!(quick_cash(114_500, 2), [120_000, 150_000, 200_000]);
+        assert_eq!(quick_cash(735_000, 2), [750_000, 800_000, 1_000_000]);
         // A currency without minor units.
         assert_eq!(quick_cash(980, 0), [1_000, 2_000, 5_000]);
         assert!(quick_cash(0, 2).is_empty());

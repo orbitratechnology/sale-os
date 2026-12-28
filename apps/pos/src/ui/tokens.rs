@@ -1,9 +1,15 @@
 //! The app's own tokens beside the theme's (`theme.json`), and its size scale. Screens never name
 //! a colour: they pick a component, a text style or a [`Tone`].
 
+use super::icons;
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::catalog::Tint;
+
+/// Whether the window is as narrow as a phone: one column, and tabs at the bottom.
+pub fn phone() -> bool {
+    window().width.0 < 760.0
+}
 
 /// A token of `theme.json` that `nsh_base` has no field for.
 fn token(name: &str) -> AdaptiveColor {
@@ -56,6 +62,16 @@ impl Tone {
             Tone::Good => token("positive"),
             Tone::Warning => token("warning"),
             Tone::Danger => theme().destructive,
+        }
+    }
+
+    /// What says it beside the words and the colour; nothing for a plain state.
+    pub fn sign(self) -> Option<ImageAsset> {
+        match self {
+            Tone::Neutral => None,
+            Tone::Good => Some(icons::CIRCLE_CHECK),
+            Tone::Warning => Some(icons::TRIANGLE_ALERT),
+            Tone::Danger => Some(icons::CIRCLE_ALERT),
         }
     }
 
@@ -118,6 +134,16 @@ pub fn lifted<S: Styled>(s: S, lift: Lift) -> S {
         Lift::Dialog => s.shadow_2xl(),
     }
 }
+
+/// [`lifted`], where a chain of styles goes on.
+pub trait Lifts: Styled + Sized {
+    #[must_use]
+    fn lift(self, lift: Lift) -> Self {
+        lifted(self, lift)
+    }
+}
+
+impl<S: Styled> Lifts for S {}
 
 /// How long something moves. Nothing waits for it: what was pressed has already happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -5,12 +5,13 @@ use super::Native;
 use crate::till::checkout::cart::{Cart, Paid};
 use crate::till::money;
 use crate::till::state::Till;
-use crate::ui;
+use crate::ui::{self, Tone, icons};
 use nsh_base::theme;
 use nsh_core::desktop::{WindowAttributes, WindowMode};
 use nsh_core::element::desktop::{current_window, displays, window as declare};
 use nsh_core::prelude::*;
 use pos_domain::CartLineId;
+use pos_domain::catalog::{Look, Tint};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Face {
@@ -22,6 +23,7 @@ pub(super) enum Face {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Line {
     id: CartLineId,
+    look: Look,
     name: String,
     detail: String,
     total: String,
@@ -45,6 +47,7 @@ pub(super) fn face(till: Till, cart: Option<Cart>) -> Face {
                 .iter()
                 .map(|l| Line {
                     id: l.line_id,
+                    look: l.look,
                     name: l.name.clone(),
                     detail: format!("{} × {}", money::quantity(l.quantity), till.money(l.unit_price)),
                     total: till.money(l.total),
@@ -132,6 +135,7 @@ fn keep_keys_at_the_till(native: Native, beside: bool) {
 
 fn welcome(native: Native) -> AnyElement {
     centred()
+        .child(ui::mark(icons::STORE, Tint::Blue, ui::Slot::Huge))
         .child(ui::big(move || native.till.workspace().business_name))
         .child(ui::muted(|| t!("native.welcome")))
         .into_element()
@@ -166,7 +170,11 @@ fn cart(face: Memo<Face>) -> AnyElement {
             |line: ReadSignal<Line>, _| row(line),
         )))
         .child(
-            ui::row()
+            ui::card()
+                .flex_row()
+                .items_center()
+                .px_6()
+                .py_4()
                 .justify_between()
                 .child(ui::title(|| t!("common.total")))
                 .child(ui::big(total)),
@@ -176,10 +184,12 @@ fn cart(face: Memo<Face>) -> AnyElement {
 
 fn row(line: ReadSignal<Line>) -> impl IntoElement {
     ui::row()
+        .bind_motion(&motion().entering(ui::arrives()))
         .py_3()
         .gap_4()
         .border_b_1()
         .border_color(move || theme().border)
+        .child(ui::picture(move || line.with(|l| l.look), ui::Slot::Large))
         .child(
             view()
                 .flex_1()
@@ -194,11 +204,22 @@ fn paid(face: Face) -> AnyElement {
     let Face::Paid { total, change } = face else {
         return centred().into_element();
     };
-    let thanks = centred().child(ui::title(|| t!("native.thank_you")));
+    let thanks = centred()
+        .child(ui::icon(icons::CIRCLE_CHECK, move || Tone::Good.ink()).size(px(48.0)))
+        .child(ui::title(|| t!("native.thank_you")));
     match change {
         Some(change) => thanks
-            .child(ui::muted(|| t!("native.change")))
-            .child(ui::big(move || change.clone()))
+            .child(
+                view()
+                    .bind_motion(&motion().entering(ui::arrives()))
+                    .items_center()
+                    .px_8()
+                    .py_4()
+                    .rounded(px(12.0))
+                    .bg(|| Tone::Good.soft())
+                    .child(ui::toned(Tone::Good, || t!("native.change")))
+                    .child(ui::big(move || change.clone())),
+            )
             .child(ui::muted(move || t!("native.paid_total", total = total))),
         None => thanks.child(ui::big(move || total.clone())),
     }

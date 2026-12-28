@@ -1,6 +1,7 @@
 //! Everything the app can do, by typing part of its name.
 
-use super::{icon, icons, surface::Overlays, tokens};
+use super::tokens::{self, Lift, Lifts};
+use super::{icon, icons, surface::Overlays};
 use nsh_base::{CommandEntry, CommandItem, command, dialog, theme};
 use nsh_core::{ModalAnimation, prelude::*};
 use std::{collections::HashMap, rc::Rc};
@@ -103,7 +104,7 @@ pub fn palette(
                 .border_1()
                 .border_color(move || theme().border)
                 .bg(move || theme().popover)
-                .shadow_lg()
+                .lift(Lift::Dialog)
                 .overflow_hidden(),
         )
 }

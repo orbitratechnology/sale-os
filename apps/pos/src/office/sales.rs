@@ -112,39 +112,30 @@ fn average(sum: i64, count: i64) -> Option<i64> {
 
 fn headlines(r: &SalesReport) -> View {
     let (all, e) = (total(&r.rows), r.currency_exponent);
-    let card = |name: String, value: String, detail: String| {
-        let spoken = format!("{name} {value}");
-        ui::card()
-            .flex_1()
-            .min_w(px(160.0))
-            .p_4()
-            .gap_1()
-            .accessible(true)
-            .label(SharedString::from(spoken))
-            .child(ui::muted(name))
-            .child(ui::figure(value).text_2xl().font_weight(FontWeight::SEMIBOLD))
-            .child(ui::caption(detail))
-    };
     ui::row()
         .flex_wrap()
         .items_stretch()
         .gap_3()
-        .child(card(
+        .child(ui::headline(
+            ui::Mark::Icon(icons::CHART_COLUMN, Tint::Teal),
             format!("{} ({})", t!("reports.net"), r.currency_code),
             amount(all.net_minor, e),
             t!("office.after_refunds"),
         ))
-        .child(card(
+        .child(ui::headline(
+            ui::Mark::Icon(icons::RECEIPT, Tint::Blue),
             t!("common.sales"),
             all.sales_count.to_string(),
             amount(all.gross_minor, e),
         ))
-        .child(card(
+        .child(ui::headline(
+            ui::Mark::Icon(icons::SHOPPING_CART, Tint::Amber),
             t!("office.average_sale"),
             average(all.gross_minor, all.sales_count).map_or_else(|| "–".to_owned(), |a| amount(a, e)),
             t!("office.before_refunds"),
         ))
-        .child(card(
+        .child(ui::headline(
+            ui::Mark::Icon(icons::UNDO_2, Tint::Violet),
             t!("common.refunds"),
             off(all.refunds_minor, e),
             t!("office.returns_n", n = all.returns_count),

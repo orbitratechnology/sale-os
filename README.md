@@ -8,6 +8,7 @@ in encrypted SQLite on the till, and an Axum/PostgreSQL cloud keeps several till
 - Product requirements: [docs/PRD.md](docs/PRD.md)
 - Architecture: [docs/backlog/02-architecture-and-modules.md](docs/backlog/02-architecture-and-modules.md)
   and the [decisions](docs/adr/README.md)
+- Look, spacing, icons and motion: [DESIGN.md](DESIGN.md)
 - Progress: [docs/backlog/status.md](docs/backlog/status.md)
 - Releasing, signing and updates: [docs/releasing.md](docs/releasing.md)
 - Installing and supporting a shop: [docs/runbooks/pilot-runbook.md](docs/runbooks/pilot-runbook.md)

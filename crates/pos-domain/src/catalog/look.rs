@@ -229,7 +229,7 @@ glyphs! {
         ["වයින්, අරක්කු, මත්පැන්, විස්කි, වොඩ්කා, බ්‍රැන්ඩි"]
         ["வைன், மதுபானம், சாராயம், விஸ்கி"],
     Soap "soap-dispenser-droplet" Teal
-        ["soap, shampoo, hand wash, handwash, body wash, face wash, conditioner, lotion, sanitiser, sanitizer, toiletries"]
+        ["soap, shampoo, dishwash, dishwashing, dish wash, dish washing, hand wash, handwash, body wash, face wash, conditioner, lotion, sanitiser, sanitizer, toiletries"]
         ["සබන්, ෂැම්පු, අත් සෝදන, ලෝෂන්"]
         ["சோப், சவர்க்காரம், ஷாம்பு, லோஷன்"],
     Toothcare "toothbrush" Blue
@@ -245,7 +245,7 @@ glyphs! {
         ["රෙදි සේදීම, රෙදි සෝදන කුඩු, සබන් කුඩු"]
         ["சலவை, சலவைத்தூள், சோப்புத்தூள்"],
     Kitchen "utensils" Slate
-        ["kitchen, dishwash, dishwashing, dish wash, dish washing, plate, cutlery, cup, mug, spoon, fork, knife, pot, pan, glass"]
+        ["kitchen, plate, cutlery, cup, mug, spoon, fork, knife, pot, pan, glass"]
         ["මුළුතැන්ගෙය, පිඟන්, කෝප්ප, හැඳි, පිහි, වීදුරු, භාජන"]
         ["சமையலறை, பாத்திரம், தட்டு, கோப்பை, கரண்டி, கத்தி"],
     Toilet "toilet" Slate
@@ -623,7 +623,7 @@ mod tests {
             ("Sardines in oil", Glyph::Fish),
             ("Biscuits with chocolate", Glyph::Biscuit),
             ("Refill for pens", Glyph::Pen),
-            ("Dishwash liquid 500 ml", Glyph::Kitchen),
+            ("Dishwash liquid 500 ml", Glyph::Soap),
             ("Baby soap", Glyph::Soap),
             ("නැවුම් කිරි", Glyph::Milk),
             ("පොල් තෙල් 1L", Glyph::Oil),

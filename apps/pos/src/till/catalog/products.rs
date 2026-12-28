@@ -181,7 +181,7 @@ pub fn products() -> impl IntoElement {
                             150.0,
                             |p| state(p).map(|s| s.1).unwrap_or_default(),
                         )
-                        .tone(|p| state(p).map(|s| s.0).unwrap_or_default()),
+                        .state(|p| state(p).map(|s| s.0).unwrap_or_default()),
                         ui::column(
                             || t!("catalog.variants"),
                             90.0,

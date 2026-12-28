@@ -37,6 +37,11 @@ fn screens_use_the_set_for_texts_and_colours() {
                 "{file}:{}: a raw colour: {line}",
                 n + 1
             );
+            assert!(
+                !code.contains(".shadow_"),
+                "{file}:{}: a shadow of its own, where `ui::Lift` has three: {line}",
+                n + 1
+            );
         }
     }
 }

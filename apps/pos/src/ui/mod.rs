@@ -18,7 +18,7 @@ mod tokens;
 mod typography;
 
 pub use button::{
-    Kind, button, choice_button, frameless, hint, icon_button, link, minor_button, nav_icon, nav_item,
+    Kind, button, choice_button, frameless, hint, icon_button, key, link, minor_button, nav_icon, nav_item,
     stacked_button, tab_item, tab_row, tip, tool_button,
 };
 pub use field::{
@@ -34,13 +34,13 @@ pub use period::{Period, day, period};
 pub use picture::{Photos, Slot, initials, mark, picture, portrait};
 pub use surface::{
     Overlays, Width, badge, banner, bar, card, cover, dialog_actions, empty, fact, focus_as_it_appears,
-    loading, modal, page, page_under, pane, pane_actions, part, progress, roomy, row, rule, scroller,
-    setting, spacer, split, stack, sum, upright_rule,
+    headline, loading, modal, page, page_under, pane, pane_actions, part, progress, roomy, row, rule,
+    scroller, setting, spacer, split, stack, sum, upright_rule,
 };
 pub use table::{Brief, Column, Mark, Need, Rows, Table, column, lines, short_table, table};
 pub use tiles::{Choice, Press, Tile, chip, marked, tiles};
 pub use tokens::{
-    Lift, Pace, Tone, chip_height, control_height, eased, lifted, row_height, scrim, selected, selected_ink,
-    snug_height, tall_height, tint_ink, tint_soft, touch, unborn,
+    Lift, Lifts, Pace, Tone, chip_height, control_height, eased, lifted, phone, row_height, scrim, selected,
+    selected_ink, snug_height, tall_height, tint_ink, tint_soft, touch, unborn,
 };
 pub use typography::{big, body, caption, figure, heading, muted, strong, title, toned};

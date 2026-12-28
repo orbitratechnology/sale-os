@@ -15,6 +15,7 @@ use crate::till::shell::Command;
 use crate::ui::{self, Brief, Kind, Period, icons};
 use nsh_core::prelude::*;
 use pos_domain::Money;
+use pos_domain::catalog::Tint;
 use pos_runtime::api;
 use pos_runtime::dto::{
     DateRangeDto, DayFiguresDto, ExportDatasetDto, ReportScopeDto, SalesFiguresDto, SalesSummaryDto,
@@ -244,20 +245,6 @@ fn scope(s: &ReportScopeDto) -> impl IntoElement {
 }
 
 /// A figure people look for first.
-fn headline(name: String, value: String, detail: String) -> View {
-    let spoken = format!("{name} {value}");
-    ui::card()
-        .flex_1()
-        .min_w(px(200.0))
-        .p_4()
-        .gap_1()
-        .accessible(true)
-        .label(SharedString::from(spoken))
-        .child(ui::muted(name))
-        .child(ui::figure(value).text_2xl().font_weight(FontWeight::SEMIBOLD))
-        .children((!detail.is_empty()).then(|| ui::caption(detail)))
-}
-
 /// Taken off, unless it is nothing.
 fn off(taken: Money, exponent: u8) -> String {
     let amount = money::amount(taken, exponent);
@@ -300,7 +287,8 @@ fn daily(summary: Loaded<SalesSummaryDto>) -> AnyElement {
                         .flex_wrap()
                         .items_stretch()
                         .gap_3()
-                        .child(headline(
+                        .child(ui::headline(
+                            ui::Mark::Icon(icons::CHART_COLUMN, Tint::Teal),
                             t!("reports.net_sales_incl_tax"),
                             money::amount(t.net_incl_tax, e),
                             format!(
@@ -309,12 +297,14 @@ fn daily(summary: Loaded<SalesSummaryDto>) -> AnyElement {
                                 money::amount(t.net_excl_tax, e)
                             ),
                         ))
-                        .child(headline(
+                        .child(ui::headline(
+                            ui::Mark::Icon(icons::RECEIPT, Tint::Blue),
                             t!("common.sales_n", n = t.sales_count),
                             money::amount(t.sales_total, e),
                             String::new(),
                         ))
-                        .child(headline(
+                        .child(ui::headline(
+                            ui::Mark::Icon(icons::UNDO_2, Tint::Violet),
                             t!("reports.refunds_n_returns", n = t.returns_count),
                             off(t.refunds, e),
                             String::new(),
@@ -503,7 +493,9 @@ fn top(store: Till, best: Loaded<TopProductsDto>) -> AnyElement {
                         48.0,
                         |r: &(usize, TopProductDto)| (r.0 + 1).to_string(),
                     ),
-                    ui::column(|| t!("common.item"), 200.0, named).grow(),
+                    ui::column(|| t!("common.item"), 200.0, named)
+                        .grow()
+                        .marked(|r| ui::Mark::Product(r.1.look)),
                     ui::column(
                         || t!("common.quantity"),
                         120.0,

@@ -2,16 +2,12 @@
 
 use super::state::{Loaded, Page, office};
 use super::{account, products, registers, sales};
+pub use crate::ui::phone;
 use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_cloud_client::Status;
 use pos_domain::catalog::Tint;
-
-/// As narrow as a phone: the pages are named at the bottom.
-pub fn phone() -> bool {
-    window().width.0 < 760.0
-}
 
 fn icon(page: Page) -> ImageAsset {
     match page {

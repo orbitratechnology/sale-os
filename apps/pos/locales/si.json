@@ -280,7 +280,7 @@
     "scans_go_here": "ස්කෑන් මෙහි යයි",
     "service": "සේවාව",
     "several_barcodes_may_be_separated_by": "බාර්කෝඩ් කිහිපයක් | හෝ ; මගින් වෙන් කළ හැක",
-    "show_on_the_quick_select_grid": "ඉක්මන් තේරීම් ජාලකයේ පෙන්වන්න",
+    "show_with_the_quick_items": "ඉක්මන් භාණ්ඩ සමඟ පෙන්වන්න",
     "skip_them": "ඒවා මඟ හරින්න",
     "skipped": "මඟ හැරුණු",
     "sku_code_already_belongs_to_another": "SKU %{code} දැනටමත් වෙනත් භාණ්ඩයකට අයත්.",

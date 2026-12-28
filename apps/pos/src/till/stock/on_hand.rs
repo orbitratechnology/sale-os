@@ -132,7 +132,7 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                         )
                         .figures()
                         .only_when(move || !crowded()),
-                        ui::column(|| t!("common.status"), 110.0, |r| state(r).1).tone(|r| state(r).0),
+                        ui::column(|| t!("common.status"), 110.0, |r| state(r).1).state(|r| state(r).0),
                         ui::column(
                             || t!("stock.last_movement"),
                             150.0,

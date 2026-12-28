@@ -45,6 +45,17 @@ pub fn lines(narrow: bool) -> impl IntoElement {
                             }
                         },
                     )
+                    // The items are not in sight: the way to them is as large as a finger.
+                    .children((!narrow).then(|| {
+                        ui::icon_button(
+                            Kind::Secondary,
+                            icons::LAYOUT_GRID,
+                            || t!("checkout.quick_items"),
+                            move || c.toggle_items(),
+                        )
+                        .min_h(ui::tall_height())
+                        .mt_4()
+                    }))
                 },
             )
             .otherwise(ui::loading)

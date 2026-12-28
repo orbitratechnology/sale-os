@@ -1,9 +1,9 @@
 //! Rows of records: a table with columns where there is room for them, two-line rows on a phone.
 //! Only what is in view is made, whatever the number of rows.
 
-use super::icons::{self, quiet_icon};
+use super::icons::{self, icon, quiet_icon};
 use super::picture::{Slot, mark, picture};
-use super::surface::{banner, loading, row};
+use super::surface::{banner, loading, row, state};
 use super::tokens::{self, Tone, touch};
 use super::typography::{caption, figure, strong, toned};
 use nsh_base::data_table::DataTableAlign;
@@ -43,6 +43,7 @@ pub struct Column<T> {
     title: Rc<dyn Fn() -> String>,
     text: Say<T>,
     tone: Option<Mean<T>>,
+    signed: bool,
     mark: Option<Stand<T>>,
     /// What a press on the mark does, and its name.
     on_mark: Option<OnMark<T>>,
@@ -58,6 +59,7 @@ impl<T> Clone for Column<T> {
             title: self.title.clone(),
             text: self.text.clone(),
             tone: self.tone.clone(),
+            signed: self.signed,
             mark: self.mark.clone(),
             on_mark: self.on_mark.clone(),
             width: self.width,
@@ -77,6 +79,7 @@ pub fn column<T>(
         title: Rc::new(title),
         text: Rc::new(text),
         tone: None,
+        signed: false,
         mark: None,
         on_mark: None,
         width,
@@ -106,6 +109,13 @@ impl<T> Column<T> {
     pub fn tone(mut self, tone: impl Fn(&T) -> Tone + 'static) -> Self {
         self.tone = Some(Rc::new(tone));
         self
+    }
+
+    /// The text is a state: its sign stands before it. What is as it should be is said quietly.
+    #[must_use]
+    pub fn state(mut self, tone: impl Fn(&T) -> Tone + 'static) -> Self {
+        self.signed = true;
+        self.tone(tone)
     }
 
     /// What stands before the text: a product's picture, or an icon.
@@ -343,7 +353,7 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
     fn narrow(&self) -> bool {
         let wanted: f32 = self.columns.iter().filter(|c| (c.shown)()).map(|c| c.width).sum();
         // The table stands 8 points in at both sides.
-        window().width.0 < 760.0 || self.room.get().is_some_and(|room| room.0 < wanted + 16.0)
+        tokens::phone() || self.room.get().is_some_and(|room| room.0 < wanted + 16.0)
     }
 
     pub fn show(self) -> View {
@@ -534,8 +544,7 @@ fn brief_value(of: Memo<Brief>) -> View {
         .gap(px(2.0))
         .child(figure(move || of.with(|b| b.value.clone())))
         .child(dynamic(move || {
-            of.with(|b| b.state.clone())
-                .map(|(tone, says)| toned(tone, says).text_xs())
+            of.with(|b| b.state.clone()).map(|(tone, says)| state(tone, says))
         }))
 }
 
@@ -569,7 +578,7 @@ pub fn short_table<T: 'static>(
         let columns = columns.clone();
         move || -> f32 { columns.iter().filter(|c| (c.shown)()).map(|c| c.width).sum() }
     };
-    let narrow = computed(move || window().width.0 < 760.0 || room.get().is_some_and(|r| r.0 < wanted()));
+    let narrow = computed(move || tokens::phone() || room.get().is_some_and(|r| r.0 < wanted()));
     view()
         .role(AccessibilityRole::Group)
         .label(move || SharedString::from(name()))
@@ -652,7 +661,7 @@ pub fn lines(name: impl Fn() -> String + 'static, items: Vec<Brief>) -> View {
                         .items_end()
                         .gap(px(2.0))
                         .children((!b.value.is_empty()).then(|| figure(b.value)))
-                        .children(b.state.map(|(tone, says)| toned(tone, says).text_xs())),
+                        .children(b.state.map(|(tone, says)| state(tone, says))),
                 )
         }))
 }
@@ -675,7 +684,7 @@ fn head<T: Clone + PartialEq + 'static>(rows: Rows<T>, i: usize, c: &Column<T>) 
     }
     let (tone, stands, acts) = (c.tone.clone(), c.mark.clone(), c.on_mark.clone());
     if tone.is_some() || stands.is_some() {
-        let end = c.end;
+        let (end, signed) = (c.end, c.signed);
         column.render_cell = Some(Renderer::new(move |cell: &DataTableCell| {
             let at = cell.row as usize;
             let meant = tone
@@ -699,6 +708,12 @@ fn head<T: Clone + PartialEq + 'static>(rows: Rows<T>, i: usize, c: &Column<T>) 
                     mark.get()
                         .map(|m| untracked(|| pressed(rows, at, m, acts.clone())))
                 }))
+                .children(
+                    meant
+                        .sign()
+                        .filter(|_| signed)
+                        .map(|sign| icon(sign, move || meant.ink()).mr(px(-6.0))),
+                )
                 .child(words.number_of_lines(1).tabular_nums().flex_shrink(1.0))
         }));
     }

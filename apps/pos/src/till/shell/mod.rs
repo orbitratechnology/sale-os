@@ -4,6 +4,7 @@ mod commands;
 mod find;
 mod sidebar;
 
+pub use crate::ui::phone;
 pub use commands::{Command, Group};
 
 use super::checkout::{self, cart::Cart};
@@ -18,11 +19,6 @@ use nsh_core::desktop::WindowAttributes;
 use nsh_core::element::desktop::current_window;
 use nsh_core::prelude::*;
 use std::time::{Duration, Instant};
-
-/// Under this width the till is laid out for a phone.
-pub fn phone() -> bool {
-    window().width.0 < 760.0
-}
 
 /// The keyboard on the screen is up.
 fn typing_on_screen() -> bool {

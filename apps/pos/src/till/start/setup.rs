@@ -10,6 +10,7 @@ use crate::till::state::till;
 use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use pos_domain::catalog::Tint;
 use pos_runtime::api;
 use pos_runtime::dto::{CreateWorkspaceInput, TaxRateInput};
 
@@ -33,6 +34,16 @@ impl Step {
             Step::Tax => t!("common.tax"),
             Step::Owner => t!("common.owner"),
             Step::Review => t!("setup.review"),
+        }
+    }
+
+    fn icon(self) -> ImageAsset {
+        match self {
+            Step::Business => icons::STORE,
+            Step::Region => icons::MAP_PIN,
+            Step::Tax => icons::PERCENT,
+            Step::Owner => icons::USER,
+            Step::Review => icons::CLIPBOARD_LIST,
         }
     }
 
@@ -306,7 +317,10 @@ pub fn Setup() -> impl IntoElement {
                 ui::card()
                     .p_6()
                     .gap_4()
-                    .child(ui::heading(move || step.get().name()))
+                    .child(dynamic(move || {
+                        let now = step.get();
+                        Some(ui::marked(now.icon(), Tint::Blue, ui::heading(now.name())).into_element())
+                    }))
                     .child(dynamic(move || {
                         let now = step.get();
                         Some(untracked(|| fields(draft, now, next)))

@@ -589,7 +589,7 @@ fn details(e: Editor) -> impl IntoElement {
         )
         .children((!e.fixed).then(|| {
             ui::toggle_row(
-                || t!("catalog.show_on_the_quick_select_grid"),
+                || t!("catalog.show_with_the_quick_items"),
                 || t!("catalog.for_items_without_a_barcode"),
                 move || e.read(|d| d.quick),
                 move |on| e.edit(|d| d.quick = on),
