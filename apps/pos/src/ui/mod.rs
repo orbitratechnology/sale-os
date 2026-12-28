@@ -30,7 +30,7 @@ pub use period::{Period, day, period};
 pub use surface::{
     Overlays, Width, badge, banner, bar, card, cover, dialog_actions, empty, fact, focus_as_it_appears,
     loading, modal, page, page_under, pane, pane_actions, part, progress, roomy, row, rule, scroller,
-    setting, spacer, split, stack, sum, upright_rule,
+    setting, spacer, split, stack, sum, upright_rule, whole_window,
 };
 pub use table::{Brief, Column, Need, Rows, Table, column, lines, short_table, table};
 pub use tokens::{Tone, control_height, row_height, scrim, selected, snug_height, tall_height, touch};

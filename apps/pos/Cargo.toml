@@ -33,10 +33,9 @@ pos-observability.workspace = true
 pos-runtime.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-# Barcodes in a photo, on phones and tablets.
-nsh-extra = { workspace = true, features = ["camera"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
-rxing = { version = "0.9", default-features = false, features = ["oned", "qrcode", "decoders", "encoders", "encoding_rs"] }
+# Barcodes from the camera's live view, on phones and tablets. A community module: read in full at
+# this version, and pinned to it (ADR-0027).
+nsh-scanner = { version = "=0.3.0", features = ["linear"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { version = "0.11.1", default-features = false, features = ["svg", "net"] }

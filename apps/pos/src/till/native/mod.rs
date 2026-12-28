@@ -134,7 +134,7 @@ impl Native {
             updates::look();
         }
         notify::open_pressed(native);
-        spawn(async move { native.camera.set(nsh_extra::camera::available().await) });
+        spawn(async move { native.camera.set(nsh_scanner::Scanner::available().await) });
         native
     }
 

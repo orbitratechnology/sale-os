@@ -76,6 +76,6 @@ It cannot prove what only a device shows. By hand, on each system:
 - install, first start, a sale with a real scanner and printer, the drawer, a restart, uninstall;
 - the keychain: the second start opens the encrypted data without asking;
 - tray, notifications, closing to the tray, the customer's screen on a second display;
-- on a phone and a tablet: camera scanning, a network printer, the share sheet, rotation, and
-  coming back after an hour in the background;
+- on a phone and a tablet: ten items in a row with the camera, in good and in low light; a network
+  printer, the share sheet, rotation, and coming back after an hour in the background;
 - a screen reader (Narrator, VoiceOver, TalkBack) through sign-in and one sale.

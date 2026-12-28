@@ -397,7 +397,8 @@ fn tools() -> impl IntoElement {
 }
 
 /// The quantity with its unit, which pieces do not need.
-fn amount(l: &CartLineDto) -> String {
+/// How much of it, with its unit when it is not sold by the piece.
+pub fn amount(l: &CartLineDto) -> String {
     let n = money::quantity(l.quantity);
     if l.unit == Unit::Ea {
         n

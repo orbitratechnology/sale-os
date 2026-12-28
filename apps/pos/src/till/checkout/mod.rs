@@ -25,6 +25,8 @@ use nsh_core::{LiveRegion, prelude::*};
 
 pub use asks::ask;
 pub use cart::Exchange;
+pub use find::full_name;
+pub use lines::amount;
 
 /// Checkout, which stays under the other screens.
 pub fn checkout() -> impl IntoElement {
@@ -82,7 +84,7 @@ fn entry() -> impl IntoElement {
             .role(AccessibilityRole::Group)
             .label(|| SharedString::from(t!("checkout.add_items")))
             .child(view().flex_1().min_w(px(0.0)).child(find::find()))
-            .child(camera::button())
+            .child(camera::selling_button())
             .child(way(
                 icons::LAYOUT_GRID,
                 || t!("checkout.quick_items"),
@@ -198,30 +200,22 @@ fn exchange(c: Cart, e: &Exchange) -> AnyElement {
 }
 
 fn message(c: Cart, m: Message) -> AnyElement {
+    let (tone, says) = m.says();
     let close = move || ui::tool_button(icons::X, || t!("common.close"), move || c.hush());
     match m {
-        Message::Info(text) => notice(Tone::Neutral, icons::INFO, text).child(close()),
+        Message::Info(_) => notice(tone, icons::INFO, says).child(close()),
         Message::Problem(e) => {
             let reference: String = {
                 let id = e.correlation_id.as_str();
                 id.get(id.len().saturating_sub(8)..).unwrap_or(id).to_owned()
             };
-            notice(Tone::Danger, icons::CIRCLE_ALERT, move || {
-                crate::till::errors::describe(&e)
-            })
-            .child(ui::caption(move || format!("{} {reference}", t!("common.ref"))))
-            .child(close())
+            notice(tone, icons::CIRCLE_ALERT, says)
+                .child(ui::caption(move || format!("{} {reference}", t!("common.ref"))))
+                .child(close())
         }
-        Message::NotFound { code, hint } => {
+        Message::NotFound { code, .. } => {
             let (search, create) = (code.clone(), code.clone());
-            let says = {
-                let first = format!("{} {code}.", t!("checkout.no_product_with_code"));
-                match hint {
-                    Some(h) => format!("{first} {}", cart::scan_hint(&h)),
-                    None => first,
-                }
-            };
-            notice(Tone::Danger, icons::PACKAGE_SEARCH, says)
+            notice(tone, icons::PACKAGE_SEARCH, says)
                 .child(ui::button(
                     Kind::Secondary,
                     || t!("checkout.search_for_it"),

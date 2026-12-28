@@ -222,6 +222,36 @@ pub fn modal(
         )
 }
 
+/// A dialog that takes the whole window: its name and `tools` at the top, then `content`. Escape and
+/// the back button ask `on_close`.
+pub fn whole_window(
+    name: impl Fn() -> String + Clone + 'static,
+    on_close: impl Fn() + Clone + 'static,
+    tools: impl IntoElement,
+    content: impl IntoElement,
+) -> impl IntoElement {
+    Overlays::hold();
+    let label = name.clone();
+    dialog()
+        .label(move || SharedString::from(label()))
+        .animation(ModalAnimation::Fade)
+        .on_cancel(on_close.clone())
+        .flex_1()
+        .bg(move || theme().background)
+        .pt_safe_area_plus(px(0.0))
+        .child(
+            row()
+                .gap_1()
+                .pl_4()
+                .pr_2()
+                .py_2()
+                .child(heading(name).flex_1())
+                .child(tools)
+                .child(tool_button(icons::X, || t!("common.close"), on_close)),
+        )
+        .child(content)
+}
+
 /// A dialog's buttons: the default action last, at the end of the row.
 pub fn dialog_actions(cancel: impl Fn() + 'static, action: impl IntoElement) -> View {
     row()

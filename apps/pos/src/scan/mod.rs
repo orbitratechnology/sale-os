@@ -3,5 +3,4 @@
 
 pub mod detector;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod photo;
 pub mod wedge;

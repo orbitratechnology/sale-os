@@ -11,7 +11,7 @@ dependency rules, and how an operation flows through the system.
     /src/till              the till: checkout, catalogue, stock, sales, reports, settings, native integration
     /src/office            the owner's back office: the web build (ADR-026)
     /src/ui                the components both are made of; every size and colour comes from its tokens
-    /src/scan              keyboard-scanner detection (ADR-027), barcodes in photos
+    /src/scan              keyboard-scanner detection (ADR-027)
     /locales               the words: English, Sinhala, Tamil
     /tests                 the real screens on a real database, without a window
   /cloud-api               Axum service (--role api | --role worker)
