@@ -4,13 +4,13 @@
 - **Date:** 2026-12-27
 - **Source:** Owner's request to port Sale OS completely to NSH, native first, for Windows, macOS,
   Linux, Android, iOS and the web
-- **Supersedes:** ADR-012 (typed IPC), ADR-018 (frontend state), ADR-021 (WebView2 installer)
+- **Supersedes:** ADR-012, ADR-018 and ADR-021 (retired)
 
 ## Context
 
-Sale OS was a Tauri shell around a React page: about 13,000 lines of Rust to carry calls between
-the two, 30,000 lines of TypeScript, and a WebView that made each Windows installer about 300 MB.
-It shipped for Windows only. The rules (money, tax, stock, sync) were already in tested Rust crates.
+The first Sale OS was a web page in a desktop shell: two languages with a bridge between them, a
+browser inside every installer, and Windows only. The rules (money, tax, stock, sync) were already
+in tested Rust crates.
 
 NSH draws with each system's own views and offers two ways to write an app: TSX, run by a small
 JavaScript engine, or Rust, with none.
@@ -21,7 +21,7 @@ JavaScript engine, or Rust, with none.
   product's logic is Rust already; NSH recommends Rust for large, demanding apps; there is no
   bridge, no generated bindings and no second toolchain, and the compiler checks a screen against
   the operation it calls.
-- **The rules did not move.** What the old shell did apart from showing pages became
+- **The rules did not move.** What a till does apart from showing pages is
   `crates/pos-runtime`: the services, the session, workers, backups, keys, and one function per
   operation (`api::*`). It has no UI toolkit in it (`xtask check-deps` refuses one).
 - **Rust stays the authority** for carts, prices, permissions and everything kept. A screen asks
@@ -32,12 +32,12 @@ JavaScript engine, or Rust, with none.
 - **Every argument that a person types is checked for card numbers** before the operation runs.
 - **A platform's missing feature is left out**, not imitated (README, "What runs where").
 - **The same data.** The app keeps the id `dev.saleos.pos` and opens the folder and the keychain
-  entry the Tauri app used, so an installed till goes on where it was.
+  entry the first app used, so an installed till goes on where it was.
 
 ## Consequences
 
-- One code base for five systems and the browser. An unsigned download is a fraction of the old
-  one, since nothing carries a browser.
+- One code base for five systems and the browser, and no browser inside a download.
+- **The repository is Rust only:** tests, tools and checks too. CI needs no other language.
 - UI tests are `cargo test`: they press, type and scan in the real screens on a real database
   without a window, so they run on every system's runner.
 - NSH is young (0.11). Its crates, `nsh.json` and the CLI in CI are pinned to one minor version;

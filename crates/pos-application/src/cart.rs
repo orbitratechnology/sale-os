@@ -12,7 +12,7 @@ use pos_domain::{BusinessDate, CartLineId, Money, Permission, Quantity, ScanEven
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-/// The cart as the UI shows it: lines plus the totals Rust computed (ADR-018).
+/// The cart as the UI shows it: lines plus the totals Rust computed (ADR-025).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CartView {
     pub cart: Cart,

@@ -5,7 +5,7 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | Surface | Source of truth | Generated artefact | CI check |
 |---|---|---|---|
 | Operations of the till | `pos_runtime::api`: one function each | none: the app calls them, so the compiler checks it | `crates/pos-runtime/tests/operations.rs` |
-| Cloud REST | `contracts/openapi/pos-cloud.v1.yaml` | Rust DTOs are hand-written in `pos-sync::api` and validated against the spec by `schemathesis`/`openapi` tests | Spec lint + contract tests (E16-T06) |
+| Cloud REST | `contracts/openapi/pos-cloud.v1.yaml` | Rust DTOs are hand-written in `pos-sync::api` and checked against the spec by `apps/cloud-api/tests/contract*.rs` | The same tests: the document, every route, made-up requests (E16-T06) |
 | Sync events | Rust payload types in `pos-sync::events` | `contracts/events/<type>.v<n>.schema.json` (`schemars`) | `xtask gen-schemas --check` and compatibility diff (E17-T01) |
 
 ---

@@ -187,7 +187,7 @@ mod tests {
     fn lines_have_standard_fields_span_context_and_redaction() {
         crate::set_context("register_id", "reg-1");
         let lines = capture(|| {
-            let span = tracing::info_span!("ipc", command = "auth_login", correlation_id = "corr-1");
+            let span = tracing::info_span!("operation", command = "auth_login", correlation_id = "corr-1");
             let _e = span.enter();
             tracing::warn!(pin = "4821", refresh_token = %"tok-secret", user = "alice", note = "paid with 4111 1111 1111 1111", "login {}", "failed");
         });

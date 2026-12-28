@@ -77,7 +77,7 @@
       "p50_us": 5991,
       "p95_us": 9229,
       "max_us": 18819,
-      "what": "open the database (migration check, pragmas) and load the sign-in screen's staff list; the WebView's own start is not included"
+      "what": "open the database (migration check, pragmas) and load the sign-in screen's staff list; the window's own start is not included"
     }
   ]
 }

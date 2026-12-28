@@ -1,6 +1,6 @@
 # ADR-026: The web version is the owner's back office
 
-- **Status:** Accepted (to be confirmed by the owner)
+- **Status:** Accepted; confirmed by the owner on 2026-12-28
 - **Date:** 2026-12-27
 - **Source:** Owner's request (ADR-025), "ignore features which a platform doesn't support"
 

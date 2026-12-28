@@ -24,7 +24,7 @@
 //! must never be charged for a cart that is then paid another way.
 //!
 //! Why a separate method and not a field on `CompleteSale`/`TenderInput`: those are built by
-//! the desktop shell and many tests as struct literals, and `TenderInput` is operator input.
+//! `pos-runtime` and many tests as struct literals, and `TenderInput` is operator input.
 //! Keeping terminal approvals out of it keeps the E10-T01 guarantee obvious: nothing typed
 //! at the till can become a provider confirmation.
 

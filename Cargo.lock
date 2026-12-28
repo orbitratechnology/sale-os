@@ -799,6 +799,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "ed25519-dalek",
+ "futures-util",
  "http-body-util",
  "jsonschema",
  "pos-cloud-db",
@@ -813,6 +814,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-tungstenite",
  "tower",
  "tower-http",
  "tracing",
@@ -4377,8 +4379,6 @@ dependencies = [
 name = "pos-sync"
 version = "0.1.0"
 dependencies = [
- "jsonschema",
- "pos-domain",
  "schemars",
  "serde",
  "serde_json",

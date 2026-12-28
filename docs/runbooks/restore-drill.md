@@ -96,9 +96,8 @@ Automated, run on every CI build:
   with `SYNC_REPLAY_PENDING`; then the 5 sales are back with their receipt numbers, the product
   with the bootstrap, stock counts all 5, nothing is waiting, the next sale is number 6 and the
   cloud holds 6 sales, each once.
-- Browser tests (`e2e/cloud.e2e.ts`, "backups"): the owner's page, with "Back up now", the
-  second folder, Check, the confirmation, and a linked till's restore (refused offline, no
-  loss checkbox).
+- `apps/pos/tests` (the settings' backups page): "Back up now", Check and the
+  confirmation, on the real screens.
 
 By hand, on the pilot machine before go-live (record the date and the result below):
 

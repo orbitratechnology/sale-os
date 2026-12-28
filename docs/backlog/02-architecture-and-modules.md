@@ -1,7 +1,7 @@
 # 02 — Architecture and Modules
 
 This document refines PRD §8. It sets the repository layout, what each module owns, the
-dependency rules, and how a command flows through the system.
+dependency rules, and how an operation flows through the system.
 
 ## 1. Repository layout
 
@@ -27,16 +27,15 @@ dependency rules, and how a command flows through the system.
   /pos-runtime             The till without a screen: services, session, workers, one function per operation
   /pos-cloud-client        The owner's calls to the cloud, without a transport (runs in a browser)
   /pos-receipts            ReceiptDocument model, builders, PDF + ESC/POS + plain-text renderers
-  /pos-observability       JSON logging with secret redaction and card-number masking (desktop + cloud)
+  /pos-observability       JSON logging with secret redaction and card-number masking (till + cloud)
   /pos-testkit             Builders, fixtures, golden-file helpers, fake clock/ids, in-memory transport
-  /pos-devtools            `pos-dev`: reset or seed a till database through the services (E00-T04, behind xtask)
+  /pos-devtools            `pos-dev`, behind xtask: reset or seed a till database through the services (E00-T04), read a full export (E19-T04)
 /contracts
   /openapi                 pos-cloud.v1.yaml (source of truth for REST)
   /events                  JSON Schema per event type + version (generated from pos-sync, checked in CI)
 /tests
   /fixtures                catalogue CSVs (20 / 5k / 50k variants), pricing golden scenarios, receipt goldens
-  /integration             cross-crate Rust tests (desktop core ↔ cloud-api with real Postgres via testcontainers)
-/xtask                     cargo xtask: db-reset, seed, gen-schemas, acceptance, crash-harness, …
+/xtask                     cargo xtask: db-reset, seed, export, gen-schemas, acceptance, window-smoke, crash-harness, …
 /docs                      PRD, ADRs, this backlog
 ```
 
@@ -61,7 +60,7 @@ dependency rules, and how a command flows through the system.
 
 ```text
 pos-domain        ← (no internal deps)
-pos-sync          ← pos-domain
+pos-sync          ← (no internal deps)
 pos-receipts      ← pos-domain
 pos-device-ports  ← pos-domain
 pos-application   ← pos-domain, pos-sync, pos-receipts, pos-device-ports

@@ -79,7 +79,7 @@ hardware. It is measured by:
   - [ ] Deactivating or demoting the last owner returns `VALIDATION_FAILED`.
   - [ ] A PIN reset sets `must_change_pin`, and the next login forces a change.
   - [ ] A deactivated user cannot log in. Their historic sales still show their name.
-  - [ ] Only an owner can call these commands. Direct IPC calls as a manager or cashier get `PERMISSION_DENIED` (AT-11 pattern).
+  - [ ] Only an owner can call these operations. Direct calls as a manager or cashier get `PERMISSION_DENIED` (AT-11 pattern).
 
 ### E05-T02 · PIN authentication, lockout and sessions
 - **Size** M · **Deps** E05-T01 · **PRD** IAM-005, §13, ADR-013
@@ -94,14 +94,14 @@ hardware. It is measured by:
   - [ ] Lockouts are audited (`auth.locked_out`).
   - [ ] PINs never appear in logs. The E01-T04 redaction test is extended to login.
 
-### E05-T03 · Permission enforcement and IPC-bypass harness
+### E05-T03 · Permission enforcement and bypass harness
 - **Size** M · **Deps** E05-T02 · **PRD** IAM-003, AT-11
 - **Scope:**
   - The `Permission` enum and role matrix ([07 §1.2](../07-contracts.md#12-role--permission-matrix-enforced-by-role_grants-covered-by-test-e05-t03)).
   - `CommandContext::authorize`.
-  - A **table-driven test** that, for every IPC command in the catalogue, calls the command handler **directly** (bypassing the UI) as each role. It asserts the outcome is allowed, `PERMISSION_DENIED` or `APPROVAL_REQUIRED`, as the matrix says.
+  - A **table-driven test** that, for every operation, calls it **directly** (bypassing the screens) as each role. It asserts the outcome is allowed, `PERMISSION_DENIED` or `APPROVAL_REQUIRED`, as the matrix says.
 - **Acceptance:**
-  - [ ] The test enumerates commands through the specta registry. Adding a command without a matrix entry fails the test.
+  - [ ] The test enumerates commands through the list of operations. Adding one without a matrix entry fails the test.
   - [ ] A cashier calling `inventory_post_document`, `staff_create`, `settings_update` or `return_create` without approval is rejected (AT-11).
   - [ ] UI hiding is **additionally** applied, but no test relies on it.
 
@@ -244,7 +244,7 @@ hardware. It is measured by:
   - [ ] A scan when the last line of the same variant has a manual discount appends a new line.
   - [ ] An unknown code returns `NotFound` and does not change the cart.
   - [ ] A scan while locked returns `SESSION_LOCKED`. The scan is not queued silently: the UI shows that the scan was rejected (PRD §5.1, never silently discard a scan).
-  - [ ] Latency from IPC call to `cart://changed` emitted: p95 < 30 ms with `shop5k`.
+  - [ ] Latency from the call to the changed cart: p95 < 30 ms with `shop5k`.
 
 ### E07-T03 · Virtual scanner (dev panel and test API)
 - **Size** M · **Deps** E07-T02 · **PRD** BAR-003, §12.3, §16.3

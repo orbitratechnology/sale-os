@@ -15,7 +15,7 @@ money, and hardware independence. This ADR records the engineering choice the ba
 - There is one canonical `ReceiptDocument`: a JSON-serializable model built from a sale or
   return snapshot.
 - Renderers:
-  - **HTML preview:** a React component that reads the same JSON.
+  - **Preview:** the app shows the printer's own lines on a monospace grid.
   - **PDF:** rendered in Rust with `printpdf` and an **embedded Noto Sans** font, so glyph
     coverage does not depend on the OS.
   - **ESC/POS:** a byte encoder with a capability profile.

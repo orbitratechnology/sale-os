@@ -1,7 +1,7 @@
 # Sale OS threat model and security review (E19-T05)
 
-- **Date:** 2026-11-18; the app's part rewritten on 2026-12-27, when NSH replaced Tauri and the
-  WebView (ADR-025) and owners got a back office on the web (ADR-026)
+- **Date:** 2026-11-18; the app's part reviewed again on 2026-12-27 for the native app (ADR-025)
+  and the back office (ADR-026), the cloud's input on 2026-12-28
 - **Scope:** the till (one native Rust program on each system), its local SQLite database and
   backups, sync, the cloud API (Axum + PostgreSQL with row-level security) and the back office it
   serves to browsers.
@@ -59,10 +59,10 @@
 | | *Tampering* in transit | TLS (rustls, OS roots); **F-02, fixed:** HTTPS enforced; **F-03, fixed:** no redirects | — |
 | | *Repudiation* | Every event carries register, actor and sequence; inbox is idempotent | — |
 | | Replay of old events | Idempotent by event id; per-register sequence; restore replay re-creates only this register's own events | — |
-| **Cloud API** | *Elevation* across tenants | Row-level security on every tenant table; `SET LOCAL` business per transaction; AT-12 isolation tests per route; schemathesis contract fuzzing | **F-10**: no external pen test yet |
+| **Cloud API** | *Elevation* across tenants | Row-level security on every tenant table; `SET LOCAL` business per transaction; AT-12 isolation tests per route; made-up requests against the contract | **F-10**: no external pen test yet |
 | | Credential stuffing on sign-in | Per-email and per-IP rate limits; the same answer and timing for a wrong password and an unknown email | — |
 | | *Information disclosure* in errors | Problem+JSON with codes; another business's records answer as not found | — |
-| **Supply chain** | Vulnerable dependencies | `cargo deny` (advisories, licenses, sources) in CI. No JavaScript packages ship or build the app (F-04) | — |
+| **Supply chain** | Vulnerable dependencies | `cargo deny` (advisories, licenses, sources) in CI. No JavaScript package ships with, builds or tests the app (F-04) | — |
 | | Malicious update | Updates are off until there is a key. When on: a manifest signed with it, HTTPS, size and SHA-256, never an older version (NSH updater; docs/releasing.md) | **F-09**: packages are not code-signed yet |
 
 ## 4. Findings
@@ -72,13 +72,14 @@
 | F-01 | High | A card number typed into any free-text field (product name, note, address…) would have been stored, synced and possibly logged. Only tender and refund references were checked. | **Fixed.** Every argument with text is checked before the operation runs (`card_guard.rs`); refused with `CARD_DATA_REJECTED`. Test: 195 text argument positions, then the database, WAL, backups and logs are scanned clean. |
 | F-02 | Medium | The cloud client accepted an `http://` base URL, which would send tokens and passwords in clear text if `POS_CLOUD_URL` were mistyped. | **Fixed.** HTTPS required; plain HTTP only to loopback (development and tests). |
 | F-03 | Low | The cloud client followed redirects. | **Fixed.** Redirects are not followed (the API never redirects). |
-| F-04 | Low (dev tools only) | `pnpm audit`: lodash (high, code injection in `_.template`) via spectral-cli; minimatch (moderate, ReDoS) via eslint. Neither ships in the app. | **Gone (2026-12-27)** with the JavaScript workspace. `spectral-cli` runs in CI only, to lint the contract. |
+| F-04 | Low (dev tools only) | Known weaknesses in two JavaScript packages behind the linters. Neither shipped in the app. | **Gone (2026-12-28).** The repository and its CI use no JavaScript package. |
 | F-05 | High | The till database, its backups and the second-folder (USB) copies were plain SQLite. A stolen PC, disk or stick exposed the business's records and the staff PIN hashes, and a 4–6 digit PIN falls to an offline attack in seconds to hours (§6). | **Fixed (2026-11-19), ADR-023.** SQLCipher 4 with a 256-bit key in the OS keychain; backups encrypted with the same key; plain databases and backups converted on first start; an owner recovery key (shown in Settings → Backups, audited); a locked-data screen to type it. Residual: the keychain is only as strong as the Windows account, the owner must keep the recovery key, and the full data export is plain by design. |
 | F-06 | Medium | PIN hashes sync to the cloud and to every register (so any staff member can sign in on any till offline), so one stolen till exposes every PIN hash. | **Accepted in ADR-013.** A PIN only works physically at a till; cloud owner actions need the owner's password. Re-assessed here: unchanged, given F-05's controls. |
 | F-07 | Low | `dev_money_add`, a Stage 0 demo command, was still registered in release builds. It was a pure calculation with no data access. | **Fixed (2026-11-21).** Deleted. The cloud's `/_debug/money-add` stays behind `debug_routes`, off in production. |
-| F-08 | Low | CSP allowed inline styles (`style-src 'unsafe-inline'`), thought to be needed by component style attributes. Inline *scripts* stay blocked. | **Gone (2026-12-27)** with the WebView. The back office has its own, stricter policy (§5). |
+| F-08 | Low | The content policy allowed inline styles. | **Gone (2026-12-27).** The till shows no web page, and the back office has a stricter policy (§5). |
 | F-09 | — | The packages are not code-signed, and updates are built but off, until the owner has certificates and an update key. | Tracked in E19-T06 (release blocker); steps in docs/releasing.md. |
 | F-11 | Medium | RUSTSEC-2026-0459: the bundled SQLite (before 3.54) can return stale process memory when a database is opened beside a crafted `-wal`. No `sqlx` release takes the fixed `libsqlite3-sys` yet, and the backup check and restore opened backups in place, which could be on a stick someone else wrote. | **Mitigated (2026-11-19).** Backups from elsewhere are checked as a private copy of the single file; restore copies the file into the data folder first, then checks and describes that copy. Test: a stranger's `-wal` beside a backup is never read. Remove the `deny.toml` exception when `sqlx` moves to `libsqlite3-sys` 0.39. |
+| F-12 | Medium | Text with a NUL character, which PostgreSQL cannot store, gave a server error, and an event holding one was answered "try again later": the till would have sent it for ever and synced nothing after it. Found by the made-up requests. | **Fixed (2026-12-28).** Such a request is refused as invalid; such an event is recorded as rejected and the next one goes on. Test: `an_event_with_a_nul_character_is_settled_and_the_next_one_goes_on`. |
 | F-10 | — | No external penetration test of the cloud API's tenancy and auth. In-house: RLS, AT-12 isolation on every route, contract fuzzing, auth tests. | **Open: needs a third party** before the cloud goes beyond the pilot. |
 
 ## 5. Audits
@@ -92,7 +93,7 @@ and to the printers and devices that an owner chose.
 `script-src 'self' 'wasm-unsafe-eval'` (WebAssembly may be compiled; `eval` may not);
 `style-src 'self'`; `img-src 'self' blob: data:`; `connect-src`, `font-src` and `manifest-src
 'self'`; `base-uri`, `form-action` and `frame-ancestors 'none'`; with `nosniff`, `no-referrer` and
-HSTS. `scripts/web-smoke.mjs` walks every page in Chromium and fails on any violation.
+HSTS. `apps/cloud-api/tests/back_office.rs` walks every page in Chromium and fails on any violation.
 
 **Updater signing.** Built, not turned on (F-09).
 

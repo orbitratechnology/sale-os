@@ -1,6 +1,6 @@
 [package]
 name = "pos-observability"
-description = "Structured JSON logging with secret redaction, shared by the desktop shell and the cloud API."
+description = "Structured JSON logging with secret redaction, shared by the till and the cloud API."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -164,12 +164,6 @@ campaign in `E19-T02`.
   movements, cash sessions and audit events are immutable. "Last write wins" is never applied
   to them (SYN-009).
 
-### ADR-012 Typed IPC
-
-Superseded by [ADR-025](../adr/0025-native-shell-everywhere.md): the screens call `pos-runtime`
-directly and there is no IPC. Every operation still returns `Result<T, ApiError>`, in the shape of
-[07 §2](07-contracts.md#2-error-model).
-
 ### ADR-013 Authentication and credentials
 
 - **Staff PIN:** 4–8 digits, hashed with Argon2id (`m=64 MiB, t=3, p=1`) with a per-user salt. The originally proposed `m=19 MiB, t=2` measured only about 18 ms per verification on current hardware (E05-T02), below the 50 ms floor, so the cost was raised: about 135 ms measured. Stored hashes record their parameters, so the cost can be raised again later without breaking existing PINs. A 4–8 digit PIN cannot resist an offline attack on a stolen database whatever the cost; database encryption is evaluated in E19-T05.
@@ -234,11 +228,6 @@ directly and there is no IPC. Every operation still returns `Result<T, ApiError>
   verification.
 - No microservices in the MVP (PRD §8.4).
 
-### ADR-018 Frontend state
-
-Superseded by [ADR-025](../adr/0025-native-shell-everywhere.md). What stays: **Rust services are the
-authority** for carts, pricing, permissions and everything kept, and a screen never computes a total.
-
 ### ADR-019 Product aggregate always has at least one variant
 
 - The **variant is the sellable unit**. A "simple" product has exactly one default variant,
@@ -264,17 +253,25 @@ is the latest point at which a different answer stops being cheap.
 | ID | Question | Recommended default | Blocks | Needed by |
 |---|---|---|---|---|
 | D-01 | Product name and branding | Keep the codename `sale-os` in code. Product name only in `apps/pos/nsh.json` and the texts. | E19-T06 (installer signing identity) | Start of Stage 4 |
-| D-02 | Pilot country and its tax/invoice compliance profile | **Sri Lanka (owner, 2026-11-20). Profile drafted below, to be confirmed by the owner and the shop's accountant.** Build a generic VAT/GST engine (ADR-004), tax-inclusive or tax-exclusive, multiple rates per category, no compounding. Fiscal/e-invoicing integration is out of scope until the country is known. | E08-T01 rounding variant; receipt mandatory fields (E13-T02); retention (E19-T10) | **End of Stage 1** |
+| D-02 | Pilot country and its tax/invoice compliance profile | **Sri Lanka (owner, 2026-11-20). Profile drafted below, to be confirmed by the owner and the shop's accountant. The Sinhala and Tamil texts are accepted (owner, 2026-12-28).** Build a generic VAT/GST engine (ADR-004), tax-inclusive or tax-exclusive, multiple rates per category, no compounding. Fiscal/e-invoicing integration is out of scope until the country is known. | E08-T01 rounding variant; receipt mandatory fields (E13-T02); retention (E19-T10) | **End of Stage 1** |
 | D-03 | One or several concurrent registers per location for the pilot | Support several in the data model and sync. The pilot runs **one register per location**, and the multi-register offline stock caveat (PRD §11.5) is documented in the UI. | E17 test matrix scope | Start of Stage 3 |
 | D-04 | Cloud account before the first sale, or linked later? | **Linked later.** Local-first setup works with no account (ADR-009). | E04-T02 wizard flow | Start of Stage 1 |
 | D-05 | Supported Windows versions and minimum hardware | Windows 11 23H2+ x64. Reference machine: 4-core CPU (≈ i3-12100 class), 8 GB RAM, SSD, 1366×768 minimum display. | E19-T01 benchmarks | Start of Stage 4 |
-| D-06 | Cloud region, backup retention, budget | A single region close to the pilot. Managed PostgreSQL with point-in-time recovery for 14 days, plus daily logical backups for 35 days. | E16-T07 | Start of Stage 3 |
+| D-06 | Cloud region, backup retention, budget | **Deferred by the owner (2026-12-28).** When it comes back: a single region close to the pilot. Managed PostgreSQL with point-in-time recovery for 14 days, plus daily logical backups for 35 days. | E16-T07 | Start of Stage 3 |
 | D-07 | First scanner and printer models | One generic USB HID scanner, plus Epson TM-T20III (USB) and TM-m30III (Ethernet) as reference ESC/POS printers | E20 | Start of Stage 5 |
 | D-08 | Real payment provider for the pilot? | **No.** Cash plus manual external tender is enough for the pilot. | PAY-007 timing | Start of Stage 4 |
 | D-09 | *(new)* Build or buy the cloud owner identity | Minimal in-house email + password behind the `IdentityProvider` trait for the pilot. Move to a managed OIDC provider before general availability (needed for MFA, IAM-006). | E16-T03 | Start of Stage 3 |
 | D-10 | *(new)* Can owners join an **existing** cloud business from a register that already has local data? | **No, not in the MVP.** Linking either creates a new cloud business from the local workspace, or joins an existing one from an empty local database (bootstrap). Merging two populated workspaces is post-MVP. | E17-T08 | Start of Stage 3 |
 | D-11 | *(new)* Are cash sessions (open float / count / close) in the MVP? | **Yes**, minimal version (DER-001). They are needed for the "reconciled operating day" exit gate. | E15-T02 | Start of Stage 2 |
-| D-12 | *(new)* Must the pilot reference PC run (acceptance, `pos-bench --scale full`, UI latency, Narrator and high contrast) pass before release? | **Decided 2026-11-20 by the owner: skipped.** The evidence is the Windows CI runner instead: the MVP acceptance suite 13/13 (`MVP acceptance suite (windows-latest)`), the Windows Rust and browser tests, and the harness baselines (`docs/perf/2026-11-17.md`, `2026-11-19-encryption.md`, `2026-11-20-ui-latency.md`). Not measured as a result: PRD §14 on the D-05 reference machine, WebView2 cold start, memory and on-screen latency on real hardware, and a manual screen-reader and high-contrast pass. The tools stay ready (pilot runbook §11) for whenever a shop PC is available. | — | Decided |
+| D-12 | *(new)* Must the pilot reference PC run (acceptance, `pos-bench --scale full`, screen timings, Narrator and high contrast) pass before release? | **Decided 2026-11-20 by the owner: skipped.** The evidence is the Windows CI runner instead: the MVP acceptance suite 13/13 (`MVP acceptance suite (windows-latest)`), the tests on Windows, and the harness baselines (`docs/perf/2026-11-17.md`, `2026-11-19-encryption.md`, `2026-12-27-screens.md`). Not measured as a result: PRD §14 on the D-05 reference machine, cold start, memory and on-screen latency on real hardware, and a manual screen-reader and high-contrast pass. The tools stay ready (pilot runbook §11) for whenever a shop PC is available. | — | Decided |
+
+### Decided by the owner on 2026-12-28
+
+- The web version is the owner's back office (ADR-026).
+- The Sinhala and Tamil translations are done.
+- Accounts, certificates, signing and the stores (E19-T06) and hosting (D-06, E16-T07 to T09) wait.
+- Trying the app on real devices and hardware is still to be done.
+- The repository holds NSH and Rust only, with nothing left of the first app.
 
 ### D-02 draft: Sri Lanka compliance profile (2026-11-20, to be confirmed)
 

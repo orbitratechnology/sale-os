@@ -109,3 +109,27 @@ fn every_text_the_code_asks_for_exists_with_its_blanks_filled() {
         }
     }
 }
+
+/// A key is always written out in full, so a text whose key is nowhere is shown nowhere.
+#[test]
+fn no_text_is_left_over() {
+    fn read(dir: &Path, into: &mut String) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                read(&path, into);
+            } else {
+                into.push_str(&std::fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+    let app = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut sources = std::fs::read_to_string(app.join("nsh.json")).unwrap();
+    read(&app.join("src"), &mut sources);
+    let said: BTreeSet<&str> = sources.split('"').collect();
+    let left: Vec<_> = texts("en")
+        .into_keys()
+        .filter(|k| !said.contains(k.as_str()))
+        .collect();
+    assert!(left.is_empty(), "nothing shows {left:?}");
+}

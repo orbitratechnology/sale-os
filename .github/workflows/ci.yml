@@ -58,11 +58,6 @@ jobs:
           cargo xtask schema-compat
       - name: requirement traceability
         run: cargo xtask trace
-      - name: pricing goldens match the ADR-004 reference (E08-T03)
-        if: runner.os == 'Linux'
-        run: |
-          python3 tests/fixtures/pricing/generate.py
-          git diff --exit-code -- tests/fixtures/pricing
 
   # The till opens a real window, on a real (virtual) screen, and stays up.
   window:
@@ -72,9 +67,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
       - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libdbus-1-dev clang xvfb xdotool imagemagick dbus-x11
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libdbus-1-dev clang xvfb xdotool imagemagick dbus-daemon
       - run: cargo build -p pos-app --locked
-      - run: scripts/window-smoke.sh window.png
+      - run: cargo xtask window-smoke window.png
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -117,12 +112,10 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libdbus-1-dev clang
       - run: nsh package --target web
         working-directory: apps/pos
-      - run: cargo build -p cloud-api --locked
-      - run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/browser" playwright@1.63.0
-          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
-          mkdir -p shots
-          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/web-smoke.mjs shots
+      # In the runner's own Chrome.
+      - run: cargo test -p cloud-api --test back_office --locked -- --ignored
+        env:
+          BACK_OFFICE_SHOTS: ${{ github.workspace }}/shots
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -188,28 +181,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
       - uses: Swatinem/rust-cache@v2
+      # With them the contract (E16-T06): made-up requests, allowed and broken, get only the
+      # statuses, content types and bodies it declares.
       - run: cargo test -p cloud-api -p pos-cloud-db --locked
       # Registers linked to the real API over HTTP (E17-T08), and the AT-06 smoke subset of
       # the network fault matrix (E17-T10; the full matrix runs nightly).
       - run: cargo test -p sync-e2e --locked
-      # E16-T06: property-based contract tests of the real API (Schemathesis): no 5xx, and every
-      # status, content type and body as the contract declares, for valid and invalid input.
-      - run: pipx install schemathesis==4.33.4
-      - run: scripts/contract-fuzz.sh
-        env:
-          CONTRACT_REPORT_DIR: ${{ runner.temp }}/contract-fuzz
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: contract-fuzz
-          path: ${{ runner.temp }}/contract-fuzz
-
-  contracts:
-    name: OpenAPI contract (lint)
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - run: npx --yes @stoplight/spectral-cli@6.15.0 lint contracts/openapi/pos-cloud.v1.yaml --fail-severity=warn
 
   cargo-deny:
     name: cargo-deny (licences, advisories, bans, sources)

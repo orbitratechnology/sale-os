@@ -25,7 +25,7 @@ money, and hardware independence. This ADR records the engineering choice the ba
   and `device_id` claims. Refresh tokens rotate on every use, and reusing an old one revokes
   the device.
 - The refresh token is stored in the **OS credential store** (Windows Credential Manager, via
-  the `keyring` crate). It is never stored in SQLite, config files or the WebView.
+  the `keyring` crate). It is never stored in SQLite or config files.
 
 ## Consequences
 

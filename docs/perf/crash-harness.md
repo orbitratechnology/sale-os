@@ -98,7 +98,7 @@ fresh one (`after_release` in `LocalDb::open`). `tests/disk_full.rs` reproduces 
 (SQLite's `max_page_count` gives the same SQLITE_FULL): the refused sale leaves nothing, the
 cart is kept, the database is sound, and the same cart then completes. A full disk was also
 reported as the generic `STORE_IO`; it is now `STORE_DISK_FULL`, shown as "Cannot save — disk
-full. Nothing was saved and the cart is kept…" (browser test).
+full. Nothing was saved and the cart is kept…".
 
 | Date | Campaign | Platform | Result |
 |---|---|---|---|

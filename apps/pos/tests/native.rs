@@ -1,6 +1,6 @@
 //! The system around the window: the tray, the menu, notifications, the customer's screen, and
 //! closing. The platform here only records what the app asked for.
-#![allow(clippy::disallowed_types)] // Event ids are JavaScript numbers.
+#![allow(clippy::disallowed_types)] // NSH gives event ids as floats.
 
 mod support;
 

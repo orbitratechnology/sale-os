@@ -49,24 +49,30 @@ impl PasswordIdentity {
 }
 
 /// Trimmed, and plausibly an email address.
-pub fn clean_email(email: &str) -> Result<String, IdentityError> {
-    let e = email.trim();
-    let ok = e.len() <= 254
-        && !e.chars().any(char::is_whitespace)
-        && e.split_once('@').is_some_and(|(u, h)| {
-            !u.is_empty() && h.contains('.') && !h.starts_with('.') && !h.ends_with('.')
+fn check_email(email: &str) -> Result<(), IdentityError> {
+    let user = |part: &str| {
+        let own = |b: u8| b.is_ascii_graphic() && !b"\"(),:;<>@[\\]".contains(&b);
+        !part.is_empty() && part.bytes().all(own)
+    };
+    let host = |part: &str| {
+        let own = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
+        (1..=63).contains(&part.len())
+            && part.bytes().all(own)
+            && !part.starts_with('-')
+            && !part.ends_with('-')
+    };
+    let ok = email.len() <= 254
+        && email.split_once('@').is_some_and(|(u, h)| {
+            u.len() <= 64 && u.split('.').all(user) && h.contains('.') && h.split('.').all(host)
         });
-    if ok {
-        Ok(e.to_owned())
-    } else {
-        Err(IdentityError::Invalid("that is not an email address"))
-    }
+    ok.then_some(())
+        .ok_or(IdentityError::Invalid("that is not an email address"))
 }
 
 #[async_trait::async_trait]
 impl IdentityProvider for PasswordIdentity {
     async fn signup(&self, email: &str, password: &str) -> Result<Uuid, IdentityError> {
-        let email = clean_email(email)?;
+        check_email(email)?;
         super::password::check(password).map_err(IdentityError::Invalid)?;
         let hasher = self.hasher.clone();
         let password = password.to_owned();
@@ -74,7 +80,7 @@ impl IdentityProvider for PasswordIdentity {
             .await
             .map_err(|e| IdentityError::Store(e.to_string()))?;
         let id = Uuid::now_v7();
-        pos_cloud_db::accounts::create(&self.pool, id, &email, &hash)
+        pos_cloud_db::accounts::create(&self.pool, id, email, &hash)
             .await
             .map_err(|e| match e {
                 pos_cloud_db::accounts::AccountError::EmailTaken => IdentityError::EmailTaken,
@@ -84,8 +90,8 @@ impl IdentityProvider for PasswordIdentity {
     }
 
     async fn login(&self, email: &str, password: &str) -> Result<Uuid, IdentityError> {
-        let row = match clean_email(email) {
-            Ok(e) => pos_cloud_db::accounts::by_email(&self.pool, &e)
+        let row = match check_email(email) {
+            Ok(()) => pos_cloud_db::accounts::by_email(&self.pool, email)
                 .await
                 .map_err(|e| IdentityError::Store(e.to_string()))?,
             Err(_) => None,

@@ -71,15 +71,15 @@ Windows hardware (D-05):
 - **Size** S · **Deps** E14-T04 · **PRD** §2.2 (7), §13, §20
 - **Acceptance:**
   - [x] An owner-only export produces a ZIP of CSV (all tables in [04](../04-local-database.md) except secrets: no `pin_hash`) plus a JSON manifest with the schema version and counts.
-  - [x] It is re-readable by a documented script (`docs/export-format.md`) and audited as `data.exported`.
+  - [x] It is re-readable by a documented reader (`docs/export-format.md`) and audited as `data.exported`.
 
 ### E19-T05 · Security review
 - **Size** M · **Deps** Stage 3 · **PRD** §13, §18
 - **Scope:**
-  - A STRIDE threat model of the desktop app, the IPC, the local database, sync, and the cloud.
-  - Audits of the Tauri capabilities, CSP and updater signing.
+  - A STRIDE threat model of the app, its operations, the local database, sync, and the cloud.
+  - Audits of what the till's process may do, the back office's content policy and updater signing.
   - PIN brute-force on a stolen database (offline attack cost with the Argon2id parameters, documented); this feeds the decision on whether to evaluate SQLCipher (§13: "evaluate database encryption against the threat model").
-  - `cargo audit` and `pnpm audit` clean.
+  - `cargo deny check` clean.
   - An external API penetration test focused on tenancy and auth.
   - Log redaction review.
   - A PCI scope statement: confirm that no PAN, CVV, PIN or track data is stored or logged (grep the logs and database after the e2e suite).
@@ -91,8 +91,8 @@ Windows hardware (D-05):
 ### E19-T06 · Signed installers and auto-update
 - **Size** M · **Deps** E01-T01, D-01 · **PRD** §13 (signed updates), §17 Stage 4
 - **Scope:**
-  - An Authenticode code-signing certificate (EV or OV) and signed MSI/NSIS packages.
-  - The Tauri updater with an Ed25519 update-signature key held in CI secrets.
+  - An Authenticode code-signing certificate (EV or OV) and a signed installer.
+  - The updater (NSH) with an Ed25519 update-signature key held in CI secrets.
   - An update channel (`stable`, `pilot`).
   - **Updates never start during an open cart.** They are offered at session close or idle, and a migration backup is taken first.
 - **Acceptance:**
@@ -104,7 +104,7 @@ Windows hardware (D-05):
 ### E19-T07 · Diagnostics bundle
 - **Size** S · **Deps** E01-T04, E11-T06 · **PRD** §14 (Observability), §17 Stage 4
 - **Acceptance:**
-  - [x] `diagnostics_export` produces a ZIP with the redacted logs (7 days), app/OS/WebView2 versions, the schema version, the `integrity_check` result, projection drift, sync state and counts, print-job states, settings (non-secret), and the last 100 audit actions (IDs only, no customer data).
+  - [x] `diagnostics_export` produces a ZIP with the redacted logs (7 days), app and OS versions, the schema version, the `integrity_check` result, projection drift, sync state and counts, print-job states, settings (non-secret), and the last 100 audit actions (IDs only, no customer data).
   - [x] A test asserts the bundle contains no PIN hashes, tokens or full payloads.
 
 ### E19-T08 · Usability and accessibility validation in shops

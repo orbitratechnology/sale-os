@@ -10,11 +10,13 @@
 //! - `db-reset [--dir DIR] [--yes]`  delete the till database and create an empty one (E00-T04)
 //! - `seed --profile demo20|shop5k|bench50k [--seed N] [--dir DIR] [--yes]`  a new database with a
 //!   deterministic catalogue, written through the application services (E00-T04)
+//! - `window-smoke [SHOT.png]`  opens the till's real window on a virtual screen (Linux)
 //! - `export check|sqlite|rows EXPORT.zip [OUT.db|TABLE]`  read a full data export (E19-T04)
 
 mod acceptance;
 mod deps;
 mod trace;
+mod window;
 
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
@@ -33,10 +35,11 @@ fn main() -> Result<()> {
         Some("acceptance") => acceptance::run(&root(), &args[1..]),
         Some("db-reset") => dev_tool("reset", &args[1..]),
         Some("seed") => dev_tool("seed", &args[1..]),
+        Some("window-smoke") => window::run(&root(), args.get(1)),
         Some("export") => dev_tool("export", &args[1..]),
         _ => {
             eprintln!(
-                "usage: cargo xtask <check-deps | gen-schemas [--check] | schema-compat | schema-release | trace | crash-harness | acceptance | db-reset | seed | export>"
+                "usage: cargo xtask <check-deps | gen-schemas [--check] | schema-compat | schema-release | trace | crash-harness | acceptance | db-reset | seed | export | window-smoke>"
             );
             std::process::exit(2);
         }
@@ -53,9 +56,10 @@ fn root() -> PathBuf {
 /// Runs `pos-dev` (crates/pos-devtools) in release mode: bench50k writes 50,000 variants.
 fn dev_tool(command: &str, args: &[String]) -> Result<()> {
     let status = Command::new(env!("CARGO"))
-        .current_dir(root())
+        .args(["run", "--manifest-path"])
+        // Files named on the command line are the caller's: stay in their folder.
+        .arg(root().join("Cargo.toml"))
         .args([
-            "run",
             "--quiet",
             "--release",
             "-p",

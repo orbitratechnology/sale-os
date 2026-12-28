@@ -302,7 +302,7 @@ pub fn approval_required(p: Permission, ctx: &ApprovalContext) -> Option<Permiss
 
 ```rust
 pub struct CommandContext {
-    pub actor: Actor,                         // from the unlocked staff session held in Rust, never from IPC args
+    pub actor: Actor,                         // from the unlocked staff session held in Rust, never from an argument
     pub register: RegisterContext,            // business/location/register ids, tz, currency, mode
     pub clock: Arc<dyn Clock>,
     pub ids: Arc<dyn IdGenerator>,
@@ -374,7 +374,7 @@ pub enum StoreError { PreconditionFailed(Precondition), UniqueViolation{ constra
                                            async fn counts(&self) -> Result<OutboxCounts, StoreError>; }
 ```
 
-### Application services (one per bounded area; each method = one IPC command)
+### Application services (one per bounded area; each method = one operation)
 
 ```rust
 impl SetupService     { async fn create_workspace(&self, input: CreateWorkspace) -> Result<WorkspaceDto, AppError>; /* first run, no actor */ }

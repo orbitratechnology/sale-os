@@ -1,7 +1,7 @@
 # Universal Retail POS — Technical Implementation Backlog
 
 This backlog turns the [PRD](../PRD.md) into a concrete build sequence: epics, modules,
-database migrations, Rust interfaces, API/IPC/event contracts, development tasks, and
+database migrations, Rust interfaces, operation, REST and event contracts, development tasks, and
 testable acceptance criteria.
 
 It is meant to be **worked from**, not just read. Every task has an ID, a size, dependencies,
@@ -71,13 +71,12 @@ Taken from PRD §20 and made checkable. A task is **not done** until:
 6. Every state-changing operation writes an audit event and an outbox event in the same
    transaction.
 7. Automated tests cover the acceptance criteria. CI is green on Windows and Linux.
-8. Generated IPC bindings, OpenAPI, and event JSON Schemas are regenerated and committed if a
-   contract changed.
-9. No money or quantity is handled as a binary float anywhere, including TypeScript.
+8. OpenAPI and the event JSON Schemas are updated and committed if a contract changed.
+9. No money or quantity is handled as a binary float anywhere.
 
 ### Working agreements
 
-- **Contracts first.** Changes to an IPC command, REST endpoint, event payload, or migration
+- **Contracts first.** Changes to an operation, REST endpoint, event payload, or migration
   are reviewed as contract changes before the implementation is reviewed.
 - **Migrations are append-only.** Once a migration has merged to `main`, it is never edited. A
   fix is a new migration.

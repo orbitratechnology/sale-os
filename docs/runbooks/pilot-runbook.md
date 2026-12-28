@@ -27,11 +27,9 @@ The steps below are for Windows, where the pilot is; the others are the same but
      `SHA256SUMS.txt` (compare it with `Get-FileHash` before installing), and in `pilot-tools/` the
      two performance checks of §11.
    - Nothing else is needed and no internet.
-   - **Over the earlier version** (the one with the WebView2 installer inside): close Sale OS and
-     let it back up, uninstall the old one **without** ticking "Delete the application data",
-     then install the new one. The data stays in
-     `<app data>` and the new version opens it with the same key. Settings → Backups should show
-     the old backups; check it before selling.
+   - **Over an earlier version:** close Sale OS and let it back up, then install the new one. The
+     data stays in `<app data>` and is opened with the same key. Settings → Backups should show the
+     old backups; check it before selling.
    - Installers are signed once E19-T06 is done. Until then, Windows SmartScreen warns about
      an unknown publisher: check the file came from us, then choose "Run anyway".
    - Mac: move Sale OS to Applications. Linux: `sudo apt install ./sale-os_<version>_amd64.deb`

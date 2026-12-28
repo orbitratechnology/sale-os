@@ -217,6 +217,29 @@ async fn an_invalid_event_is_rejected_recorded_and_acknowledged() {
     assert_eq!(again["results"][0]["code"], "EVENT_INVALID");
 }
 
+/// PostgreSQL cannot store a NUL. "Try again later" would have the till send it for ever.
+#[tokio::test]
+async fn an_event_with_a_nul_character_is_settled_and_the_next_one_goes_on() {
+    let Some(s) = state_with(test_appliers()).await else {
+        return;
+    };
+    let t = tenant(&s, "A").await;
+    let mut events: Vec<_> = (1..=4).map(|n| audit_event(&t, n, "app.start")).collect();
+    events[0].payload["action"] = "app\0start".into();
+    events[1].aggregate_id = "\0".into();
+    events[2].payload["a\0key"] = 1.into();
+    let (status, body) = push(&s, &t, &events).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    for n in 0..3 {
+        assert_eq!(body["results"][n]["code"], "EVENT_INVALID", "{body}");
+    }
+    assert_eq!(body["results"][3]["status"], "applied", "{body}");
+    assert_eq!(ack_of(&s, &t).await, 4);
+    // Sent once more, it is still the same event.
+    let (_, again) = push(&s, &t, &events[..1]).await;
+    assert_eq!(again["results"][0]["status"], "duplicate", "{again}");
+}
+
 #[tokio::test]
 async fn an_applier_rejection_undoes_its_writes_but_is_recorded() {
     let Some(s) = state_with(test_appliers()).await else {

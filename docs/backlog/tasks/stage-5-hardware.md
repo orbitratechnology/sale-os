@@ -121,7 +121,7 @@ Each still needs a registry entry (E20-T01) once someone tests it on real equipm
   - Migration `0022_devices.sql` (numbered 0017 on its branch): a local-only `devices` table, and `print_jobs.adapter` widened to every transport.
   - `DeviceService`: list, save (validated per field, audited), remove, test print, status, discover, open drawer ("no sale", audited with a reason; needs a manager by default).
   - A switchable printer behind the print queue, swapped without a restart. Printing and preview use the printer's columns.
-  - Drawer kick on cash sales (setting). IPC commands and the Settings → Devices page.
+  - Drawer kick on cash sales (setting). Operations and the Settings → Devices page.
 - **Acceptance:**
   - [ ] A printer saved in settings is used by the next print with no restart.
   - [ ] A test print reaches the in-test printer.
@@ -168,7 +168,7 @@ Each still needs a registry entry (E20-T01) once someone tests it on real equipm
   - Slow scanners recognised by regular timing.
   - A slow-scanner hint and a keyboard-layout hint in the till.
 - **Acceptance:**
-  - [ ] Chromium e2e at 5, 20 and 50 ms/char, with no silent loss.
+  - [ ] Screen tests at 5, 20 and 50 ms/char, with no silent loss.
   - [ ] Human typing in fields is still never captured.
 
 ### E21-T04 · Serial scanners
@@ -190,9 +190,9 @@ Each still needs a registry entry (E20-T01) once someone tests it on real equipm
 
 ### E22-T02 · Terminal payment in the till (sandbox provider)
 - **Size** M · **Deps** E22-T01 · **PRD** PAY-009
-- **Scope:** IPC commands and a "Card (terminal)" option in the payment panel that drives the attempt (waiting, approved, declined, reconcile), available with the mock provider in sandbox mode and with any configured provider adapter.
+- **Scope:** Operations and a "Card (terminal)" option in the payment panel that drives the attempt (waiting, approved, declined, reconcile), available with the mock provider in sandbox mode and with any configured provider adapter.
 - **Acceptance:**
-  - [ ] Chromium e2e for approve, decline and timeout-then-reconcile.
+  - [ ] Screen tests for approve, decline and timeout-then-reconcile.
 
 ### E22-T03 · Provider connectors (conditional, one task per provider)
 - **Size** L each · **Deps** E22-T01, D-08, agreements and sandbox credentials · **PRD** PAY-007, PAY-008

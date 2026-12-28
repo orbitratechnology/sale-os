@@ -236,6 +236,7 @@ async fn ingest_one(
         return Ok((r, true));
     }
 
+    let clean = without_nul(env)?;
     // Recorded outcomes need a valid timestamp to store; an envelope without one is invalid.
     let occurred_at = chrono::DateTime::parse_from_rfc3339(&env.occurred_at).map(|t| t.to_utc());
     let checked = match (
@@ -253,6 +254,11 @@ async fn ingest_one(
             );
             return Ok((r, true));
         }
+        // Neither an applier nor the inbox could store it, now or later.
+        _ if clean.is_some() => Err(ApplyError::Rejected {
+            code: codes::EVENT_INVALID,
+            detail: "text cannot hold the NUL character".into(),
+        }),
         (Err(_), _) => Err(ApplyError::Rejected {
             code: codes::EVENT_INVALID,
             detail: "occurredAt is not an RFC 3339 time".into(),
@@ -321,6 +327,7 @@ async fn ingest_one(
         ),
     };
     let stored = serde_json::to_value(&r).map_err(|e| sqlx::Error::Encode(Box::new(e)))?;
+    let env = clean.as_ref().unwrap_or(env);
     db::insert_inbox(
         &mut tx,
         &NewInboxEntry {
@@ -344,6 +351,17 @@ async fn ingest_one(
     db::set_ack(&mut tx, me.register_id, seq).await?;
     tx.commit().await?;
     Ok((r, false))
+}
+
+/// The event as the inbox can record it, when it holds a NUL character somewhere.
+fn without_nul(env: &EventEnvelope) -> Result<Option<EventEnvelope>, sqlx::Error> {
+    let text = serde_json::to_string(env).map_err(|e| sqlx::Error::Encode(Box::new(e)))?;
+    if !crate::nul::in_json(&text) {
+        return Ok(None);
+    }
+    serde_json::from_str(&crate::nul::replaced(&text))
+        .map(Some)
+        .map_err(|e| sqlx::Error::Decode(Box::new(e)))
 }
 
 /// Envelope rules the payload schema cannot see: master events carry `baseVersion`, facts

@@ -394,9 +394,6 @@ If the user starts without internet, local setup must still be possible. Cloud a
 
 This stack deliberately keeps business rules in Rust so the same domain crate can be reused by the local desktop process and cloud service. The screens are responsible for presentation, not for being the sole authority for pricing, permissions, or transaction invariants.
 
-> Until December 2026 the app was a Tauri 2 shell around a React page, for Windows only.
-> ADR-025 replaced both.
-
 ## 8.2 High-level component diagram
 ```text
 +---------------------------------------------------------------+
@@ -437,7 +434,7 @@ This stack deliberately keeps business rules in Rust so the same domain crate ca
 
 ## 8.3 Architectural boundaries
 
-**Frontend:** renders UI, gathers operator input, and calls typed application commands. It must not write directly to SQLite or bypass domain validation.
+**Screens:** show the UI, gather operator input, and call typed operations. It must not write directly to SQLite or bypass domain validation.
 
 **Domain core:** contains product, price, tax, cart, sale, payment, return, and inventory rules. It should not depend on any UI toolkit.
 
@@ -738,7 +735,7 @@ Known gaps by design: USB HID-POS scanners (most can be switched to keyboard or 
 
 - All cloud traffic uses TLS.
 - Device credentials are unique per register and revocable.
-- Secrets are stored through operating-system credential facilities where possible; do not hardcode secrets in the frontend or configuration files.
+- Secrets are stored through operating-system credential facilities where possible; do not hardcode secrets in the app or configuration files.
 - Every operation checks the signed-in role itself. The web back office runs under a content policy that allows its own files and API only.
 - Local database access is restricted to the application/user profile. Evaluate database encryption against the threat model; do not claim that SQLite is encrypted by default.
 - Local staff PINs must be securely hashed using a password/PIN hashing function with per-user salt. Apply retry limits and lockout/backoff.
@@ -840,7 +837,7 @@ Report screens must state whether numbers are device-local, last-synced cloud to
 8. A receipt can be previewed and exported to PDF without a physical printer.
 9. ESC/POS output can be captured and tested using a virtual printer.
 10. A return creates a linked return/refund record and the correct stock movement.
-11. A cashier cannot perform a manager-only operation by directly invoking an IPC command.
+11. A cashier cannot perform a manager-only operation by calling the operation directly.
 12. A business cannot read another business's cloud data.
 13. The application clearly distinguishes pending synchronization from synchronized data and external payment confirmation from processor approval.
 
@@ -855,7 +852,7 @@ Report screens must state whether numbers are device-local, last-synced cloud to
 - Define OpenAPI and event schemas.
 - Prototype barcode keyboard input capture and virtual printer capture.
 
-**Exit gate:** one desktop shell can create a local database, store a product, simulate a barcode scan, and commit a demo sale atomically.
+**Exit gate:** one desktop app can create a local database, store a product, simulate a barcode scan, and commit a demo sale atomically.
 
 ## Stage 1 - Catalogue and checkout foundation
 

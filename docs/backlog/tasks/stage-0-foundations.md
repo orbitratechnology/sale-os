@@ -1,10 +1,10 @@
 # Stage 0 — Architecture and Technical Spikes
 
 **Goal.** Prove the architecture end to end before building features, and remove the riskiest
-unknowns: Tauri packaging on Windows, SQLite durability, typed IPC, keyboard-wedge capture,
+unknowns: native packages, SQLite durability, one path for every operation, keyboard-wedge capture,
 ESC/POS capture, and domain-crate reuse in Axum.
 
-**Exit gate (PRD §17).** One desktop shell can create a local database, store a product,
+**Exit gate (PRD §17).** One app can create a local database, store a product,
 simulate a barcode scan, and commit a demo sale atomically. This is shown by
 `E00-T06` running in CI on Windows.
 
@@ -19,25 +19,24 @@ simulate a barcode scan, and commit a demo sale atomically. This is shown by
 - **Scope:**
   - Cargo workspace with every crate from [02 §1](../02-architecture-and-modules.md#1-repository-layout) as an empty library with a doc comment.
   - `rust-toolchain.toml` pinned to stable.
-  - pnpm workspace for `apps/desktop-ui`.
-  - `.editorconfig`, `rustfmt.toml`, `clippy.toml`, ESLint and Prettier, TS `strict`.
+  - The app in `apps/pos` on Native Shell (ADR-025).
+  - `.editorconfig`, `rustfmt.toml`, `clippy.toml`.
   - `xtask` crate stub.
 - **Acceptance:**
-  - [ ] `cargo build --workspace` and `pnpm -r build` succeed on a clean checkout (Windows and Linux).
+  - [ ] `cargo build --workspace` succeeds on a clean checkout (Windows, macOS and Linux).
   - [ ] The crate dependency graph matches [02 §3](../02-architecture-and-modules.md#3-dependency-rules-enforced-in-ci-by-cargo-deny-bans-and-an-xtask-check-deps-graph-test), and `cargo xtask check-deps` fails on a forbidden edge (a test adds one and asserts the failure).
   - [ ] `README.md` explains the prerequisites and the one-command dev start.
 
 ### E00-T02 · CI pipeline
 - **Size** M · **Deps** E00-T01 · **PRD** §20
-- **Scope:** GitHub Actions running on `windows-latest` and `ubuntu-latest`:
+- **Scope:** GitHub Actions on Windows, macOS and Linux:
   - `cargo fmt --check`
   - `clippy -D warnings`
   - `cargo test`
   - `cargo deny check` (licences, advisories, bans)
-  - `pnpm lint typecheck test`
-  - a Tauri debug build on Windows, uploaded as an artefact
+  - packages for every system, uploaded as artefacts
   - caching
-  - `xtask gen-bindings --check` and `gen-schemas --check` (no-ops until those generators exist)
+  - `xtask gen-schemas --check`
 - **Acceptance:**
   - [ ] A PR with a clippy warning, a fmt diff, or a failing test is blocked.
   - [ ] A dependency with a disallowed licence (GPL-3.0 in the list) fails `cargo deny`.
@@ -63,10 +62,10 @@ simulate a barcode scan, and commit a demo sale atomically. This is shown by
 ### E00-T05 · Contracts folder and generators
 - **Size** S · **Deps** E00-T01 · **PRD** §8.1, §10.3
 - **Scope:**
-  - `contracts/openapi/pos-cloud.v1.yaml` skeleton with `/health` and `/version-policy`, plus Spectral lint.
+  - `contracts/openapi/pos-cloud.v1.yaml` skeleton with `/health` and `/version-policy`, plus lint tests.
   - `contracts/events/` with a `schemars` generator wired into `xtask gen-schemas`.
 - **Acceptance:**
-  - [ ] Spectral lint runs in CI.
+  - [ ] The lint tests run in CI.
   - [ ] Changing a payload type without regenerating fails CI.
 
 ### E00-T06 · Stage 0 vertical slice (exit gate)
@@ -79,49 +78,43 @@ simulate a barcode scan, and commit a demo sale atomically. This is shown by
   - The virtual printer captures ESC/POS bytes.
   - Spike tables are allowed (see [04](../04-local-database.md)). The UI can be unstyled.
 - **Acceptance:**
-  - [ ] An automated test drives the flow through the IPC layer and asserts:
+  - [ ] An automated test drives the flow through the operations and asserts:
     - 1 sale, 1 tender, 1 movement, 1 audit row and 1 outbox row exist
     - `outbox.local_sequence = 1`
     - a capture file exists
   - [ ] Fault injection: making the movement insert fail (test hook) leaves **zero** new rows in every table (AT-04 precursor).
   - [ ] The demo runs from the Windows CI artefact on a clean Windows 11 VM.
 
-## E01 Desktop shell and IPC
+## E01 The app and its operations
 
-### E01-T01 · Tauri 2 scaffold and Windows packaging spike
+### E01-T01 · The app on Native Shell and Windows packaging spike
 - **Size** M · **Deps** E00-T01 · **PRD** §8.1, §17 Stage 0
 - **Scope:**
-  - Tauri 2 with React, TypeScript and Vite.
-  - Produce an NSIS installer and an MSI.
-  - WebView2 bootstrapper mode: decide between `embedBootstrapper` and `offlineInstaller` for offline shops, and record it in the ADR.
-  - Per-user install into `%LOCALAPPDATA%`.
+  - `apps/pos`: an NSH app with a Rust root (ADR-025).
+  - A per-user Windows installer, and packages for the other systems.
   - Measure cold start.
 - **Acceptance:**
-  - [ ] The installer installs and uninstalls cleanly on Windows 11 23H2 without admin rights (per-user).
-  - [ ] Cold start to first paint is measured and recorded in `docs/perf/baseline.md`. Target: under 5 s (NFR-launch).
-  - [ ] The app runs on a machine **without internet** during install, if the offline WebView2 option is chosen.
+  - [ ] The installer installs and uninstalls cleanly on Windows 11 23H2 without admin rights (per-user) and without the internet.
+  - [ ] Cold start to first paint is measured on the reference machine. Target: under 5 s (NFR-launch).
 
-### E01-T02 · Typed IPC with generated bindings
-- **Size** M · **Deps** E01-T01 · **PRD** §8.2, ADR-012
+### E01-T02 · Operations
+- **Size** M · **Deps** E01-T01 · **PRD** §8.2, ADR-025
 - **Scope:**
-  - `tauri-specta` setup.
-  - The `IpcError` type and an `AppError → IpcError` mapping.
-  - Money and quantity string serialization helpers on both sides (`lib/money.ts` formats a minor-unit string using the currency exponent, with no float math).
-  - An event-emit helper.
+  - One function per operation in `pos_runtime::api`, called by the screens directly.
+  - The `ApiError` type and an `AppError → ApiError` mapping.
+  - Money and quantities are domain types on both sides; a text is made only to be shown.
 - **Acceptance:**
-  - [ ] `bindings.ts` is generated, and CI fails on drift.
-  - [ ] A TS unit test proves `formatMoney("1999", {exponent:2})` gives `"19.99"`, and that `formatMoney("-5", …)` and 3-decimal currencies are correct, with no `Number` conversion of minor units above 2^53. A lint rule bans `parseFloat` and `Number(` in `features/**` money code.
+  - [ ] The screens print every pricing golden as the reference does, with 0- and 3-decimal currencies and amounts above 2^53. No float touches money.
   - [ ] An unknown error variant maps to `INTERNAL` and is logged with a correlation ID.
 
-### E01-T03 · Capability lockdown and CSP
-- **Size** S · **Deps** E01-T01 · **PRD** §13, ADR-012
+### E01-T03 · What the process may do
+- **Size** S · **Deps** E01-T01 · **PRD** §13, ADR-025
 - **Scope:**
-  - `capabilities/main.json` allowing only app commands, the event basics and `dialog:save`/`dialog:open`.
-  - A strict CSP: no remote origins, no `unsafe-eval`.
-  - Remote URLs disabled.
+  - The till runs only the code it ships: no script engine, no plug-ins, no open port.
+  - The back office's content policy: its own files and API, nothing else.
 - **Acceptance:**
-  - [ ] An e2e test tries to call `fs`, `shell` and `http` plugin APIs from the WebView, and each call is rejected.
-  - [ ] Loading a remote script is blocked by CSP (asserted through a console-error check).
+  - [ ] `cargo xtask check-deps` refuses a user interface or a network where it does not belong.
+  - [ ] A violation of the content policy fails the back office's browser test.
 
 ### E01-T04 · AppServices wiring, logging and redaction
 - **Size** S · **Deps** E01-T02 · **PRD** §13, §14 (Observability)
@@ -219,13 +212,13 @@ simulate a barcode scan, and commit a demo sale atomically. This is shown by
 ### E07-T01 · Keyboard-wedge capture spike
 - **Size** M · **Deps** E01-T02 · **PRD** BAR-002, BAR-007, §12.3
 - **Scope:**
-  - A `ScanCapture` React hook that tells scanner bursts from human typing (inter-key gap of 35 ms or less, configurable; minimum 4 characters; terminated by the configured suffix of Enter, Tab or none + timeout). It produces a `scanEventId` (UUID) per burst and calls `scan_submit`.
+  - A detector that tells scanner bursts from human typing (inter-key gap of 35 ms or less, configurable; minimum 4 characters; terminated by the configured suffix of Enter, Tab or none + timeout). It produces a `scanEventId` (UUID) per burst and submits it.
   - It works when focus is in the scan field **and** in "scanner-ready" mode, where focus is elsewhere on the checkout screen but not in another text input.
 - **Acceptance:**
-  - [ ] Playwright-driven synthetic key bursts at 5 ms per key, 20 scans with 50 ms gaps: all 20 are delivered, with no merging and no drops (BAR-007, AT-03).
+  - [ ] Synthetic key bursts at 5 ms per key, 20 scans with 50 ms gaps: all 20 are delivered, with no merging and no drops (BAR-007, AT-03).
   - [ ] A human typing "abc" at 150 ms per key in a search field is **not** treated as a scan.
   - [ ] Suffix modes Enter, Tab and none (timeout of 80 ms) each pass the suite.
-  - [ ] Findings, including WebView2 key-event latency, are recorded in an ADR addendum.
+  - [ ] Findings are recorded in ADR-022.
 
 ## E13 Receipts (spike)
 
@@ -243,5 +236,5 @@ simulate a barcode scan, and commit a demo sale atomically. This is shown by
   - An Axum app with `/v1/health`, config through env vars, `sqlx` Postgres, a migration runner, and a Dockerfile.
   - A `/v1/_debug/price` endpoint (dev only) that calls `pos-domain` pricing, to prove reuse.
 - **Acceptance:**
-  - [ ] An integration test with testcontainers Postgres starts the API and gets 200 from `/v1/health`.
-  - [ ] `cloud-api` depends on `pos-domain` with no feature flags or forks. `cargo tree` shows no `tauri` or `sqlite` dependency.
+  - [ ] An integration test with Postgres starts the API and gets 200 from `/v1/health`.
+  - [ ] `cloud-api` depends on `pos-domain` with no feature flags or forks. `cargo tree` shows no user interface and no SQLite.

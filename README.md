@@ -49,6 +49,7 @@ nsh run --target web                 # the back office
 cargo xtask check-deps               # which crate may use which (docs/backlog/02 §3)
 cargo xtask trace                    # every P0 requirement has a task
 cargo xtask acceptance               # AT-01 to AT-13, with a report
+cargo xtask window-smoke             # the real window on a virtual screen (Linux)
 
 # Something to sell (close the till first; --yes deletes what is there, backups are kept)
 cargo xtask seed --profile demo20 --yes   # a Sri Lankan demo shop; its PINs are printed
@@ -64,7 +65,9 @@ export DATABASE_URL=postgres://… POS_JWT_SIGNING_KEY=$(head -c 32 /dev/urandom
 cargo run -p cloud-api migrate
 POS_WEB_DIR="apps/pos/.nsh/out/Sale OS" cargo run -p cloud-api   # http://localhost:8080
 POS_CLOUD_URL=http://localhost:8080 cargo run -p pos-app         # a till that can link to it
-TEST_DATABASE_URL=postgres://… cargo test -p cloud-api -p pos-cloud-db -p sync-e2e
+export TEST_DATABASE_URL=postgres://…
+cargo test -p cloud-api -p pos-cloud-db -p sync-e2e
+cargo test -p cloud-api --test back_office -- --ignored          # every page in Chromium
 ```
 
 ## Where things are

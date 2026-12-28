@@ -10,139 +10,25 @@ mod common;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use cloud_api::{AppState, router};
+use cloud_api::AppState;
+use common::contract::{Answer, Contract, send};
 use common::{end_of_day, fact_appliers, product_payload, state_with, tenant};
-use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use tower::ServiceExt;
 use uuid::Uuid;
 
-fn spec() -> Value {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../contracts/openapi/pos-cloud.v1.yaml"
-    );
-    serde_yaml_ng::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
-}
-
-/// A JSON pointer segment (`/` and `~` escaped).
-fn seg(s: &str) -> String {
-    s.replace('~', "~0").replace('/', "~1")
-}
-
-struct Response {
-    status: StatusCode,
-    content_type: Option<String>,
-    body: String,
-}
-
-async fn send(s: &AppState, method: Method, uri: &str, token: Option<&str>, body: Option<Value>) -> Response {
-    let mut r = Request::builder().method(method).uri(uri).header(
-        "x-forwarded-for",
-        format!("10.99.{}.{}", rand_octet(), rand_octet()),
-    );
+async fn ask(s: &AppState, method: Method, uri: &str, token: Option<&str>, body: Option<Value>) -> Answer {
+    let mut r = Request::builder().method(method).uri(uri);
     if let Some(t) = token {
         r = r.header(header::AUTHORIZATION, format!("Bearer {t}"));
     }
-    let req = match body {
+    let r = match body {
         Some(b) => r
             .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(b.to_string())),
+            .body(b.to_string().into()),
         None => r.body(Body::empty()),
-    }
-    .unwrap();
-    let res = router(s.clone()).oneshot(req).await.unwrap();
-    let status = res.status();
-    let content_type = res
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .map(|v| v.split(';').next().unwrap_or("").trim().to_owned());
-    let bytes = res.into_body().collect().await.unwrap().to_bytes();
-    Response {
-        status,
-        content_type,
-        body: String::from_utf8_lossy(&bytes).into_owned(),
-    }
-}
-
-/// Each case gets its own client address, so the auth rate limits never interfere.
-fn rand_octet() -> u8 {
-    Uuid::now_v7().as_bytes()[15]
-}
-
-/// Checks `res` against the operation `op` ("METHOD /path" as in the spec). Returns the
-/// errors, empty when it conforms.
-fn conformance(spec: &Value, op: &str, res: &Response) -> Vec<String> {
-    let (method, path) = op.split_once(' ').unwrap();
-    let base = format!("/paths/{}/{}/responses", seg(path), method.to_lowercase());
-    let responses = spec
-        .pointer(&base)
-        .unwrap_or_else(|| panic!("{op} is not in the spec"));
-    let code = res.status.as_u16().to_string();
-    let (key, declared) = match responses.get(&code) {
-        Some(d) => (code.clone(), d),
-        None => match responses.get("default") {
-            // `default` covers errors only: an undeclared success is a contract gap.
-            Some(d) if !res.status.is_success() => ("default".to_owned(), d),
-            _ => return vec![format!("status {code} is not declared")],
-        },
     };
-    let content = declared.get("content").and_then(Value::as_object);
-    match (content, res.content_type.as_deref()) {
-        (None, _) if res.body.is_empty() => vec![],
-        (None, _) => vec![format!("{key}: declares no body but got {:?}", res.body)],
-        (Some(_), None) => vec![format!("{key}: no content type")],
-        (Some(c), Some(ct)) => {
-            if !c.contains_key(ct) {
-                return vec![format!(
-                    "{key}: content type {ct} is not declared ({:?})",
-                    c.keys()
-                )];
-            }
-            let instance: Value = match serde_json::from_str(&res.body) {
-                Ok(v) => v,
-                Err(e) => return vec![format!("{key}: body is not JSON ({e}): {}", res.body)],
-            };
-            // The response's schema, copied to a plain key (path templates and media types
-            // would need escaping in a `$ref`); its own `$ref`s point into `components`.
-            let target = spec
-                .pointer(&format!("{base}/{}/content/{}/schema", seg(&key), seg(ct)))
-                .cloned()
-                .unwrap_or(Value::Bool(true));
-            let mut root = spec.clone();
-            root["$schema"] = Value::from("https://json-schema.org/draft/2020-12/schema");
-            root["$defs"] = json!({ "response": target });
-            root["$ref"] = Value::from("#/$defs/response");
-            let validator = jsonschema::validator_for(&root).expect("schema compiles");
-            validator
-                .iter_errors(&instance)
-                .map(|e| format!("{key}: {e} at {}", e.instance_path()))
-                .collect()
-        }
-    }
-}
-
-/// Every operation in the spec, as "METHOD /path".
-fn operations(spec: &Value) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    for (p, ops) in spec["paths"].as_object().unwrap() {
-        for m in ops.as_object().unwrap().keys() {
-            if ["get", "post", "put", "patch", "delete"].contains(&m.as_str()) {
-                out.insert(format!("{} {p}", m.to_uppercase()));
-            }
-        }
-    }
-    out
-}
-
-fn secured(spec: &Value, op: &str) -> bool {
-    let (method, path) = op.split_once(' ').unwrap();
-    !spec["paths"][path][method.to_lowercase()]
-        .get("security")
-        .and_then(Value::as_array)
-        .is_some_and(|s| s.is_empty())
+    send(s, r.unwrap()).await
 }
 
 #[tokio::test]
@@ -150,7 +36,7 @@ async fn every_route_answers_as_the_contract_says() {
     let Some(s) = state_with(fact_appliers()).await else {
         return;
     };
-    let spec = spec();
+    let contract = Contract::load();
     let t = tenant(&s, "Contract").await;
     let other = tenant(&s, "Other").await;
     let day = end_of_day(&t);
@@ -551,7 +437,7 @@ async fn every_route_answers_as_the_contract_says() {
     let mut failures = Vec::new();
     let mut succeeded = BTreeSet::new();
     for (op, method, uri, token, body, expected) in cases {
-        let res = send(&s, method, &uri, token.as_deref(), body).await;
+        let res = ask(&s, method, &uri, token.as_deref(), body).await;
         if res.status.as_u16() != expected {
             failures.push(format!(
                 "{op} {uri}: expected {expected}, got {} {}",
@@ -562,21 +448,21 @@ async fn every_route_answers_as_the_contract_says() {
         if res.status.is_success() {
             succeeded.insert(op.to_owned());
         }
-        for e in conformance(&spec, op, &res) {
+        for e in contract.faults(op, &res) {
             failures.push(format!("{op} {uri}: {e}"));
         }
     }
     // And every secured route without a token: 401, as a declared problem.
-    for op in operations(&spec).iter().filter(|op| secured(&spec, op)) {
+    for op in contract.operations().iter().filter(|op| contract.secured(op)) {
         let (method, path) = op.split_once(' ').unwrap();
         let uri = path
             .replace("{deviceId}", &Uuid::now_v7().to_string())
             .replace("{businessId}", &Uuid::now_v7().to_string());
-        let res = send(&s, method.parse().unwrap(), &uri, None, None).await;
+        let res = ask(&s, method.parse().unwrap(), &uri, None, None).await;
         if res.status != StatusCode::UNAUTHORIZED {
             failures.push(format!("{op} without a token: {} {}", res.status, res.body));
         }
-        for e in conformance(&spec, op, &res) {
+        for e in contract.faults(op, &res) {
             failures.push(format!("{op} without a token: {e}"));
         }
     }
@@ -586,7 +472,8 @@ async fn every_route_answers_as_the_contract_says() {
         failures.len(),
         failures.join("\n")
     );
-    let missing: Vec<_> = operations(&spec).difference(&succeeded).cloned().collect();
+    let mut missing = contract.operations();
+    missing.retain(|op| !succeeded.contains(op));
     assert!(
         missing.is_empty(),
         "operations with no successful case: {missing:?}"
@@ -597,31 +484,17 @@ async fn every_route_answers_as_the_contract_says() {
 /// register's client is tested against (`pos-sync-http`) are ones the server may send.
 #[test]
 fn every_example_matches_its_schema() {
-    let spec = spec();
-    let mut checked = 0;
-    let mut failures = Vec::new();
-    for (path, ops) in spec["paths"].as_object().unwrap() {
-        for (method, op) in ops.as_object().unwrap() {
-            let Some(responses) = op.get("responses").and_then(Value::as_object) else {
-                continue;
-            };
-            for (status, r) in responses {
-                for (ct, media) in r.get("content").and_then(Value::as_object).into_iter().flatten() {
-                    let Some(example) = media.get("example") else {
-                        continue;
-                    };
-                    let mut root = spec.clone();
-                    root["$schema"] = Value::from("https://json-schema.org/draft/2020-12/schema");
-                    root["$defs"] = json!({ "response": media["schema"].clone() });
-                    root["$ref"] = Value::from("#/$defs/response");
-                    let validator = jsonschema::validator_for(&root).expect("schema compiles");
-                    for e in validator.iter_errors(example) {
-                        failures.push(format!(
-                            "{method} {path} {status} {ct}: {e} at {}",
-                            e.instance_path()
-                        ));
-                    }
-                    checked += 1;
+    let contract = Contract::load();
+    let (mut checked, mut failures) = (0, Vec::new());
+    for op in contract.operations() {
+        for (status, r) in contract.operation(&op)["responses"].as_object().unwrap() {
+            for (ct, media) in r.get("content").and_then(Value::as_object).into_iter().flatten() {
+                let Some(example) = media.get("example") else {
+                    continue;
+                };
+                checked += 1;
+                for e in contract.response(&op, status, ct).iter_errors(example) {
+                    failures.push(format!("{op} {status} {ct}: {e} at {}", e.instance_path()));
                 }
             }
         }

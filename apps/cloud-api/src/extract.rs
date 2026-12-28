@@ -4,6 +4,7 @@
 //! (07-contracts §2), so these wrap them and keep axum's status (400, 415 or 422) and message.
 
 use crate::Problem;
+use axum::body::{Body, Bytes};
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{FromRequest, FromRequestParts, Request};
 use axum::http::StatusCode;
@@ -20,6 +21,11 @@ fn refused(status: StatusCode, detail: String) -> Problem {
     Problem::new(status, ErrorCode::ValidationFailed, title, Some(detail))
 }
 
+fn holds_nul() -> Problem {
+    let detail = "text cannot hold the NUL character".to_owned();
+    refused(StatusCode::UNPROCESSABLE_ENTITY, detail)
+}
+
 /// A JSON body.
 pub struct ApiJson<T>(pub T);
 
@@ -31,10 +37,18 @@ where
     type Rejection = Problem;
 
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
-        axum::Json::<T>::from_request(req, state)
+        let (parts, body) = req.into_parts();
+        let bytes = Bytes::from_request(Request::from_parts(parts.clone(), body), state)
             .await
-            .map(|axum::Json(v)| Self(v))
-            .map_err(|e: JsonRejection| refused(e.status(), e.body_text()))
+            .map_err(|e| refused(e.status(), e.body_text()))?;
+        let whole = Request::from_parts(parts, Body::from(bytes.clone()));
+        let axum::Json(v) = axum::Json::<T>::from_request(whole, state)
+            .await
+            .map_err(|e: JsonRejection| refused(e.status(), e.body_text()))?;
+        if std::str::from_utf8(&bytes).is_ok_and(crate::nul::in_json) {
+            return Err(holds_nul());
+        }
+        Ok(Self(v))
     }
 }
 
@@ -49,6 +63,9 @@ where
     type Rejection = Problem;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        if parts.uri.query().is_some_and(|q| q.contains("%00")) {
+            return Err(holds_nul());
+        }
         axum::extract::Query::<T>::from_request_parts(parts, state)
             .await
             .map(|axum::extract::Query(v)| Self(v))

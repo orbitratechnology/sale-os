@@ -3,7 +3,7 @@
 //!
 //! Configuration is **per till and local** (`devices`, never synced): an IP address or a
 //! COM port belongs to one machine. What a configuration *means* (which transport, which
-//! model profile) is the [`DeviceDriver`]'s business. The desktop shell implements it with
+//! model profile) is the [`DeviceDriver`]'s business. `pos-runtime` implements it with
 //! the real adapters, tests with simulators. This module owns the rules:
 //!
 //! - who may change devices (`DeviceConfigure`) and open the drawer without a sale

@@ -9,12 +9,12 @@
 | Store integration | `sqlx` on temp-file SQLite | `crates/pos-local-db/tests` | Every PR | Migrations (fresh and upgrade), constraints, triggers, `apply` atomicity with `FailAt(n)`, invariants (PRD §16.2) |
 | Application | Services wired with the real store and fake clock/IDs | `crates/pos-application`, `crates/pos-local-db/tests` | Every PR | Use cases end to end below the screens |
 | Operations | Every operation of `pos-runtime`, by name, on a real database | `crates/pos-runtime/tests/operations.rs` | Every PR | Every operation × every role (AT-11), errors map to codes, no card number gets in, flows end to end |
-| Cloud integration | testcontainers Postgres + `cloud-api` in-process | `tests/integration` | Every PR (smoke), nightly (full) | Ingestion idempotency, RLS and tenancy (AT-12), appliers, pull |
-| Desktop ↔ cloud | Desktop core (headless) + real `cloud-api` + `FaultyTransport` | `tests/integration/sync_*` | Nightly; smoke on PR | AT-06 and AT-07, replay and convergence under faults |
+| Cloud integration | Postgres + `cloud-api` in-process | `apps/cloud-api/tests` | Every PR (smoke), nightly (full) | The contract, made-up requests, ingestion idempotency, RLS and tenancy (AT-12), appliers, pull |
+| Till ↔ cloud | The till's core + real `cloud-api` + `FaultyTransport` | `crates/sync-e2e/tests` | Nightly; smoke on PR | AT-06 and AT-07, replay and convergence under faults |
 | Screens | NSH's headless engine: real screens and layout, a real database, no window | `apps/pos/tests`, `apps/pos/src/**` | Every PR, on Windows, macOS and Linux | Cashier and owner flows by keyboard, scanner, mouse and touch; phone and tablet; the three languages without overflow; names for screen readers |
 | Screens' work | The engine's work counts | `apps/pos/tests/work.rs` | Every PR | A scan costs the same in a long cart; a long catalogue makes only the rows in view |
-| Window | The packaged engine under Xvfb | `scripts/window-smoke.sh` | Every PR | The till opens its window and stays up |
-| Back office | Its web package in Chromium against `cloud-api` and Postgres | `scripts/web-smoke.mjs` | Every PR | Sign-in, every page, reload, back; no console error and no content-policy violation |
+| Window | The packaged engine under Xvfb | `cargo xtask window-smoke` | Every PR | The till opens its window and stays up |
+| Back office | Its web package in Chromium against `cloud-api` and Postgres | `apps/cloud-api/tests/back_office.rs` | Every PR | Sign-in, every page, back; no console error and no content-policy violation |
 | Crash and durability | `xtask crash-harness`, VM power-off campaign | `xtask/`, `docs/perf` | Nightly (100 kills), Stage 4 campaign | No partial commits, no lost acknowledged sales |
 | Performance | `pos-bench` for the database; `work.rs` timings for the screens | `crates/pos-bench`, `docs/perf` | Weekly, plus Stage 4 on reference hardware | PRD §14 targets |
 | Security | `cargo deny`, `gitleaks`, PAN canary test, external pen test | CI + Stage 4 | Every PR / Stage 4 | PRD §13 |

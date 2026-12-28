@@ -15,7 +15,7 @@
 //!    `net2 + Σ tax`
 //! 9. cart total `Σ line totals`; subtotal `Σ gross`
 //!
-//! The UI never re-computes any of this (ADR-018); it displays `PricedCart`.
+//! The UI never re-computes any of this (ADR-025); it displays `PricedCart`.
 
 use crate::{
     ArithmeticError, BusinessDate, CartLineId, ErrorCode, HasErrorCode, Money, Quantity, RatePpm,

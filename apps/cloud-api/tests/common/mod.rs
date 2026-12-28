@@ -3,6 +3,9 @@
 //! appliers for the sync ingestion framework (E17-T04).
 #![allow(dead_code)]
 
+pub mod browser;
+pub mod contract;
+
 use async_trait::async_trait;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
@@ -63,9 +66,13 @@ pub async fn call(
     (status, String::from_utf8_lossy(&bytes).into_owned())
 }
 
+pub const PASSWORD: &str = "correct horse battery staple";
+
 /// A business with an owner, a register and a linked device.
 #[derive(Clone)]
 pub struct Tenant {
+    /// The owner's, with [`PASSWORD`].
+    pub email: String,
     pub user_token: String,
     pub business: Uuid,
     pub name: String,
@@ -78,7 +85,7 @@ pub struct Tenant {
 
 pub async fn tenant(s: &AppState, name: &str) -> Tenant {
     let email = format!("owner-{}@example.com", Uuid::now_v7().simple());
-    let creds = json!({"email": email, "password": "correct horse battery staple"});
+    let creds = json!({"email": &email, "password": PASSWORD});
     call(s, Method::POST, "/v1/auth/signup", None, Some(creds.clone())).await;
     let (_, login) = call(s, Method::POST, "/v1/auth/login", None, Some(creds)).await;
     let user_token = serde_json::from_str::<Value>(&login).unwrap()["userAccessToken"]
@@ -112,6 +119,7 @@ pub async fn tenant(s: &AppState, name: &str) -> Tenant {
     assert_eq!(code, StatusCode::CREATED);
     let creds: Value = serde_json::from_str(&creds).unwrap();
     Tenant {
+        email,
         user_token,
         business,
         name,
@@ -282,14 +290,7 @@ pub async fn count(s: &AppState, sql: &str, id: Uuid) -> i64 {
 
 /// Asserts `instance` matches `#/components/schemas/<name>` of the OpenAPI contract.
 pub fn assert_matches_spec(name: &str, instance: &Value) {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../contracts/openapi/pos-cloud.v1.yaml"
-    );
-    let mut root: Value = serde_yaml_ng::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    root["$schema"] = Value::from("https://json-schema.org/draft/2020-12/schema");
-    root["$ref"] = Value::from(format!("#/components/schemas/{name}"));
-    let validator = jsonschema::validator_for(&root).expect("schema compiles");
+    let validator = contract::Contract::load().validator(&format!("/components/schemas/{name}"));
     let errors: Vec<String> = validator
         .iter_errors(instance)
         .map(|e| format!("{} at {}", e, e.instance_path()))

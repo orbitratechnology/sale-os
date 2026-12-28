@@ -190,8 +190,8 @@ from a fixed set of hand-calculated sales.
 ### E13-T03 · HTML receipt preview (58/80 mm)
 - **Size** S · **Deps** E13-T02 · **PRD** RCP-002, RCP-004
 - **Acceptance:**
-  - [ ] A React `ReceiptPreview` renders 58 mm (32 chars) and 80 mm (48 chars) layouts from the same JSON, with a monospace text-grid mode that matches ESC/POS line wrapping.
-  - [ ] Visual regression snapshots (Playwright) for each golden document and width.
+  - [ ] The preview renders 58 mm (32 chars) and 80 mm (48 chars) layouts from the same document, on a monospace grid that matches ESC/POS line wrapping.
+  - [ ] The preview shows the lines of each golden document at each width.
 
 ### E13-T04 · PDF renderer
 - **Size** M · **Deps** E13-T02 · **PRD** RCP-003, AT-08

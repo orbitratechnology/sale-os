@@ -32,4 +32,4 @@ cargo test --release -p pos-app --test work -- --ignored --nocapture
 ```
 
 The Windows release carries the same program as `pilot-tools\screen-timings.exe` (pilot runbook
-§11). `2026-11-20-ui-latency.md` is history: the app of that time ran in a WebView.
+§11).

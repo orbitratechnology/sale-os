@@ -17,7 +17,7 @@ money, and hardware independence. This ADR records the engineering choice the ba
 - Each ID kind has a Rust newtype (`SaleId`, `VariantId`, …). Mixing them up is a compile
   error.
 - Human-readable numbers (receipt and return numbers) are separate. They are allocated per
-  register from `register_counters` (see [04](04-local-database.md)).
+  register from `register_counters` (see [04](../backlog/04-local-database.md)).
 
 ## Consequences
 

@@ -10,7 +10,7 @@ info:
 
     Kept honest by two tests: `apps/cloud-api/tests/contract_routes.rs` sends real requests to every
     operation and validates each answer, and checks every example against its schema;
-    `scripts/contract-fuzz.sh` runs Schemathesis against the real server in CI. The register's
+    `contract_fuzz.rs` beside it sends requests made up from the schemas. The register's
     client parses the examples (`crates/pos-sync-http`).
   contact:
     name: Sale OS engineering
@@ -1188,14 +1188,14 @@ components:
         registerId: {type: string, format: uuid}
         registerName: {type: string}
         registerCode:
-          type: string
+          type: [string, "null"]
           pattern: "^[A-Z0-9]{1,6}$"
           description: Omitted, or used by another register of the business, the next free Rnn is assigned (E17-T08).
         locationId:
-          type: string
+          type: [string, "null"]
           format: uuid
           description: Omitted when joining an existing business, the register goes to its first location.
-        locationName: {type: string}
+        locationName: {type: [string, "null"]}
         installationId: {type: string, format: uuid}
         appVersion: {type: string}
         osInfo: {type: [string, "null"]}

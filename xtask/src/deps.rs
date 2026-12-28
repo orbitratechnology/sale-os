@@ -8,7 +8,7 @@ use std::process::Command;
 /// Allowed *normal* dependencies between workspace crates.
 pub const ALLOWED: &[(&str, &[&str])] = &[
     ("pos-domain", &[]),
-    ("pos-sync", &["pos-domain"]),
+    ("pos-sync", &[]),
     ("pos-receipts", &["pos-domain"]),
     ("pos-device-ports", &["pos-domain"]),
     (

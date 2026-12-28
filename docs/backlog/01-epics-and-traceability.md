@@ -5,7 +5,7 @@
 | Epic | Name | Stages | Outcome | Tasks |
 |---|---|---|---|---|
 | E00 | Engineering foundation | 0 | Monorepo, CI on Windows and Linux, ADRs, contracts folder, seed tooling, Stage 0 vertical slice | T01–T06 |
-| E01 | Desktop shell and IPC | 0 | Tauri 2 packaging, typed IPC, locked-down capabilities, logging with redaction | T01–T04 |
+| E01 | The app and its operations | 0 | Native packages (NSH), one checked function per operation, a process that runs only its own code, logging with redaction | T01–T04 |
 | E02 | Local persistence | 0 | SQLite durability settings, migrations with backup, single atomic write path, crash harness | T01–T04 |
 | E03 | Domain primitives | 0 | Money, Quantity, Rate, IDs, Clock, rounding and allocation, error catalogue | T01–T04 |
 | E04 | Business setup and configuration | 1 | Offline-capable workspace creation, first-run wizard, sandbox/live mode, typed settings | T01–T03 |
@@ -225,7 +225,7 @@ CI if any P0 ID below has no task.
 |---|---|
 | TLS, device credentials | E16-T04, E16-T07 |
 | OS credential store | E16-T04 |
-| Least-privilege Tauri | E01-T03 |
+| Least-privilege app | E01-T03 |
 | PIN hashing and lockout | E05-T02 |
 | Sensitive-action approval | E05-T04, E08-T02, E11-T03, E12-T02 |
 | No card data | E10-T01, E19-T05 |
