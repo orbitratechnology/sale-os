@@ -10,6 +10,7 @@
 //! - `db-reset [--dir DIR] [--yes]`  delete the till database and create an empty one (E00-T04)
 //! - `seed --profile demo20|shop5k|bench50k [--seed N] [--dir DIR] [--yes]`  a new database with a
 //!   deterministic catalogue, written through the application services (E00-T04)
+//! - `export check|sqlite|rows EXPORT.zip [OUT.db|TABLE]`  read a full data export (E19-T04)
 
 mod acceptance;
 mod deps;
@@ -32,9 +33,10 @@ fn main() -> Result<()> {
         Some("acceptance") => acceptance::run(&root(), &args[1..]),
         Some("db-reset") => dev_tool("reset", &args[1..]),
         Some("seed") => dev_tool("seed", &args[1..]),
+        Some("export") => dev_tool("export", &args[1..]),
         _ => {
             eprintln!(
-                "usage: cargo xtask <check-deps | gen-schemas [--check] | schema-compat | schema-release | trace | crash-harness | acceptance | db-reset | seed>"
+                "usage: cargo xtask <check-deps | gen-schemas [--check] | schema-compat | schema-release | trace | crash-harness | acceptance | db-reset | seed | export>"
             );
             std::process::exit(2);
         }

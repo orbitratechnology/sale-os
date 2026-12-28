@@ -1,7 +1,7 @@
 //! The full business data export (E19-T04, PRD §2.2 (7)): every table of this register's
 //! database as CSV, in one ZIP with a `manifest.json` (format, schema version, tables, columns,
 //! row counts). The format is described in `docs/export-format.md`, and
-//! `scripts/read-export.py` reads it back.
+//! `cargo xtask export` reads it back.
 //!
 //! Secrets stay out: the columns in [`SECRET_COLUMNS`] are not written at all, and neither
 //! are the full-text index's internal tables (they are rebuilt from `products`). Refresh

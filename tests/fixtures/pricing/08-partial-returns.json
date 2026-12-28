@@ -1,6 +1,5 @@
 {
   "rule": "ADR-004: partial returns refund round(line total x returned after / qty) minus what was already refunded, so a line's refunds add up to exactly its total. Tax follows the same rule.",
-  "generatedBy": "tests/fixtures/pricing/generate.py (do not edit by hand)",
   "scenarios": [
     {
       "id": "return-thirds",
@@ -8,8 +7,8 @@
       "kind": "return",
       "sold": {
         "quantity": "3",
-        "total": "1000",
-        "tax": "167"
+        "total": 1000,
+        "tax": 167
       },
       "returns": [
         {
@@ -30,18 +29,18 @@
         "returns": [
           {
             "quantity": "1",
-            "refund": "333",
-            "tax": "56"
+            "refund": 333,
+            "tax": 56
           },
           {
             "quantity": "1",
-            "refund": "334",
-            "tax": "55"
+            "refund": 334,
+            "tax": 55
           },
           {
             "quantity": "1",
-            "refund": "333",
-            "tax": "56"
+            "refund": 333,
+            "tax": 56
           }
         ],
         "display": {
@@ -59,8 +58,8 @@
       "kind": "return",
       "sold": {
         "quantity": "3",
-        "total": "1000",
-        "tax": "167"
+        "total": 1000,
+        "tax": 167
       },
       "returns": [
         {
@@ -75,8 +74,8 @@
         "returns": [
           {
             "quantity": "3",
-            "refund": "1000",
-            "tax": "167"
+            "refund": 1000,
+            "tax": 167
           }
         ],
         "display": {
@@ -92,8 +91,8 @@
       "kind": "return",
       "sold": {
         "quantity": "0.750",
-        "total": "937",
-        "tax": "156"
+        "total": 937,
+        "tax": 156
       },
       "returns": [
         {
@@ -111,13 +110,13 @@
         "returns": [
           {
             "quantity": "0.250",
-            "refund": "312",
-            "tax": "52"
+            "refund": 312,
+            "tax": 52
           },
           {
             "quantity": "0.500",
-            "refund": "625",
-            "tax": "104"
+            "refund": 625,
+            "tax": 104
           }
         ],
         "display": {
@@ -134,8 +133,8 @@
       "kind": "return",
       "sold": {
         "quantity": "7",
-        "total": "801",
-        "tax": "0"
+        "total": 801,
+        "tax": 0
       },
       "returns": [
         {
@@ -153,13 +152,13 @@
         "returns": [
           {
             "quantity": "2",
-            "refund": "229",
-            "tax": "0"
+            "refund": 229,
+            "tax": 0
           },
           {
             "quantity": "5",
-            "refund": "572",
-            "tax": "0"
+            "refund": 572,
+            "tax": 0
           }
         ],
         "display": {

@@ -11,6 +11,8 @@
 //! Both write plain SQLite. The app encrypts it on its first open with the key the
 //! computer's keychain holds for that folder (ADR-023), so nothing here touches the keychain.
 
+pub mod export;
+
 use anyhow::{Context, Result, bail};
 use argon2::password_hash::{PasswordHasher, SaltString};
 use argon2::{Algorithm, Argon2, Params, Version};

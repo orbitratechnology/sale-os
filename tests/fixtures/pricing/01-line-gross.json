@@ -1,6 +1,5 @@
 {
   "rule": "ADR-004 line level: gross = round(unit price x quantity) to minor units, half away from zero; a label price is the gross as printed.",
-  "generatedBy": "tests/fixtures/pricing/generate.py (do not edit by hand)",
   "scenarios": [
     {
       "id": "gross-integer-quantity",
@@ -9,7 +8,7 @@
       "lines": [
         {
           "id": "a",
-          "unitPrice": "999",
+          "unitPrice": 999,
           "quantity": "3"
         }
       ],
@@ -22,20 +21,20 @@
         "lines": [
           {
             "id": "a",
-            "gross": "2997",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 2997,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [],
-            "tax": "0",
-            "total": "2997"
+            "tax": 0,
+            "total": 2997
           }
         ],
-        "subtotal": "2997",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "0",
+        "subtotal": 2997,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 0,
         "taxBreakdown": [],
-        "total": "2997",
+        "total": 2997,
         "display": {
           "subtotal": "29.97",
           "lineDiscountTotal": "0.00",
@@ -55,7 +54,7 @@
       "lines": [
         {
           "id": "a",
-          "unitPrice": "1249",
+          "unitPrice": 1249,
           "quantity": "0.333"
         }
       ],
@@ -68,20 +67,20 @@
         "lines": [
           {
             "id": "a",
-            "gross": "416",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 416,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [],
-            "tax": "0",
-            "total": "416"
+            "tax": 0,
+            "total": 416
           }
         ],
-        "subtotal": "416",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "0",
+        "subtotal": 416,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 0,
         "taxBreakdown": [],
-        "total": "416",
+        "total": 416,
         "display": {
           "subtotal": "4.16",
           "lineDiscountTotal": "0.00",
@@ -101,7 +100,7 @@
       "lines": [
         {
           "id": "a",
-          "unitPrice": "5",
+          "unitPrice": 5,
           "quantity": "0.5"
         }
       ],
@@ -114,20 +113,20 @@
         "lines": [
           {
             "id": "a",
-            "gross": "3",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 3,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [],
-            "tax": "0",
-            "total": "3"
+            "tax": 0,
+            "total": 3
           }
         ],
-        "subtotal": "3",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "0",
+        "subtotal": 3,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 0,
         "taxBreakdown": [],
-        "total": "3",
+        "total": 3,
         "display": {
           "subtotal": "0.03",
           "lineDiscountTotal": "0.00",
@@ -148,7 +147,7 @@
       "lines": [
         {
           "id": "a",
-          "unitPrice": "5",
+          "unitPrice": 5,
           "quantity": "0.5"
         }
       ],
@@ -161,20 +160,20 @@
         "lines": [
           {
             "id": "a",
-            "gross": "2",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 2,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [],
-            "tax": "0",
-            "total": "2"
+            "tax": 0,
+            "total": 2
           }
         ],
-        "subtotal": "2",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "0",
+        "subtotal": 2,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 0,
         "taxBreakdown": [],
-        "total": "2",
+        "total": 2,
         "display": {
           "subtotal": "0.02",
           "lineDiscountTotal": "0.00",
@@ -194,7 +193,7 @@
       "lines": [
         {
           "id": "a",
-          "unitPrice": "199",
+          "unitPrice": 199,
           "quantity": "1.235"
         }
       ],
@@ -207,20 +206,20 @@
         "lines": [
           {
             "id": "a",
-            "gross": "246",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 246,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [],
-            "tax": "0",
-            "total": "246"
+            "tax": 0,
+            "total": 246
           }
         ],
-        "subtotal": "246",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "0",
+        "subtotal": 246,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 0,
         "taxBreakdown": [],
-        "total": "246",
+        "total": 246,
         "display": {
           "subtotal": "2.46",
           "lineDiscountTotal": "0.00",
@@ -240,7 +239,7 @@
       "lines": [
         {
           "id": "a",
-          "unitPrice": "1",
+          "unitPrice": 1,
           "quantity": "0.001"
         }
       ],
@@ -253,20 +252,20 @@
         "lines": [
           {
             "id": "a",
-            "gross": "0",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 0,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [],
-            "tax": "0",
-            "total": "0"
+            "tax": 0,
+            "total": 0
           }
         ],
-        "subtotal": "0",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "0",
+        "subtotal": 0,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 0,
         "taxBreakdown": [],
-        "total": "0",
+        "total": 0,
         "display": {
           "subtotal": "0.00",
           "lineDiscountTotal": "0.00",
@@ -292,9 +291,9 @@
       "lines": [
         {
           "id": "a",
-          "unitPrice": "1250",
+          "unitPrice": 1250,
           "quantity": "0.734",
-          "labelGross": "399",
+          "labelGross": 399,
           "taxes": [
             "vat20"
           ]
@@ -309,32 +308,32 @@
         "lines": [
           {
             "id": "a",
-            "gross": "399",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 399,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [
               {
                 "rate": "vat20",
-                "taxable": "332",
-                "tax": "67"
+                "taxable": 332,
+                "tax": 67
               }
             ],
-            "tax": "67",
-            "total": "399"
+            "tax": 67,
+            "total": 399
           }
         ],
-        "subtotal": "399",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "67",
+        "subtotal": 399,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 67,
         "taxBreakdown": [
           {
             "rate": "vat20",
-            "taxable": "332",
-            "tax": "67"
+            "taxable": 332,
+            "tax": 67
           }
         ],
-        "total": "399",
+        "total": 399,
         "display": {
           "subtotal": "3.99",
           "lineDiscountTotal": "0.00",
@@ -349,12 +348,12 @@
     },
     {
       "id": "gross-beyond-2-53",
-      "description": "an amount above 2^53 stays exact end to end (the UI must not use JS numbers)",
+      "description": "an amount above 2^53 stays exact end to end",
       "taxMode": "exclusive",
       "lines": [
         {
           "id": "a",
-          "unitPrice": "9007199254740993",
+          "unitPrice": 9007199254740993,
           "quantity": "1"
         }
       ],
@@ -367,20 +366,20 @@
         "lines": [
           {
             "id": "a",
-            "gross": "9007199254740993",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 9007199254740993,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [],
-            "tax": "0",
-            "total": "9007199254740993"
+            "tax": 0,
+            "total": 9007199254740993
           }
         ],
-        "subtotal": "9007199254740993",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "0",
+        "subtotal": 9007199254740993,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 0,
         "taxBreakdown": [],
-        "total": "9007199254740993",
+        "total": 9007199254740993,
         "display": {
           "subtotal": "90,071,992,547,409.93",
           "lineDiscountTotal": "0.00",
@@ -406,7 +405,7 @@
       "lines": [
         {
           "id": "a",
-          "unitPrice": "0",
+          "unitPrice": 0,
           "quantity": "2",
           "taxes": [
             "vat20"
@@ -414,7 +413,7 @@
         },
         {
           "id": "b",
-          "unitPrice": "500",
+          "unitPrice": 500,
           "quantity": "1",
           "taxes": [
             "vat20"
@@ -430,47 +429,47 @@
         "lines": [
           {
             "id": "a",
-            "gross": "0",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 0,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [
               {
                 "rate": "vat20",
-                "taxable": "0",
-                "tax": "0"
+                "taxable": 0,
+                "tax": 0
               }
             ],
-            "tax": "0",
-            "total": "0"
+            "tax": 0,
+            "total": 0
           },
           {
             "id": "b",
-            "gross": "500",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 500,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [
               {
                 "rate": "vat20",
-                "taxable": "417",
-                "tax": "83"
+                "taxable": 417,
+                "tax": 83
               }
             ],
-            "tax": "83",
-            "total": "500"
+            "tax": 83,
+            "total": 500
           }
         ],
-        "subtotal": "500",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "83",
+        "subtotal": 500,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 83,
         "taxBreakdown": [
           {
             "rate": "vat20",
-            "taxable": "417",
-            "tax": "83"
+            "taxable": 417,
+            "tax": 83
           }
         ],
-        "total": "500",
+        "total": 500,
         "display": {
           "subtotal": "5.00",
           "lineDiscountTotal": "0.00",

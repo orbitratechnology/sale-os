@@ -1,7 +1,7 @@
 //! E08-T03: the pricing golden scenarios in `tests/fixtures/pricing/*.json`.
 //!
-//! The expected values come from an independent reference of ADR-004 (exact fractions, in
-//! `tests/fixtures/pricing/generate.py`), not from this crate. This runner checks that
+//! The expected values come from an independent reading of ADR-004 (exact fractions, in
+//! `pricing_reference.rs`), not from this crate. This runner checks that
 //! `price_cart`, `settle` and `plan_return` produce every amount, and that the domain's
 //! formatter prints them as the fixture's `display` strings (the UI checks the same strings
 //! in `apps/pos/src/money.rs`).
@@ -40,16 +40,11 @@ fn fixtures() -> Vec<(String, Value)> {
 }
 
 fn money(v: &Value) -> Money {
-    Money::from_minor(
-        v.as_str()
-            .unwrap_or_else(|| panic!("amount {v} is not a string"))
-            .parse()
-            .unwrap(),
-    )
+    Money::from_minor(v.as_i64().unwrap_or_else(|| panic!("{v} is not an amount")))
 }
 
-fn s(m: Money) -> String {
-    m.minor().to_string()
+fn s(m: Money) -> i64 {
+    m.minor()
 }
 
 fn quantity(v: &Value) -> Quantity {

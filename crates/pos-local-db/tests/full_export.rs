@@ -1,5 +1,5 @@
 //! E19-T04: the full data export. Every table is in it with every row, as the manifest says;
-//! PIN hashes are not; the ZIP is whole; and `scripts/read-export.py` reads it back.
+//! PIN hashes are not; the ZIP is whole. `crates/pos-devtools/tests/export.rs` reads one back.
 
 mod common;
 
@@ -151,61 +151,4 @@ async fn every_table_every_row_and_no_pin_hashes() {
         products.contains("\"'=Tea, \"\"English\"\"\""),
         "quoted and defused: {products}"
     );
-
-    // The documented reader agrees (where Python is installed).
-    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/read-export.py");
-    let python = ["python3", "python"].into_iter().find(|p| {
-        std::process::Command::new(p)
-            .arg("--version")
-            .output()
-            .is_ok_and(|o| o.status.success())
-    });
-    let Some(python) = python else {
-        eprintln!("skipping the reader check: no Python");
-        return;
-    };
-    let check = std::process::Command::new(python)
-        .args(["-I", script, "check"])
-        .arg(&path)
-        .output()
-        .unwrap();
-    assert!(
-        check.status.success(),
-        "{}",
-        String::from_utf8_lossy(&check.stderr)
-    );
-    let out = dir.path().join("back.db");
-    let load = std::process::Command::new(python)
-        .args(["-I", script, "sqlite"])
-        .arg(&path)
-        .arg(&out)
-        .output()
-        .unwrap();
-    assert!(load.status.success(), "{}", String::from_utf8_lossy(&load.stderr));
-    // Read back, values are as they were: NULLs, numbers, text with the guard removed.
-    use sqlx::{ConnectOptions, Connection};
-    let mut back = sqlx::sqlite::SqliteConnectOptions::new()
-        .filename(&out)
-        .connect()
-        .await
-        .unwrap();
-    let name: String = sqlx::query_scalar("SELECT name FROM products")
-        .fetch_one(&mut back)
-        .await
-        .unwrap();
-    assert_eq!(name, "=Tea, \"English\"");
-    let original: Vec<(String, i64, Option<String>)> = sqlx::query_as(
-        "SELECT receipt_number, total_minor, approver_user_id FROM sales ORDER BY receipt_seq",
-    )
-    .fetch_all(db.readers())
-    .await
-    .unwrap();
-    let again: Vec<(String, i64, Option<String>)> = sqlx::query_as(
-        "SELECT receipt_number, total_minor, approver_user_id FROM sales ORDER BY receipt_seq",
-    )
-    .fetch_all(&mut back)
-    .await
-    .unwrap();
-    assert_eq!(again, original);
-    back.close().await.unwrap();
 }

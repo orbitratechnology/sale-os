@@ -20,13 +20,7 @@ Unhinted builds are used: hinting does nothing in a PDF and costs size. The two 
 keep the binary small (the full CJK fonts are 10–18 MB); a name using a character outside
 them is reported by `pos_receipts::pdf::missing_glyphs`.
 
-## Regenerating the subsets
+## Making the subsets again
 
-```sh
-pip install fonttools
-python3 cjk_charsets.py   # writes han.txt and hangul.txt
-fonttools varLib.instancer "NotoSansSC[wght].ttf" wght=400 --update-name-table -o sc400.ttf
-fonttools varLib.instancer "NotoSansKR[wght].ttf" wght=400 --update-name-table -o kr400.ttf
-pyftsubset sc400.ttf --text-file=han.txt --layout-features='*' --no-hinting --name-IDs='*' --output-file=NotoSansCJK-Subset.ttf
-pyftsubset kr400.ttf --text-file=hangul.txt --layout-features='*' --no-hinting --name-IDs='*' --output-file=NotoSansKR-Subset.ttf
-```
+Take weight 400 of the variable font and keep the characters named in the table, with every layout
+feature and without hinting. Any font subsetter can do it.

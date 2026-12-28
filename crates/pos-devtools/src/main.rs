@@ -1,16 +1,19 @@
-//! `pos-dev`: reset or seed a till database (E00-T04). Run it through xtask:
+//! `pos-dev`: reset or seed a till database (E00-T04), read a full data export (E19-T04). Run it
+//! through xtask:
 //!
 //! ```text
 //! cargo xtask db-reset [--dir DIR] --yes
 //! cargo xtask seed --profile demo20|shop5k|bench50k [--seed N] [--dir DIR] [--yes]
+//! cargo xtask export check|sqlite|rows EXPORT.zip [OUT.db|TABLE]
 //! ```
 //!
 //! `DIR` defaults to the desktop app's own data folder on this computer. Close the app first.
 //! Deleting an existing database always needs `--yes`.
 
 use anyhow::{Result, bail};
+use pos_devtools::export::Export;
 use pos_devtools::{Profile, STAFF, app_data_dir, database_exists, delete, reset, seed};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 struct Args {
     command: String,
@@ -44,6 +47,10 @@ fn args() -> Result<Args> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    if words.first().is_some_and(|w| w == "export") {
+        return export(&words[1..]).await;
+    }
     let a = args()?;
     let dir = match a.dir {
         Some(d) => d,
@@ -91,6 +98,34 @@ async fn main() -> Result<()> {
         other => {
             bail!("usage: pos-dev reset|seed [--dir DIR] [--profile P] [--seed N] [--yes] (got {other:?})")
         }
+    }
+    Ok(())
+}
+
+async fn export(args: &[String]) -> Result<()> {
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    match args[..] {
+        ["check", zip] => {
+            let e = Export::open(Path::new(zip))?;
+            println!(
+                "whole: {} tables, {} rows, schema {}, app {}",
+                e.manifest.tables.len(),
+                e.row_count(),
+                e.manifest.schema_version,
+                e.manifest.app_version
+            );
+        }
+        ["sqlite", zip, out] => {
+            let e = Export::open(Path::new(zip))?;
+            e.to_sqlite(Path::new(out)).await?;
+            println!("wrote {out}: {} tables", e.manifest.tables.len());
+        }
+        ["rows", zip, table] => {
+            for line in Export::open(Path::new(zip))?.json_lines(table)? {
+                println!("{line}");
+            }
+        }
+        _ => bail!("usage: cargo xtask export check|sqlite|rows EXPORT.zip [OUT.db|TABLE]"),
     }
     Ok(())
 }

@@ -4251,9 +4251,12 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "argon2",
+ "crc32fast",
+ "flate2",
  "pos-application",
  "pos-domain",
  "pos-local-db",
+ "serde",
  "serde_json",
  "sqlx",
  "tempfile",

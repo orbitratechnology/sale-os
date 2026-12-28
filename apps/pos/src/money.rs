@@ -193,7 +193,7 @@ mod tests {
                 };
                 let exponent = u8::try_from(scenario["currency"]["exponent"].as_u64().unwrap()).unwrap();
                 let show = |minor: &Value| {
-                    let minor = minor.as_str().unwrap().parse().unwrap();
+                    let minor = minor.as_i64().unwrap();
                     Value::from(amount(Money::from_minor(minor), exponent))
                 };
                 for (name, shown) in expected["display"].as_object().unwrap() {

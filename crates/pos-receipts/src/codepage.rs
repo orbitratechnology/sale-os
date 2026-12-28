@@ -2,9 +2,8 @@
 //!
 //! Receipt printers print one byte per character. Bytes 0x00–0x7F are ASCII on every page
 //! here; 0x80–0xFF depend on the page the printer has selected (`ESC t n` in ESC/POS,
-//! `ESC GS t n` in Star Line Mode). The tables for 0x80–0xFF are generated from Python's
-//! `codecs` module by `tools/gen_codepages.py` into `codepage_tables.rs`; they are never
-//! edited by hand.
+//! `ESC GS t n` in Star Line Mode). The tables for 0x80–0xFF are in
+//! `codepage_tables.rs`. The pages are old standards and do not change.
 //!
 //! The number that selects a page differs between printer models, so it is not part of
 //! [`CodePage`]: the printer profile pairs each page with its number
@@ -322,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn known_bytes_from_the_generated_tables() {
+    fn known_bytes_of_the_tables() {
         assert_eq!(CodePage::Cp858.encode('€'), Some(0xD5));
         assert_eq!(CodePage::Cp850.encode('€'), None);
         assert_eq!(CodePage::Cp437.encode('é'), Some(0x82));

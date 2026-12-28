@@ -1,23 +1,22 @@
 {
   "rule": "ADR-004: optional cash rounding to an increment, only when every tender is cash, recorded apart from the lines.",
-  "generatedBy": "tests/fixtures/pricing/generate.py (do not edit by hand)",
   "scenarios": [
     {
       "id": "cash-round-down",
       "description": "1.02 to 0.05: due 1.00, change 1.00 from 2.00",
       "taxMode": "exclusive",
-      "cashIncrement": "5",
+      "cashIncrement": 5,
       "lines": [
         {
           "id": "a",
-          "unitPrice": "102",
+          "unitPrice": 102,
           "quantity": "1"
         }
       ],
       "tenders": [
         {
           "kind": "cash",
-          "amount": "200"
+          "amount": 200
         }
       ],
       "currency": {
@@ -29,24 +28,24 @@
         "lines": [
           {
             "id": "a",
-            "gross": "102",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 102,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [],
-            "tax": "0",
-            "total": "102"
+            "tax": 0,
+            "total": 102
           }
         ],
-        "subtotal": "102",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "0",
+        "subtotal": 102,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 0,
         "taxBreakdown": [],
-        "total": "102",
+        "total": 102,
         "settlement": {
-          "rounding": "-2",
-          "totalDue": "100",
-          "change": "100"
+          "rounding": -2,
+          "totalDue": 100,
+          "change": 100
         },
         "display": {
           "subtotal": "1.02",
@@ -67,18 +66,18 @@
       "id": "cash-round-up",
       "description": "1.03 to 0.05: due 1.05",
       "taxMode": "exclusive",
-      "cashIncrement": "5",
+      "cashIncrement": 5,
       "lines": [
         {
           "id": "a",
-          "unitPrice": "103",
+          "unitPrice": 103,
           "quantity": "1"
         }
       ],
       "tenders": [
         {
           "kind": "cash",
-          "amount": "105"
+          "amount": 105
         }
       ],
       "currency": {
@@ -90,24 +89,24 @@
         "lines": [
           {
             "id": "a",
-            "gross": "103",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 103,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [],
-            "tax": "0",
-            "total": "103"
+            "tax": 0,
+            "total": 103
           }
         ],
-        "subtotal": "103",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "0",
+        "subtotal": 103,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 0,
         "taxBreakdown": [],
-        "total": "103",
+        "total": 103,
         "settlement": {
-          "rounding": "2",
-          "totalDue": "105",
-          "change": "0"
+          "rounding": 2,
+          "totalDue": 105,
+          "change": 0
         },
         "display": {
           "subtotal": "1.03",
@@ -128,18 +127,18 @@
       "id": "cash-round-midpoint",
       "description": "1.05 to 0.10: midpoint goes up to 1.10",
       "taxMode": "exclusive",
-      "cashIncrement": "10",
+      "cashIncrement": 10,
       "lines": [
         {
           "id": "a",
-          "unitPrice": "105",
+          "unitPrice": 105,
           "quantity": "1"
         }
       ],
       "tenders": [
         {
           "kind": "cash",
-          "amount": "110"
+          "amount": 110
         }
       ],
       "currency": {
@@ -151,24 +150,24 @@
         "lines": [
           {
             "id": "a",
-            "gross": "105",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 105,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [],
-            "tax": "0",
-            "total": "105"
+            "tax": 0,
+            "total": 105
           }
         ],
-        "subtotal": "105",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "0",
+        "subtotal": 105,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 0,
         "taxBreakdown": [],
-        "total": "105",
+        "total": 105,
         "settlement": {
-          "rounding": "5",
-          "totalDue": "110",
-          "change": "0"
+          "rounding": 5,
+          "totalDue": 110,
+          "change": 0
         },
         "display": {
           "subtotal": "1.05",
@@ -190,18 +189,18 @@
       "description": "1.05 to 0.10 under half-to-even: 1.00",
       "taxMode": "exclusive",
       "rounding": "half_even",
-      "cashIncrement": "10",
+      "cashIncrement": 10,
       "lines": [
         {
           "id": "a",
-          "unitPrice": "105",
+          "unitPrice": 105,
           "quantity": "1"
         }
       ],
       "tenders": [
         {
           "kind": "cash",
-          "amount": "100"
+          "amount": 100
         }
       ],
       "currency": {
@@ -213,24 +212,24 @@
         "lines": [
           {
             "id": "a",
-            "gross": "105",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 105,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [],
-            "tax": "0",
-            "total": "105"
+            "tax": 0,
+            "total": 105
           }
         ],
-        "subtotal": "105",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "0",
+        "subtotal": 105,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 0,
         "taxBreakdown": [],
-        "total": "105",
+        "total": 105,
         "settlement": {
-          "rounding": "-5",
-          "totalDue": "100",
-          "change": "0"
+          "rounding": -5,
+          "totalDue": 100,
+          "change": 0
         },
         "display": {
           "subtotal": "1.05",
@@ -251,22 +250,22 @@
       "id": "cash-round-not-with-card",
       "description": "card plus cash: no rounding",
       "taxMode": "exclusive",
-      "cashIncrement": "5",
+      "cashIncrement": 5,
       "lines": [
         {
           "id": "a",
-          "unitPrice": "1002",
+          "unitPrice": 1002,
           "quantity": "1"
         }
       ],
       "tenders": [
         {
           "kind": "card_external",
-          "amount": "500"
+          "amount": 500
         },
         {
           "kind": "cash",
-          "amount": "600"
+          "amount": 600
         }
       ],
       "currency": {
@@ -278,24 +277,24 @@
         "lines": [
           {
             "id": "a",
-            "gross": "1002",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 1002,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [],
-            "tax": "0",
-            "total": "1002"
+            "tax": 0,
+            "total": 1002
           }
         ],
-        "subtotal": "1002",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "0",
+        "subtotal": 1002,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 0,
         "taxBreakdown": [],
-        "total": "1002",
+        "total": 1002,
         "settlement": {
-          "rounding": "0",
-          "totalDue": "1002",
-          "change": "98"
+          "rounding": 0,
+          "totalDue": 1002,
+          "change": 98
         },
         "display": {
           "subtotal": "10.02",
@@ -319,14 +318,14 @@
       "lines": [
         {
           "id": "a",
-          "unitPrice": "1002",
+          "unitPrice": 1002,
           "quantity": "1"
         }
       ],
       "tenders": [
         {
           "kind": "cash",
-          "amount": "2000"
+          "amount": 2000
         }
       ],
       "currency": {
@@ -338,24 +337,24 @@
         "lines": [
           {
             "id": "a",
-            "gross": "1002",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 1002,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [],
-            "tax": "0",
-            "total": "1002"
+            "tax": 0,
+            "total": 1002
           }
         ],
-        "subtotal": "1002",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "0",
+        "subtotal": 1002,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 0,
         "taxBreakdown": [],
-        "total": "1002",
+        "total": 1002,
         "settlement": {
-          "rounding": "0",
-          "totalDue": "1002",
-          "change": "998"
+          "rounding": 0,
+          "totalDue": 1002,
+          "change": 998
         },
         "display": {
           "subtotal": "10.02",
@@ -386,11 +385,11 @@
           "ppm": 180000
         }
       },
-      "cashIncrement": "50",
+      "cashIncrement": 50,
       "lines": [
         {
           "id": "a",
-          "unitPrice": "12375",
+          "unitPrice": 12375,
           "quantity": "1",
           "taxes": [
             "vat18"
@@ -400,7 +399,7 @@
       "tenders": [
         {
           "kind": "cash",
-          "amount": "15000"
+          "amount": 15000
         }
       ],
       "kind": "cart",
@@ -408,36 +407,36 @@
         "lines": [
           {
             "id": "a",
-            "gross": "12375",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 12375,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [
               {
                 "rate": "vat18",
-                "taxable": "10487",
-                "tax": "1888"
+                "taxable": 10487,
+                "tax": 1888
               }
             ],
-            "tax": "1888",
-            "total": "12375"
+            "tax": 1888,
+            "total": 12375
           }
         ],
-        "subtotal": "12375",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "1888",
+        "subtotal": 12375,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 1888,
         "taxBreakdown": [
           {
             "rate": "vat18",
-            "taxable": "10487",
-            "tax": "1888"
+            "taxable": 10487,
+            "tax": 1888
           }
         ],
-        "total": "12375",
+        "total": 12375,
         "settlement": {
-          "rounding": "25",
-          "totalDue": "12400",
-          "change": "2600"
+          "rounding": 25,
+          "totalDue": 12400,
+          "change": 2600
         },
         "display": {
           "subtotal": "123.75",
@@ -464,11 +463,11 @@
           "ppm": 200000
         }
       },
-      "cashIncrement": "5",
+      "cashIncrement": 5,
       "lines": [
         {
           "id": "a",
-          "unitPrice": "199",
+          "unitPrice": 199,
           "quantity": "1",
           "taxes": [
             "vat20"
@@ -476,7 +475,7 @@
         },
         {
           "id": "b",
-          "unitPrice": "99",
+          "unitPrice": 99,
           "quantity": "2",
           "taxes": [
             "vat20"
@@ -486,7 +485,7 @@
       "tenders": [
         {
           "kind": "cash",
-          "amount": "500"
+          "amount": 500
         }
       ],
       "currency": {
@@ -498,51 +497,51 @@
         "lines": [
           {
             "id": "a",
-            "gross": "199",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 199,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [
               {
                 "rate": "vat20",
-                "taxable": "166",
-                "tax": "33"
+                "taxable": 166,
+                "tax": 33
               }
             ],
-            "tax": "33",
-            "total": "199"
+            "tax": 33,
+            "total": 199
           },
           {
             "id": "b",
-            "gross": "198",
-            "lineDiscount": "0",
-            "orderDiscount": "0",
+            "gross": 198,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
             "taxLines": [
               {
                 "rate": "vat20",
-                "taxable": "165",
-                "tax": "33"
+                "taxable": 165,
+                "tax": 33
               }
             ],
-            "tax": "33",
-            "total": "198"
+            "tax": 33,
+            "total": 198
           }
         ],
-        "subtotal": "397",
-        "lineDiscountTotal": "0",
-        "orderDiscountTotal": "0",
-        "taxTotal": "66",
+        "subtotal": 397,
+        "lineDiscountTotal": 0,
+        "orderDiscountTotal": 0,
+        "taxTotal": 66,
         "taxBreakdown": [
           {
             "rate": "vat20",
-            "taxable": "331",
-            "tax": "66"
+            "taxable": 331,
+            "tax": 66
           }
         ],
-        "total": "397",
+        "total": 397,
         "settlement": {
-          "rounding": "-2",
-          "totalDue": "395",
-          "change": "105"
+          "rounding": -2,
+          "totalDue": 395,
+          "change": 105
         },
         "display": {
           "subtotal": "3.97",
@@ -564,18 +563,18 @@
       "id": "cash-insufficient",
       "description": "refused: 0.95 for 1.00 due",
       "taxMode": "exclusive",
-      "cashIncrement": "5",
+      "cashIncrement": 5,
       "lines": [
         {
           "id": "a",
-          "unitPrice": "99",
+          "unitPrice": 99,
           "quantity": "1"
         }
       ],
       "tenders": [
         {
           "kind": "cash",
-          "amount": "95"
+          "amount": 95
         }
       ],
       "currency": {

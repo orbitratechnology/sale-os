@@ -4,12 +4,13 @@ The owner's **Settings → Backups → Export all data…** saves everything one
 of CSV files. It is meant for the owner's records, an accountant, or moving to another system.
 For putting a till back, use a backup instead (see `docs/runbooks/restore-drill.md`).
 
-`scripts/read-export.py` reads it with nothing but Python 3:
+Any program that reads ZIP, JSON and CSV can use it. A small reader is in this repository
+(`crates/pos-devtools/src/export.rs`):
 
 ```sh
-python3 scripts/read-export.py check  sale-os-export-2026-11-18.zip           # is it whole?
-python3 scripts/read-export.py sqlite sale-os-export-2026-11-18.zip back.db   # load into SQLite
-python3 scripts/read-export.py rows   sale-os-export-2026-11-18.zip sales     # JSON lines
+cargo xtask export check  sale-os-export-2026-11-18.zip           # is it whole?
+cargo xtask export sqlite sale-os-export-2026-11-18.zip back.db   # load into SQLite
+cargo xtask export rows   sale-os-export-2026-11-18.zip sales     # JSON lines
 ```
 
 ## Layout
@@ -43,8 +44,8 @@ export runs.
 - UTF-8 with a byte-order mark; CRLF after every record; the first record is the column names,
   in the manifest's order.
 - RFC 4180 quoting: a field with a comma, quote, CR or LF is quoted, quotes doubled.
-- **NULL is an empty, unquoted field.** Empty text is `""` (quoted). (Python's `csv` module
-  reads both as empty; the script tells them apart.)
+- **NULL is an empty, unquoted field.** Empty text is `""` (quoted). Many CSV
+  readers take both for empty text.
 - Integers are written as they are stored. Money is in minor units (`*_minor`, for example
   pence), quantities in thousandths (`*_milli`), tax rates in parts per million (`*_ppm`), times
   in milliseconds since 1970-01-01 UTC (`*_at`), business dates as `YYYY-MM-DD`. JSON columns

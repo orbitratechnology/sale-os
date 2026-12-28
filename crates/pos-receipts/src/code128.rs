@@ -8,8 +8,7 @@
 //! run leaves its first digit in B), and back to B when fewer than two digits remain. Code
 //! set A (control characters) is never needed: receipt numbers are printable ASCII.
 //!
-//! The pattern table and the encodings in the tests were checked against python-barcode
-//! 0.16.1.
+//! The pattern table and the encodings in the tests were checked against another encoder.
 
 /// Bar and space widths, in modules, of symbol values 0–105 (bar first). The stop symbol
 /// is [`STOP`].
@@ -152,8 +151,7 @@ mod tests {
         assert_eq!(STOP.bytes().map(|b| u32::from(b - b'0')).sum::<u32>(), 13);
     }
 
-    /// Reference encodings from python-barcode 0.16.1 (`Code128(data).build()`), which picks
-    /// the same code sets for these inputs.
+    /// Encodings made by another encoder, which picks the same code sets for these inputs.
     #[test]
     fn known_inputs_match_reference_encodings() {
         for (data, want) in [
