@@ -1,7 +1,7 @@
 //! Selling, as the person at the till does it: with a scanner and the keyboard.
 mod support;
 
-use pos_domain::{ScanEventId, UuidV7Generator};
+use pos_domain::{Money, ScanEventId, UuidV7Generator};
 use pos_runtime::api;
 use pos_runtime::api::device::DeviceInputDto;
 use pos_runtime::dto::ScanSourceDto;
@@ -30,7 +30,7 @@ fn a_scan_adds_and_the_next_one_counts_up() {
     till.see("2 items");
     let cart = till.cart();
     assert_eq!(cart.lines.len(), 1);
-    assert_eq!(cart.total_minor, "50000");
+    assert_eq!(cart.total, Money::from_minor(50_000));
     till.see("500.00");
 }
 
@@ -112,7 +112,7 @@ fn quantity_and_discount_change_where_they_stand() {
         .unwrap();
     till.keys(&["enter"]);
     till.see("950.00");
-    assert_eq!(till.cart().total_minor, "95000");
+    assert_eq!(till.cart().total, Money::from_minor(95_000));
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn exact_cash_takes_two_keys() {
     till.scan(TEA);
     till.see("Total due LKR");
     till.see("1 item");
-    assert_eq!(till.cart().total_minor, "25000");
+    assert_eq!(till.cart().total, Money::from_minor(25_000));
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn a_sale_is_parked_and_brought_back() {
     till.settle();
     till.keys(&["enter"]);
     till.see("1 item");
-    assert_eq!(till.cart().total_minor, "25000");
+    assert_eq!(till.cart().total, Money::from_minor(25_000));
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn a_cashier_needs_a_manager_for_a_large_discount() {
     till.typed(OWNER_PIN);
     till.keys(&["enter"]);
     till.see("125.00");
-    assert_eq!(till.cart().total_minor, "12500");
+    assert_eq!(till.cart().total, Money::from_minor(12_500));
     // Kamala is still the one selling.
     till.see("Kamala");
 }
@@ -264,7 +264,7 @@ fn an_approval_nobody_gives_changes_nothing() {
     till.settle();
     till.keys(&["escape"]);
     till.settle();
-    assert_eq!(till.cart().total_minor, "25000");
+    assert_eq!(till.cart().total, Money::from_minor(25_000));
     till.scan(TEA);
     till.see("2 items");
 }
@@ -279,7 +279,7 @@ fn quick_items_add_and_stay_open() {
     till.press("role:dialog >> Rice cake");
     till.see("2 items");
     till.press("Done");
-    assert_eq!(till.cart().total_minor, "3000");
+    assert_eq!(till.cart().total, Money::from_minor(3_000));
 }
 
 #[test]
@@ -335,7 +335,7 @@ fn without_a_scale_the_weight_is_a_quantity() {
     till.typed("1.25");
     till.keys(&["enter"]);
     till.see("1.25 kg");
-    assert_eq!(till.cart().total_minor, "40000");
+    assert_eq!(till.cart().total, Money::from_minor(40_000));
 }
 
 #[test]
@@ -348,7 +348,7 @@ fn a_scale_that_cannot_be_read_leaves_typing_the_weight() {
             kind: "scale".into(),
             role: None,
             name: "Counter scale".into(),
-            config_json: r#"{"serial": {"port": "/dev/ttyNONE", "baud": 9600}}"#.into(),
+            config: serde_json::json!({"serial": {"port": "/dev/ttyNONE", "baud": 9600}}),
             enabled: true,
             base_version: None,
         };
@@ -367,7 +367,7 @@ fn a_scale_that_cannot_be_read_leaves_typing_the_weight() {
     till.typed("0.4");
     till.keys(&["enter"]);
     till.see("0.4 kg");
-    assert_eq!(till.cart().total_minor, "12800");
+    assert_eq!(till.cart().total, Money::from_minor(12_800));
 }
 
 fn find_rice(till: &mut TestTill) {

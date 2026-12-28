@@ -4,7 +4,7 @@ use serde::Serialize;
 /// The error shape of every operation (docs/backlog/07-contracts.md §2).
 /// `message` is for logs; the UI maps `code` to actionable copy.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename = "IpcError", rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct ApiError {
     pub code: ErrorCode,
     pub message: String,
@@ -22,8 +22,8 @@ pub struct ApiError {
 pub struct ErrorDetails {
     /// `AUTH_PIN_INVALID`: wrong PINs left before a temporary lock.
     pub remaining_attempts: Option<u32>,
-    /// `AUTH_LOCKED_OUT`: when sign-in is possible again, epoch ms as a decimal string.
-    pub retry_at_ms: Option<String>,
+    /// `AUTH_LOCKED_OUT`: when sign-in is possible again.
+    pub retry_at: Option<pos_domain::Timestamp>,
     /// `APPROVAL_REQUIRED`: what to get approved (pass it to `auth_request_approval`).
     pub scope: Option<pos_domain::ApprovalScope>,
     /// Validation and duplicate errors: the input at fault, for an inline message
@@ -35,8 +35,8 @@ pub struct ErrorDetails {
     pub value: Option<String>,
     /// `CATALOG_DUPLICATE_*`: the product that already uses the value.
     pub owner_product_id: Option<pos_domain::ProductId>,
-    /// `TENDER_INSUFFICIENT`: what is still due, minor units as a decimal string.
-    pub remaining_minor: Option<String>,
+    /// `TENDER_INSUFFICIENT`: what is still due.
+    pub remaining: Option<pos_domain::Money>,
 }
 
 /// Which product-editor input a catalogue error is about.
@@ -106,7 +106,7 @@ impl ApiError {
                 ..ErrorDetails::default()
             })),
             AppError::LockedOut { retry_at_ms } => Some(Box::new(ErrorDetails {
-                retry_at_ms: Some(retry_at_ms.to_string()),
+                retry_at: Some(pos_domain::Timestamp::from_millis(*retry_at_ms)),
                 ..ErrorDetails::default()
             })),
             AppError::ApprovalRequired(scope) => Some(Box::new(ErrorDetails {
@@ -131,7 +131,7 @@ impl ApiError {
             })),
             AppError::Settlement(pos_domain::settlement::SettlementError::Insufficient { remaining }) => {
                 Some(Box::new(ErrorDetails {
-                    remaining_minor: Some(remaining.minor().to_string()),
+                    remaining: Some(*remaining),
                     ..ErrorDetails::default()
                 }))
             }
@@ -260,6 +260,6 @@ mod details_tests {
             retry_at_ms: 1_767_225_630_000,
         });
         let v = serde_json::to_value(&e).unwrap();
-        assert_eq!(v["details"]["retryAtMs"], "1767225630000");
+        assert_eq!(v["details"]["retryAt"], 1_767_225_630_000_i64);
     }
 }

@@ -22,9 +22,9 @@ pub fn summary() -> impl IntoElement {
                 .pr_3()
                 .child(
                     ui::heading(move || {
-                        let n = c.read(|c| c.item_count_milli.clone()).unwrap_or_default();
-                        match money::quantity(&n).as_str() {
-                            "" | "0" => t!("checkout.this_sale"),
+                        let n = c.read(|c| c.item_count).unwrap_or_default();
+                        match money::quantity(n).as_str() {
+                            "0" => t!("checkout.this_sale"),
                             "1" => t!("checkout.1_item"),
                             n => t!("checkout.n_items", n = n),
                         }
@@ -99,7 +99,7 @@ pub fn summary() -> impl IntoElement {
 }
 
 fn total(c: Cart) -> String {
-    c.read(|v| c.till.money(&v.total_minor)).unwrap_or_default()
+    c.read(|v| c.till.money(v.total)).unwrap_or_default()
 }
 
 fn pay_button(c: Cart, empty: Memo<bool>) -> impl IntoElement {
@@ -128,26 +128,26 @@ fn rows(c: Cart) -> impl IntoElement {
             if v.lines.is_empty() {
                 return Vec::new();
             }
-            let mut rows = vec![(t!("common.subtotal"), store.money(&v.subtotal_minor))];
-            if v.line_discount_total_minor != "0" {
+            let mut rows = vec![(t!("common.subtotal"), store.money(v.subtotal))];
+            if !v.line_discount_total.is_zero() {
                 rows.push((
                     t!("common.line_discounts"),
-                    format!("−{}", store.money(&v.line_discount_total_minor)),
+                    format!("−{}", store.money(v.line_discount_total)),
                 ));
             }
-            if v.order_discount_total_minor != "0" {
+            if !v.order_discount_total.is_zero() {
                 rows.push((
                     t!("common.order_discount"),
-                    format!("−{}", store.money(&v.order_discount_total_minor)),
+                    format!("−{}", store.money(v.order_discount_total)),
                 ));
             }
-            for tax in v.tax_breakdown.iter().filter(|t| t.tax_minor != "0") {
+            for tax in v.tax_breakdown.iter().filter(|t| !t.tax.is_zero()) {
                 let name = if v.tax_mode == TaxMode::Inclusive {
                     t!("common.tax_included", tax = tax.name.clone())
                 } else {
                     tax.name.clone()
                 };
-                rows.push((name, store.money(&tax.tax_minor)));
+                rows.push((name, store.money(tax.tax)));
             }
             rows
         })

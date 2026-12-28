@@ -46,15 +46,11 @@ pub(super) fn face(till: Till, cart: Option<Cart>) -> Face {
                 .map(|l| Line {
                     id: l.line_id,
                     name: l.name.clone(),
-                    detail: format!(
-                        "{} × {}",
-                        money::quantity(&l.quantity_milli),
-                        till.money(&l.unit_price_minor)
-                    ),
-                    total: till.money(&l.total_minor),
+                    detail: format!("{} × {}", money::quantity(l.quantity), till.money(l.unit_price)),
+                    total: till.money(l.total),
                 })
                 .collect(),
-            total: till.money(&c.total_minor),
+            total: till.money(c.total),
         }
     })
     .unwrap_or(Face::Welcome)
@@ -62,8 +58,8 @@ pub(super) fn face(till: Till, cart: Option<Cart>) -> Face {
 
 fn paid_face(till: Till, paid: &Paid) -> Face {
     Face::Paid {
-        total: till.money(&paid.total_minor),
-        change: (paid.change_minor != "0").then(|| till.money(&paid.change_minor)),
+        total: till.money(paid.total),
+        change: (!paid.change.is_zero()).then(|| till.money(paid.change)),
     }
 }
 

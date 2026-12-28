@@ -8,6 +8,7 @@ use crate::ui::{self, Brief, Period, Tone, icons};
 use crate::{clock, money, words};
 use nsh_core::prelude::*;
 use pos_cloud_client::{self as cloud, GroupBy, RegisterCompleteness, SalesReport, SalesReportRow};
+use pos_domain::Money;
 
 /// How the table can split the figures.
 const WAYS: [GroupBy; 3] = [GroupBy::Day, GroupBy::Register, GroupBy::Tender];
@@ -78,7 +79,7 @@ fn week() -> Period {
 }
 
 fn amount(minor: i64, exponent: u8) -> String {
-    money::amount(&minor.to_string(), exponent)
+    money::amount(Money::from_minor(minor), exponent)
 }
 
 fn off(minor: i64, exponent: u8) -> String {

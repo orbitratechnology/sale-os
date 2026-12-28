@@ -4,14 +4,13 @@
 use crate::api::app::err;
 use crate::dto::{
     AddViaDto, CartViewDto, CatalogHitDto, DiscountDto, ProductDto, ProductFilterDto, ProductInputDto,
-    ProductPageDto, ScanOutcomeDto, ScanSourceDto, TaxCategoryDto, WeighOutcomeDto, WeighViaDto, money_in,
-    qty_in,
+    ProductPageDto, ScanOutcomeDto, ScanSourceDto, TaxCategoryDto, WeighOutcomeDto, WeighViaDto,
 };
 use crate::dto::{CompletedSaleDto, TenderInputDto};
 use crate::{ApiError, AppServices, card_guard};
 use pos_application::scan::{ScanOutcome, ScanSource};
 use pos_domain::cart::{AddVia, CartChange};
-use pos_domain::{ApprovalId, CartLineId, ProductId, ScanEventId, VariantId};
+use pos_domain::{ApprovalId, CartLineId, Money, ProductId, Quantity, ScanEventId, VariantId};
 use serde_json::json;
 
 /// The customer display follows the cart: `line` (or the last line) and the total, the
@@ -248,7 +247,7 @@ pub async fn catalog_search(
                     .unwrap_or(pos_domain::Quantity::ZERO)
             });
             let mut dto = CatalogHitDto::from(h);
-            dto.on_hand_milli = stock.map(|q| q.milli().to_string());
+            dto.on_hand = stock;
             dto
         })
         .collect())
@@ -336,16 +335,16 @@ fn weighed_dto(
 /// An item sold by weight, weighed on the scale (E20-T06): a stable weight becomes a new
 /// line's quantity; a moving, zero, negative or out-of-range weight is refused and nothing
 /// is added. `scanEventId` is the scan that answered `weigh` (via `scanner`).
-/// `typedQtyMilli`: the fallback, a weight typed instead (thousandths of the item's unit);
+/// `typedQty`: the fallback, a weight typed instead (thousandths of the item's unit);
 /// it makes a line of its own too.
 pub async fn cart_add_weighed(
     services: &AppServices,
     variant_id: VariantId,
     via: WeighViaDto,
     scan_event_id: Option<ScanEventId>,
-    typed_qty_milli: Option<String>,
+    typed_qty: Option<Quantity>,
 ) -> Result<WeighOutcomeDto, ApiError> {
-    card_guard::check("cart_add_weighed", &json!({"typedQtyMilli": &typed_qty_milli}))?;
+    card_guard::check("cart_add_weighed", &json!({"typedQty": &typed_qty}))?;
     let ctx = services.context().await?;
     let via = match (via, scan_event_id) {
         (WeighViaDto::Search, _) => AddVia::Search,
@@ -360,12 +359,9 @@ pub async fn cart_add_weighed(
         }
     };
     let carts = &services.app()?.carts;
-    let weighed = match typed_qty_milli.as_deref() {
+    let weighed = match typed_qty {
         None => carts.add_weighed(&ctx, variant_id, via).await,
-        Some(q) => {
-            let qty = qty_in("typedQtyMilli", q)?;
-            carts.add_typed_weight(&ctx, variant_id, qty, via).await
-        }
+        Some(qty) => carts.add_typed_weight(&ctx, variant_id, qty, via).await,
     }
     .map_err(err)?;
     weighed_dto(services, weighed)
@@ -393,16 +389,15 @@ pub async fn cart_current(services: &AppServices) -> Result<CartViewDto, ApiErro
     CartViewDto::from_view(&view)
 }
 
-/// From search or quick-select. `qtyMilli` defaults to the variant's scan quantity.
+/// From search or quick-select. `qty` defaults to the variant's scan quantity.
 pub async fn cart_add_variant(
     services: &AppServices,
     variant_id: VariantId,
-    qty_milli: Option<String>,
+    qty: Option<Quantity>,
     via: AddViaDto,
 ) -> Result<CartViewDto, ApiError> {
-    card_guard::check("cart_add_variant", &json!({"qtyMilli": &qty_milli}))?;
+    card_guard::check("cart_add_variant", &json!({"qty": &qty}))?;
     let ctx = services.context().await?;
-    let qty = qty_milli.as_deref().map(|q| qty_in("qtyMilli", q)).transpose()?;
     let via = match via {
         AddViaDto::Search => AddVia::Search,
         AddViaDto::QuickSelect => AddVia::QuickSelect,
@@ -425,11 +420,10 @@ pub async fn cart_add_variant(
 pub async fn cart_set_quantity(
     services: &AppServices,
     line_id: CartLineId,
-    qty_milli: String,
+    qty: Quantity,
 ) -> Result<CartViewDto, ApiError> {
-    card_guard::check("cart_set_quantity", &json!({"qtyMilli": &qty_milli}))?;
+    card_guard::check("cart_set_quantity", &json!({"qty": &qty}))?;
     let ctx = services.context().await?;
-    let qty = qty_in("qtyMilli", &qty_milli)?;
     let view = services
         .app()?
         .carts
@@ -503,20 +497,19 @@ pub async fn cart_set_order_discount(
 pub async fn cart_override_price(
     services: &AppServices,
     line_id: CartLineId,
-    unit_price_minor: String,
+    unit_price: Money,
     reason: String,
     approval_token_id: Option<ApprovalId>,
 ) -> Result<CartViewDto, ApiError> {
     card_guard::check(
         "cart_override_price",
-        &json!({"unitPriceMinor": &unit_price_minor, "reason": &reason}),
+        &json!({"unitPrice": &unit_price, "reason": &reason}),
     )?;
-    let price = money_in("unitPriceMinor", &unit_price_minor)?;
     let (ctx, token) = services.context_with_approval(approval_token_id).await?;
     let res = match services
         .app()?
         .carts
-        .override_price(&ctx, line_id, price, &reason)
+        .override_price(&ctx, line_id, unit_price, &reason)
         .await
     {
         Ok(view) => {
@@ -576,8 +569,8 @@ pub struct RecoveredCartDto {
     /// Send back with `cart_recovery_discard`.
     pub revision: u32,
     pub lines: u32,
-    /// At today's prices, minor units as a decimal string.
-    pub total_minor: String,
+    /// At today's prices.
+    pub total: Money,
     /// Lines whose price changed since they were added (marked after Resume).
     pub repriced_lines: u32,
 }
@@ -591,7 +584,7 @@ pub async fn cart_recovery(services: &AppServices) -> Result<Option<RecoveredCar
         cart_id: r.cart_id,
         revision: u32::try_from(r.revision).unwrap_or(u32::MAX),
         lines: u32::try_from(r.lines).unwrap_or(u32::MAX),
-        total_minor: r.total.minor().to_string(),
+        total: r.total,
         repriced_lines: u32::try_from(r.repriced).unwrap_or(u32::MAX),
     }))
 }
@@ -627,8 +620,8 @@ pub struct ParkedCartDto {
     pub parked_at: String,
     pub parked_by_name: String,
     pub lines: u32,
-    /// At today's prices, minor units as a decimal string.
-    pub total_minor: String,
+    /// At today's prices.
+    pub total: Money,
 }
 
 fn parked_dto(list: Vec<pos_application::cart::ParkedSummary>) -> Vec<ParkedCartDto> {
@@ -639,7 +632,7 @@ fn parked_dto(list: Vec<pos_application::cart::ParkedSummary>) -> Vec<ParkedCart
             parked_at: p.parked_at.to_rfc3339(),
             parked_by_name: p.parked_by_name,
             lines: u32::try_from(p.lines).unwrap_or(u32::MAX),
-            total_minor: p.total.minor().to_string(),
+            total: p.total,
         })
         .collect()
 }

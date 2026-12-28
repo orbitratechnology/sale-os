@@ -6,7 +6,7 @@ use super::notices::Notices;
 use crate::clock;
 use nsh_core::prelude::*;
 use pos_domain::access::Role;
-use pos_domain::{ApprovalId, ApprovalScope, ErrorCode, ProductId};
+use pos_domain::{ApprovalId, ApprovalScope, ErrorCode, Money, ProductId};
 use pos_runtime::dto::{BootstrapState, PreferencesDto, SessionDto, WorkspaceDto};
 use pos_runtime::{ApiError, AppServices, api};
 use std::any::{Any, TypeId};
@@ -337,20 +337,20 @@ impl Till {
     }
 
     /// An amount in the shop's currency, without its code.
-    pub fn money(self, minor: &str) -> String {
+    pub fn money(self, amount: Money) -> String {
         super::money::amount(
-            minor,
+            amount,
             self.workspace
                 .with(|w| w.as_ref().map_or(2, |w| w.currency_exponent)),
         )
     }
 
-    /// A typed amount in minor units.
-    pub fn typed_money(self, input: &str) -> Option<String> {
-        let scale = self
+    /// A typed amount.
+    pub fn typed_money(self, input: &str) -> Option<Money> {
+        let exponent = self
             .workspace
             .with_untracked(|w| w.as_ref().map_or(2, |w| w.currency_exponent));
-        super::money::scaled(input, usize::from(scale))
+        super::money::typed_amount(input, exponent)
     }
 
     // ---- actions ----

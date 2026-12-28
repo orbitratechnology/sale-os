@@ -276,8 +276,7 @@ pub async fn staff_reset_pin(
 pub struct ApprovalTokenDto {
     /// Pass with the command that needed approval. Single use.
     pub approval_token_id: pos_domain::ApprovalId,
-    /// Epoch ms as a decimal string.
-    pub expires_at_ms: String,
+    pub expires_at: pos_domain::Timestamp,
 }
 
 /// A manager approves `scope` with their PIN (E05-T04). Needs a signed-in requester; the
@@ -298,7 +297,7 @@ pub async fn auth_request_approval(
         .map_err(err)?;
     Ok(ApprovalTokenDto {
         approval_token_id: token.id,
-        expires_at_ms: token.expires_at.as_millis().to_string(),
+        expires_at: token.expires_at,
     })
 }
 
@@ -322,22 +321,16 @@ pub async fn settings_get(services: &AppServices) -> Result<Vec<crate::dto::Sett
     all.iter().map(crate::dto::SettingDto::from_value).collect()
 }
 
-/// E04-T03 (owner): changes one setting. `valueJson` must match the setting's type;
+/// E04-T03 (owner): changes one setting. `value` must match the setting's type;
 /// `baseVersion` is the version shown (a newer change gives `CONFLICT_VERSION`).
 pub async fn settings_update(
     services: &AppServices,
     key: String,
-    value_json: String,
+    value: serde_json::Value,
     base_version: u32,
 ) -> Result<crate::dto::SettingDto, ApiError> {
-    card_guard::check("settings_update", &json!({"key": &key, "valueJson": &value_json}))?;
+    card_guard::check("settings_update", &json!({"key": &key, "value": &value}))?;
     let ctx = services.context().await?;
-    let value: serde_json::Value = serde_json::from_str(&value_json).map_err(|_| {
-        ApiError::coded(
-            pos_domain::ErrorCode::ValidationFailed,
-            "that value is not valid JSON",
-        )
-    })?;
     let v = services
         .app()?
         .settings

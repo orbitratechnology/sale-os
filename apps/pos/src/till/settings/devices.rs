@@ -192,7 +192,7 @@ impl Bench {
             kind: stored.into(),
             role: role.map(str::to_owned),
             name: name.clone(),
-            config_json: config.to_string(),
+            config: config.clone(),
             enabled: true,
             base_version: was.as_ref().map(|d| d.version),
         };
@@ -484,9 +484,7 @@ fn line(bench: Bench, device: Option<DeviceDto>, live: Option<&Live>, kind: Kind
 
 fn set_up(bench: Bench, kind: Kind, was: Option<&DeviceDto>) -> AnyElement {
     // What is stored may be from an older version: anything not understood starts afresh.
-    let config: Value = was
-        .and_then(|d| serde_json::from_str(&d.config_json).ok())
-        .unwrap_or(Value::Null);
+    let config = was.map_or(Value::Null, |d| d.config.clone());
     let form = match kind {
         Kind::Printer => forms::printer(bench, was, &config).into_element(),
         Kind::Serial => forms::scanner(bench, &config).into_element(),

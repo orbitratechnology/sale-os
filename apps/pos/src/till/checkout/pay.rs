@@ -14,7 +14,7 @@ use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::{LiveRegion, prelude::*};
 use pos_domain::settlement::TenderKind;
-use pos_domain::{ErrorCode, PaymentAttemptId};
+use pos_domain::{ErrorCode, Money, PaymentAttemptId};
 use pos_runtime::api;
 use pos_runtime::api::payment::{PaymentAttemptDto, TerminalTenderDto};
 use pos_runtime::dto::{CartViewDto, CompletedReturnDto, CompletedSaleDto, TenderInputDto};
@@ -23,7 +23,7 @@ use pos_runtime::dto::{CartViewDto, CompletedReturnDto, CompletedSaleDto, Tender
 struct Tender {
     id: u32,
     kind: TenderKind,
-    minor: i128,
+    amount: i64,
     reference: Option<String>,
     /// Approved on the card terminal.
     attempt: Option<PaymentAttemptId>,
@@ -62,16 +62,16 @@ fn method_icon(kind: TenderKind) -> ImageAsset {
 }
 
 /// Notes people pay with, in whole units.
-const NOTES: [i128; 10] = [1, 5, 10, 20, 50, 100, 500, 1000, 2000, 5000];
+const NOTES: [i64; 10] = [1, 5, 10, 20, 50, 100, 500, 1000, 2000, 5000];
 
 /// Amounts someone is likely to hand over: the next multiples of the notes that are worth
 /// something beside the amount. Never the exact amount, which has its own button.
-fn quick_cash(due: i128, exponent: u8) -> Vec<i128> {
-    let unit = 10_i128.pow(u32::from(exponent));
+fn quick_cash(due: i64, exponent: u8) -> Vec<i64> {
+    let unit = 10_i64.pow(u32::from(exponent));
     if due <= 0 {
         return Vec::new();
     }
-    let up = |step: i128| (due + step - 1).div_euclid(step) * step;
+    let up = |step: i64| (due / step + i64::from(due % step != 0)).saturating_mul(step);
     let mut all: Vec<_> = NOTES
         .iter()
         .map(|n| n * unit)
@@ -92,8 +92,9 @@ struct Pay {
     /// The cart as it was when payment began; it does not change while paying.
     view: Stored<CartViewDto>,
     exchange: Stored<Option<Exchange>>,
-    total: i128,
-    credit: i128,
+    /// Minor units from here on: a screen counts what is still due.
+    total: i64,
+    credit: i64,
     exponent: u8,
     tenders: Signal<Vec<Tender>>,
     next: Stored<u32>,
@@ -109,15 +110,16 @@ struct Pay {
 }
 
 impl Pay {
-    fn money(self, minor: i128) -> String {
-        self.till.money(&minor.to_string())
+    fn money(self, minor: i64) -> String {
+        self.till.money(Money::from_minor(minor))
     }
 
-    fn paid(self) -> i128 {
-        self.tenders.with(|t| t.iter().map(|t| t.minor).sum())
+    fn paid(self) -> i64 {
+        self.tenders
+            .with(|t| t.iter().fold(0_i64, |sum, t| sum.saturating_add(t.amount)))
     }
 
-    fn due(self) -> i128 {
+    fn due(self) -> i64 {
         (self.total - self.paid()).max(0)
     }
 
@@ -132,7 +134,7 @@ impl Pay {
     fn push(
         self,
         kind: TenderKind,
-        minor: i128,
+        amount: i64,
         reference: Option<String>,
         attempt: Option<PaymentAttemptId>,
     ) {
@@ -144,7 +146,7 @@ impl Pay {
             t.push(Tender {
                 id,
                 kind,
-                minor,
+                amount,
                 reference,
                 attempt,
             });
@@ -174,7 +176,7 @@ impl Pay {
         let minor = if typed.trim().is_empty() {
             Some(due)
         } else {
-            self.till.typed_money(&typed).and_then(|m| m.parse().ok())
+            self.till.typed_money(&typed).map(Money::minor)
         };
         match minor.filter(|m| *m > 0) {
             Some(minor) => self.take_cash(minor),
@@ -182,7 +184,7 @@ impl Pay {
         }
     }
 
-    fn take_cash(self, minor: i128) {
+    fn take_cash(self, minor: i64) {
         if self.busy.get_untracked() {
             return;
         }
@@ -207,7 +209,7 @@ impl Pay {
             .into_iter()
             .map(|t| TenderInputDto {
                 kind: t.kind,
-                amount_minor: t.minor.to_string(),
+                amount: Money::from_minor(t.amount),
                 reference: t.reference,
             })
             .collect();
@@ -216,7 +218,7 @@ impl Pay {
             .filter_map(|t| {
                 Some(TerminalTenderDto {
                     attempt_id: t.attempt?,
-                    amount_minor: t.minor.to_string(),
+                    amount: Money::from_minor(t.amount),
                 })
             })
             .collect();
@@ -278,8 +280,8 @@ impl Pay {
         match answer {
             Ok(done) => {
                 let paid = Paid {
-                    total_minor: done.sale.total_minor.clone(),
-                    change_minor: done.sale.change_minor.clone(),
+                    total: done.sale.total,
+                    change: done.sale.change,
                 };
                 // The sale is recorded whether or not this panel is still there to show it.
                 if self.done.try_set(Some(done)) {
@@ -347,10 +349,10 @@ impl Pay {
         let known = self
             .tenders
             .with_untracked(|t| t.iter().any(|t| t.attempt == Some(a.attempt_id)));
-        if let (false, Ok(minor)) = (known, a.amount_minor.parse()) {
+        if !known {
             self.push(
                 TenderKind::CardExternal,
-                minor,
+                a.amount.minor(),
                 a.provider_ref.clone(),
                 Some(a.attempt_id),
             );
@@ -376,9 +378,8 @@ pub fn pay() -> impl IntoElement {
         return view().into_element();
     };
     let exchange = untracked(|| c.exchange());
-    let whole = |s: &str| s.parse::<i128>().unwrap_or_default();
-    let items = whole(&view_now.total_minor);
-    let credit = exchange.as_ref().map_or(0, |e| whole(&e.credit_minor));
+    let items = view_now.total.minor();
+    let credit = exchange.as_ref().map_or(0, |e| e.credit.minor());
     let p = Pay {
         cart: c,
         till: c.till,
@@ -499,14 +500,14 @@ fn exchanged(p: Pay) -> impl IntoElement {
             .child(ui::muted(name).flex_shrink(1.0))
             .child(ui::figure(amount).text_sm())
     };
-    let items = p.view.with(|v| v.total_minor.clone());
+    let items = p.view.with(|v| v.total);
     let receipt = p
         .exchange
         .with(|e| e.as_ref().map(|e| e.receipt_number.clone()))
         .unwrap_or_default();
     view()
         .gap(px(6.0))
-        .child(row(t!("checkout.new_items"), p.till.money(&items)))
+        .child(row(t!("checkout.new_items"), p.till.money(items)))
         .child(row(
             t!("checkout.returned_receipt", receipt = receipt),
             format!("−{}", p.money(p.credit)),
@@ -515,7 +516,7 @@ fn exchanged(p: Pay) -> impl IntoElement {
 
 fn due(p: Pay) -> impl IntoElement {
     let left = computed(move || p.due());
-    let items = p.view.with(|v| v.total_minor.parse::<i128>().unwrap_or_default());
+    let items = p.view.with(|v| v.total.minor());
     let give_back = (p.credit - items).max(0);
     view()
         .child(ui::muted(move || {
@@ -539,7 +540,7 @@ fn due(p: Pay) -> impl IntoElement {
             |t| t.id,
             move |t, _| {
                 let what = move || t.with(|t| method_name(t.kind));
-                let amount = move || t.with(|t| p.money(t.minor));
+                let amount = move || t.with(|t| p.money(t.amount));
                 ui::row()
                     .gap_2()
                     .min_h(px(40.0))
@@ -707,11 +708,11 @@ fn external(p: Pay, kind: TenderKind) -> impl IntoElement {
     let amount = signal(String::new());
     let reference = signal(String::new());
     let problem = signal(None::<String>);
-    let read = move |text: &str| -> Option<i128> {
+    let read = move |text: &str| -> Option<i64> {
         if text.trim().is_empty() {
             Some(p.due())
         } else {
-            p.till.typed_money(text).and_then(|m| m.parse().ok())
+            p.till.typed_money(text).map(Money::minor)
         }
     };
     let covers = computed(move || amount.with(|a| read(a)) == Some(p.due()));
@@ -798,7 +799,7 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
     let next = element_ref();
     ui::focus_as_it_appears(next);
     let receipt = signal(false);
-    let change = p.till.money(&sale.change_minor);
+    let change = p.till.money(sale.change);
     let back = d.returned.clone();
     let title = if back.is_some() {
         t!("checkout.exchange_completed")
@@ -842,7 +843,7 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
                                 "{} {} · {}",
                                 t!("common.receipt"),
                                 sale.receipt_number,
-                                t!("checkout.total_amount", amount = p.till.money(&sale.total_minor))
+                                t!("checkout.total_amount", amount = p.till.money(sale.total))
                             )))
                             .children(back.as_ref().map(|r| {
                                 ui::body(format!(
@@ -851,7 +852,7 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
                                     r.return_number,
                                     t!(
                                         "checkout.amount_back_spent_on_the_new",
-                                        amount = p.till.money(&r.total_minor)
+                                        amount = p.till.money(r.total)
                                     )
                                 ))
                             }))

@@ -1,22 +1,20 @@
 //! Amounts and quantities as text (ADR-001, ADR-002): whole-number arithmetic only. The runtime
 //! computes every total; these functions show them and read what a person types.
 
-/// Minor units with separators: `amount("123456", 2)` is `1,234.56`. Text that is no whole
-/// number comes back as it is.
-pub fn amount(minor: &str, exponent: u8) -> String {
-    let (negative, digits) = match minor.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, minor),
-    };
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return minor.to_owned();
-    }
-    let digits = digits.trim_start_matches('0');
-    let scale = usize::from(exponent);
-    let padded = format!("{digits:0>width$}", width = scale + 1);
-    let (whole, fraction) = padded.split_at(padded.len() - scale);
-    let mut out = String::with_capacity(padded.len() * 2);
-    if negative && !digits.is_empty() {
+use pos_domain::{Money, Quantity};
+
+/// An amount with separators: 123456 minor units and two decimals are `1,234.56`.
+pub fn amount(money: Money, exponent: u8) -> String {
+    decimal(money.minor(), exponent)
+}
+
+/// `value` over 10^`scale`, with separators.
+fn decimal(value: i64, scale: u8) -> String {
+    let scale = usize::from(scale);
+    let digits = format!("{:0>width$}", value.unsigned_abs(), width = scale + 1);
+    let (whole, fraction) = digits.split_at(digits.len() - scale);
+    let mut out = String::with_capacity(digits.len() * 2);
+    if value < 0 {
         out.push('-');
     }
     for (i, c) in whole.chars().enumerate() {
@@ -32,9 +30,9 @@ pub fn amount(minor: &str, exponent: u8) -> String {
     out
 }
 
-/// A typed non-negative decimal times 10^`scale`: `scaled("1.5", 3)` is `1500`. Grouping commas
+/// A typed non-negative decimal times 10^`scale`: `scaled("1.5", 3)` is 1500. Grouping commas
 /// are fine (`1,250.00`), a lone comma is a decimal point (`12,5`). `None` for anything else.
-pub fn scaled(input: &str, scale: usize) -> Option<String> {
+fn scaled(input: &str, scale: usize) -> Option<i64> {
     let text: String = input.trim().chars().filter(|c| *c != ' ').collect();
     let text = if grouped(&text) {
         text.replace(',', "")
@@ -50,9 +48,17 @@ pub fn scaled(input: &str, scale: usize) -> Option<String> {
     {
         return None;
     }
-    let all = format!("{whole}{fraction:0<scale$}");
-    let all = all.trim_start_matches('0');
-    Some(if all.is_empty() { "0".into() } else { all.into() })
+    format!("{whole}{fraction:0<scale$}").parse().ok()
+}
+
+/// A typed amount, in a currency with `exponent` decimals.
+pub fn typed_amount(input: &str, exponent: u8) -> Option<Money> {
+    scaled(input, usize::from(exponent)).map(Money::from_minor)
+}
+
+/// A typed quantity, down to thousandths.
+pub fn typed_quantity(input: &str) -> Option<Quantity> {
+    scaled(input, 3).map(Quantity::from_milli)
 }
 
 /// Whether the commas separate thousands: groups of three before any point.
@@ -69,35 +75,35 @@ fn grouped(text: &str) -> bool {
 
 /// A typed percentage in parts per million: `12.5` is 125,000. `None` above 100 %.
 pub fn percent_to_ppm(input: &str) -> Option<u32> {
-    let ppm = scaled(input, 4)?.parse().ok()?;
+    let ppm = u32::try_from(scaled(input, 4)?).ok()?;
     (ppm <= 1_000_000).then_some(ppm)
 }
 
 /// `125000` parts per million is `12.5`.
 pub fn ppm_to_percent(ppm: u32) -> String {
-    trimmed(&amount(&ppm.to_string(), 4)).replace(',', "")
+    trimmed(decimal(i64::from(ppm), 4)).replace(',', "")
 }
 
-/// Thousandths as a quantity: `1500` is `1.5`, `3000` is `3`.
-pub fn quantity(milli: &str) -> String {
-    trimmed(&amount(milli, 3))
+/// `1.5`, `3` or `1,200`.
+pub fn quantity(quantity: Quantity) -> String {
+    trimmed(decimal(quantity.milli(), 3))
 }
 
 /// Nothing is left: zero, or sold below it.
-pub fn none_left(milli: &str) -> bool {
-    milli.starts_with('-') || milli.bytes().all(|b| b == b'0')
+pub fn none_left(quantity: Quantity) -> bool {
+    !quantity.is_positive()
 }
 
 /// One whole unit more or fewer, never below one.
-pub fn step(milli: &str, delta: i64) -> Option<String> {
-    let next = milli.parse::<i64>().ok()?.checked_add(delta.checked_mul(1000)?)?;
-    Some(next.max(1000).to_string())
+pub fn step(quantity: Quantity, delta: i64) -> Option<Quantity> {
+    let next = quantity.milli().checked_add(delta.checked_mul(1000)?)?;
+    Some(Quantity::from_milli(next.max(1000)))
 }
 
-fn trimmed(decimal: &str) -> String {
+fn trimmed(decimal: String) -> String {
     match decimal.contains('.') {
         true => decimal.trim_end_matches('0').trim_end_matches('.').to_owned(),
-        false => decimal.to_owned(),
+        false => decimal,
     }
 }
 
@@ -109,41 +115,42 @@ mod tests {
     #[test]
     fn amounts_show_with_separators_and_stay_exact() {
         for (minor, exponent, shown) in [
-            ("123456", 2, "1,234.56"),
-            ("0", 2, "0.00"),
-            ("5", 2, "0.05"),
-            ("-5", 2, "-0.05"),
-            ("-0", 2, "0.00"),
-            ("000123", 2, "1.23"),
-            ("1234567", 0, "1,234,567"),
-            ("123", 0, "123"),
-            ("1234", 3, "1.234"),
-            ("900719925474099300", 2, "9,007,199,254,740,993.00"),
+            (123_456, 2, "1,234.56"),
+            (0, 2, "0.00"),
+            (5, 2, "0.05"),
+            (-5, 2, "-0.05"),
+            (0, 2, "0.00"),
+            (123, 2, "1.23"),
+            (1_234_567, 0, "1,234,567"),
+            (123, 0, "123"),
+            (1_234, 3, "1.234"),
+            (900_719_925_474_099_300, 2, "9,007,199,254,740,993.00"),
         ] {
-            assert_eq!(amount(minor, exponent), shown);
+            assert_eq!(amount(Money::from_minor(minor), exponent), shown);
         }
     }
 
     #[test]
     fn typed_decimals_scale_without_rounding() {
         for (typed, scale, want) in [
-            ("1.5", 3, Some("1500")),
-            ("12,5", 3, Some("12500")),
-            ("1,250.00", 2, Some("125000")),
-            ("1,250", 2, Some("125000")),
-            ("12,480,000", 2, Some("1248000000")),
-            ("0,125", 3, Some("125")),
-            (".5", 2, Some("50")),
-            ("5.", 2, Some("500")),
-            ("0", 2, Some("0")),
+            ("1.5", 3, Some(1500)),
+            ("12,5", 3, Some(12500)),
+            ("1,250.00", 2, Some(125000)),
+            ("1,250", 2, Some(125000)),
+            ("12,480,000", 2, Some(1248000000)),
+            ("0,125", 3, Some(125)),
+            (".5", 2, Some(50)),
+            ("5.", 2, Some(500)),
+            ("0", 2, Some(0)),
             ("1.234", 2, None),
             ("-1", 2, None),
             ("1e3", 2, None),
+            ("99999999999999999999", 2, None),
             ("", 2, None),
             (".", 2, None),
             ("1.2.3", 3, None),
         ] {
-            assert_eq!(scaled(typed, scale).as_deref(), want, "{typed}");
+            assert_eq!(scaled(typed, scale), want, "{typed}");
         }
     }
 
@@ -154,17 +161,18 @@ mod tests {
         assert_eq!(percent_to_ppm("100.1"), None);
         assert_eq!(ppm_to_percent(125_000), "12.5");
         assert_eq!(ppm_to_percent(1_000_000), "100");
-        assert_eq!(quantity("1500"), "1.5");
-        assert_eq!(quantity("3000"), "3");
-        assert_eq!(quantity("-250"), "-0.25");
-        assert_eq!(quantity("1200000"), "1,200");
+        assert_eq!(quantity(Quantity::from_milli(1500)), "1.5");
+        assert_eq!(quantity(Quantity::from_milli(3000)), "3");
+        assert_eq!(quantity(Quantity::from_milli(-250)), "-0.25");
+        assert_eq!(quantity(Quantity::from_milli(1200000)), "1,200");
     }
 
     #[test]
     fn stepping_never_goes_below_one() {
-        assert_eq!(step("2000", 1).as_deref(), Some("3000"));
-        assert_eq!(step("1000", -1).as_deref(), Some("1000"));
-        assert_eq!(step("1500", -1).as_deref(), Some("1000"));
+        let milli = Quantity::from_milli;
+        assert_eq!(step(milli(2000), 1), Some(milli(3000)));
+        assert_eq!(step(milli(1000), -1), Some(milli(1000)));
+        assert_eq!(step(milli(1500), -1), Some(milli(1000)));
     }
 
     /// Rust computes every amount (`pos-domain` checks those); the screens only format them, and
@@ -184,7 +192,10 @@ mod tests {
                     continue;
                 };
                 let exponent = u8::try_from(scenario["currency"]["exponent"].as_u64().unwrap()).unwrap();
-                let show = |minor: &Value| Value::from(amount(minor.as_str().unwrap(), exponent));
+                let show = |minor: &Value| {
+                    let minor = minor.as_str().unwrap().parse().unwrap();
+                    Value::from(amount(Money::from_minor(minor), exponent))
+                };
                 for (name, shown) in expected["display"].as_object().unwrap() {
                     let list = |of: &str, part: &str| -> Value {
                         let all = expected[of].as_array().unwrap();

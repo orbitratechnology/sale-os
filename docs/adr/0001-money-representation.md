@@ -21,9 +21,8 @@ money, and hardware independence. This ADR records the engineering choice the ba
 - Intermediate calculations, such as tax on an inclusive price or percentage discounts, use
   `rust_decimal::Decimal`. They are rounded back to minor units **once**, at the points named
   in ADR-004.
-- On the TypeScript side, money is a decimal **string of minor units** (e.g. `"1250"`) in
-  IPC payloads. The UI only formats it. It never does arithmetic on money for business
-  purposes.
+- The screens and the core share the `Money` type. A screen formats it and may add up what is
+  typed (what is still due); every amount that is kept is computed in the domain crate.
 
 ## Consequences
 

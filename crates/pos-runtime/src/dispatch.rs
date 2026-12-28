@@ -56,7 +56,7 @@ commands! {
     auth_request_approval(approver_user_id: UserId, pin: String, scope: pos_domain::ApprovalScope);
     register_go_live(pin_code: String);
     settings_get();
-    settings_update(key: String, value_json: String, base_version: u32);
+    settings_update(key: String, value: Value, base_version: u32);
     app_preferences();
     auth_lock();
     backup_status();
@@ -70,8 +70,8 @@ commands! {
     security_recovery_key_confirmed();
     db_unlock(recovery_key: String);
     cash_session_current();
-    cash_session_open(float_minor: String);
-    cash_session_close(counted_minor: String, note: Option<String>);
+    cash_session_open(float: pos_domain::Money);
+    cash_session_close(counted: pos_domain::Money, note: Option<String>);
     cash_session_z_get(session_id: Option<pos_domain::CashSessionId>, width_mm: Option<u32>);
     cash_session_z_print(session_id: Option<pos_domain::CashSessionId>);
     cash_session_z_export_pdf(session_id: Option<pos_domain::CashSessionId>, paper: PdfPaperDto);
@@ -104,7 +104,7 @@ commands! {
     scale_test();
     display_show_total();
     diagnostics_export();
-    payment_start(cart_id: CartId, amount_minor: String);
+    payment_start(cart_id: CartId, amount: pos_domain::Money);
     payment_poll(attempt_id: PaymentAttemptId);
     payment_cancel(attempt_id: PaymentAttemptId);
     payment_resolve(attempt_id: PaymentAttemptId, resolution: ResolutionDto, reason: String, approval_token_id: Option<ApprovalId>);
@@ -129,15 +129,15 @@ commands! {
     catalog_quick_select(category_id: Option<pos_domain::CategoryId>, offset: u32, limit: u32);
     catalog_search(query: String, limit: u32);
     scan_submit(scan_event_id: ScanEventId, raw: String, source: ScanSourceDto);
-    cart_add_weighed(variant_id: VariantId, via: WeighViaDto, scan_event_id: Option<ScanEventId>, typed_qty_milli: Option<String>);
+    cart_add_weighed(variant_id: VariantId, via: WeighViaDto, scan_event_id: Option<ScanEventId>, typed_qty: Option<pos_domain::Quantity>);
     cart_weigh_line(line_id: CartLineId);
     cart_current();
-    cart_add_variant(variant_id: VariantId, qty_milli: Option<String>, via: AddViaDto);
-    cart_set_quantity(line_id: CartLineId, qty_milli: String);
+    cart_add_variant(variant_id: VariantId, qty: Option<pos_domain::Quantity>, via: AddViaDto);
+    cart_set_quantity(line_id: CartLineId, qty: pos_domain::Quantity);
     cart_remove_line(line_id: CartLineId);
     cart_set_line_discount(line_id: CartLineId, discount: Option<DiscountDto>, approval_token_id: Option<ApprovalId>);
     cart_set_order_discount(discount: Option<DiscountDto>, approval_token_id: Option<ApprovalId>);
-    cart_override_price(line_id: CartLineId, unit_price_minor: String, reason: String, approval_token_id: Option<ApprovalId>);
+    cart_override_price(line_id: CartLineId, unit_price: pos_domain::Money, reason: String, approval_token_id: Option<ApprovalId>);
     cart_clear(revision: u32);
     cart_void(revision: u32, reason: String, approval_token_id: Option<ApprovalId>);
     cart_recovery();

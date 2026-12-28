@@ -16,11 +16,11 @@ There are three contract surfaces. Each has one source of truth and is checked i
 
 - Every operation is an async function in `pos_runtime::api`, named by area and verb
   (`api::sale::cart_scan` is `cart_scan` below). The `dispatch` feature gives them their names, for
-  the tests that try every operation in every role. Until ADR-025 they were Tauri commands; names,
-  permissions and answers did not change.
+  the tests that try every operation in every role.
 - The **actor is never an argument.** An operation reads the unlocked session, and one that needs
   a session fails with `SESSION_LOCKED` if there is none.
-- Money and quantity are **decimal strings of minor units / milli-units** (ADR-001, -002).
+- Amounts and quantities are `Money` and `Quantity`: whole minor units and thousandths (ADR-001,
+  -002). As JSON, in the tests, they are integers.
 - Every operation returns `Result<T, ApiError>`.
 - Text that a person typed is checked for card numbers before the operation runs.
 - Files are chosen in the system's dialog, which `pos-runtime` asks for (`FileDialog`); a screen
@@ -49,12 +49,12 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | DrawerOpen | ✓ | ✓ | approval | "No sale": opens the cash drawer with a reason, audited as `cash_drawer.opened` (E20-T05) |
 | DevtoolsUse | debug builds only | | | |
 
-"approval" means the command fails with `APPROVAL_REQUIRED` unless the call carries a valid
+"approval" means the operation fails with `APPROVAL_REQUIRED` unless the call carries a valid
 `approvalTokenId` from an approver who holds the permission.
 
-### 1.3 Command catalogue
+### 1.3 Operations
 
-| Command | Permission | Input → Output | Task |
+| Operation | Permission | Input → Output | Task |
 |---|---|---|---|
 | `app_bootstrap_state` | none | `→ { setupComplete, mode, linkState, register?, business? }` | E04-T01 |
 | `setup_create_workspace` | none (only while setup is incomplete) | `{ business, location, register, owner:{name,pin}, taxDefaults } → WorkspaceDto` | E04-T01 |
@@ -87,10 +87,10 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | `scan_submit` | SaleComplete | `{ scanEventId, raw, source, symbologyHint? } → ScanOutcome` (`Added{line} \| Incremented{line} \| NotFound{code} \| Duplicate \| Invalid{reason} \| Weigh{variant}`; `Weigh`: an item sold by weight while a scale is set up, recorded but not added) | E07-T02, E20-T06 |
 | `cart_current` | session | `→ CartView` (cart and `PricedCart`) | E09-T01 |
 | `cart_add_variant` | SaleComplete | `{ variantId, qty?, via } → CartView` | E09-T01 |
-| `cart_add_weighed` / `cart_weigh_line` | SaleComplete | `{ variantId, via, scanEventId?, typedQtyMilli? }` / `{ lineId }` → `Weighed{cart, lineId, weightGrams} \| Refused{reason, message}`: a stable weight above zero from the scale (or a typed one) as a line of its own / the line's new quantity; `reason`: `no_scale`, `unstable`, `zero`, `negative`, `overload`, `underload`, `failed` | E20-T06 |
+| `cart_add_weighed` / `cart_weigh_line` | SaleComplete | `{ variantId, via, scanEventId?, typedQty? }` / `{ lineId }` → `Weighed{cart, lineId, weightGrams} \| Refused{reason, message}`: a stable weight above zero from the scale (or a typed one) as a line of its own / the line's new quantity; `reason`: `no_scale`, `unstable`, `zero`, `negative`, `overload`, `underload`, `failed` | E20-T06 |
 | `cart_set_quantity` / `cart_remove_line` | SaleComplete | `→ CartView` | E09-T01 |
 | `cart_set_line_discount` / `cart_set_order_discount` | CartLineDiscount / CartOrderDiscount (+ approval) | `{ …, discount (with `reason` above the limit), approvalTokenId? } → CartView` | E08-T02 |
-| `cart_override_price` | PriceOverride (+ approval) | `{ lineId, unitPriceMinor, reason, approvalTokenId? } → CartView` | E08-T02 |
+| `cart_override_price` | PriceOverride (+ approval) | `{ lineId, unitPrice, reason, approvalTokenId? } → CartView` | E08-T02 |
 | `cart_clear` | CartClear | `{ revision } → CartView` | E09-T01 |
 | `cart_void` | CartVoid | `{ reason, revision } → ()` | E12-T04 |
 | `cart_recovery_state` / `cart_discard_recovered` | session | `→ { recovered: CartView? }` | E09-T02 |
@@ -108,17 +108,17 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | `cash_session_z_export_pdf` | CashSessionViewVariance | `{ sessionId?, paper: receipt\|a4 } → { path, fileName } \| null` (null: the user cancelled the save dialog); audited `receipt.exported_pdf` | E15-T02, E13-T04 |
 | `stock_document_get` | InventoryView | `{ documentId } → { documentNo, docType, reason?, supplierName?, reference?, note?, localTime, actorName, approverName?, lines[] }` | E11-T05 |
 | `stock_overview` / `stock_history` | InventoryView | `{ lowOnly }` → the stock report rows; `{ variantId, limit }` → movements newest first with type, delta, bucket, source number, user, time | E11-T05 |
-| `settings_get` / `settings_update` | SettingsEdit (owner) | `→ [{ key, group, label, help, kind, valueJson, defaultJson, version }]`; `{ key, valueJson, baseVersion } → setting` (unknown key or wrong type: `VALIDATION_FAILED`; stale version: `CONFLICT_VERSION`). Registry and defaults: docs/settings.md (generated) | E04-T03 |
+| `settings_get` / `settings_update` | SettingsEdit (owner) | `→ [{ key, group, label, help, kind, value, version }]`; `{ key, value, baseVersion } → setting` (unknown key or wrong type: `VALIDATION_FAILED`; stale version: `CONFLICT_VERSION`). Registry and defaults: docs/settings.md (generated) | E04-T03 |
 | `business_profile_get` / `business_profile_update` | SettingsEdit (owner) | `→ BusinessProfileDto` (name, legal name, tax registration no., address lines, phone, email, this till's name; country, time zone, currency and tax mode read-only); `{ input, businessVersion, registerVersion } → BusinessProfileDto`. Only what changed is written; `business.updated` (audit metadata: the names of the changed fields) and `register.upserted` (audit `register.updated` from/to). Invalid input: `VALIDATION_FAILED` with `details.field` (and `details.value` = the maximum length) | E04-T03 |
 | `app_preferences` / `auth_lock` | session | Scanner suffix and key gap, idle-lock seconds; `auth_lock` ends the session for inactivity (`auth.session_locked`) | E04-T03 |
 | `audit_list` | AuditView (owner) | `{ filter: { action? (exact, or a group ending in `.`), userId? (actor or approver), from?, to? (business dates) }, before?, limit? } → { rows: [{ localTime, action, actorName, approverName, entityType, entityId, entityLabel, metadata }], next }` | E15-T01 |
-| `stock_verify` | InventoryView | `→ [{ locationId, locationName, variantId, itemName, sku, bucket, recordedMilli, fromMovementsMilli }]` (empty is healthy) | E11-T06 |
+| `stock_verify` | InventoryView | `→ [{ locationId, locationName, variantId, itemName, sku, bucket, recorded, fromMovements }]` (empty is healthy) | E11-T06 |
 | `stock_rebuild` | SettingsEdit (owner) | `→` the drift that was repaired; audited `inventory.projection_rebuilt` | E11-T06 |
 | `receipt_get_document` | SalesView | `{ source, id } → ReceiptDocument` | E13-T03 |
 | `receipt_export_pdf` | SalesView | `{ saleId \| returnId, paper: receipt\|a4 } → { path, fileName } \| null` (null: the user cancelled the save dialog); audited `receipt.exported_pdf` | E13-T04 |
 | `receipt_print` / `receipt_reprint` | SalesView / ReceiptReprint | `{ receiptId } → PrintJobDto` | E13-T06 |
 | `print_jobs_active` / `print_job_resolve_unknown` | session | `{ jobId, outcome:'printed'\|'not_printed' } → ()` | E13-T06 |
-| `reports_sales_summary` / `reports_tender_mix` / `reports_top_products` / `reports_stock` | ReportsView | `{ range: { from, to } }` (+ `by`, `limit` for top products; `lowOnly` for stock) → … + `scope: { scope: 'device', asOfMs }`. The `scope: 'cloud'` argument arrives with Stage 3. Definitions: docs/reporting-definitions.md | E14 |
+| `reports_sales_summary` / `reports_tender_mix` / `reports_top_products` / `reports_stock` | ReportsView | `{ range: { from, to } }` (+ `by`, `limit` for top products; `lowOnly` for stock) → … + `scope: { scope: 'device', asOf }`. The `scope: 'cloud'` argument arrives with Stage 3. Definitions: docs/reporting-definitions.md | E14 |
 | `export_csv` | ReportsExport / CatalogExport (products, stock) | `{ dataset, range? } → { path, fileName, rows } \| null`: Rust asks where to save with the system dialog and writes the file (null: cancelled; nothing saved or audited); audited `report.exported` with the saved file's name | E14-T04 |
 | `audit_list` | AuditView | | E15-T01 |
 | `sync_status` | session | `→ SyncStatusDto { linkState, pending, rejected, conflicts, lastPushOkAt, lastPullOkAt, lastError?, clockSkewWarning }` | E17-T09 |
@@ -133,9 +133,15 @@ There are three contract surfaces. Each has one source of truth and is checked i
 
 ## 2. Error model
 
-```ts
+```rust
 // The till's operations
-type ApiError = { code: ErrorCode; message: string; details?: Record<string, unknown>; retryable: boolean };
+pub struct ApiError {
+    pub code: ErrorCode,
+    pub message: String,
+    pub retryable: bool,
+    pub correlation_id: String, // the same as in the log
+    pub details: Option<Box<ErrorDetails>>,
+}
 ```
 
 ```json

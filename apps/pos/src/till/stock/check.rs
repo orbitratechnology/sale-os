@@ -135,13 +135,13 @@ fn found(store: Till, drift: &[StockDriftDto]) -> View {
                 or(&d.location_name, t!("stock.unknown_location")),
                 words::bucket(&d.bucket),
             ]),
-            value: format!("{} {}", t!("stock.recorded"), money::quantity(&d.recorded_milli)),
+            value: format!("{} {}", t!("stock.recorded"), money::quantity(d.recorded)),
             state: Some((
                 Tone::Neutral,
                 format!(
                     "{} {}",
                     t!("stock.from_history"),
-                    money::quantity(&d.from_movements_milli)
+                    money::quantity(d.from_movements)
                 ),
             )),
         })

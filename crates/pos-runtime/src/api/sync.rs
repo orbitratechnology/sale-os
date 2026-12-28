@@ -289,7 +289,7 @@ pub enum RepairAction {
 #[serde(rename_all = "camelCase")]
 pub struct RepairActionResultDto {
     /// `view_payload`: the event, pretty-printed JSON.
-    pub payload_json: Option<String>,
+    pub payload: Option<String>,
     /// `export_support`: the saved file's name, or `None` if the save was cancelled.
     pub saved_file_name: Option<String>,
 }
@@ -315,7 +315,7 @@ pub async fn sync_repair_action(
                 .map_err(|e| err(e.into()))?
                 .ok_or_else(|| ApiError::coded(ErrorCode::NotFound, "no such event"))?;
             Ok(RepairActionResultDto {
-                payload_json: Some(pretty(&pos_application::sync::redact_payload(event))),
+                payload: Some(pretty(&pos_application::sync::redact_payload(event))),
                 saved_file_name: None,
             })
         }
@@ -350,7 +350,7 @@ pub async fn sync_repair_action(
                 .await
             else {
                 return Ok(RepairActionResultDto {
-                    payload_json: None,
+                    payload: None,
                     saved_file_name: None,
                 });
             };
@@ -359,7 +359,7 @@ pub async fn sync_repair_action(
             services.file_dialog.saved(&path);
             tracing::info!(events = refused.len(), "sync support file exported");
             Ok(RepairActionResultDto {
-                payload_json: None,
+                payload: None,
                 saved_file_name: path.file_name().map(|n| n.to_string_lossy().into_owned()),
             })
         }
@@ -397,9 +397,8 @@ pub async fn sale_sync_state(
 pub struct FieldDiffDto {
     pub field: String,
     pub label: String,
-    /// JSON text of each side's value.
-    pub local_json: String,
-    pub server_json: String,
+    pub local: serde_json::Value,
+    pub server: serde_json::Value,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -425,7 +424,6 @@ pub struct ConflictDto {
 pub async fn sync_conflicts_list(services: &AppServices) -> Result<Vec<ConflictDto>, ApiError> {
     let ctx = services.context().await?;
     let list = services.app()?.conflicts.list(&ctx).await.map_err(err)?;
-    let text = |v: &serde_json::Value| serde_json::to_string(v).unwrap_or_default();
     Ok(list
         .into_iter()
         .map(|c| {
@@ -447,8 +445,8 @@ pub async fn sync_conflicts_list(services: &AppServices) -> Result<Vec<ConflictD
                     .map(|f| FieldDiffDto {
                         field: f.field.clone(),
                         label: f.label.clone(),
-                        local_json: text(&f.local),
-                        server_json: text(&f.server),
+                        local: f.local.clone(),
+                        server: f.server.clone(),
                     })
                     .collect(),
                 taken: c.taken,
@@ -464,8 +462,8 @@ pub struct FieldChoiceDto {
     pub field: String,
     /// `local`, `server` or `custom`.
     pub keep: String,
-    /// `custom`: the value as JSON text.
-    pub value_json: Option<String>,
+    /// The value to keep when it is `custom`.
+    pub value: Option<serde_json::Value>,
 }
 
 /// Resolves a conflict (E18-T02, ConflictResolve). A version conflict takes a choice per
@@ -499,11 +497,7 @@ pub async fn sync_conflict_resolve(
                 let choice = match c.keep.as_str() {
                     "local" => Choice::Local,
                     "server" => Choice::Server,
-                    "custom" => Choice::Custom(
-                        serde_json::from_str(c.value_json.as_deref().unwrap_or("null")).map_err(|_| {
-                            ApiError::coded(ErrorCode::ValidationFailed, "a custom value is not valid")
-                        })?,
-                    ),
+                    "custom" => Choice::Custom(c.value.unwrap_or_default()),
                     _ => {
                         return Err(ApiError::coded(
                             ErrorCode::ValidationFailed,

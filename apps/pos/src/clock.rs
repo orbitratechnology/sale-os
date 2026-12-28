@@ -3,7 +3,7 @@
 
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use chrono_tz::Tz;
-use pos_domain::time::parse_time_zone;
+use pos_domain::time::{Timestamp, parse_time_zone};
 use std::cell::Cell;
 
 thread_local! {
@@ -68,11 +68,9 @@ pub fn moment(iso: &str) -> String {
     }
 }
 
-/// A moment in milliseconds since 1970, as its day and time.
-pub fn when(ms: &str) -> String {
-    ms.parse()
-        .ok()
-        .and_then(DateTime::from_timestamp_millis)
+/// A moment as its day and time.
+pub fn when(at: Timestamp) -> String {
+    at.to_datetime()
         .map(|at| written(at, "%Y-%m-%d %H:%M"))
         .unwrap_or_default()
 }
@@ -85,12 +83,14 @@ mod tests {
     fn times_and_days_are_the_shops() {
         keep_to("Asia/Colombo");
         // 19:00 UTC is half past midnight of the next day in Sri Lanka.
-        assert_eq!(when("1766862000000"), "2025-12-28 00:30");
+        assert_eq!(
+            when(Timestamp::from_millis(1_766_862_000_000)),
+            "2025-12-28 00:30"
+        );
         assert_eq!(time("2025-12-27T19:00:00Z").as_deref(), Some("00:30"));
         assert_eq!(moment("2025-12-27T19:00:00Z"), "2025-12-28 00:30");
         let at = parsed("2025-12-27T19:00:00Z").unwrap();
         assert_eq!(day(at).to_string(), "2025-12-28");
         assert_eq!(moment("soon"), "soon");
-        assert_eq!(when("soon"), "");
     }
 }

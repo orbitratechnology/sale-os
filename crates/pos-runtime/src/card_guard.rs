@@ -1,6 +1,6 @@
 //! PAY-005 / E19-T05: no card number gets in through a user interface. Every operation of
-//! `api` that takes text checks its arguments before it does anything: a string anywhere in them holding a Luhn-valid run of
-//! 13–19 digits (spaces and dashes ignored) is refused with `CARD_DATA_REJECTED`, and the
+//! `api` that takes text checks its arguments before it does anything: text or a number anywhere in them holding a Luhn-valid run
+//! of 13–19 digits (spaces and dashes ignored) is refused with `CARD_DATA_REJECTED`, and the
 //! command never sees it. So no card number can reach the database, the outbox, a receipt or
 //! the logs, whichever free-text field it is typed into. The refusal names the field, never
 //! the value.
@@ -72,6 +72,11 @@ pub fn find(value: &Value) -> Option<String> {
                 };
                 bad.then(|| path.to_owned())
             }
+            // An amount or a quantity: a card number typed there is digits like any other.
+            Value::Number(n) => {
+                let digits = n.to_string();
+                (!is_identifier(key, &digits) && looks_like_card_number(&digits)).then(|| path.to_owned())
+            }
             Value::Array(items) => items
                 .iter()
                 .enumerate()
@@ -133,6 +138,15 @@ mod tests {
         assert_eq!(
             find(&json!({"note": "4111-1111-1111-1111"})).as_deref(),
             Some("note")
+        );
+        // Typed as a price, it arrives as a number.
+        assert_eq!(
+            find(&json!({"input": {"price": 4_111_111_111_111_111_i64}})).as_deref(),
+            Some("input.price")
+        );
+        assert_eq!(
+            find(&json!({"price": 125_000, "asOfMs": 1_795_067_246_946_i64})),
+            None
         );
         // Not Luhn-valid, or too short: fine.
         assert_eq!(find(&json!({"note": "4111 1111 1111 1112"})), None);

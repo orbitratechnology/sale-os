@@ -118,7 +118,7 @@ pub fn sales() -> impl IntoElement {
                         ui::column(
                             || t!("common.items"),
                             70.0,
-                            |r: &SaleRowDto| money::quantity(&r.item_count_milli),
+                            |r: &SaleRowDto| money::quantity(r.item_count),
                         )
                         .figures()
                         .only_when(move || !crowded()),
@@ -130,7 +130,7 @@ pub fn sales() -> impl IntoElement {
                         ui::column(
                             || t!("common.total"),
                             120.0,
-                            |r: &SaleRowDto| money::amount(&r.total_minor, r.currency_exponent),
+                            |r: &SaleRowDto| money::amount(r.total, r.currency_exponent),
                         )
                         .figures(),
                         ui::column(
@@ -148,7 +148,7 @@ pub fn sales() -> impl IntoElement {
                             r.cashier_name.clone(),
                             words::tenders(&r.tenders),
                         ]),
-                        value: money::amount(&r.total_minor, r.currency_exponent),
+                        value: money::amount(r.total, r.currency_exponent),
                         state: refunded(r).map(|r| (Tone::Danger, r)),
                     },
                 )
@@ -236,5 +236,5 @@ fn number(r: &SaleRowDto) -> String {
 }
 
 fn refunded(r: &SaleRowDto) -> Option<String> {
-    (r.refunded_minor != "0").then(|| words::less(&money::amount(&r.refunded_minor, r.currency_exponent)))
+    (!r.refunded.is_zero()).then(|| words::less(&money::amount(r.refunded, r.currency_exponent)))
 }

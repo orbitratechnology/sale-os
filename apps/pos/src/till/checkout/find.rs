@@ -304,22 +304,22 @@ fn result(
                 )),
         )
         .child(when(
-            move || hit.with(|h| h.on_hand_milli.is_some()),
+            move || hit.with(|h| h.on_hand.is_some()),
             move || {
-                let left = computed(move || hit.with(|h| h.on_hand_milli.clone().unwrap_or_default()));
-                let gone = computed(move || left.with(|l| money::none_left(l)));
+                let left = computed(move || hit.with(|h| h.on_hand.unwrap_or_default()));
+                let gone = computed(move || money::none_left(left.get()));
                 ui::toned(Tone::Neutral, move || {
                     if gone.get() {
                         t!("checkout.none_in_stock")
                     } else {
-                        t!("checkout.qty_in_stock", qty = left.with(|l| money::quantity(l)))
+                        t!("checkout.qty_in_stock", qty = money::quantity(left.get()))
                     }
                 })
                 .style_when(gone, |s| s.text_color(move || Tone::Danger.ink()))
             },
         ))
         .child(
-            ui::figure(move || hit.with(|h| store.money(&h.price_minor)))
+            ui::figure(move || hit.with(|h| store.money(h.price)))
                 .min_w(px(80.0))
                 .text_right(),
         )

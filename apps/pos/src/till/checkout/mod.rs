@@ -175,7 +175,7 @@ fn notice(tone: Tone, mark: ImageAsset, says: impl IntoReactive<SharedString>) -
 }
 
 fn exchange(c: Cart, e: &Exchange) -> AnyElement {
-    let credit = e.credit_minor.clone();
+    let credit = e.credit;
     notice(
         Tone::Neutral,
         icons::ARROW_RIGHT_LEFT,
@@ -185,7 +185,7 @@ fn exchange(c: Cart, e: &Exchange) -> AnyElement {
             e.receipt_number,
             t!(
                 "checkout.credit_amount_towards_the_new_items",
-                amount = c.till.money(&credit)
+                amount = c.till.money(credit)
             )
         ),
     )

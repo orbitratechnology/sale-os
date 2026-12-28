@@ -1,7 +1,6 @@
 //! What the user interface gives and gets (docs/backlog/07-contracts.md §1).
 //!
-//! Money is a decimal string of minor units, a quantity a decimal string of milli-units
-//! (ADR-001, ADR-002): a screen shows them and never counts with them.
+//! Money, quantities and times are the domain's own types (ADR-001, ADR-002, ADR-006).
 
 use crate::ApiError;
 use pos_application::cart::CartView;
@@ -21,7 +20,7 @@ use pos_domain::pricing::{Discount, DiscountValue, TaxLine, TaxMode};
 use pos_domain::settlement::{TenderInput, TenderKind};
 use pos_domain::{
     CartId, CartLineId, CategoryId, ErrorCode, Money, ProductId, Quantity, RatePpm, Role, SaleId,
-    TaxCategoryId, UserId, VariantId,
+    TaxCategoryId, Timestamp, UserId, VariantId,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -35,34 +34,12 @@ fn invalid(what: &str, value: &str) -> ApiError {
     )
 }
 
-pub fn money_in(field: &str, s: &str) -> Result<Money, ApiError> {
-    s.trim()
-        .parse::<i64>()
-        .map(Money::from_minor)
-        .map_err(|_| invalid(field, s))
-}
-
-pub fn qty_in(field: &str, s: &str) -> Result<Quantity, ApiError> {
-    s.trim()
-        .parse::<i64>()
-        .map(Quantity::from_milli)
-        .map_err(|_| invalid(field, s))
-}
-
 pub fn rate_in(field: &str, ppm: u32) -> Result<RatePpm, ApiError> {
     RatePpm::new(ppm).map_err(|_| invalid(field, &ppm.to_string()))
 }
 
 pub fn version_out(v: u64) -> Result<u32, ApiError> {
     u32::try_from(v).map_err(ApiError::internal)
-}
-
-fn money(m: Money) -> String {
-    m.minor().to_string()
-}
-
-fn qty(q: Quantity) -> String {
-    q.milli().to_string()
 }
 
 // ---------- bootstrap, setup, session ----------
@@ -247,11 +224,11 @@ pub struct VariantDto {
     pub is_default: bool,
     pub sku: Option<String>,
     pub options: BTreeMap<String, String>,
-    pub price_minor: String,
-    pub cost_minor: Option<String>,
+    pub price: Money,
+    pub cost: Option<Money>,
     pub track_stock: bool,
-    pub low_stock_threshold_milli: Option<String>,
-    pub scan_qty_milli: String,
+    pub low_stock_threshold: Option<Quantity>,
+    pub scan_qty: Quantity,
     pub barcodes: Vec<BarcodeDto>,
     pub archived: bool,
 }
@@ -265,7 +242,7 @@ pub struct BarcodeDto {
     pub raw: String,
     pub symbology: Symbology,
     pub qualifier: BarcodeQualifier,
-    pub pack_qty_milli: String,
+    pub pack_qty: Quantity,
 }
 
 impl ProductDto {
@@ -293,11 +270,11 @@ impl VariantDto {
             is_default: v.is_default,
             sku: v.sku.clone(),
             options: v.options.clone(),
-            price_minor: money(v.price),
-            cost_minor: v.cost.map(money),
+            price: v.price,
+            cost: v.cost,
             track_stock: v.track_stock,
-            low_stock_threshold_milli: v.low_stock_threshold.map(qty),
-            scan_qty_milli: qty(v.scan_qty),
+            low_stock_threshold: v.low_stock_threshold,
+            scan_qty: v.scan_qty,
             barcodes: v.barcodes.iter().map(BarcodeDto::from_barcode).collect(),
             archived: v.archived,
         }
@@ -311,7 +288,7 @@ impl BarcodeDto {
             raw: b.raw.clone(),
             symbology: b.symbology,
             qualifier: b.qualifier,
-            pack_qty_milli: qty(b.pack_qty),
+            pack_qty: b.pack_qty,
         }
     }
 }
@@ -337,12 +314,12 @@ pub struct VariantInputDto {
     pub variant_id: Option<VariantId>,
     pub sku: Option<String>,
     pub options: BTreeMap<String, String>,
-    pub price_minor: String,
-    pub cost_minor: Option<String>,
+    pub price: Money,
+    pub cost: Option<Money>,
     pub track_stock: bool,
-    pub low_stock_threshold_milli: Option<String>,
+    pub low_stock_threshold: Option<Quantity>,
     /// Defaults to one unit.
-    pub scan_qty_milli: Option<String>,
+    pub scan_qty: Option<Quantity>,
     pub barcodes: Vec<BarcodeInputDto>,
 }
 
@@ -353,7 +330,7 @@ pub struct BarcodeInputDto {
     pub symbology: Option<Symbology>,
     pub qualifier: BarcodeQualifier,
     /// Required for a pack barcode; ignored otherwise.
-    pub pack_qty_milli: Option<String>,
+    pub pack_qty: Option<Quantity>,
 }
 
 impl ProductInputDto {
@@ -370,10 +347,7 @@ impl ProductInputDto {
                             raw: b.raw,
                             symbology_hint: b.symbology,
                             qualifier: b.qualifier,
-                            pack_qty: match b.pack_qty_milli {
-                                Some(q) => qty_in("packQtyMilli", &q)?,
-                                None => Quantity::ONE,
-                            },
+                            pack_qty: b.pack_qty.unwrap_or(Quantity::ONE),
                         })
                     })
                     .collect::<Result<_, ApiError>>()?;
@@ -381,22 +355,11 @@ impl ProductInputDto {
                     id: v.variant_id,
                     sku: v.sku,
                     options: v.options,
-                    price: money_in("priceMinor", &v.price_minor)?,
-                    cost: v
-                        .cost_minor
-                        .as_deref()
-                        .map(|c| money_in("costMinor", c))
-                        .transpose()?,
+                    price: v.price,
+                    cost: v.cost,
                     track_stock: v.track_stock,
-                    low_stock_threshold: v
-                        .low_stock_threshold_milli
-                        .as_deref()
-                        .map(|q| qty_in("lowStockThresholdMilli", q))
-                        .transpose()?,
-                    scan_qty: match v.scan_qty_milli {
-                        Some(q) => qty_in("scanQtyMilli", &q)?,
-                        None => Quantity::ONE,
-                    },
+                    low_stock_threshold: v.low_stock_threshold,
+                    scan_qty: v.scan_qty.unwrap_or(Quantity::ONE),
                     barcodes,
                 })
             })
@@ -423,15 +386,15 @@ pub struct CatalogHitDto {
     /// Variant options, e.g. "M / Red"; empty for a simple product.
     pub label: String,
     pub sku: Option<String>,
-    pub price_minor: String,
+    pub price: Money,
     pub unit: Unit,
     pub track_stock: bool,
-    pub scan_qty_milli: String,
+    pub scan_qty: Quantity,
     /// `"barcode"`, `"sku"` or `"search"`.
     pub matched_by: String,
     /// Search results only (E09-T04): sellable stock on hand at this location, in
     /// thousandths, for stock-tracked items; `null` otherwise.
-    pub on_hand_milli: Option<String>,
+    pub on_hand: Option<Quantity>,
 }
 
 impl From<CatalogHit> for CatalogHitDto {
@@ -442,17 +405,17 @@ impl From<CatalogHit> for CatalogHitDto {
             name: h.name,
             label: h.label,
             sku: h.sku,
-            price_minor: money(h.price),
+            price: h.price,
             unit: h.unit,
             track_stock: h.track_stock,
-            scan_qty_milli: qty(h.scan_qty),
+            scan_qty: h.scan_qty,
             matched_by: match h.matched_by {
                 MatchedBy::Barcode => "barcode",
                 MatchedBy::Sku => "sku",
                 MatchedBy::Search => "search",
             }
             .into(),
-            on_hand_milli: None,
+            on_hand: None,
         }
     }
 }
@@ -504,13 +467,13 @@ pub struct ProductRowDto {
     pub version: u32,
     pub variant_count: u32,
     pub sku: Option<String>,
-    pub price_min_minor: String,
-    pub price_max_minor: String,
+    pub price_min: Money,
+    pub price_max: Money,
     pub barcode_count: u32,
     pub track_stock: bool,
     pub quick_select: bool,
     /// Sellable on hand across tracked variants; `null` when nothing tracks stock.
-    pub on_hand_milli: Option<String>,
+    pub on_hand: Option<Quantity>,
     /// A tracked variant is below zero: show the red "Negative stock" flag (INV-008).
     pub negative_stock: bool,
     /// A tracked variant is at or below its low-stock threshold: an amber "Low stock" flag.
@@ -550,12 +513,12 @@ impl ProductPageDto {
                     version: version_out(r.version)?,
                     variant_count: r.variant_count,
                     sku: r.sku,
-                    price_min_minor: money(r.price_min),
-                    price_max_minor: money(r.price_max),
+                    price_min: r.price_min,
+                    price_max: r.price_max,
                     barcode_count: r.barcode_count,
                     track_stock: r.track_stock,
                     quick_select: r.quick_select,
-                    on_hand_milli: r.on_hand.map(qty),
+                    on_hand: r.on_hand,
                     negative_stock: r.negative_stock,
                     low_stock: r.low_stock,
                     sync_conflict: r.sync_conflict,
@@ -581,14 +544,14 @@ pub struct CartViewDto {
     pub discount_limit_ppm: u32,
     pub lines: Vec<CartLineDto>,
     pub order_discount: Option<DiscountDto>,
-    pub subtotal_minor: String,
-    pub line_discount_total_minor: String,
-    pub order_discount_total_minor: String,
-    pub tax_total_minor: String,
+    pub subtotal: Money,
+    pub line_discount_total: Money,
+    pub order_discount_total: Money,
+    pub tax_total: Money,
     pub tax_breakdown: Vec<TaxLineDto>,
     /// What the customer pays, before cash rounding.
-    pub total_minor: String,
-    pub item_count_milli: String,
+    pub total: Money,
+    pub item_count: Quantity,
     /// Lines whose catalogue price changed since they were added (POS-011).
     pub repriced_lines: Vec<CartLineId>,
 }
@@ -603,21 +566,21 @@ pub struct CartLineDto {
     pub label: String,
     pub sku: Option<String>,
     pub unit: Unit,
-    pub quantity_milli: String,
+    pub quantity: Quantity,
     /// The unit price charged: the override if any, else the catalogue price.
-    pub unit_price_minor: String,
+    pub unit_price: Money,
     pub price_overridden: bool,
     pub line_discount: Option<DiscountDto>,
-    pub gross_minor: String,
+    pub gross: Money,
     /// This line's discount plus its share of the order discount.
-    pub discount_minor: String,
-    pub tax_minor: String,
-    pub total_minor: String,
+    pub discount: Money,
+    pub tax: Money,
+    pub total: Money,
     /// `"scan"`, `"search"`, `"quick_select"` or `"manual_code"`.
     pub added_via: String,
     /// E11-T04: set when the cart holds more of this item than is in stock: what is on hand
     /// (may be 0 or negative). A hint; selling anyway is the negative-stock policy's call.
-    pub only_in_stock_milli: Option<String>,
+    pub only_in_stock: Option<Quantity>,
     /// BAR-009: `"weight"` or `"price"` when the line came from a scale label (its quantity
     /// cannot be changed).
     pub scale_label: Option<String>,
@@ -628,21 +591,15 @@ pub struct CartLineDto {
 pub struct TaxLineDto {
     pub name: String,
     pub rate_ppm: u32,
-    pub taxable_minor: String,
-    pub tax_minor: String,
+    pub taxable: Money,
+    pub tax: Money,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum DiscountDto {
-    Percent {
-        rate_ppm: u32,
-        reason: Option<String>,
-    },
-    Fixed {
-        amount_minor: String,
-        reason: Option<String>,
-    },
+    Percent { rate_ppm: u32, reason: Option<String> },
+    Fixed { amount: Money, reason: Option<String> },
 }
 
 impl DiscountDto {
@@ -653,7 +610,7 @@ impl DiscountDto {
                 reason: d.reason.clone(),
             },
             DiscountValue::Fixed(m) => Self::Fixed {
-                amount_minor: money(*m),
+                amount: *m,
                 reason: d.reason.clone(),
             },
         }
@@ -664,10 +621,7 @@ impl DiscountDto {
             Self::Percent { rate_ppm, reason } => {
                 (DiscountValue::Percent(rate_in("ratePpm", rate_ppm)?), reason)
             }
-            Self::Fixed { amount_minor, reason } => (
-                DiscountValue::Fixed(money_in("amountMinor", &amount_minor)?),
-                reason,
-            ),
+            Self::Fixed { amount, reason } => (DiscountValue::Fixed(amount), reason),
         };
         Ok(Discount {
             value,
@@ -681,8 +635,8 @@ fn tax_line(t: &TaxLine) -> TaxLineDto {
     TaxLineDto {
         name: t.name.clone(),
         rate_ppm: t.rate.ppm(),
-        taxable_minor: money(t.taxable),
-        tax_minor: money(t.tax),
+        taxable: t.taxable,
+        tax: t.tax,
     }
 }
 
@@ -720,8 +674,8 @@ impl CartViewDto {
                     label: l.variant.label.clone(),
                     sku: l.variant.sku.clone(),
                     unit: l.variant.unit,
-                    quantity_milli: qty(l.quantity),
-                    unit_price_minor: money(l.price_override.unwrap_or(l.variant.price)),
+                    quantity: l.quantity,
+                    unit_price: l.price_override.unwrap_or(l.variant.price),
                     price_overridden: l.price_override.is_some(),
                     scale_label: l.label.map(|x| {
                         match x {
@@ -731,12 +685,12 @@ impl CartViewDto {
                         .to_owned()
                     }),
                     line_discount: l.line_discount.as_ref().map(DiscountDto::from_domain),
-                    gross_minor: money(p.gross),
-                    discount_minor: money(discount),
-                    tax_minor: money(p.tax),
-                    total_minor: money(p.total),
+                    gross: p.gross,
+                    discount,
+                    tax: p.tax,
+                    total: p.total,
                     added_via: via(&l.added_via).into(),
-                    only_in_stock_milli: v.short_stock.get(&l.variant.variant_id).map(|q| qty(*q)),
+                    only_in_stock: v.short_stock.get(&l.variant.variant_id).copied(),
                 })
             })
             .collect::<Result<Vec<_>, ApiError>>()?;
@@ -755,13 +709,13 @@ impl CartViewDto {
             discount_limit_ppm: v.settings.discount_limit_ppm,
             lines,
             order_discount: v.cart.order_discount.as_ref().map(DiscountDto::from_domain),
-            subtotal_minor: money(v.priced.subtotal),
-            line_discount_total_minor: money(v.priced.line_discount_total),
-            order_discount_total_minor: money(v.priced.order_discount_total),
-            tax_total_minor: money(v.priced.tax_total),
+            subtotal: v.priced.subtotal,
+            line_discount_total: v.priced.line_discount_total,
+            order_discount_total: v.priced.order_discount_total,
+            tax_total: v.priced.tax_total,
             tax_breakdown: v.priced.tax_breakdown.iter().map(tax_line).collect(),
-            total_minor: money(v.priced.total),
-            item_count_milli: qty(items),
+            total: v.priced.total,
+            item_count: items,
             repriced_lines: v.repriced_lines.clone(),
         })
     }
@@ -855,7 +809,7 @@ pub fn scan_hint(h: &Option<pos_application::scan::ScanHint>) -> Option<String> 
 pub struct TenderInputDto {
     pub kind: TenderKind,
     /// Cash: what the customer handed over. Other tenders: the amount charged.
-    pub amount_minor: String,
+    pub amount: Money,
     /// External tenders: the terminal's approval code or a transfer reference. Never a card number.
     pub reference: Option<String>,
 }
@@ -864,7 +818,7 @@ impl TenderInputDto {
     pub fn into_domain(self) -> Result<TenderInput, ApiError> {
         Ok(TenderInput {
             kind: self.kind,
-            amount: money_in("amountMinor", &self.amount_minor)?,
+            amount: self.amount,
             external_reference: self.reference,
         })
     }
@@ -875,10 +829,10 @@ impl TenderInputDto {
 pub struct CompletedSaleDto {
     pub sale_id: SaleId,
     pub receipt_number: String,
-    pub total_minor: String,
-    pub tendered_minor: String,
-    pub change_minor: String,
-    pub rounding_minor: String,
+    pub total: Money,
+    pub tendered: Money,
+    pub change: Money,
+    pub rounding: Money,
     pub currency_exponent: u8,
     /// `"sandbox"` or `"live"`.
     pub mode: String,
@@ -898,10 +852,10 @@ impl CompletedSaleDto {
         Self {
             sale_id: c.sale.id,
             receipt_number: c.receipt_number.clone(),
-            total_minor: money(c.sale.total),
-            tendered_minor: money(c.sale.tendered_total),
-            change_minor: money(c.sale.change),
-            rounding_minor: money(c.sale.rounding),
+            total: c.sale.total,
+            tendered: c.sale.tendered_total,
+            change: c.sale.change,
+            rounding: c.sale.rounding,
             currency_exponent: c.sale.currency.exponent,
             mode: c.sale.mode.as_str().into(),
             sync_pending: c.outbox_sequence > 0,
@@ -1002,11 +956,11 @@ pub struct ReturnableLineDto {
     pub unit: Unit,
     /// Whether returning it can put stock back (false for services).
     pub track_stock: bool,
-    pub sold_milli: String,
-    pub returned_milli: String,
-    pub available_milli: String,
+    pub sold: Quantity,
+    pub returned: Quantity,
+    pub available: Quantity,
     /// What the customer paid for the whole line, after discounts.
-    pub total_minor: String,
+    pub total: Money,
 }
 
 impl ReturnableSaleDto {
@@ -1026,10 +980,10 @@ impl ReturnableSaleDto {
                     label: l.variant_label.clone(),
                     unit: l.unit,
                     track_stock: l.track_stock,
-                    sold_milli: qty(l.quantity),
-                    returned_milli: qty(l.returned),
-                    available_milli: qty(l.available()),
-                    total_minor: money(l.total),
+                    sold: l.quantity,
+                    returned: l.returned,
+                    available: l.available(),
+                    total: l.total,
                 })
                 .collect(),
         }
@@ -1040,7 +994,7 @@ impl ReturnableSaleDto {
 #[serde(rename_all = "camelCase")]
 pub struct ReturnLineInputDto {
     pub sale_line_id: pos_domain::SaleLineId,
-    pub quantity_milli: String,
+    pub quantity: Quantity,
     pub disposition: pos_domain::returns::Disposition,
 }
 
@@ -1048,7 +1002,7 @@ impl ReturnLineInputDto {
     pub fn into_domain(self) -> Result<pos_domain::returns::ReturnLineRequest, ApiError> {
         Ok(pos_domain::returns::ReturnLineRequest {
             sale_line_id: self.sale_line_id,
-            quantity: qty_in("quantityMilli", &self.quantity_milli)?,
+            quantity: self.quantity,
             disposition: self.disposition,
         })
     }
@@ -1058,9 +1012,9 @@ impl ReturnLineInputDto {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReturnPlanDto {
-    pub subtotal_minor: String,
-    pub tax_minor: String,
-    pub total_minor: String,
+    pub subtotal: Money,
+    pub tax: Money,
+    pub total: Money,
     pub lines: Vec<PlannedReturnLineDto>,
 }
 
@@ -1069,8 +1023,8 @@ pub struct ReturnPlanDto {
 pub struct PlannedReturnLineDto {
     pub sale_line_id: pos_domain::SaleLineId,
     pub name: String,
-    pub quantity_milli: String,
-    pub refund_minor: String,
+    pub quantity: Quantity,
+    pub refund: Money,
     /// What will happen to the goods (a service line is always `no_stock_change`).
     pub disposition: pos_domain::returns::Disposition,
 }
@@ -1078,17 +1032,17 @@ pub struct PlannedReturnLineDto {
 impl ReturnPlanDto {
     pub fn from_plan(p: &pos_domain::returns::ReturnPlan) -> Self {
         Self {
-            subtotal_minor: money(p.subtotal),
-            tax_minor: money(p.tax),
-            total_minor: money(p.total),
+            subtotal: p.subtotal,
+            tax: p.tax,
+            total: p.total,
             lines: p
                 .lines
                 .iter()
                 .map(|l| PlannedReturnLineDto {
                     sale_line_id: l.sale_line_id,
                     name: l.name.clone(),
-                    quantity_milli: qty(l.quantity),
-                    refund_minor: money(l.refund),
+                    quantity: l.quantity,
+                    refund: l.refund,
                     disposition: l.disposition,
                 })
                 .collect(),
@@ -1111,7 +1065,7 @@ pub struct CompletedReturnDto {
     pub return_id: pos_domain::ReturnId,
     pub return_number: String,
     pub original_receipt_number: String,
-    pub total_minor: String,
+    pub total: Money,
     pub currency_exponent: u8,
     /// Whether a manager approved it.
     pub approved: bool,
@@ -1123,7 +1077,7 @@ impl CompletedReturnDto {
             return_id: c.ret.id,
             return_number: c.return_number.clone(),
             original_receipt_number: c.ret.original_receipt_number.clone(),
-            total_minor: money(c.ret.total),
+            total: c.ret.total,
             currency_exponent: c.ret.currency.exponent,
             approved: c.ret.approver.is_some(),
         }
@@ -1174,10 +1128,10 @@ pub struct SaleRowDto {
     /// `"sandbox"` or `"live"`.
     pub mode: String,
     pub currency_exponent: u8,
-    pub total_minor: String,
-    pub item_count_milli: String,
+    pub total: Money,
+    pub item_count: Quantity,
     pub tenders: Vec<TenderKind>,
-    pub refunded_minor: String,
+    pub refunded: Money,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -1202,10 +1156,10 @@ impl SalesPageDto {
                     cashier_name: r.cashier_name.clone(),
                     mode: r.mode.as_str().into(),
                     currency_exponent: r.currency_exponent,
-                    total_minor: money(r.total),
-                    item_count_milli: qty(r.item_count),
+                    total: r.total,
+                    item_count: r.item_count,
                     tenders: r.tenders.clone(),
-                    refunded_minor: money(r.refunded),
+                    refunded: r.refunded,
                 })
                 .collect(),
             next: p.next.as_ref().map(|c| c.encode()),
@@ -1226,14 +1180,14 @@ pub struct SaleDetailDto {
     pub currency_code: String,
     pub currency_exponent: u8,
     pub tax_mode: TaxMode,
-    pub subtotal_minor: String,
-    pub line_discount_total_minor: String,
-    pub order_discount_total_minor: String,
-    pub tax_total_minor: String,
-    pub rounding_minor: String,
-    pub total_minor: String,
-    pub tendered_minor: String,
-    pub change_minor: String,
+    pub subtotal: Money,
+    pub line_discount_total: Money,
+    pub order_discount_total: Money,
+    pub tax_total: Money,
+    pub rounding: Money,
+    pub total: Money,
+    pub tendered: Money,
+    pub change: Money,
     pub tax_breakdown: Vec<TaxLineDto>,
     pub lines: Vec<SaleDetailLineDto>,
     pub tenders: Vec<SaleTenderDto>,
@@ -1248,24 +1202,24 @@ pub struct SaleDetailLineDto {
     pub label: String,
     pub sku: Option<String>,
     pub unit: Unit,
-    pub quantity_milli: String,
-    pub unit_price_minor: String,
+    pub quantity: Quantity,
+    pub unit_price: Money,
     pub price_overridden: bool,
-    pub gross_minor: String,
+    pub gross: Money,
     /// The line's discount plus its share of the order discount.
-    pub discount_minor: String,
-    pub tax_minor: String,
-    pub total_minor: String,
-    pub returned_milli: String,
+    pub discount: Money,
+    pub tax: Money,
+    pub total: Money,
+    pub returned: Quantity,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaleTenderDto {
     pub kind: TenderKind,
-    pub amount_minor: String,
-    pub received_minor: Option<String>,
-    pub change_minor: String,
+    pub amount: Money,
+    pub received: Option<Money>,
+    pub change: Money,
     pub status: String,
     /// `"operator"`: recorded by staff. `"provider"`: confirmed by a payment integration.
     pub confirmation_source: String,
@@ -1279,7 +1233,7 @@ pub struct SaleReturnDto {
     pub return_number: String,
     pub local_time: String,
     pub reason: String,
-    pub total_minor: String,
+    pub total: Money,
     pub refunds: Vec<TenderKind>,
 }
 
@@ -1300,22 +1254,22 @@ impl SaleDetailDto {
             } else {
                 TaxMode::Exclusive
             },
-            subtotal_minor: money(d.subtotal),
-            line_discount_total_minor: money(d.line_discounts),
-            order_discount_total_minor: money(d.order_discount),
-            tax_total_minor: money(d.tax_total),
-            rounding_minor: money(d.rounding),
-            total_minor: money(d.total),
-            tendered_minor: money(d.tendered),
-            change_minor: money(d.change),
+            subtotal: d.subtotal,
+            line_discount_total: d.line_discounts,
+            order_discount_total: d.order_discount,
+            tax_total: d.tax_total,
+            rounding: d.rounding,
+            total: d.total,
+            tendered: d.tendered,
+            change: d.change,
             tax_breakdown: d
                 .tax_breakdown
                 .iter()
                 .map(|t| TaxLineDto {
                     name: t.name.clone(),
                     rate_ppm: t.rate_ppm,
-                    taxable_minor: money(t.taxable),
-                    tax_minor: money(t.tax),
+                    taxable: t.taxable,
+                    tax: t.tax,
                 })
                 .collect(),
             lines: d
@@ -1327,14 +1281,14 @@ impl SaleDetailDto {
                     label: l.variant_label.clone(),
                     sku: l.sku.clone(),
                     unit: l.unit,
-                    quantity_milli: qty(l.quantity),
-                    unit_price_minor: money(l.unit_price),
+                    quantity: l.quantity,
+                    unit_price: l.unit_price,
                     price_overridden: l.price_overridden,
-                    gross_minor: money(l.gross),
-                    discount_minor: money(l.discount),
-                    tax_minor: money(l.tax),
-                    total_minor: money(l.total),
-                    returned_milli: qty(l.returned),
+                    gross: l.gross,
+                    discount: l.discount,
+                    tax: l.tax,
+                    total: l.total,
+                    returned: l.returned,
                 })
                 .collect(),
             tenders: d
@@ -1342,9 +1296,9 @@ impl SaleDetailDto {
                 .iter()
                 .map(|t| SaleTenderDto {
                     kind: t.kind,
-                    amount_minor: money(t.amount),
-                    received_minor: t.received.map(money),
-                    change_minor: money(t.change),
+                    amount: t.amount,
+                    received: t.received,
+                    change: t.change,
                     status: t.status.clone(),
                     confirmation_source: t.confirmation_source.clone(),
                     reference: t.reference.clone(),
@@ -1358,7 +1312,7 @@ impl SaleDetailDto {
                     return_number: r.return_number.clone(),
                     local_time: r.local_time.clone(),
                     reason: r.reason.clone(),
-                    total_minor: money(r.total),
+                    total: r.total,
                     refunds: r.refunds.clone(),
                 })
                 .collect(),
@@ -1377,7 +1331,7 @@ pub struct CashSessionDto {
     pub open: bool,
     pub opened_by_name: String,
     pub opened_local: String,
-    pub opening_float_minor: String,
+    pub opening_float: Money,
     pub business_date: String,
     pub closed_by_name: Option<String>,
     pub closed_local: Option<String>,
@@ -1392,7 +1346,7 @@ impl CashSessionDto {
             open: r.open,
             opened_by_name: r.opened_by_name.clone(),
             opened_local: r.opened_local.clone(),
-            opening_float_minor: money(r.opening_float),
+            opening_float: r.opening_float,
             business_date: r.business_date.clone(),
             closed_by_name: r.closed_by_name.clone(),
             closed_local: r.closed_local.clone(),
@@ -1406,21 +1360,21 @@ impl CashSessionDto {
 pub struct TenderTotalDto {
     pub kind: TenderKind,
     pub count: u32,
-    pub amount_minor: String,
+    pub amount: Money,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionTotalsDto {
     pub sales_count: u32,
-    pub sales_total_minor: String,
-    pub tax_total_minor: String,
-    pub discount_total_minor: String,
-    pub rounding_total_minor: String,
+    pub sales_total: Money,
+    pub tax_total: Money,
+    pub discount_total: Money,
+    pub rounding_total: Money,
     /// Amounts applied to sales by tender kind (cash net of change).
     pub tenders: Vec<TenderTotalDto>,
     pub returns_count: u32,
-    pub refunds_total_minor: String,
+    pub refunds_total: Money,
     pub refunds: Vec<TenderTotalDto>,
 }
 
@@ -1431,19 +1385,19 @@ impl SessionTotalsDto {
                 .map(|t| TenderTotalDto {
                     kind: t.kind,
                     count: t.count,
-                    amount_minor: money(t.amount),
+                    amount: t.amount,
                 })
                 .collect()
         };
         Self {
             sales_count: t.sales_count,
-            sales_total_minor: money(t.sales_total),
-            tax_total_minor: money(t.tax_total),
-            discount_total_minor: money(t.discount_total),
-            rounding_total_minor: money(t.rounding_total),
+            sales_total: t.sales_total,
+            tax_total: t.tax_total,
+            discount_total: t.discount_total,
+            rounding_total: t.rounding_total,
             tenders: list(&t.tenders),
             returns_count: t.returns_count,
-            refunds_total_minor: money(t.refunds_total),
+            refunds_total: t.refunds_total,
             refunds: list(&t.refunds),
         }
     }
@@ -1458,7 +1412,7 @@ pub struct CashStateDto {
     /// Sales need an open session right now (live mode with the setting on).
     pub required: bool,
     pub totals: Option<SessionTotalsDto>,
-    pub expected_minor: Option<String>,
+    pub expected: Option<Money>,
 }
 
 impl CashStateDto {
@@ -1467,7 +1421,7 @@ impl CashStateDto {
             session: s.session.as_ref().map(CashSessionDto::from_record),
             required: s.required,
             totals: s.totals.as_ref().map(SessionTotalsDto::from_totals),
-            expected_minor: s.expected.map(money),
+            expected: s.expected,
         }
     }
 }
@@ -1476,10 +1430,10 @@ impl CashStateDto {
 #[serde(rename_all = "camelCase")]
 pub struct ClosedCashDto {
     pub session: CashSessionDto,
-    pub counted_minor: String,
+    pub counted: Money,
     /// `null` for a blind count.
-    pub expected_minor: Option<String>,
-    pub variance_minor: Option<String>,
+    pub expected: Option<Money>,
+    pub variance: Option<Money>,
     pub totals: Option<SessionTotalsDto>,
 }
 
@@ -1487,9 +1441,9 @@ impl ClosedCashDto {
     pub fn from_closed(c: &pos_application::cash::ClosedCash) -> Self {
         Self {
             session: CashSessionDto::from_record(&c.session),
-            counted_minor: money(c.counted),
-            expected_minor: c.expected.map(money),
-            variance_minor: c.variance.map(money),
+            counted: c.counted,
+            expected: c.expected,
+            variance: c.variance,
             totals: c.totals.as_ref().map(SessionTotalsDto::from_totals),
         }
     }
@@ -1502,8 +1456,8 @@ impl ClosedCashDto {
 pub struct DocumentLineInputDto {
     pub variant_id: VariantId,
     /// Milli-units. Signed only for a count correction or "other" adjustment.
-    pub quantity_milli: String,
-    pub unit_cost_minor: Option<String>,
+    pub quantity: Quantity,
+    pub unit_cost: Option<Money>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
@@ -1531,12 +1485,8 @@ impl DocumentDraftDto {
                 .map(|l| {
                     Ok(pos_domain::stock_docs::DocumentLine {
                         variant_id: l.variant_id,
-                        quantity: qty_in("quantityMilli", &l.quantity_milli)?,
-                        unit_cost: l
-                            .unit_cost_minor
-                            .as_deref()
-                            .map(|c| money_in("unitCostMinor", c))
-                            .transpose()?,
+                        quantity: l.quantity,
+                        unit_cost: l.unit_cost,
                     })
                 })
                 .collect::<Result<_, ApiError>>()?,
@@ -1581,9 +1531,9 @@ pub struct StockDriftDto {
     /// `sellable` or `damaged`.
     pub bucket: String,
     /// What the stock figure says.
-    pub recorded_milli: String,
+    pub recorded: Quantity,
     /// The sum of the item's recorded movements: what a rebuild sets it to.
-    pub from_movements_milli: String,
+    pub from_movements: Quantity,
 }
 
 impl StockDriftDto {
@@ -1596,8 +1546,8 @@ impl StockDriftDto {
                 item_name: d.item_name.clone(),
                 sku: d.sku.clone(),
                 bucket: d.bucket.clone(),
-                recorded_milli: qty(d.recorded),
-                from_movements_milli: qty(d.from_movements),
+                recorded: d.recorded,
+                from_movements: d.from_movements,
             })
             .collect()
     }
@@ -1632,15 +1582,14 @@ impl DateRangeDto {
 #[serde(rename_all = "camelCase")]
 pub struct ReportScopeDto {
     pub scope: String,
-    /// Milliseconds since the epoch, as a string.
-    pub as_of_ms: String,
+    pub as_of: Timestamp,
 }
 
 impl ReportScopeDto {
     pub fn device(now: pos_domain::Timestamp) -> Self {
         Self {
             scope: "device".into(),
-            as_of_ms: now.as_millis().to_string(),
+            as_of: now,
         }
     }
 }
@@ -1649,36 +1598,36 @@ impl ReportScopeDto {
 #[serde(rename_all = "camelCase")]
 pub struct SalesFiguresDto {
     pub sales_count: u32,
-    pub gross_minor: String,
-    pub line_discounts_minor: String,
-    pub order_discounts_minor: String,
-    pub discounts_minor: String,
-    pub tax_minor: String,
-    pub rounding_minor: String,
-    pub sales_total_minor: String,
+    pub gross: Money,
+    pub line_discounts: Money,
+    pub order_discounts: Money,
+    pub discounts: Money,
+    pub tax: Money,
+    pub rounding: Money,
+    pub sales_total: Money,
     pub returns_count: u32,
-    pub refunds_minor: String,
-    pub refunded_tax_minor: String,
-    pub net_incl_tax_minor: String,
-    pub net_excl_tax_minor: String,
+    pub refunds: Money,
+    pub refunded_tax: Money,
+    pub net_incl_tax: Money,
+    pub net_excl_tax: Money,
 }
 
 impl SalesFiguresDto {
     fn from_figures(f: &pos_application::reports::SalesFigures) -> Self {
         Self {
             sales_count: f.sales_count,
-            gross_minor: money(f.gross),
-            line_discounts_minor: money(f.line_discounts),
-            order_discounts_minor: money(f.order_discounts),
-            discounts_minor: money(f.discounts()),
-            tax_minor: money(f.tax),
-            rounding_minor: money(f.rounding),
-            sales_total_minor: money(f.sales_total),
+            gross: f.gross,
+            line_discounts: f.line_discounts,
+            order_discounts: f.order_discounts,
+            discounts: f.discounts(),
+            tax: f.tax,
+            rounding: f.rounding,
+            sales_total: f.sales_total,
             returns_count: f.returns_count,
-            refunds_minor: money(f.refunds),
-            refunded_tax_minor: money(f.refunded_tax),
-            net_incl_tax_minor: money(f.net_incl_tax()),
-            net_excl_tax_minor: money(f.net_excl_tax()),
+            refunds: f.refunds,
+            refunded_tax: f.refunded_tax,
+            net_incl_tax: f.net_incl_tax(),
+            net_excl_tax: f.net_excl_tax(),
         }
     }
 }
@@ -1727,10 +1676,10 @@ pub struct TenderMixRowDto {
     /// `"operator"` (recorded by staff) or `"provider"` (confirmed by a payment integration).
     pub confirmation_source: String,
     pub count: u32,
-    pub taken_minor: String,
+    pub taken: Money,
     pub refund_count: u32,
-    pub refunded_minor: String,
-    pub net_minor: String,
+    pub refunded: Money,
+    pub net: Money,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -1749,10 +1698,10 @@ impl TenderMixDto {
                     kind: r.kind,
                     confirmation_source: r.confirmation_source.clone(),
                     count: r.count,
-                    taken_minor: money(r.taken),
+                    taken: r.taken,
                     refund_count: r.refund_count,
-                    refunded_minor: money(r.refunded),
-                    net_minor: money(r.net()),
+                    refunded: r.refunded,
+                    net: r.net(),
                 })
                 .collect(),
             scope: ReportScopeDto::device(now),
@@ -1773,8 +1722,8 @@ pub struct TopProductDto {
     pub variant_id: VariantId,
     pub name: String,
     pub label: String,
-    pub quantity_milli: String,
-    pub value_minor: String,
+    pub quantity: Quantity,
+    pub value: Money,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -1793,8 +1742,8 @@ impl TopProductsDto {
                     variant_id: r.variant_id,
                     name: r.name.clone(),
                     label: r.label.clone(),
-                    quantity_milli: qty(r.quantity),
-                    value_minor: money(r.value),
+                    quantity: r.quantity,
+                    value: r.value,
                 })
                 .collect(),
             scope: ReportScopeDto::device(now),
@@ -1810,12 +1759,12 @@ pub struct StockRowDto {
     pub label: String,
     pub sku: Option<String>,
     pub unit: Unit,
-    pub sellable_milli: String,
-    pub damaged_milli: String,
-    pub low_stock_threshold_milli: Option<String>,
+    pub sellable: Quantity,
+    pub damaged: Quantity,
+    pub low_stock_threshold: Option<Quantity>,
     /// `"ok"`, `"low"` or `"negative"`.
     pub status: String,
-    pub last_movement_ms: Option<String>,
+    pub last_movement_at: Option<Timestamp>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -1836,11 +1785,11 @@ impl StockReportDto {
                     label: r.label.clone(),
                     sku: r.sku.clone(),
                     unit: r.unit,
-                    sellable_milli: qty(r.sellable),
-                    damaged_milli: qty(r.damaged),
-                    low_stock_threshold_milli: r.low_stock_threshold.map(qty),
+                    sellable: r.sellable,
+                    damaged: r.damaged,
+                    low_stock_threshold: r.low_stock_threshold,
                     status: r.status.as_str().into(),
-                    last_movement_ms: r.last_movement_at.map(|t| t.as_millis().to_string()),
+                    last_movement_at: r.last_movement_at,
                 })
                 .collect(),
             scope: ReportScopeDto::device(now),
@@ -1923,7 +1872,7 @@ pub struct StockHistoryDto {
     pub movement_type: String,
     /// `sellable` or `damaged`.
     pub bucket: String,
-    pub delta_milli: String,
+    pub delta: Quantity,
     /// `sale`, `return` or `inventory_document`.
     pub source_type: String,
     pub source_id: String,
@@ -1940,7 +1889,7 @@ impl StockHistoryDto {
                 local_time: r.local_time.clone(),
                 movement_type: r.movement_type.clone(),
                 bucket: r.bucket.clone(),
-                delta_milli: qty(r.delta),
+                delta: r.delta,
                 source_type: r.source_type.clone(),
                 source_id: r.source_id.clone(),
                 source_number: r.source_number.clone(),
@@ -1977,8 +1926,8 @@ pub struct StockDocumentLineDto {
     pub movement_type: String,
     /// `sellable` or `damaged`.
     pub bucket: String,
-    pub delta_milli: String,
-    pub unit_cost_minor: Option<String>,
+    pub delta: Quantity,
+    pub unit_cost: Option<Money>,
 }
 
 impl StockDocumentDto {
@@ -2003,8 +1952,8 @@ impl StockDocumentDto {
                     sku: l.sku,
                     movement_type: l.movement_type,
                     bucket: l.bucket,
-                    delta_milli: qty(l.delta),
-                    unit_cost_minor: l.unit_cost.map(money),
+                    delta: l.delta,
+                    unit_cost: l.unit_cost,
                 })
                 .collect(),
         }
@@ -2102,7 +2051,7 @@ pub enum SettingKindDto {
     Ppm,
     /// One of these JSON values.
     Choice {
-        options: Vec<String>,
+        options: Vec<serde_json::Value>,
     },
     Lines {
         max_lines: u32,
@@ -2118,9 +2067,7 @@ pub struct SettingDto {
     pub label: String,
     pub help: String,
     pub kind: SettingKindDto,
-    /// The current value as JSON text.
-    pub value_json: String,
-    pub default_json: String,
+    pub value: serde_json::Value,
     /// Pass back as `baseVersion` when changing it.
     pub version: u32,
 }
@@ -2142,15 +2089,18 @@ impl SettingDto {
                 },
                 K::Ppm => SettingKindDto::Ppm,
                 K::Choice(o) => SettingKindDto::Choice {
-                    options: o.iter().map(|s| (*s).to_owned()).collect(),
+                    options: o
+                        .iter()
+                        .map(|json| serde_json::from_str(json))
+                        .collect::<Result<_, _>>()
+                        .map_err(ApiError::internal)?,
                 },
                 K::Lines { max_lines, max_chars } => SettingKindDto::Lines {
                     max_lines: u32::try_from(max_lines).map_err(ApiError::internal)?,
                     max_chars: u32::try_from(max_chars).map_err(ApiError::internal)?,
                 },
             },
-            value_json: v.value.to_string(),
-            default_json: d.default.into(),
+            value: v.value.clone(),
             version: version_out(v.version)?,
         })
     }
@@ -2502,12 +2452,12 @@ pub struct CloudReportRowDto {
     pub label: String,
     pub sales_count: u32,
     /// What the sales came to (after discounts, with tax).
-    pub sales_minor: String,
-    pub tax_minor: String,
-    pub discount_minor: String,
+    pub sales: Money,
+    pub tax: Money,
+    pub discount: Money,
     pub returns_count: u32,
-    pub refunds_minor: String,
-    pub net_minor: String,
+    pub refunds: Money,
+    pub net: Money,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -2552,12 +2502,12 @@ impl CloudSalesReportDto {
             key: x.key.clone(),
             label: x.label.clone(),
             sales_count: n(x.sales_count),
-            sales_minor: x.gross_minor.to_string(),
-            tax_minor: x.tax_minor.to_string(),
-            discount_minor: x.discount_minor.to_string(),
+            sales: Money::from_minor(x.gross_minor),
+            tax: Money::from_minor(x.tax_minor),
+            discount: Money::from_minor(x.discount_minor),
             returns_count: n(x.returns_count),
-            refunds_minor: x.refunds_minor.to_string(),
-            net_minor: x.net_minor.to_string(),
+            refunds: Money::from_minor(x.refunds_minor),
+            net: Money::from_minor(x.net_minor),
         };
         let rows = &r.report.rows;
         let sum = |f: fn(&pos_sync::reports::SalesReportRow) -> i64| rows.iter().map(f).sum::<i64>();
@@ -2565,12 +2515,12 @@ impl CloudSalesReportDto {
             key: "total".into(),
             label: "Total".into(),
             sales_count: n(sum(|x| x.sales_count)),
-            sales_minor: sum(|x| x.gross_minor).to_string(),
-            tax_minor: sum(|x| x.tax_minor).to_string(),
-            discount_minor: sum(|x| x.discount_minor).to_string(),
+            sales: Money::from_minor(sum(|x| x.gross_minor)),
+            tax: Money::from_minor(sum(|x| x.tax_minor)),
+            discount: Money::from_minor(sum(|x| x.discount_minor)),
             returns_count: n(sum(|x| x.returns_count)),
-            refunds_minor: sum(|x| x.refunds_minor).to_string(),
-            net_minor: sum(|x| x.net_minor).to_string(),
+            refunds: Money::from_minor(sum(|x| x.refunds_minor)),
+            net: Money::from_minor(sum(|x| x.net_minor)),
         };
         let (freshness, unsynced, last_synced, stale_reason) = match &r.freshness {
             Freshness::FullySynchronized => ("fully_synchronized", 0, None, None),

@@ -1,6 +1,7 @@
 //! Keeping the range of goods: finding, adding and changing products, and their categories.
 mod support;
 
+use pos_domain::Money;
 use pos_runtime::api;
 use pos_runtime::dto::{ProductFilterDto, ProductStatusDto};
 use support::{At, CASHIER_PIN, TestTill};
@@ -84,7 +85,7 @@ fn a_new_product_is_saved_and_sells() {
     till.calm();
     till.scan("4790000000019");
     till.see("1 item");
-    assert_eq!(till.cart().total_minor, "65000");
+    assert_eq!(till.cart().total, Money::from_minor(65_000));
 }
 
 #[test]
@@ -142,7 +143,7 @@ fn options_make_variants_and_a_scan_goes_to_the_chosen_one() {
         .find(|v| v.options.get("Colour").is_some_and(|c| c == "Blue"))
         .unwrap();
     assert_eq!(blue.barcodes[0].raw, "4790000000026");
-    assert_eq!(blue.price_minor, "120000");
+    assert_eq!(blue.price, Money::from_minor(120_000));
 }
 
 #[test]

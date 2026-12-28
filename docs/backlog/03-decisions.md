@@ -24,9 +24,8 @@ Each ADR becomes a file under `docs/adr/` in task `E00-T03`. Here they are kept 
 - Intermediate calculations, such as tax on an inclusive price or percentage discounts, use
   `rust_decimal::Decimal`. They are rounded back to minor units **once**, at the points named
   in ADR-004.
-- On the TypeScript side, money is a decimal **string of minor units** (e.g. `"1250"`) in
-  IPC payloads. The UI only formats it. It never does arithmetic on money for business
-  purposes.
+- The screens and the core share the `Money` type. A screen formats it and may add up what is
+  typed (what is still due); every amount that is kept is computed in the domain crate.
 - *Cost of change:* very high after Stage 1.
 
 ### ADR-002 Quantity representation
@@ -34,7 +33,7 @@ Each ADR becomes a file under `docs/adr/` in task `E00-T03`. Here they are kept 
 - A quantity is an **`i64` count of milli-units**: a fixed scale of 3, so 1.250 kg is `1250`.
 - Whether a unit allows fractions is a property of the unit (`units.allows_fraction`). For
   example, `ea` allows integers only, so the value must be a multiple of 1000.
-- Quantities are also decimal strings in IPC.
+- The screens and the core share the `Quantity` type.
 - *Cost of change:* high. If a pilot needs finer precision (for example grams of gold), add a
   new unit with a scale override instead of changing the global scale.
 

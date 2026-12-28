@@ -3,7 +3,7 @@
 use crate::till::money;
 use nsh_core::prelude::*;
 use pos_domain::catalog::{BarcodeQualifier, ProductType, Unit};
-use pos_domain::{CategoryId, ErrorCode, ProductId, TaxCategoryId, VariantId};
+use pos_domain::{CategoryId, ErrorCode, Money, ProductId, Quantity, TaxCategoryId, VariantId};
 use pos_runtime::ApiError;
 use pos_runtime::dto::{BarcodeInputDto, ProductDto, ProductInputDto, VariantInputDto};
 use std::collections::BTreeMap;
@@ -147,8 +147,8 @@ impl Draft {
                 }
             }
         }
-        let plain = |minor: &str| money::amount(minor, exponent).replace(',', "");
-        let count = |milli: &str| money::quantity(milli).replace(',', "");
+        let plain = |price: Money| money::amount(price, exponent).replace(',', "");
+        let count = |many: Quantity| money::quantity(many).replace(',', "");
         Self {
             stored: Some((p.product_id, p.version)),
             name: p.name.clone(),
@@ -170,8 +170,8 @@ impl Draft {
                 .map(|v| Variant {
                     id: Some(v.variant_id),
                     options: v.options.clone(),
-                    price: plain(&v.price_minor),
-                    cost: v.cost_minor.as_deref().map(plain).unwrap_or_default(),
+                    price: plain(v.price),
+                    cost: v.cost.map(plain).unwrap_or_default(),
                     sku: v.sku.clone().unwrap_or_default(),
                     codes: v
                         .barcodes
@@ -179,15 +179,11 @@ impl Draft {
                         .map(|b| Code {
                             raw: b.raw.clone(),
                             qualifier: b.qualifier,
-                            pack: count(&b.pack_qty_milli),
+                            pack: count(b.pack_qty),
                         })
                         .collect(),
-                    low: v
-                        .low_stock_threshold_milli
-                        .as_deref()
-                        .map(count)
-                        .unwrap_or_default(),
-                    per_scan: count(&v.scan_qty_milli),
+                    low: v.low_stock_threshold.map(count).unwrap_or_default(),
+                    per_scan: count(v.scan_qty),
                 })
                 .collect(),
             shelf: Vec::new(),
@@ -346,16 +342,12 @@ impl Draft {
         let Some(tax) = self.tax else {
             return Err(Place::Name);
         };
-        let optional = |text: &str, scale: usize| match text.trim() {
-            "" => Some(None),
-            text => money::scaled(text, scale).map(Some),
-        };
         let mut variants = Vec::with_capacity(self.variants.len());
         for (i, v) in self.variants.iter().enumerate() {
-            let Some(price_minor) = money::scaled(&v.price, usize::from(exponent)) else {
+            let Some(price) = money::typed_amount(&v.price, exponent) else {
                 return Err(Place::Price(i));
             };
-            let Some(cost_minor) = optional(&v.cost, usize::from(exponent)) else {
+            let Some(cost) = optional(&v.cost, |text| money::typed_amount(text, exponent)) else {
                 return Err(Place::Cost(i));
             };
             let per_scan = if v.per_scan.trim().is_empty() {
@@ -366,7 +358,7 @@ impl Draft {
             let Some(scan_qty) = above_zero(per_scan) else {
                 return Err(Place::PerScan(i));
             };
-            let Some(low_stock_threshold_milli) = optional(&v.low, 3) else {
+            let Some(low_stock_threshold) = optional(&v.low, money::typed_quantity) else {
                 return Err(Place::Low(i));
             };
             let mut barcodes = Vec::with_capacity(v.codes.len());
@@ -374,7 +366,7 @@ impl Draft {
                 let pack = if c.qualifier == BarcodeQualifier::Pack {
                     above_zero(&c.pack)
                 } else {
-                    Some("1000".into())
+                    Some(Quantity::ONE)
                 };
                 let Some(pack) = pack else {
                     return Err(Place::Codes(i));
@@ -383,18 +375,18 @@ impl Draft {
                     raw: c.raw.clone(),
                     symbology: None,
                     qualifier: c.qualifier,
-                    pack_qty_milli: Some(pack),
+                    pack_qty: Some(pack),
                 });
             }
             variants.push(VariantInputDto {
                 variant_id: v.id,
                 sku: Some(v.sku.trim().to_owned()).filter(|s| !s.is_empty()),
                 options: v.options.clone(),
-                price_minor,
-                cost_minor,
+                price,
+                cost,
                 track_stock: self.kind == ProductType::Stock,
-                low_stock_threshold_milli,
-                scan_qty_milli: Some(scan_qty),
+                low_stock_threshold,
+                scan_qty: Some(scan_qty),
                 barcodes,
             });
         }
@@ -453,9 +445,17 @@ impl Draft {
     }
 }
 
-/// A typed quantity in thousandths, when it is more than nothing.
-fn above_zero(text: &str) -> Option<String> {
-    money::scaled(text, 3).filter(|q| q.bytes().any(|b| b != b'0'))
+/// A typed quantity, when it is more than nothing.
+fn above_zero(text: &str) -> Option<Quantity> {
+    money::typed_quantity(text).filter(|q| q.is_positive())
+}
+
+/// What `read` makes of the text; nothing typed is no value.
+fn optional<T>(text: &str, read: impl Fn(&str) -> Option<T>) -> Option<Option<T>> {
+    match text.trim() {
+        "" => Some(None),
+        text => read(text).map(Some),
+    }
 }
 
 #[cfg(test)]
@@ -542,9 +542,9 @@ mod tests {
         let input = d.input(2).unwrap();
         assert_eq!(input.name, "Cola");
         let v = &input.variants[0];
-        assert_eq!(v.price_minor, "120");
-        assert_eq!(v.scan_qty_milli.as_deref(), Some("1000"));
-        assert_eq!(v.low_stock_threshold_milli.as_deref(), Some("2500"));
+        assert_eq!(v.price, Money::from_minor(120));
+        assert_eq!(v.scan_qty, Some(Quantity::from_milli(1000)));
+        assert_eq!(v.low_stock_threshold, Some(Quantity::from_milli(2500)));
         assert!(v.track_stock);
         assert_eq!(v.barcodes[0].qualifier, BarcodeQualifier::Primary);
         d.kind = ProductType::Service;
@@ -552,7 +552,7 @@ mod tests {
         // A currency without decimals takes whole numbers only.
         assert_eq!(d.input(0).unwrap_err(), Place::Price(0));
         d.variants[0].price = "120".into();
-        assert_eq!(d.input(0).unwrap().variants[0].price_minor, "120");
+        assert_eq!(d.input(0).unwrap().variants[0].price, Money::from_minor(120));
     }
 
     #[test]
@@ -566,7 +566,7 @@ mod tests {
         d.variants[0].cost = "abc".into();
         assert_eq!(d.input(2).unwrap_err(), Place::Cost(0));
         d.variants[0].cost = "  ".into();
-        assert_eq!(d.input(2).unwrap().variants[0].cost_minor, None);
+        assert_eq!(d.input(2).unwrap().variants[0].cost, None);
         d.variants[0].per_scan = "0".into();
         assert_eq!(d.input(2).unwrap_err(), Place::PerScan(0));
         d.variants[0].per_scan = String::new();
@@ -581,16 +581,16 @@ mod tests {
     #[test]
     fn a_stored_product_goes_through_an_edit_unchanged() {
         let ids = UuidV7Generator;
-        let variant = |size: &str, price: &str, cost: Option<&str>, low: Option<&str>, pack| VariantDto {
+        let variant = |size: &str, price: i64, cost: Option<i64>, low: Option<i64>, pack| VariantDto {
             variant_id: VariantId::generate(&ids),
             is_default: size == "S",
             sku: Some(format!("T-{size}")),
             options: BTreeMap::from([("size".to_owned(), size.to_owned())]),
-            price_minor: price.into(),
-            cost_minor: cost.map(Into::into),
+            price: Money::from_minor(price),
+            cost: cost.map(Money::from_minor),
             track_stock: true,
-            low_stock_threshold_milli: low.map(Into::into),
-            scan_qty_milli: "1000".into(),
+            low_stock_threshold: low.map(Quantity::from_milli),
+            scan_qty: Quantity::ONE,
             barcodes: pack,
             archived: false,
         };
@@ -599,7 +599,7 @@ mod tests {
             raw: "CASE6".into(),
             symbology: Symbology::Code128,
             qualifier: BarcodeQualifier::Pack,
-            pack_qty_milli: "6000".into(),
+            pack_qty: Quantity::from_milli(6_000),
         };
         let p = ProductDto {
             product_id: ProductId::generate(&ids),
@@ -613,8 +613,8 @@ mod tests {
             archived: false,
             version: 3,
             variants: vec![
-                variant("S", "150000", Some("820"), None, vec![case]),
-                variant("M", "1600", None, Some("5000"), vec![]),
+                variant("S", 150_000, Some(820), None, vec![case]),
+                variant("M", 1_600, None, Some(5_000), vec![]),
             ],
         };
         let d = Draft::of(&p, 2);
@@ -625,12 +625,12 @@ mod tests {
         let input = d.input(2).unwrap();
         for (v, was) in input.variants.iter().zip(&p.variants) {
             assert_eq!(v.variant_id, Some(was.variant_id));
-            assert_eq!(v.price_minor, was.price_minor);
-            assert_eq!(v.cost_minor, was.cost_minor);
+            assert_eq!(v.price, was.price);
+            assert_eq!(v.cost, was.cost);
         }
         assert_eq!(
-            input.variants[0].barcodes[0].pack_qty_milli.as_deref(),
-            Some("6000")
+            input.variants[0].barcodes[0].pack_qty,
+            Some(Quantity::from_milli(6_000))
         );
     }
 }

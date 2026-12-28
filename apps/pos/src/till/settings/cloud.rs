@@ -117,7 +117,7 @@ impl Cloud {
         self.desk.run(
             move |s| async move { sync::sync_repair_action(&s, RepairAction::ViewPayload, Some(id)).await },
             move |answer| match answer {
-                Ok(done) => self.payload.set(Some((n, done.payload_json.unwrap_or_default()))),
+                Ok(done) => self.payload.set(Some((n, done.payload.unwrap_or_default()))),
                 Err(e) => self.desk.failed(&e),
             },
         );

@@ -10,6 +10,7 @@ use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_runtime::api::app;
 use pos_runtime::dto::{SettingDto, SettingKindDto};
+use serde_json::Value;
 
 type All = Loaded<Vec<SettingDto>>;
 
@@ -40,15 +41,14 @@ struct One {
 }
 
 impl One {
-    fn value(self) -> serde_json::Value {
-        self.now
-            .with(|s| serde_json::from_str(&s.value_json).unwrap_or_default())
+    fn value(self) -> Value {
+        self.now.with(|s| s.value.clone())
     }
 
-    fn save(self, json: String, said: bool) {
+    fn save(self, value: Value, said: bool) {
         let (key, version) = self.now.with_untracked(|s| (s.key.clone(), s.version));
         self.desk.run(
-            move |s| async move { app::settings_update(&s, key, json, version).await },
+            move |s| async move { app::settings_update(&s, key, value, version).await },
             move |answer| match answer {
                 Ok(next) => {
                     batch(|| {
@@ -94,7 +94,7 @@ fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
                 name,
                 about,
                 move || one.value().as_bool().unwrap_or(false),
-                move |on| one.save(on.to_string(), false),
+                move |on| one.save(Value::from(on), false),
             ))
             .into_element(),
         SettingKindDto::Choice { options } => pick(one, name, about, move || options.clone()),
@@ -102,7 +102,7 @@ fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
             // A time someone set elsewhere is offered too.
             let mut all: Vec<u64> = LOCKS.to_vec();
             all.extend(one.value().as_u64().filter(|s| !LOCKS.contains(s)));
-            all.iter().map(u64::to_string).collect()
+            all.into_iter().map(Value::from).collect()
         }),
         SettingKindDto::Int { min, max } => typed(
             one,
@@ -111,7 +111,7 @@ fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
             || t!("settings.ms"),
             |v| v.as_i64().map(|n| n.to_string()).unwrap_or_default(),
             move |typed| match typed.trim().parse::<i32>() {
-                Ok(n) if (min..=max).contains(&n) => Ok(n.to_string()),
+                Ok(n) if (min..=max).contains(&n) => Ok(Value::from(n)),
                 _ => Err(t!("settings.enter_a_whole_number_from_min", min = min, max = max)),
             },
         ),
@@ -128,7 +128,7 @@ fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
             },
             |typed| {
                 money::percent_to_ppm(typed.trim().trim_end_matches('%'))
-                    .map(|ppm| ppm.to_string())
+                    .map(Value::from)
                     .ok_or_else(|| t!("settings.enter_a_percentage_from_0_to"))
             },
         ),
@@ -143,9 +143,9 @@ fn pick(
     one: One,
     name: impl Fn() -> String + Clone + 'static,
     about: impl Fn() -> String + 'static,
-    options: impl Fn() -> Vec<String> + Clone + 'static,
+    options: impl Fn() -> Vec<Value> + Clone + 'static,
 ) -> AnyElement {
-    let spoken = name.clone();
+    let (spoken, choices) = (name.clone(), options.clone());
     ui::setting(
         name,
         about,
@@ -155,11 +155,19 @@ fn pick(
                 let key = one.now.with(|s| s.key.clone());
                 options()
                     .into_iter()
-                    .map(|json| (json.clone(), option(&key, &json)))
+                    .map(|v| (v.to_string(), option(&key, &v)))
                     .collect()
             },
-            move || one.now.with(|s| s.value_json.clone()),
-            move |json| one.save(json, false),
+            move || one.value().to_string(),
+            move |chosen| {
+                let picked = choices()
+                    .into_iter()
+                    .map(|v| (v.to_string(), v))
+                    .find(|(id, _)| *id == chosen);
+                if let Some((_, value)) = picked {
+                    one.save(value, false);
+                }
+            },
         )
         .w(px(220.0)),
     )
@@ -167,29 +175,30 @@ fn pick(
 }
 
 /// What an option is called.
-fn option(key: &str, json: &str) -> String {
+fn option(key: &str, value: &Value) -> String {
     if key == LOCK {
-        return match json.parse::<u64>() {
-            Ok(0) => t!("settings.never"),
-            Ok(60) => t!("settings.after_1_minute"),
-            Ok(s) if s.is_multiple_of(60) => t!("settings.after_n_minutes", n = s / 60),
-            _ => t!("settings.after_n_seconds", n = json),
+        return match value.as_u64() {
+            Some(0) => t!("settings.never"),
+            Some(60) => t!("settings.after_1_minute"),
+            Some(s) if s.is_multiple_of(60) => t!("settings.after_n_minutes", n = s / 60),
+            _ => t!("settings.after_n_seconds", n = value),
         };
     }
-    match json {
-        "\"ea\"" => t!("common.each_ea"),
-        "\"kg\"" => t!("common.kilogram_kg"),
-        "\"g\"" => t!("common.gram_g"),
-        "\"l\"" => t!("common.litre_l"),
-        "\"ml\"" => t!("common.millilitre_ml"),
-        "\"m\"" => t!("common.metre_m"),
-        "\"cm\"" => t!("common.centimetre_cm"),
-        "\"box\"" => t!("common.box"),
-        "\"pack\"" => t!("common.pack"),
-        "\"none\"" => t!("settings.nothing_a_short_pause_ends_the"),
+    let plain = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+    match plain.as_str() {
+        "ea" => t!("common.each_ea"),
+        "kg" => t!("common.kilogram_kg"),
+        "g" => t!("common.gram_g"),
+        "l" => t!("common.litre_l"),
+        "ml" => t!("common.millilitre_ml"),
+        "m" => t!("common.metre_m"),
+        "cm" => t!("common.centimetre_cm"),
+        "box" => t!("common.box"),
+        "pack" => t!("common.pack"),
+        "none" => t!("settings.nothing_a_short_pause_ends_the"),
         "58" => t!("settings.58_mm_narrow"),
         "80" => t!("settings.80_mm_standard"),
-        other => other.trim_matches('"').to_owned(),
+        other => other.to_owned(),
     }
 }
 
@@ -199,8 +208,8 @@ fn typed(
     name: impl Fn() -> String + Clone + 'static,
     about: impl Fn() -> String + 'static,
     unit: impl Fn() -> String + 'static,
-    shown: impl Fn(&serde_json::Value) -> String + Clone + 'static,
-    read: impl Fn(&str) -> Result<String, String> + Clone + 'static,
+    shown: impl Fn(&Value) -> String + Clone + 'static,
+    read: impl Fn(&str) -> Result<Value, String> + Clone + 'static,
 ) -> AnyElement {
     let kept = {
         let shown = shown.clone();
@@ -212,7 +221,7 @@ fn typed(
             return;
         }
         match read(&text.get_untracked()) {
-            Ok(json) => one.save(json, true),
+            Ok(value) => one.save(value, true),
             Err(why) => one.problem.set(Some(why)),
         }
     };
@@ -281,7 +290,7 @@ fn lines(
             return;
         }
         text.set(all.join("\n"));
-        one.save(serde_json::json!(all).to_string(), true);
+        one.save(Value::from(all), true);
     };
     let spoken = name.clone();
     view()

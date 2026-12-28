@@ -9,6 +9,7 @@ use super::{money, words};
 use crate::clock;
 use crate::ui::{self, Brief, Period, Tone, icons};
 use nsh_core::prelude::*;
+use pos_domain::{Money, Quantity};
 use pos_runtime::api;
 use pos_runtime::dto::{AuditFilterDto, AuditRowDto};
 
@@ -292,8 +293,12 @@ fn plain(key: &str, value: &serde_json::Value, exponent: u8) -> Option<String> {
         _ => return None,
     };
     Some(match key {
-        _ if key.ends_with("Minor") => money::amount(&written, exponent),
-        _ if key.ends_with("Milli") => money::quantity(&written),
+        _ if key.ends_with("Minor") => written
+            .parse()
+            .map_or(written, |n| money::amount(Money::from_minor(n), exponent)),
+        _ if key.ends_with("Milli") => written
+            .parse()
+            .map_or(written, |n| money::quantity(Quantity::from_milli(n))),
         _ if key.ends_with("Ppm") => format!("{}%", money::ppm_to_percent(written.parse().ok()?)),
         "reason" => words::stored_reason(&written),
         "tender" | "tenders" => words::stored_tender(&written),

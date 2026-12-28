@@ -15,7 +15,7 @@ use nsh_core::LiveRegion;
 use nsh_core::prelude::*;
 use pos_domain::returns::{Disposition, ReturnReason};
 use pos_domain::settlement::TenderKind;
-use pos_domain::{ErrorCode, ReturnId, SaleLineId};
+use pos_domain::{ErrorCode, Money, Quantity, ReturnId, SaleLineId};
 use pos_runtime::api;
 use pos_runtime::dto::{
     CompletedReturnDto, ReturnLineInputDto, ReturnPlanDto, ReturnableLineDto, ReturnableSaleDto, SaleRowDto,
@@ -138,15 +138,16 @@ impl Returning {
 
     /// One more or one fewer, between nothing and all that can come back.
     fn step(self, line: &ReturnableLineDto, up: bool) {
-        let whole = |q: &str| q.parse::<i64>().unwrap_or(0);
-        let most = whole(&line.available_milli);
+        let most = line.available.milli();
         self.pick(line.sale_line_id, |p| {
-            let now = money::scaled(&p.quantity, 3).map_or(0, |q| whole(&q));
-            let next = if up { now + 1000 } else { now - 1000 }.clamp(0, most);
+            let now = money::typed_quantity(&p.quantity).map_or(0, Quantity::milli);
+            let next = now
+                .saturating_add(if up { 1000 } else { -1000 })
+                .clamp(0, most.max(0));
             p.quantity = if next == 0 {
                 String::new()
             } else {
-                money::quantity(&next.to_string())
+                money::quantity(Quantity::from_milli(next))
             };
         });
     }
@@ -156,10 +157,8 @@ impl Returning {
             return;
         };
         batch(|| {
-            for l in sale.lines.iter().filter(|l| l.available_milli != "0") {
-                self.pick(l.sale_line_id, |p| {
-                    p.quantity = money::quantity(&l.available_milli)
-                });
+            for l in sale.lines.iter().filter(|l| !l.available.is_zero()) {
+                self.pick(l.sale_line_id, |p| p.quantity = money::quantity(l.available));
             }
         });
     }
@@ -173,11 +172,11 @@ impl Returning {
                 let Some(pick) = pick.filter(|p| !p.quantity.trim().is_empty()) else {
                     continue;
                 };
-                let quantity_milli = money::scaled(&pick.quantity, 3)?;
-                if quantity_milli != "0" {
+                let quantity = money::typed_quantity(&pick.quantity)?;
+                if !quantity.is_zero() {
                     out.push(ReturnLineInputDto {
                         sale_line_id: l.sale_line_id,
-                        quantity_milli,
+                        quantity,
                         disposition: pick.to,
                     });
                 }
@@ -256,7 +255,7 @@ impl Returning {
         });
         let refund = TenderInputDto {
             kind: method,
-            amount_minor: plan.total_minor,
+            amount: plan.total,
             reference: reference.filter(|_| method != TenderKind::Cash),
         };
         self.till.approved(
@@ -289,7 +288,7 @@ impl Returning {
             .filter_map(|x| {
                 let l = sale.lines.iter().find(|l| l.sale_line_id == x.sale_line_id)?;
                 let name = words::item(&l.name, &l.label);
-                Some(format!("{name} ×{}", money::quantity(&x.quantity_milli)))
+                Some(format!("{name} ×{}", money::quantity(x.quantity)))
             })
             .collect::<Vec<_>>()
             .join(", ");
@@ -299,7 +298,7 @@ impl Returning {
             lines,
             reason: self.reason.get_untracked(),
             note: filled(&self.note.get_untracked()),
-            credit_minor: plan.total_minor,
+            credit: plan.total,
             items,
         });
         self.till.go(Screen::Till);
@@ -416,7 +415,7 @@ fn find(r: Returning) -> impl IntoElement {
                         ui::column(
                             || t!("common.items"),
                             80.0,
-                            |s: &SaleRowDto| money::quantity(&s.item_count_milli),
+                            |s: &SaleRowDto| money::quantity(s.item_count),
                         )
                         .figures(),
                         ui::column(
@@ -427,14 +426,14 @@ fn find(r: Returning) -> impl IntoElement {
                         ui::column(
                             || t!("common.total"),
                             130.0,
-                            |s: &SaleRowDto| money::amount(&s.total_minor, s.currency_exponent),
+                            |s: &SaleRowDto| money::amount(s.total, s.currency_exponent),
                         )
                         .figures(),
                     ],
                     |s| Brief {
                         title: s.receipt_number.clone(),
                         detail: words::joined([s.local_time.clone(), words::tenders(&s.tenders)]),
-                        value: money::amount(&s.total_minor, s.currency_exponent),
+                        value: money::amount(s.total, s.currency_exponent),
                         state: None,
                     },
                 )
@@ -475,7 +474,7 @@ fn choose(r: Returning) -> impl IntoElement {
     let first = sale
         .lines
         .iter()
-        .find(|l| l.available_milli != "0")
+        .find(|l| !l.available.is_zero())
         .map(|l| l.sale_line_id);
     let any_left = first.is_some();
     let items = view()
@@ -509,23 +508,19 @@ fn choose(r: Returning) -> impl IntoElement {
 fn line(r: Returning, l: &ReturnableLineDto, exponent: u8, first: Option<SaleLineId>) -> impl IntoElement {
     let id = l.sale_line_id;
     let name = words::item(&l.name, &l.label);
-    let gone = l.available_milli == "0";
+    let gone = l.available.is_zero();
     let detail = words::joined([
-        format!("{} {}", t!("returns.sold"), money::quantity(&l.sold_milli)),
-        if l.returned_milli == "0" {
+        format!("{} {}", t!("returns.sold"), money::quantity(l.sold)),
+        if l.returned.is_zero() {
             String::new()
         } else {
-            format!("{} {}", t!("common.returned"), money::quantity(&l.returned_milli))
+            format!("{} {}", t!("common.returned"), money::quantity(l.returned))
         },
-        format!(
-            "{} {}",
-            t!("returns.paid"),
-            money::amount(&l.total_minor, exponent)
-        ),
+        format!("{} {}", t!("returns.paid"), money::amount(l.total, exponent)),
     ]);
     let (more, fewer) = (l.clone(), l.clone());
     let (asks, goes) = (name.clone(), name.clone());
-    let left = money::quantity(&l.available_milli);
+    let left = money::quantity(l.available);
     let track = l.track_stock;
     ui::row()
         .flex_wrap()
@@ -614,10 +609,9 @@ fn method(kind: TenderKind) -> String {
 
 fn refund(r: Returning, exponent: u8) -> View {
     let planned = computed(move || r.planned());
-    let shown = move |minor: fn(&ReturnPlanDto) -> &String| {
-        planned.with(|p| p.as_ref().map_or("0", |p| minor(p).as_str()).to_owned())
-    };
-    let total = move || money::amount(&shown(|p| &p.total_minor), exponent);
+    let shown =
+        move |part: fn(&ReturnPlanDto) -> Money| planned.with(|p| p.as_ref().map_or(Money::ZERO, part));
+    let total = move || money::amount(shown(|p| p.total), exponent);
     let external = move || r.method.get() != TenderKind::Cash;
     let currency = untracked(|| r.till.workspace().currency_code);
     ui::card()
@@ -683,7 +677,7 @@ fn refund(r: Returning, exponent: u8) -> View {
                 .accessibility_live_region(|| LiveRegion::Polite)
                 .child(ui::fact(
                     || t!("returns.tax_refunded_included"),
-                    move || money::amount(&shown(|p| &p.tax_minor), exponent),
+                    move || money::amount(shown(|p| p.tax), exponent),
                 ))
                 .child(
                     ui::row()
@@ -740,7 +734,7 @@ fn finished(r: Returning) -> impl IntoElement {
     let paper = Paper::Return(done.return_id);
     let next = element_ref();
     ui::focus_as_it_appears(next);
-    let amount = money::amount(&done.total_minor, done.currency_exponent);
+    let amount = money::amount(done.total, done.currency_exponent);
     let spoken = format!("{} {amount}", t!("common.refund"));
     ui::page(
         || t!("returns.return_completed"),

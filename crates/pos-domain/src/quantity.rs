@@ -49,6 +49,9 @@ impl Quantity {
     pub const fn is_whole(self) -> bool {
         self.0 % MILLI == 0
     }
+    pub const fn is_zero(self) -> bool {
+        self.0 == 0
+    }
     pub const fn is_positive(self) -> bool {
         self.0 > 0
     }

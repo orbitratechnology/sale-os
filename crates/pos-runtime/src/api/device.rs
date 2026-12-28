@@ -365,8 +365,8 @@ pub struct DeviceDto {
     pub kind: String,
     pub role: String,
     pub name: String,
-    /// The adapter's settings, as JSON text (see `PrinterConfig`, `ScannerConfig`).
-    pub config_json: String,
+    /// The adapter's settings, as JSON (see `PrinterConfig`, `ScannerConfig`).
+    pub config: Value,
     pub enabled: bool,
     pub version: u32,
 }
@@ -378,7 +378,7 @@ impl DeviceDto {
             kind: d.kind.as_str().into(),
             role: d.role.clone(),
             name: d.name.clone(),
-            config_json: d.config.to_string(),
+            config: d.config.clone(),
             enabled: d.enabled,
             version: u32::try_from(d.version).unwrap_or(u32::MAX),
         }
@@ -392,7 +392,7 @@ pub struct DeviceInputDto {
     pub kind: String,
     pub role: Option<String>,
     pub name: String,
-    pub config_json: String,
+    pub config: Value,
     pub enabled: bool,
     pub base_version: Option<u32>,
 }
@@ -474,12 +474,6 @@ pub async fn devices_list(services: &AppServices) -> Result<Vec<DeviceDto>, ApiE
 pub async fn device_save(services: &AppServices, input: DeviceInputDto) -> Result<DeviceDto, ApiError> {
     card_guard::check("device_save", &json!({"input": &input}))?;
     let ctx = services.context().await?;
-    let config: Value = serde_json::from_str(&input.config_json).map_err(|_| {
-        ApiError::coded(
-            ErrorCode::ValidationFailed,
-            "the device settings are not valid JSON",
-        )
-    })?;
     let app = services.app()?;
     services.refresh_shop_name().await;
     let saved = app
@@ -491,7 +485,7 @@ pub async fn device_save(services: &AppServices, input: DeviceInputDto) -> Resul
                 kind: kind_of(&input.kind)?,
                 role: input.role.unwrap_or_default(),
                 name: input.name,
-                config,
+                config: input.config,
                 enabled: input.enabled,
                 base_version: input.base_version.map(u64::from),
             },

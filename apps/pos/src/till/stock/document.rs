@@ -65,13 +65,12 @@ fn shown(store: Till, d: &StockDocumentDto) -> View {
             detail: words::joined([
                 l.sku.clone().unwrap_or_default(),
                 words::bucket(&l.bucket),
-                l.unit_cost_minor
-                    .as_deref()
+                l.unit_cost
                     .map(|c| format!("{} {}", t!("records.unit_cost"), store.money(c)))
                     .unwrap_or_default(),
             ]),
             value: String::new(),
-            state: Some(change(&l.delta_milli)),
+            state: Some(change(l.delta)),
         })
         .collect();
     view()

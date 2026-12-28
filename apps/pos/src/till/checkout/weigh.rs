@@ -6,6 +6,7 @@ use crate::till::errors::describe;
 use crate::till::money;
 use crate::ui::{self, Kind, Tone, Width};
 use nsh_core::prelude::*;
+use pos_domain::Quantity;
 use pos_domain::catalog::Unit;
 
 fn refusal(reason: &str, message: &str) -> String {
@@ -30,7 +31,7 @@ pub fn weigh(what: Weigh) -> impl IntoElement {
     let unit = what.unit;
     let what = stored(what);
     // `None` reads the scale.
-    let run = move |typed: Option<String>| {
+    let run = move |typed: Option<Quantity>| {
         if busy.get_untracked() {
             return;
         }
@@ -51,8 +52,8 @@ pub fn weigh(what: Weigh) -> impl IntoElement {
         });
     };
     run(None);
-    let submit = move || match money::scaled(&typed.get_untracked(), 3).filter(|w| w != "0") {
-        Some(milli) => run(Some(milli)),
+    let submit = move || match money::typed_quantity(&typed.get_untracked()).filter(|w| w.is_positive()) {
+        Some(weight) => run(Some(weight)),
         None => problem.set(Some(t!("checkout.enter_a_weight_above_zero_e"))),
     };
     let label = move || {

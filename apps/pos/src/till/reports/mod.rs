@@ -13,6 +13,7 @@ use super::{money, words};
 use crate::clock;
 use crate::ui::{self, Brief, Kind, Period, icons};
 use nsh_core::prelude::*;
+use pos_domain::Money;
 use pos_runtime::api;
 use pos_runtime::dto::{
     DateRangeDto, DayFiguresDto, ExportDatasetDto, ReportScopeDto, SalesFiguresDto, SalesSummaryDto,
@@ -231,7 +232,7 @@ fn here(
 
 /// Whose figures these are, and of when.
 fn scope(s: &ReportScopeDto) -> impl IntoElement {
-    let time = clock::when(&s.as_of_ms);
+    let time = clock::when(s.as_of);
     let time = time.rsplit(' ').next().unwrap_or_default().to_owned();
     ui::caption(if s.scope == "device" {
         t!("reports.this_device_only_as_of_time", time = time)
@@ -256,9 +257,9 @@ fn headline(name: String, value: String, detail: String) -> View {
 }
 
 /// Taken off, unless it is nothing.
-fn off(minor: &str, exponent: u8) -> String {
-    let amount = money::amount(minor, exponent);
-    if minor == "0" {
+fn off(taken: Money, exponent: u8) -> String {
+    let amount = money::amount(taken, exponent);
+    if taken.is_zero() {
         amount
     } else {
         words::less(&amount)
@@ -299,21 +300,21 @@ fn daily(summary: Loaded<SalesSummaryDto>) -> AnyElement {
                         .gap_3()
                         .child(headline(
                             t!("reports.net_sales_incl_tax"),
-                            money::amount(&t.net_incl_tax_minor, e),
+                            money::amount(t.net_incl_tax, e),
                             format!(
                                 "{} {}",
                                 t!("reports.net_sales_excl_tax"),
-                                money::amount(&t.net_excl_tax_minor, e)
+                                money::amount(t.net_excl_tax, e)
                             ),
                         ))
                         .child(headline(
                             t!("common.sales_n", n = t.sales_count),
-                            money::amount(&t.sales_total_minor, e),
+                            money::amount(t.sales_total, e),
                             String::new(),
                         ))
                         .child(headline(
                             t!("reports.refunds_n_returns", n = t.returns_count),
-                            off(&t.refunds_minor, e),
+                            off(t.refunds, e),
                             String::new(),
                         )),
                 )
@@ -331,25 +332,25 @@ fn daily(summary: Loaded<SalesSummaryDto>) -> AnyElement {
                         ui::column(
                             || t!("reports.discounts"),
                             120.0,
-                            move |d: &DayFiguresDto| off(&d.figures.discounts_minor, e),
+                            move |d: &DayFiguresDto| off(d.figures.discounts, e),
                         )
                         .figures(),
                         ui::column(
                             || t!("common.tax"),
                             120.0,
-                            move |d: &DayFiguresDto| money::amount(&d.figures.tax_minor, e),
+                            move |d: &DayFiguresDto| money::amount(d.figures.tax, e),
                         )
                         .figures(),
                         ui::column(
                             || t!("common.refunds"),
                             120.0,
-                            move |d: &DayFiguresDto| off(&d.figures.refunds_minor, e),
+                            move |d: &DayFiguresDto| off(d.figures.refunds, e),
                         )
                         .figures(),
                         ui::column(
                             || t!("reports.net_incl_tax"),
                             130.0,
-                            move |d: &DayFiguresDto| money::amount(&d.figures.net_incl_tax_minor, e),
+                            move |d: &DayFiguresDto| money::amount(d.figures.net_incl_tax, e),
                         )
                         .figures(),
                     ],
@@ -357,9 +358,9 @@ fn daily(summary: Loaded<SalesSummaryDto>) -> AnyElement {
                         title: d.date.clone(),
                         detail: words::joined([
                             sold(&d.figures, e),
-                            format!("{} {}", t!("common.refunds"), off(&d.figures.refunds_minor, e)),
+                            format!("{} {}", t!("common.refunds"), off(d.figures.refunds, e)),
                         ]),
-                        value: money::amount(&d.figures.net_incl_tax_minor, e),
+                        value: money::amount(d.figures.net_incl_tax, e),
                         state: None,
                     },
                     false,
@@ -371,11 +372,7 @@ fn daily(summary: Loaded<SalesSummaryDto>) -> AnyElement {
 }
 
 fn sold(f: &SalesFiguresDto, exponent: u8) -> String {
-    format!(
-        "{} ({})",
-        money::amount(&f.sales_total_minor, exponent),
-        f.sales_count
-    )
+    format!("{} ({})", money::amount(f.sales_total, exponent), f.sales_count)
 }
 
 /// How the net comes about, line by line.
@@ -391,38 +388,33 @@ fn totals(s: &SalesSummaryDto, e: u8) -> View {
         .role(AccessibilityRole::Group)
         .label(|| SharedString::from(t!("reports.totals_for_the_period")))
         .child(ui::heading(|| t!("reports.totals_for_the_period")).pb_1())
-        .child(ui::fact(gross, money::amount(&t.gross_minor, e)))
-        .child(ui::fact(
-            || t!("common.line_discounts"),
-            off(&t.line_discounts_minor, e),
-        ))
+        .child(ui::fact(gross, money::amount(t.gross, e)))
+        .child(ui::fact(|| t!("common.line_discounts"), off(t.line_discounts, e)))
         .child(ui::fact(
             || t!("reports.order_discounts"),
-            off(&t.order_discounts_minor, e),
+            off(t.order_discounts, e),
         ))
-        .child(ui::fact(|| t!("common.tax"), money::amount(&t.tax_minor, e)))
-        .children((t.rounding_minor != "0").then(|| {
-            ui::fact(
-                || t!("reports.cash_rounding"),
-                money::amount(&t.rounding_minor, e),
-            )
-        }))
+        .child(ui::fact(|| t!("common.tax"), money::amount(t.tax, e)))
+        .children(
+            (!t.rounding.is_zero())
+                .then(|| ui::fact(|| t!("reports.cash_rounding"), money::amount(t.rounding, e))),
+        )
         .child(ui::fact(
             t!("common.sales_n", n = t.sales_count),
-            money::amount(&t.sales_total_minor, e),
+            money::amount(t.sales_total, e),
         ))
         .child(ui::fact(
             t!("reports.refunds_n_returns", n = t.returns_count),
-            off(&t.refunds_minor, e),
+            off(t.refunds, e),
         ))
         .child(ui::rule().my_2())
         .child(ui::sum(
             || t!("reports.net_sales_incl_tax"),
-            money::amount(&t.net_incl_tax_minor, e),
+            money::amount(t.net_incl_tax, e),
         ))
         .child(ui::sum(
             || t!("reports.net_sales_excl_tax"),
-            money::amount(&t.net_excl_tax_minor, e),
+            money::amount(t.net_excl_tax, e),
         ))
 }
 
@@ -435,12 +427,12 @@ fn payments(store: Till, mix: Loaded<TenderMixDto>) -> AnyElement {
             t!("reports.recorded_by_staff")
         }
     };
-    let taken = move |r: &TenderMixRowDto| format!("{} ({})", money::amount(&r.taken_minor, e), r.count);
+    let taken = move |r: &TenderMixRowDto| format!("{} ({})", money::amount(r.taken, e), r.count);
     let back = move |r: &TenderMixRowDto| {
         if r.refund_count == 0 {
             String::new()
         } else {
-            format!("{} ({})", off(&r.refunded_minor, e), r.refund_count)
+            format!("{} ({})", off(r.refunded, e), r.refund_count)
         }
     };
     mix.show(move |m| {
@@ -467,14 +459,14 @@ fn payments(store: Till, mix: Loaded<TenderMixDto>) -> AnyElement {
                     ui::column(
                         || t!("reports.net"),
                         140.0,
-                        move |r: &TenderMixRowDto| money::amount(&r.net_minor, e),
+                        move |r: &TenderMixRowDto| money::amount(r.net, e),
                     )
                     .figures(),
                 ],
                 move |r| Brief {
                     title: words::tender(r.kind),
                     detail: words::joined([by(r), taken(r), back(r)]),
-                    value: money::amount(&r.net_minor, e),
+                    value: money::amount(r.net, e),
                     state: None,
                 },
                 false,
@@ -510,20 +502,20 @@ fn top(store: Till, best: Loaded<TopProductsDto>) -> AnyElement {
                     ui::column(
                         || t!("common.quantity"),
                         120.0,
-                        |r: &(usize, TopProductDto)| money::quantity(&r.1.quantity_milli),
+                        |r: &(usize, TopProductDto)| money::quantity(r.1.quantity),
                     )
                     .figures(),
                     ui::column(
                         || t!("reports.value"),
                         150.0,
-                        move |r: &(usize, TopProductDto)| money::amount(&r.1.value_minor, e),
+                        move |r: &(usize, TopProductDto)| money::amount(r.1.value, e),
                     )
                     .figures(),
                 ],
                 move |r| Brief {
                     title: format!("{}. {}", r.0 + 1, named(r)),
-                    detail: money::quantity(&r.1.quantity_milli),
-                    value: money::amount(&r.1.value_minor, e),
+                    detail: money::quantity(r.1.quantity),
+                    value: money::amount(r.1.value, e),
                     state: None,
                 },
                 false,

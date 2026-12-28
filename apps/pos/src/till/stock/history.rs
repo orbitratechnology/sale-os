@@ -7,6 +7,7 @@ use crate::till::state::Till;
 use crate::till::{money, words};
 use crate::ui::{self, Tone, icons};
 use nsh_core::prelude::*;
+use pos_domain::Quantity;
 use pos_domain::VariantId;
 use pos_runtime::api;
 use pos_runtime::dto::StockHistoryDto;
@@ -46,7 +47,7 @@ pub fn pane(store: Till, trail: Trail, item: VariantId, name: String) -> AnyElem
 fn movement(trail: Trail, m: &StockHistoryDto) -> impl IntoElement {
     let record = Record::of(&m.source_type, &m.source_id).filter(|_| !m.source_number.is_empty());
     let opens = record.is_some();
-    let (tone, delta) = change(&m.delta_milli);
+    let (tone, delta) = change(m.delta);
     let detail = words::joined([
         m.local_time.clone(),
         m.source_number.clone(),
@@ -91,9 +92,11 @@ fn movement(trail: Trail, m: &StockHistoryDto) -> impl IntoElement {
 }
 
 /// A change with its sign.
-pub fn change(delta: &str) -> (Tone, String) {
-    match delta.strip_prefix('-') {
-        Some(less) => (Tone::Danger, format!("−{}", money::quantity(less))),
-        None => (Tone::Good, format!("+{}", money::quantity(delta))),
+pub fn change(delta: Quantity) -> (Tone, String) {
+    let size = money::quantity(Quantity::from_milli(delta.milli().saturating_abs()));
+    if delta.is_negative() {
+        (Tone::Danger, format!("−{size}"))
+    } else {
+        (Tone::Good, format!("+{size}"))
     }
 }

@@ -1,8 +1,9 @@
 //! Cash session commands (E15-T02).
 
 use crate::api::app::err;
-use crate::dto::{CashStateDto, ClosedCashDto, PrintJobDto, ReceiptDto, money_in};
+use crate::dto::{CashStateDto, ClosedCashDto, PrintJobDto, ReceiptDto};
 use crate::{ApiError, AppServices, card_guard};
+use pos_domain::Money;
 use serde_json::json;
 
 /// The register's drawer: the open session (if any) and whether sales need one.
@@ -12,14 +13,10 @@ pub async fn cash_session_current(services: &AppServices) -> Result<CashStateDto
     Ok(CashStateDto::from_state(&s))
 }
 
-/// Opens the drawer with a float (minor units).
-pub async fn cash_session_open(
-    services: &AppServices,
-    float_minor: String,
-) -> Result<CashStateDto, ApiError> {
-    card_guard::check("cash_session_open", &json!({"floatMinor": &float_minor}))?;
+/// Opens the drawer with a float.
+pub async fn cash_session_open(services: &AppServices, float: Money) -> Result<CashStateDto, ApiError> {
+    card_guard::check("cash_session_open", &json!({"float": &float}))?;
     let ctx = services.context().await?;
-    let float = money_in("floatMinor", &float_minor)?;
     let app = services.app()?;
     app.cash.open(&ctx, float).await.map_err(err)?;
     let s = app.cash.current(&ctx).await.map_err(err)?;
@@ -30,15 +27,11 @@ pub async fn cash_session_open(
 /// has no expected cash or variance.
 pub async fn cash_session_close(
     services: &AppServices,
-    counted_minor: String,
+    counted: Money,
     note: Option<String>,
 ) -> Result<ClosedCashDto, ApiError> {
-    card_guard::check(
-        "cash_session_close",
-        &json!({"countedMinor": &counted_minor, "note": &note}),
-    )?;
+    card_guard::check("cash_session_close", &json!({"counted": &counted, "note": &note}))?;
     let ctx = services.context().await?;
-    let counted = money_in("countedMinor", &counted_minor)?;
     let closed = services
         .app()?
         .cash

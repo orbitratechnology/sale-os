@@ -272,22 +272,20 @@ fn actions(store: Till) -> impl IntoElement {
 
 /// One price, or from the lowest to the highest.
 fn price(store: Till, p: &ProductRowDto) -> String {
-    let low = store.money(&p.price_min_minor);
-    if p.price_min_minor == p.price_max_minor {
+    let low = store.money(p.price_min);
+    if p.price_min == p.price_max {
         low
     } else {
-        format!("{low} – {}", store.money(&p.price_max_minor))
+        format!("{low} – {}", store.money(p.price_max))
     }
 }
 
 fn on_hand(p: &ProductRowDto) -> String {
-    p.on_hand_milli
-        .as_deref()
-        .map_or_else(|| "–".into(), money::quantity)
+    p.on_hand.map_or_else(|| "–".into(), money::quantity)
 }
 
 fn left(p: &ProductRowDto) -> String {
-    p.on_hand_milli.as_deref().map_or_else(
+    p.on_hand.map_or_else(
         || t!("catalog.not_tracked"),
         |q| t!("catalog.n_on_hand", n = money::quantity(q)),
     )

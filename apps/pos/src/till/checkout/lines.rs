@@ -121,8 +121,8 @@ fn row(c: Cart, line: Memo<CartLineDto>, narrow: Memo<bool>) -> impl IntoElement
                     "{}, {} × {}, {}",
                     full_name(&l.name, &l.label),
                     amount(l),
-                    store.money(&l.unit_price_minor),
-                    store.money(&l.total_minor)
+                    store.money(l.unit_price),
+                    store.money(l.total)
                 ))
             })
         })
@@ -154,7 +154,7 @@ fn row(c: Cart, line: Memo<CartLineDto>, narrow: Memo<bool>) -> impl IntoElement
                         cell_input(
                             c,
                             move || t!("checkout.quantity_for_name", name = line.with(|l| l.name.clone())),
-                            untracked(|| line.with(|l| money::quantity(&l.quantity_milli).replace(',', ""))),
+                            untracked(|| line.with(|l| money::quantity(l.quantity).replace(',', ""))),
                         )
                     })
                     .otherwise(move || quantity_cell(c, line, on, id, narrow)),
@@ -166,7 +166,7 @@ fn row(c: Cart, line: Memo<CartLineDto>, narrow: Memo<bool>) -> impl IntoElement
                 view()
                     .w(px(PRICE))
                     .items_end()
-                    .child(ui::figure(move || line.with(|l| store.money(&l.unit_price_minor))).text_sm())
+                    .child(ui::figure(move || line.with(|l| store.money(l.unit_price))).text_sm())
             },
         ))
         .child(when(
@@ -186,17 +186,15 @@ fn row(c: Cart, line: Memo<CartLineDto>, narrow: Memo<bool>) -> impl IntoElement
                         )
                     })
                     .otherwise(move || {
-                        ui::figure(move || {
-                            line.with(|l| off(&l.line_discount, &store.money(&l.discount_minor)))
-                        })
-                        .text_sm()
-                        .text_color(move || Tone::Good.ink())
+                        ui::figure(move || line.with(|l| off(&l.line_discount, &store.money(l.discount))))
+                            .text_sm()
+                            .text_color(move || Tone::Good.ink())
                     }),
                 )
             },
         ))
         .child(
-            ui::figure(move || line.with(|l| store.money(&l.total_minor)))
+            ui::figure(move || line.with(|l| store.money(l.total)))
                 .w(move || px(if narrow.get() { 96.0 } else { TOTAL }))
                 .text_right()
                 .font_weight(FontWeight::MEDIUM),
@@ -206,7 +204,7 @@ fn row(c: Cart, line: Memo<CartLineDto>, narrow: Memo<bool>) -> impl IntoElement
 /// The name, what is special about the line, and on narrow screens its price.
 fn name(c: Cart, line: Memo<CartLineDto>, id: CartLineId, narrow: Memo<bool>) -> impl IntoElement {
     let store = c.till;
-    let short = computed(move || line.with(|l| l.only_in_stock_milli.clone()));
+    let short = computed(move || line.with(|l| l.only_in_stock));
     let repriced = computed(move || c.read(|c| c.repriced_lines.contains(&id)).unwrap_or(false));
     view()
         .flex_1()
@@ -236,8 +234,8 @@ fn name(c: Cart, line: Memo<CartLineDto>, id: CartLineId, narrow: Memo<bool>) ->
             move || {
                 ui::caption(move || {
                     line.with(|l| {
-                        let price = store.money(&l.unit_price_minor);
-                        match off(&l.line_discount, &store.money(&l.discount_minor)) {
+                        let price = store.money(l.unit_price);
+                        match off(&l.line_discount, &store.money(l.discount)) {
                             s if s.is_empty() => price,
                             s => format!("{price} · {s}"),
                         }
@@ -250,10 +248,10 @@ fn name(c: Cart, line: Memo<CartLineDto>, id: CartLineId, narrow: Memo<bool>) ->
             move || {
                 ui::toned(Tone::Warning, move || {
                     let left = short.get().unwrap_or_default();
-                    if money::none_left(&left) {
+                    if money::none_left(left) {
                         t!("checkout.none_in_stock")
                     } else {
-                        t!("checkout.only_qty_in_stock", qty = money::quantity(&left))
+                        t!("checkout.only_qty_in_stock", qty = money::quantity(left))
                     }
                 })
                 .text_xs()
@@ -400,7 +398,7 @@ fn tools() -> impl IntoElement {
 
 /// The quantity with its unit, which pieces do not need.
 fn amount(l: &CartLineDto) -> String {
-    let n = money::quantity(&l.quantity_milli);
+    let n = money::quantity(l.quantity);
     if l.unit == Unit::Ea {
         n
     } else {

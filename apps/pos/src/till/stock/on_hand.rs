@@ -107,16 +107,16 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                         ui::column(
                             || t!("common.on_hand"),
                             100.0,
-                            |r: &StockRowDto| money::quantity(&r.sellable_milli),
+                            |r: &StockRowDto| money::quantity(r.sellable),
                         )
                         .figures(),
                         ui::column(
                             || t!("common.damaged"),
                             90.0,
                             |r: &StockRowDto| {
-                                Some(&r.damaged_milli)
-                                    .filter(|d| *d != "0")
-                                    .map(|d| money::quantity(d))
+                                Some(r.damaged)
+                                    .filter(|d| !d.is_zero())
+                                    .map(money::quantity)
                                     .unwrap_or_default()
                             },
                         )
@@ -124,12 +124,7 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                         ui::column(
                             || t!("common.low_at"),
                             80.0,
-                            |r: &StockRowDto| {
-                                r.low_stock_threshold_milli
-                                    .as_deref()
-                                    .map(money::quantity)
-                                    .unwrap_or_default()
-                            },
+                            |r: &StockRowDto| r.low_stock_threshold.map(money::quantity).unwrap_or_default(),
                         )
                         .figures()
                         .only_when(move || !crowded()),
@@ -138,9 +133,7 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                             || t!("stock.last_movement"),
                             150.0,
                             |r: &StockRowDto| {
-                                r.last_movement_ms
-                                    .as_deref()
-                                    .map_or_else(|| t!("stock.never"), clock::when)
+                                r.last_movement_at.map_or_else(|| t!("stock.never"), clock::when)
                             },
                         )
                         .only_when(move || !crowded()),
@@ -148,7 +141,7 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                     |r| Brief {
                         title: named(r),
                         detail: r.sku.clone().unwrap_or_default(),
-                        value: money::quantity(&r.sellable_milli),
+                        value: money::quantity(r.sellable),
                         state: (r.status != "ok").then(|| state(r)),
                     },
                 )

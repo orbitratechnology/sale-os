@@ -8,7 +8,7 @@ use crate::till::state::{role_name, till};
 use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
-use pos_domain::ErrorCode;
+use pos_domain::{ErrorCode, Timestamp};
 use pos_runtime::api;
 use pos_runtime::dto::SignInUser;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -73,8 +73,8 @@ fn PickAndPin() -> impl IntoElement {
                     let until = e
                         .details
                         .as_ref()
-                        .and_then(|d| d.retry_at_ms.as_ref())
-                        .and_then(|ms| ms.parse().ok());
+                        .and_then(|d| d.retry_at)
+                        .map(Timestamp::as_millis);
                     problem.set(Some(describe(&e)));
                     if let (ErrorCode::AuthLockedOut, Some(until)) = (e.code, until) {
                         count_down(until);

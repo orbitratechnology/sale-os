@@ -9,6 +9,7 @@ use crate::till::{money, words};
 use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use pos_domain::Quantity;
 use pos_domain::VariantId;
 use pos_domain::stock_docs::{AdjustReason, DocumentType};
 use pos_runtime::api;
@@ -71,16 +72,16 @@ fn effect_of(reason: AdjustReason) -> String {
     }
 }
 
-/// A typed quantity in thousandths. Only where stock can go either way may it have a sign.
-fn quantity(typed: &str, signed: bool) -> Option<String> {
+/// A typed quantity. Only where stock can go either way may it have a sign.
+fn quantity(typed: &str, signed: bool) -> Option<Quantity> {
     let typed = typed.trim();
     let (less, digits) = match typed.strip_prefix(['-', '−']) {
         Some(rest) if signed => (true, rest),
         _ if signed => (false, typed.strip_prefix('+').unwrap_or(typed)),
         _ => (false, typed),
     };
-    let milli = money::scaled(digits, 3).filter(|q| q != "0")?;
-    Some(if less { format!("-{milli}") } else { milli })
+    let size = money::typed_quantity(digits).filter(|q| !q.is_zero())?;
+    if less { size.checked_neg().ok() } else { Some(size) }
 }
 
 impl Post {
@@ -149,8 +150,7 @@ impl Post {
             self.wrong(t!("stock.name_does_not_track_stock", name = hit.name));
             return;
         }
-        let whole = |q: &str| q.parse::<i64>().unwrap_or(0);
-        let by = whole(&hit.scan_qty_milli).max(1);
+        let by = hit.scan_qty;
         batch(|| {
             self.problem.set(None);
             self.posted.set(None);
@@ -159,14 +159,15 @@ impl Post {
             self.lines.update(|lines| {
                 if let Some(line) = lines.iter_mut().find(|l| l.id == hit.variant_id) {
                     // Scanned again. A quantity that cannot be read stays as typed.
-                    if let Some(now) = quantity(&line.quantity, true) {
-                        line.quantity = shown(whole(&now) + by);
+                    if let Some(sum) = quantity(&line.quantity, true).and_then(|now| now.checked_add(by).ok())
+                    {
+                        line.quantity = money::quantity(sum);
                     }
                 } else {
                     lines.push(Line {
                         id: hit.variant_id,
                         name: words::item(&hit.name, &hit.label),
-                        quantity: shown(by),
+                        quantity: money::quantity(by),
                         cost: String::new(),
                     });
                 }
@@ -182,10 +183,10 @@ impl Post {
             lines
                 .iter()
                 .map(|l| {
-                    let quantity_milli = quantity(&l.quantity, signed)
+                    let quantity = quantity(&l.quantity, signed)
                         .ok_or_else(|| t!("stock.check_the_quantity_for_name", name = l.name))?;
                     let cost = l.cost.trim();
-                    let unit_cost_minor = if costs && !cost.is_empty() {
+                    let unit_cost = if costs && !cost.is_empty() {
                         Some(
                             self.till
                                 .typed_money(cost)
@@ -196,8 +197,8 @@ impl Post {
                     };
                     Ok(DocumentLineInputDto {
                         variant_id: l.id,
-                        quantity_milli,
-                        unit_cost_minor,
+                        quantity,
+                        unit_cost,
                     })
                 })
                 .collect::<Result<Vec<_>, String>>()
@@ -247,11 +248,6 @@ impl Post {
             self.field.focus();
         });
     }
-}
-
-/// Thousandths, which may be below zero, as typed text.
-fn shown(milli: i64) -> String {
-    money::quantity(&milli.to_string())
 }
 
 /// Room for the details beside the goods.
@@ -561,12 +557,12 @@ mod tests {
 
     #[test]
     fn only_corrections_take_a_sign() {
-        assert_eq!(quantity("2.5", false).as_deref(), Some("2500"));
+        assert_eq!(quantity("2.5", false), Some(Quantity::from_milli(2500)));
         assert_eq!(quantity("-2", false), None);
         assert_eq!(quantity("0", false), None);
-        assert_eq!(quantity("-2", true).as_deref(), Some("-2000"));
-        assert_eq!(quantity("−0.5", true).as_deref(), Some("-500"));
-        assert_eq!(quantity("+3", true).as_deref(), Some("3000"));
+        assert_eq!(quantity("-2", true), Some(Quantity::from_milli(-2000)));
+        assert_eq!(quantity("−0.5", true), Some(Quantity::from_milli(-500)));
+        assert_eq!(quantity("+3", true), Some(Quantity::from_milli(3000)));
         assert_eq!(quantity("", true), None);
     }
 }

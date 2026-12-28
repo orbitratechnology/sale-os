@@ -12,6 +12,7 @@ use nsh_base::theme;
 use nsh_core::element::{RowAccessor, Rows};
 use nsh_core::prelude::*;
 use pos_cloud_client::SalesReport;
+use pos_domain::Money;
 use std::rc::Rc;
 
 /// More days than this are read from the table.
@@ -58,7 +59,7 @@ fn drawn(minor: i64, exponent: u8) -> f64 {
 #[expect(clippy::cast_possible_truncation, reason = "ticks are round and small")]
 fn tick(value: f64, exponent: u8) -> String {
     let minor = (value * 10_f64.powi(i32::from(exponent))).round() as i64;
-    let text = money::amount(&minor.to_string(), exponent);
+    let text = money::amount(Money::from_minor(minor), exponent);
     match text.split_once('.') {
         Some((whole, rest)) if rest.bytes().all(|b| b == b'0') => whole.to_owned(),
         _ => text,
@@ -72,7 +73,7 @@ pub fn by_day(report: &SalesReport) -> Option<View> {
         return None;
     }
     let exponent = report.currency_exponent;
-    let says = move |d: &Day| money::amount(&d.net.to_string(), exponent);
+    let says = move |d: &Day| money::amount(Money::from_minor(d.net), exponent);
     let best = days.iter().max_by_key(|d| d.net).map(|d| {
         let (day, amount) = (d.date.to_string(), says(d));
         t!("office.highest_on", day = day, amount = amount)

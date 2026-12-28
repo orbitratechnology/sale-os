@@ -2,6 +2,7 @@
 //! log.
 mod support;
 
+use pos_domain::Quantity;
 use pos_runtime::api;
 use pos_runtime::dto::{SalesFilterDto, StockRowDto};
 use support::{At, CASHIER_PIN, OWNER_PIN, TestTill};
@@ -157,7 +158,7 @@ fn a_tax_invoice_states_the_buyer() {
 #[test]
 fn a_return_goes_back_to_stock_and_refunds_what_was_paid() {
     let mut till = sold(2);
-    let before = tea(&till).sellable_milli;
+    let before = tea(&till).sellable;
     let number = receipt(&till);
     till.keys(&["f7"]);
     till.see(&number);
@@ -169,11 +170,8 @@ fn a_return_goes_back_to_stock_and_refunds_what_was_paid() {
     till.see("Refund 250.00");
     till.press("Refund 250.00");
     till.see("Return completed");
-    let after = tea(&till).sellable_milli;
-    assert_eq!(
-        after.parse::<i64>().unwrap() - before.parse::<i64>().unwrap(),
-        1000
-    );
+    let after = tea(&till).sellable;
+    assert_eq!(after.checked_sub(before).unwrap(), Quantity::ONE);
     // The rest can still come back, and no more than that.
     till.press("Another return");
     till.settle();
@@ -201,7 +199,7 @@ fn everything_comes_back_damaged() {
     till.see("Refund 500.00");
     till.press("Refund 500.00");
     till.see("Return completed");
-    assert_eq!(tea(&till).damaged_milli, "2000");
+    assert_eq!(tea(&till).damaged, Quantity::from_milli(2_000));
 }
 
 #[test]
@@ -316,7 +314,7 @@ fn goods_are_received_by_scanning_them() {
         .unwrap();
     till.press("Post goods received");
     till.see("Posted R01-IN-000001. Stock is updated.");
-    assert_eq!(tea(&till).sellable_milli, "2000");
+    assert_eq!(tea(&till).sellable, Quantity::from_milli(2_000));
 
     // Its history leads to the document.
     till.press("On hand");
@@ -356,7 +354,7 @@ fn an_item_is_found_by_name_and_a_correction_may_remove_it() {
     till.settle();
     till.press("Post adjustment");
     till.see("Posted R01-IN-000001. Stock is updated.");
-    assert_eq!(tea(&till).sellable_milli, "-3000");
+    assert_eq!(tea(&till).sellable, Quantity::from_milli(-3_000));
 }
 
 #[test]

@@ -7,6 +7,7 @@ use crate::till::state::till;
 use crate::ui::{self, Kind, Tone};
 use nsh_core::{LiveRegion, prelude::*};
 use pos_domain::CartId;
+use pos_domain::Money;
 use pos_runtime::api;
 use pos_runtime::api::payment::{PaymentAttemptDto, ResolutionDto};
 use std::rc::Rc;
@@ -18,7 +19,7 @@ const PATIENCE: u32 = 150;
 
 pub fn terminal(
     cart: CartId,
-    due: i128,
+    due: i64,
     currency: String,
     resume: Option<PaymentAttemptDto>,
     on_approved: impl Fn(&PaymentAttemptDto) + 'static,
@@ -97,9 +98,9 @@ pub fn terminal(
             let minor = if typed.trim().is_empty() {
                 Some(due)
             } else {
-                store.typed_money(&typed).and_then(|m| m.parse().ok())
+                store.typed_money(&typed).map(Money::minor)
             };
-            let minor = match minor.filter(|m| *m > 0) {
+            let charge = match minor.filter(|m| *m > 0) {
                 None => {
                     problem.set(Some(t!("checkout.enter_the_amount_to_charge")));
                     return;
@@ -108,7 +109,7 @@ pub fn terminal(
                     problem.set(Some(t!("checkout.a_card_payment_cannot_be_more")));
                     return;
                 }
-                Some(m) => m.to_string(),
+                Some(m) => Money::from_minor(m),
             };
             batch(|| {
                 busy.set(true);
@@ -118,7 +119,7 @@ pub fn terminal(
             spawn(async move {
                 heard(
                     store
-                        .ask(move |s| async move { api::payment::payment_start(&s, cart, minor).await })
+                        .ask(move |s| async move { api::payment::payment_start(&s, cart, charge).await })
                         .await,
                 );
             });
@@ -160,7 +161,7 @@ pub fn terminal(
         attempt.with(|a| a.as_ref().map_or_else(|| "none".to_owned(), |a| a.status.clone()))
     });
     let label = {
-        let (currency, amount) = (currency, store.money(&due.to_string()));
+        let (currency, amount) = (currency, store.money(Money::from_minor(due)));
         move || {
             t!(
                 "checkout.amount_to_charge_currency_empty_the",
@@ -225,11 +226,8 @@ pub fn terminal(
                         .into_element()
                 }
                 "pending" => {
-                    let sent = attempt.with(|a| {
-                        a.as_ref()
-                            .map(|a| store.money(&a.amount_minor))
-                            .unwrap_or_default()
-                    });
+                    let sent =
+                        attempt.with(|a| a.as_ref().map(|a| store.money(a.amount)).unwrap_or_default());
                     view()
                         .gap_4()
                         .accessibility_live_region(|| LiveRegion::Polite)

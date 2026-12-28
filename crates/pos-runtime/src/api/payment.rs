@@ -21,7 +21,7 @@ pub struct PaymentAttemptDto {
     pub attempt_id: PaymentAttemptId,
     pub cart_id: CartId,
     pub provider: String,
-    pub amount_minor: String,
+    pub amount: Money,
     /// `pending`, `approved`, `declined`, `cancelled`, `reversed`, `reconciliation_required`.
     pub status: String,
     /// Why it is in this state (decline reason, "the terminal timed out"…).
@@ -47,7 +47,7 @@ impl PaymentAttemptDto {
             attempt_id: a.id(),
             cart_id: a.cart_id(),
             provider: a.provider().into(),
-            amount_minor: a.amount().minor().to_string(),
+            amount: a.amount(),
             status: a.status().as_str().into(),
             reason: a.status_reason().map(str::to_owned),
             provider_ref: card.map(|p| p.provider_ref().to_owned()).or(operator_ref),
@@ -64,7 +64,7 @@ impl PaymentAttemptDto {
 #[serde(rename_all = "camelCase")]
 pub struct TerminalTenderDto {
     pub attempt_id: PaymentAttemptId,
-    pub amount_minor: String,
+    pub amount: Money,
 }
 
 /// How the operator settles an attempt whose outcome is unknown, after looking at the
@@ -76,17 +76,14 @@ pub struct ResolutionDto {
     pub reference: Option<String>,
 }
 
-fn minor(s: &str) -> Result<Money, ApiError> {
-    s.parse::<i64>()
-        .ok()
-        .filter(|m| *m > 0)
-        .map(Money::from_minor)
-        .ok_or_else(|| {
-            ApiError::coded(
-                ErrorCode::ValidationFailed,
-                "amount must be a positive number of minor units",
-            )
-        })
+fn positive(amount: Money) -> Result<Money, ApiError> {
+    if amount > Money::ZERO {
+        return Ok(amount);
+    }
+    Err(ApiError::coded(
+        ErrorCode::ValidationFailed,
+        "the amount must be more than nothing",
+    ))
 }
 
 pub(crate) async fn flow(services: &AppServices) -> Result<Arc<ProviderPaymentFlow>, ApiError> {
@@ -106,19 +103,19 @@ pub(crate) fn provider_tenders(
         .map(|t| {
             Ok(pos_application::payments::ProviderTender {
                 attempt_id: t.attempt_id,
-                amount: minor(&t.amount_minor)?,
+                amount: positive(t.amount)?,
             })
         })
         .collect()
 }
 
-/// Sends `amountMinor` of the open cart to the terminal.
+/// Sends `amount` of the open cart to the terminal.
 pub async fn payment_start(
     services: &AppServices,
     cart_id: CartId,
-    amount_minor: String,
+    amount: Money,
 ) -> Result<PaymentAttemptDto, ApiError> {
-    card_guard::check("payment_start", &json!({"amountMinor": &amount_minor}))?;
+    card_guard::check("payment_start", &json!({"amount": &amount}))?;
     let ctx = services.context().await?;
     ctx.authorize(pos_domain::Permission::SaleComplete).map_err(err)?;
     let flow = flow(services).await?;
@@ -128,10 +125,7 @@ pub async fn payment_start(
             "the sandbox terminal takes practice payments only; set up a real terminal for live sales",
         ));
     }
-    let a = flow
-        .start(&ctx, cart_id, minor(&amount_minor)?)
-        .await
-        .map_err(err)?;
+    let a = flow.start(&ctx, cart_id, positive(amount)?).await.map_err(err)?;
     Ok(PaymentAttemptDto::from_attempt(&a))
 }
 

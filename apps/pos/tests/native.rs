@@ -150,7 +150,7 @@ fn tea_runs_low(till: &TestTill) {
         .unwrap();
     let mut input = support::edited(&tea);
     input.variants[0].track_stock = true;
-    input.variants[0].low_stock_threshold_milli = Some("5000".into());
+    input.variants[0].low_stock_threshold = Some(pos_domain::Quantity::from_milli(5_000));
     till.run(api::sale::product_update(
         &till.services,
         row.product_id,

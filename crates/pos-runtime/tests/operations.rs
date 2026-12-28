@@ -35,8 +35,8 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
     let product = json!({"product": {
         "name": "X", "description": null, "categoryId": null, "productType": "stock", "unit": "ea",
         "taxCategoryId": UNKNOWN_ID, "quickSelect": false,
-        "variants": [{"variantId": null, "sku": null, "options": {}, "priceMinor": "100", "costMinor": null,
-            "trackStock": true, "lowStockThresholdMilli": null, "scanQtyMilli": null, "barcodes": []}]
+        "variants": [{"variantId": null, "sku": null, "options": {}, "price": 100, "cost": null,
+            "trackStock": true, "lowStockThreshold": null, "scanQty": null, "barcodes": []}]
     }});
     let mut update = product.clone();
     update["productId"] = json!(UNKNOWN_ID);
@@ -97,7 +97,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         (
             "settings_update",
             Perm(SettingsEdit),
-            json!({"key": "harness.none", "valueJson": "true", "baseVersion": 1}),
+            json!({"key": "harness.none", "value": true, "baseVersion": 1}),
         ),
         ("app_preferences", Session, json!({})),
         ("staff_list", Perm(StaffManage), json!({})),
@@ -243,13 +243,13 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         (
             "cart_add_variant",
             Perm(SaleComplete),
-            json!({"variantId": UNKNOWN_ID, "qtyMilli": null, "via": "search"}),
+            json!({"variantId": UNKNOWN_ID, "qty": null, "via": "search"}),
         ),
         // Weighing (E20-T06): unknown item / line, so allowed calls fail harmlessly.
         (
             "cart_add_weighed",
             Perm(SaleComplete),
-            json!({"variantId": UNKNOWN_ID, "via": "search", "scanEventId": null, "typedQtyMilli": null}),
+            json!({"variantId": UNKNOWN_ID, "via": "search", "scanEventId": null, "typedQty": null}),
         ),
         (
             "cart_weigh_line",
@@ -259,7 +259,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         (
             "cart_set_quantity",
             Perm(SaleComplete),
-            json!({"lineId": UNKNOWN_ID, "qtyMilli": "2000"}),
+            json!({"lineId": UNKNOWN_ID, "qty": 2000}),
         ),
         (
             "cart_remove_line",
@@ -279,7 +279,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         (
             "cart_override_price",
             Perm(PriceOverride),
-            json!({"lineId": UNKNOWN_ID, "unitPriceMinor": "50", "reason": "harness", "approvalTokenId": null}),
+            json!({"lineId": UNKNOWN_ID, "unitPrice": 50, "reason": "harness", "approvalTokenId": null}),
         ),
         // The cart holds a line, so voiding needs CartVoid (an empty cart can always be closed).
         (
@@ -305,7 +305,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         (
             "checkout_complete",
             Perm(SaleComplete),
-            json!({"cartId": UNKNOWN_ID, "revision": 0, "tenders": [{"kind": "cash", "amountMinor": "100", "reference": null}], "terminal": null}),
+            json!({"cartId": UNKNOWN_ID, "revision": 0, "tenders": [{"kind": "cash", "amount": 100, "reference": null}], "terminal": null}),
         ),
         (
             "receipt_get",
@@ -327,14 +327,14 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         (
             "return_preview",
             Perm(SalesView),
-            json!({"saleId": UNKNOWN_ID, "lines": [{"saleLineId": UNKNOWN_ID, "quantityMilli": "1000", "disposition": "restock"}]}),
+            json!({"saleId": UNKNOWN_ID, "lines": [{"saleLineId": UNKNOWN_ID, "quantity": 1000, "disposition": "restock"}]}),
         ),
         // A cashier gets APPROVAL_REQUIRED (the matrix's "approval" cell).
         (
             "return_create",
             Perm(ReturnCreate),
-            json!({"saleId": UNKNOWN_ID, "lines": [{"saleLineId": UNKNOWN_ID, "quantityMilli": "1000", "disposition": "restock"}],
-                   "reason": "changed_mind", "note": null, "refunds": [{"kind": "cash", "amountMinor": "100", "reference": null}], "approvalTokenId": null}),
+            json!({"saleId": UNKNOWN_ID, "lines": [{"saleLineId": UNKNOWN_ID, "quantity": 1000, "disposition": "restock"}],
+                   "reason": "changed_mind", "note": null, "refunds": [{"kind": "cash", "amount": 100, "reference": null}], "approvalTokenId": null}),
         ),
         // D-02 tax invoices: issuing is part of selling; reading, printing and saving need
         // sales access.
@@ -363,7 +363,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         (
             "exchange_complete",
             Perm(ReturnCreate),
-            json!({"saleId": UNKNOWN_ID, "lines": [{"saleLineId": UNKNOWN_ID, "quantityMilli": "1000", "disposition": "restock"}],
+            json!({"saleId": UNKNOWN_ID, "lines": [{"saleLineId": UNKNOWN_ID, "quantity": 1000, "disposition": "restock"}],
                    "reason": "wrong_item", "note": null, "refunds": [], "approvalTokenId": null,
                    "cartId": UNKNOWN_ID, "revision": 1, "tenders": []}),
         ),
@@ -393,7 +393,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             "inventory_post_document",
             Perm(InventoryReceive),
             json!({"draft": {"docType": "receipt", "reason": null, "supplierName": null, "reference": null, "note": null,
-                             "lines": [{"variantId": UNKNOWN_ID, "quantityMilli": "1000", "unitCostMinor": null}]}}),
+                             "lines": [{"variantId": UNKNOWN_ID, "quantity": 1000, "unitCost": null}]}}),
         ),
         ("stock_verify", Perm(InventoryView), json!({})),
         (
@@ -467,16 +467,12 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         ),
         ("cash_session_current", Perm(CashSessionOpen), json!({})),
         // A negative float is refused after the permission check: nothing is opened.
-        (
-            "cash_session_open",
-            Perm(CashSessionOpen),
-            json!({"floatMinor": "-1"}),
-        ),
+        ("cash_session_open", Perm(CashSessionOpen), json!({"float": -1})),
         // No session is open, so a permitted close fails with CASH_SESSION_REQUIRED.
         (
             "cash_session_close",
             Perm(CashSessionClose),
-            json!({"countedMinor": "0", "note": null}),
+            json!({"counted": 0, "note": null}),
         ),
         (
             "cash_session_z_get",
@@ -500,7 +496,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         (
             "device_save",
             Perm(DeviceConfigure),
-            json!({"input": {"deviceId": null, "kind": "payment_terminal", "role": null, "name": "", "configJson": "{\"provider\":\"nope\"}", "enabled": true, "baseVersion": null}}),
+            json!({"input": {"deviceId": null, "kind": "payment_terminal", "role": null, "name": "", "config": {"provider": "nope"}, "enabled": true, "baseVersion": null}}),
         ),
         (
             "device_remove",
@@ -536,7 +532,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         (
             "payment_start",
             Perm(SaleComplete),
-            json!({"cartId": UNKNOWN_ID, "amountMinor": "100"}),
+            json!({"cartId": UNKNOWN_ID, "amount": 100}),
         ),
         (
             "payment_poll",
@@ -750,7 +746,7 @@ fn each_role_gets_exactly_what_the_matrix_grants() {
     invoke(&w, "auth_login", json!({"userId": owner.1, "pin": owner.2})).unwrap();
     let cart = invoke(&w, "cart_current", json!({})).unwrap();
     assert_eq!(cart["lines"].as_array().unwrap().len(), 1);
-    assert_eq!(cart["lines"][0]["quantityMilli"], "1000");
+    assert_eq!(cart["lines"][0]["quantity"], 1000);
 }
 
 #[test]
@@ -905,24 +901,24 @@ fn a_cash_sale_end_to_end() {
     )
     .unwrap()["cart"]
         .clone();
-    let pay = |minor: &str| {
+    let pay = |amount: i64| {
         invoke(
             &w,
             "checkout_complete",
             json!({
                 "cartId": cart["cartId"], "revision": cart["revision"],
-                "tenders": [{"kind": "cash", "amountMinor": minor, "reference": null}]
+                "tenders": [{"kind": "cash", "amount": amount, "reference": null}]
             }),
         )
     };
-    let short = pay("40").unwrap_err();
+    let short = pay(40).unwrap_err();
     assert_eq!(short["code"], "TENDER_INSUFFICIENT");
-    assert_eq!(short["details"]["remainingMinor"], "60");
-    let done = pay("500").unwrap();
+    assert_eq!(short["details"]["remaining"], 60);
+    let done = pay(500).unwrap();
     assert_eq!(done["receiptNumber"], "R01-000001");
     assert_eq!(
-        (done["totalMinor"].as_str(), done["changeMinor"].as_str()),
-        (Some("100"), Some("400"))
+        (done["total"].as_i64(), done["change"].as_i64()),
+        (Some(100), Some(400))
     );
     assert_eq!(done["syncPending"], true);
     let next = invoke(&w, "cart_current", json!({})).unwrap();
@@ -955,34 +951,35 @@ fn a_cash_sale_end_to_end() {
     let services = w.clone();
     assert!(services.data_dir.join("virtual-printer/R01-000001.bin").exists());
     // Paying the old cart again is refused: it is closed.
-    assert_eq!(pay("500").unwrap_err()["code"], "CART_REVISION_MISMATCH");
+    assert_eq!(pay(500).unwrap_err()["code"], "CART_REVISION_MISMATCH");
 
     // E12: the cola comes back. Found by the receipt number, previewed, then made.
     let sale = invoke(&w, "return_find", json!({"receiptNumber": "R01-000001"})).unwrap();
-    assert_eq!(sale["lines"][0]["availableMilli"], "1000");
-    let lines = json!([{"saleLineId": sale["lines"][0]["saleLineId"], "quantityMilli": "1000", "disposition": "restock"}]);
+    assert_eq!(sale["lines"][0]["available"], 1000);
+    let lines =
+        json!([{"saleLineId": sale["lines"][0]["saleLineId"], "quantity": 1000, "disposition": "restock"}]);
     let plan = invoke(
         &w,
         "return_preview",
         json!({"saleId": sale["saleId"], "lines": lines}),
     )
     .unwrap();
-    assert_eq!(plan["totalMinor"], "100");
-    let make = |refund: &str| {
+    assert_eq!(plan["total"], 100);
+    let make = |refund: i64| {
         invoke(
             &w,
             "return_create",
             json!({"saleId": sale["saleId"], "lines": lines, "reason": "defective", "note": null,
-                   "refunds": [{"kind": "cash", "amountMinor": refund, "reference": null}], "approvalTokenId": null}),
+                   "refunds": [{"kind": "cash", "amount": refund, "reference": null}], "approvalTokenId": null}),
         )
     };
-    let wrong = make("90").unwrap_err();
+    let wrong = make(90).unwrap_err();
     assert_eq!(wrong["code"], "RETURN_REFUND_MISMATCH");
-    let done = make("100").unwrap();
+    let done = make(100).unwrap();
     assert_eq!(done["returnNumber"], "R01-R-000001");
     assert_eq!(done["originalReceiptNumber"], "R01-000001");
     // Nothing more to return.
-    assert_eq!(make("100").unwrap_err()["code"], "RETURN_QTY_EXCEEDS");
+    assert_eq!(make(100).unwrap_err()["code"], "RETURN_QTY_EXCEEDS");
     let refund = invoke(
         &w,
         "return_receipt_get",
@@ -1014,10 +1011,10 @@ fn a_cash_sale_end_to_end() {
     )
     .unwrap();
     assert_eq!(page["rows"].as_array().unwrap().len(), 1);
-    assert_eq!(page["rows"][0]["refundedMinor"], "100");
+    assert_eq!(page["rows"][0]["refunded"], 100);
     assert_eq!(page["next"], Value::Null);
     let detail = invoke(&w, "sales_get", json!({"saleId": page["rows"][0]["saleId"]})).unwrap();
-    assert_eq!(detail["lines"][0]["returnedMilli"], "1000");
+    assert_eq!(detail["lines"][0]["returned"], 1000);
     assert_eq!(detail["tenders"][0]["confirmationSource"], "operator");
     assert_eq!(detail["returns"][0]["returnNumber"], "R01-R-000001");
     let bad = invoke(
@@ -1114,7 +1111,7 @@ fn a_receipt_pdf_end_to_end() {
         &w,
         "checkout_complete",
         json!({"cartId": cart["cartId"], "revision": cart["revision"],
-               "tenders": [{"kind": "cash", "amountMinor": "100", "reference": null}]}),
+               "tenders": [{"kind": "cash", "amount": 100, "reference": null}]}),
     )
     .unwrap();
     let sale = invoke(&w, "return_find", json!({"receiptNumber": "R01-000001"})).unwrap();
@@ -1166,12 +1163,13 @@ fn a_receipt_pdf_end_to_end() {
     assert_eq!(names, vec!["my receipt.pdf".to_owned()]);
 
     // A return's refund receipt, on the till's paper width (80 mm by default).
-    let lines = json!([{"saleLineId": sale["lines"][0]["saleLineId"], "quantityMilli": "1000", "disposition": "restock"}]);
+    let lines =
+        json!([{"saleLineId": sale["lines"][0]["saleLineId"], "quantity": 1000, "disposition": "restock"}]);
     let done = invoke(
         &w,
         "return_create",
         json!({"saleId": sale["saleId"], "lines": lines, "reason": "defective", "note": null,
-               "refunds": [{"kind": "cash", "amountMinor": "100", "reference": null}], "approvalTokenId": null}),
+               "refunds": [{"kind": "cash", "amount": 100, "reference": null}], "approvalTokenId": null}),
     )
     .unwrap();
     let saved = pdf(json!({"saleId": null, "returnId": done["returnId"], "paper": "receipt"})).unwrap();
@@ -1221,7 +1219,7 @@ fn stock_figures_checked_and_rebuilt_end_to_end() {
         &w,
         "inventory_post_document",
         json!({"draft": {"docType": "receipt", "reason": null, "supplierName": null, "reference": null, "note": null,
-                         "lines": [{"variantId": variant, "quantityMilli": "12000", "unitCostMinor": null}]}}),
+                         "lines": [{"variantId": variant, "quantity": 12000, "unitCost": null}]}}),
     )
     .unwrap();
     assert_eq!(invoke(&w, "stock_verify", json!({})).unwrap(), json!([]));
@@ -1241,15 +1239,15 @@ fn stock_figures_checked_and_rebuilt_end_to_end() {
             row[0]["itemName"].as_str(),
             row[0]["sku"].as_str(),
             row[0]["bucket"].as_str(),
-            row[0]["recordedMilli"].as_str(),
-            row[0]["fromMovementsMilli"].as_str(),
+            row[0]["recorded"].as_i64(),
+            row[0]["fromMovements"].as_i64(),
         ),
         (
             Some("Tea"),
             Some("TEA"),
             Some("sellable"),
-            Some("999"),
-            Some("12000")
+            Some(999),
+            Some(12_000)
         )
     );
     assert!(!row[0]["locationName"].as_str().unwrap().is_empty());
@@ -1298,11 +1296,11 @@ fn a_z_summary_pdf_end_to_end() {
     assert_eq!(none["code"], "VALIDATION_FAILED");
     assert!(dialog.suggested.lock().unwrap().is_empty());
 
-    invoke(&w, "cash_session_open", json!({"floatMinor": "5000"})).unwrap();
+    invoke(&w, "cash_session_open", json!({"float": 5000})).unwrap();
     let closed = invoke(
         &w,
         "cash_session_close",
-        json!({"countedMinor": "4990", "note": "short a coin"}),
+        json!({"counted": 4990, "note": "short a coin"}),
     )
     .unwrap();
     let session = closed["session"]["cashSessionId"].clone();
@@ -1387,12 +1385,12 @@ fn a_cash_session_end_to_end() {
         (state["session"].clone(), state["required"].clone()),
         (Value::Null, json!(false))
     );
-    let bad = invoke(&w, "cash_session_open", json!({"floatMinor": "-1"})).unwrap_err();
+    let bad = invoke(&w, "cash_session_open", json!({"float": -1})).unwrap_err();
     assert_eq!(bad["code"], "VALIDATION_FAILED");
-    let opened = invoke(&w, "cash_session_open", json!({"floatMinor": "5000"})).unwrap();
+    let opened = invoke(&w, "cash_session_open", json!({"float": 5000})).unwrap();
     assert_eq!(opened["session"]["number"], "R01-Z-0001");
-    assert_eq!(opened["expectedMinor"], "5000");
-    let again = invoke(&w, "cash_session_open", json!({"floatMinor": "5000"})).unwrap_err();
+    assert_eq!(opened["expected"], 5000);
+    let again = invoke(&w, "cash_session_open", json!({"float": 5000})).unwrap_err();
     assert_eq!(again["code"], "CASH_SESSION_ALREADY_OPEN");
 
     let tax = invoke(&w, "tax_list", json!({})).unwrap()[0]["taxCategoryId"].clone();
@@ -1411,22 +1409,22 @@ fn a_cash_session_end_to_end() {
         &w,
         "checkout_complete",
         json!({"cartId": cart["cartId"], "revision": cart["revision"],
-               "tenders": [{"kind": "cash", "amountMinor": "500", "reference": null}]}),
+               "tenders": [{"kind": "cash", "amount": 500, "reference": null}]}),
     )
     .unwrap();
     let now = invoke(&w, "cash_session_current", json!({})).unwrap();
-    assert_eq!(now["expectedMinor"], "5100"); // 50.00 + the 1.00 sale
+    assert_eq!(now["expected"], 5100); // 50.00 + the 1.00 sale
     assert_eq!(now["totals"]["tenders"][0]["kind"], "cash");
 
     let closed = invoke(
         &w,
         "cash_session_close",
-        json!({"countedMinor": "5090", "note": "short a coin"}),
+        json!({"counted": 5090, "note": "short a coin"}),
     )
     .unwrap();
     assert_eq!(
-        (closed["expectedMinor"].as_str(), closed["varianceMinor"].as_str()),
-        (Some("5100"), Some("-10"))
+        (closed["expected"].as_i64(), closed["variance"].as_i64()),
+        (Some(5100), Some(-10))
     );
     assert_eq!(closed["session"]["open"], false);
     let z = invoke(
@@ -1440,12 +1438,7 @@ fn a_cash_session_end_to_end() {
     assert_eq!(printed["status"], "completed");
     let services = w.clone();
     assert!(services.data_dir.join("virtual-printer/R01-Z-0001.bin").exists());
-    let gone = invoke(
-        &w,
-        "cash_session_close",
-        json!({"countedMinor": "0", "note": null}),
-    )
-    .unwrap_err();
+    let gone = invoke(&w, "cash_session_close", json!({"counted": 0, "note": null})).unwrap_err();
     assert_eq!(gone["code"], "CASH_SESSION_REQUIRED");
 
     // Going live: the owner's PIN; then the till is live and sales need an open drawer.
@@ -1471,20 +1464,20 @@ fn a_cash_session_end_to_end() {
         .unwrap()
         .clone();
     assert_eq!(
-        (width["valueJson"].as_str(), width["kind"]["type"].as_str()),
-        (Some("80"), Some("choice"))
+        (width["value"].as_i64(), width["kind"]["type"].as_str()),
+        (Some(80), Some("choice"))
     );
     let changed = invoke(
         &w,
         "settings_update",
-        json!({"key": "receipt.paper_width_mm", "valueJson": "58", "baseVersion": width["version"]}),
+        json!({"key": "receipt.paper_width_mm", "value": 58, "baseVersion": width["version"]}),
     )
     .unwrap();
-    assert_eq!(changed["valueJson"], "58");
+    assert_eq!(changed["value"], 58);
     let bad = invoke(
         &w,
         "settings_update",
-        json!({"key": "receipt.paper_width_mm", "valueJson": "{oops", "baseVersion": changed["version"]}),
+        json!({"key": "receipt.paper_width_mm", "value": {"oops": 1}, "baseVersion": changed["version"]}),
     )
     .unwrap_err();
     assert_eq!(bad["code"], "VALIDATION_FAILED");
@@ -1679,9 +1672,9 @@ fn at01_new_business_twenty_products_and_a_cash_sale() {
     let by_name = invoke(&w, "catalog_search", json!({"query": "banan", "limit": 5})).unwrap();
     assert_eq!(by_name[0]["name"], "Bananas");
     // E09-T04: stock on hand comes with each stock-tracked result (nothing received yet).
-    let stock = &by_name[0]["onHandMilli"];
+    let stock = &by_name[0]["onHand"];
     if by_name[0]["trackStock"] == true {
-        assert_eq!(stock, "0");
+        assert_eq!(stock, 0);
     } else {
         assert_eq!(stock, &Value::Null);
     }
@@ -1701,13 +1694,13 @@ fn at01_new_business_twenty_products_and_a_cash_sale() {
         &w,
         "checkout_complete",
         json!({"cartId": cart["cartId"], "revision": cart["revision"],
-               "tenders": [{"kind": "cash", "amountMinor": "500", "reference": null}]}),
+               "tenders": [{"kind": "cash", "amount": 500, "reference": null}]}),
     )
     .unwrap();
     assert_eq!(done["receiptNumber"], "R01-000001");
     assert_eq!(
-        (done["totalMinor"].as_str(), done["changeMinor"].as_str()),
-        (Some("260"), Some("240"))
+        (done["total"].as_i64(), done["change"].as_i64()),
+        (Some(260), Some(240))
     );
     // Saved here, waiting for a cloud that is not linked.
     assert_eq!(done["syncPending"], true);
@@ -2360,7 +2353,7 @@ fn a_network_printer_saved_end_to_end_prints_the_next_receipt_and_kicks_the_draw
         &w,
         "device_save",
         json!({"input": {"deviceId": null, "kind": "receipt_printer", "role": null, "name": "Front",
-            "configJson": "{\"connection\":{\"kind\":\"network\",\"host\":\"\",\"port\":9100},\"profileId\":\"TM-T88V\"}",
+            "config": {"connection": {"kind": "network", "host": "", "port": 9100}, "profileId": "TM-T88V"},
             "enabled": true, "baseVersion": null}}),
     )
     .unwrap_err();
@@ -2373,7 +2366,7 @@ fn a_network_printer_saved_end_to_end_prints_the_next_receipt_and_kicks_the_draw
         &w,
         "device_save",
         json!({"input": {"deviceId": null, "kind": "receipt_printer", "role": null, "name": "Front",
-            "configJson": config.to_string(), "enabled": true, "baseVersion": null}}),
+            "config": config, "enabled": true, "baseVersion": null}}),
     )
     .unwrap();
     assert_eq!(saved["version"], 1);
@@ -2399,7 +2392,7 @@ fn a_network_printer_saved_end_to_end_prints_the_next_receipt_and_kicks_the_draw
         &w,
         "checkout_complete",
         json!({"cartId": cart["cartId"], "revision": cart["revision"],
-               "tenders": [{"kind": "cash", "amountMinor": "100", "reference": null}], "terminal": null}),
+               "tenders": [{"kind": "cash", "amount": 100, "reference": null}], "terminal": null}),
     )
     .unwrap();
     assert_eq!(done["drawer"], "opened", "{done}");
@@ -2506,7 +2499,7 @@ fn a_printer_that_pushes_its_status_shows_paper_out_without_being_asked() {
         &w,
         "device_save",
         json!({"input": {"deviceId": null, "kind": "receipt_printer", "role": null, "name": "Front",
-            "configJson": config.to_string(), "enabled": true, "baseVersion": null}}),
+            "config": config, "enabled": true, "baseVersion": null}}),
     )
     .unwrap();
     let wait = |what: &str, f: &dyn Fn(&Value) -> bool| {
@@ -2636,7 +2629,7 @@ fn a_customer_display_on_a_serial_port_follows_a_sale_end_to_end() {
             &w,
             "device_save",
             json!({"input": {"deviceId": id, "kind": "customer_display", "role": null, "name": "Pole",
-                "configJson": config.to_string(), "enabled": true, "baseVersion": version}}),
+                "config": config, "enabled": true, "baseVersion": version}}),
         )
     };
     let bad = save(
@@ -2666,7 +2659,7 @@ fn a_customer_display_on_a_serial_port_follows_a_sale_end_to_end() {
     product["product"]["taxCategoryId"] = tax;
     product["product"]["name"] = json!("Café crème");
     product["product"]["variants"][0]["sku"] = json!("CAFE");
-    product["product"]["variants"][0]["priceMinor"] = json!("250");
+    product["product"]["variants"][0]["price"] = json!(250);
     invoke(&w, "product_create", product).unwrap();
     let scan = |n: u8| {
         invoke(
@@ -2706,7 +2699,7 @@ fn a_customer_display_on_a_serial_port_follows_a_sale_end_to_end() {
         &w,
         "checkout_complete",
         json!({"cartId": cart["cartId"], "revision": cart["revision"],
-               "tenders": [{"kind": "cash", "amountMinor": "2000", "reference": null}], "terminal": null}),
+               "tenders": [{"kind": "cash", "amount": 2000, "reference": null}], "terminal": null}),
     )
     .unwrap();
     at = pty.wait_for(
@@ -2786,7 +2779,7 @@ fn a_hid_pos_scanner_is_saved_and_its_scans_go_through_the_scan_pipeline() {
             &w,
             "device_save",
             json!({"input": {"deviceId": null, "kind": "scanner", "role": "hidpos", "name": "USB scanner",
-                "configJson": config.to_string(), "enabled": true, "baseVersion": null}}),
+                "config": config, "enabled": true, "baseVersion": null}}),
         )
     };
     let bad = save(json!({"hidPos": {"vendorId": 0, "productId": 4864}})).unwrap_err();
@@ -2797,7 +2790,7 @@ fn a_hid_pos_scanner_is_saved_and_its_scans_go_through_the_scan_pipeline() {
         "path": "/dev/hidraw9", "label": "Zebra DS2208 (05e0:1300)"}}),
     )
     .unwrap();
-    let stored: Value = serde_json::from_str(saved["configJson"].as_str().unwrap()).unwrap();
+    let stored = saved["config"].clone();
     assert_eq!(stored["hidPos"]["vendorId"], 1504);
     let audited = invoke(
         &w,
@@ -2829,7 +2822,7 @@ fn a_hid_pos_scanner_is_saved_and_its_scans_go_through_the_scan_pipeline() {
     let mut product = cases().into_iter().find(|c| c.0 == "product_create").unwrap().2;
     product["product"]["taxCategoryId"] = tax;
     product["product"]["variants"][0]["barcodes"] =
-        json!([{"raw": "4006381333931", "symbology": null, "qualifier": "primary", "packQtyMilli": null}]);
+        json!([{"raw": "4006381333931", "symbology": null, "qualifier": "primary", "packQty": null}]);
     invoke(&w, "product_create", product).unwrap();
     let scan = || {
         invoke(
@@ -2844,7 +2837,7 @@ fn a_hid_pos_scanner_is_saved_and_its_scans_go_through_the_scan_pipeline() {
     let again = scan();
     assert_eq!(again["outcome"], "duplicate", "{again}");
     assert_eq!(again["cart"]["lines"].as_array().unwrap().len(), 1);
-    assert_eq!(again["cart"]["lines"][0]["quantityMilli"], "1000");
+    assert_eq!(again["cart"]["lines"][0]["quantity"], 1000);
 }
 
 /// A Toledo-8217 scale on the other end of a virtual null-modem cable: answers every `W`
@@ -2926,7 +2919,7 @@ fn a_scale_on_a_serial_port_weighs_items_sold_by_weight_end_to_end() {
             &w,
             "device_save",
             json!({"input": {"deviceId": null, "kind": "scale", "role": null, "name": "Counter scale",
-                "configJson": config.to_string(), "enabled": true, "baseVersion": null}}),
+                "config": config, "enabled": true, "baseVersion": null}}),
         )
     };
     let bad =
@@ -2958,7 +2951,7 @@ fn a_scale_on_a_serial_port_weighs_items_sold_by_weight_end_to_end() {
     product["product"]["name"] = json!("Bananas");
     product["product"]["unit"] = json!("kg");
     product["product"]["variants"][0]["sku"] = json!("BANANA");
-    product["product"]["variants"][0]["priceMinor"] = json!("45000");
+    product["product"]["variants"][0]["price"] = json!(45000);
     product["product"]["variants"][0]["trackStock"] = json!(false);
     invoke(&w, "product_create", product).unwrap();
 
@@ -2976,15 +2969,15 @@ fn a_scale_on_a_serial_port_weighs_items_sold_by_weight_end_to_end() {
     let weighed = invoke(
         &w,
         "cart_add_weighed",
-        json!({"variantId": variant, "via": "scanner", "scanEventId": scan_id, "typedQtyMilli": null}),
+        json!({"variantId": variant, "via": "scanner", "scanEventId": scan_id, "typedQty": null}),
     )
     .unwrap();
     assert_eq!(weighed["outcome"], "weighed", "{weighed}");
     assert_eq!(weighed["weightGrams"], "1234");
     let line = &weighed["cart"]["lines"][0];
     // 1.234 kg × 450.00 = 555.30 exactly.
-    assert_eq!(line["quantityMilli"], "1234");
-    assert_eq!(weighed["cart"]["totalMinor"], "55530", "{weighed}");
+    assert_eq!(line["quantity"], 1234);
+    assert_eq!(weighed["cart"]["total"], 55530, "{weighed}");
     let line_id = weighed["lineId"].clone();
 
     // Still moving: refused after the settle time, nothing added.
@@ -2992,7 +2985,7 @@ fn a_scale_on_a_serial_port_weighs_items_sold_by_weight_end_to_end() {
     let refused = invoke(
         &w,
         "cart_add_weighed",
-        json!({"variantId": variant, "via": "search", "scanEventId": null, "typedQtyMilli": null}),
+        json!({"variantId": variant, "via": "search", "scanEventId": null, "typedQty": null}),
     )
     .unwrap();
     assert_eq!(refused["outcome"], "refused");
@@ -3002,14 +2995,14 @@ fn a_scale_on_a_serial_port_weighs_items_sold_by_weight_end_to_end() {
     let typed = invoke(
         &w,
         "cart_add_weighed",
-        json!({"variantId": variant, "via": "search", "scanEventId": null, "typedQtyMilli": "250"}),
+        json!({"variantId": variant, "via": "search", "scanEventId": null, "typedQty": 250}),
     )
     .unwrap();
     assert_eq!(typed["outcome"], "weighed", "{typed}");
     assert_eq!(typed["weightGrams"], "250");
     assert_eq!(typed["cart"]["lines"].as_array().unwrap().len(), 2);
-    assert_eq!(typed["cart"]["lines"][0]["quantityMilli"], "1234");
-    assert_eq!(typed["cart"]["lines"][1]["quantityMilli"], "250");
+    assert_eq!(typed["cart"]["lines"][0]["quantity"], 1234);
+    assert_eq!(typed["cart"]["lines"][1]["quantity"], 250);
     invoke(&w, "cart_remove_line", json!({"lineId": typed["lineId"]})).unwrap();
     // Over capacity and nothing on the pan: refused at once.
     pty.set(b"\x02?`\r");
@@ -3027,16 +3020,11 @@ fn a_scale_on_a_serial_port_weighs_items_sold_by_weight_end_to_end() {
     let reweighed = invoke(&w, "cart_weigh_line", json!({"lineId": line_id})).unwrap();
     assert_eq!(reweighed["outcome"], "weighed", "{reweighed}");
     assert_eq!(reweighed["cart"]["lines"].as_array().unwrap().len(), 1);
-    assert_eq!(reweighed["cart"]["lines"][0]["quantityMilli"], "333");
-    assert_eq!(reweighed["cart"]["totalMinor"], "14985");
+    assert_eq!(reweighed["cart"]["lines"][0]["quantity"], 333);
+    assert_eq!(reweighed["cart"]["total"], 14985);
     // Typed instead (the fallback).
-    let typed = invoke(
-        &w,
-        "cart_set_quantity",
-        json!({"lineId": line_id, "qtyMilli": "500"}),
-    )
-    .unwrap();
-    assert_eq!(typed["totalMinor"], "22500");
+    let typed = invoke(&w, "cart_set_quantity", json!({"lineId": line_id, "qty": 500})).unwrap();
+    assert_eq!(typed["total"], 22500);
     // The scanner's scan id counted once: a repeat delivery is a duplicate.
     let again = invoke(
         &w,

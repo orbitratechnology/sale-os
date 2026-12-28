@@ -15,7 +15,7 @@ money, and hardware independence. This ADR records the engineering choice the ba
 - A quantity is an **`i64` count of milli-units**: a fixed scale of 3, so 1.250 kg is `1250`.
 - Whether a unit allows fractions is a property of the unit (`units.allows_fraction`). For
   example, `ea` allows integers only, so the value must be a multiple of 1000.
-- Quantities are also decimal strings in IPC.
+- The screens and the core share the `Quantity` type.
 
 ## Consequences
 

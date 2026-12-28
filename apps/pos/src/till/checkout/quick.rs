@@ -246,18 +246,15 @@ fn grid(
 
 /// "250.00", or "250.00 – 400.00" where sizes cost different amounts.
 fn price_range(c: Cart, variants: &[CatalogHitDto]) -> String {
-    let price = |v: &&CatalogHitDto| v.price_minor.parse::<i64>().unwrap_or_default();
     let (low, high) = (
-        variants.iter().min_by_key(price),
-        variants.iter().max_by_key(price),
+        variants.iter().min_by_key(|v| v.price),
+        variants.iter().max_by_key(|v| v.price),
     );
     match (low, high) {
-        (Some(low), Some(high)) if low.price_minor != high.price_minor => format!(
-            "{} – {}",
-            c.till.money(&low.price_minor),
-            c.till.money(&high.price_minor)
-        ),
-        (Some(only), _) => c.till.money(&only.price_minor),
+        (Some(low), Some(high)) if low.price != high.price => {
+            format!("{} – {}", c.till.money(low.price), c.till.money(high.price))
+        }
+        (Some(only), _) => c.till.money(only.price),
         _ => String::new(),
     }
 }
@@ -296,7 +293,7 @@ fn variants(
                             }
                         })
                     },
-                    move || v.with(|v| c.till.money(&v.price_minor)),
+                    move || v.with(|v| c.till.money(v.price)),
                 )
                 .on_press(move || {
                     add(&v.get_untracked());

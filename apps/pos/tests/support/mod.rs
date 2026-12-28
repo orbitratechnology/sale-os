@@ -8,6 +8,7 @@ use nsh_core::prelude::*;
 use nsh_engine::EngineConfig;
 use nsh_testing::{Headless, windowed_root_with};
 use pos_app::till::state::Services;
+use pos_domain::Money;
 use pos_domain::catalog::{BarcodeQualifier, ProductType, Unit};
 use pos_runtime::db_key::MemoryDbKey;
 use pos_runtime::dto::{
@@ -219,15 +220,7 @@ impl TestTill {
         self.run(async {
             for i in 1..=n {
                 let (name, code) = (format!("Shelf item {i:04}"), format!("ITEM{i:04}"));
-                let goods = product(
-                    &self.services,
-                    &name,
-                    &code,
-                    "10000",
-                    Unit::Ea,
-                    Some(&code),
-                    false,
-                );
+                let goods = product(&self.services, &name, &code, 10_000, Unit::Ea, Some(&code), false);
                 let goods = goods.await;
                 api::sale::product_create(&self.services, goods).await.unwrap();
             }
@@ -345,11 +338,11 @@ pub fn edited(p: &pos_runtime::dto::ProductDto) -> ProductInputDto {
                 variant_id: Some(v.variant_id),
                 sku: v.sku.clone(),
                 options: v.options.clone(),
-                price_minor: v.price_minor.clone(),
-                cost_minor: v.cost_minor.clone(),
+                price: v.price,
+                cost: v.cost,
                 track_stock: v.track_stock,
-                low_stock_threshold_milli: v.low_stock_threshold_milli.clone(),
-                scan_qty_milli: Some(v.scan_qty_milli.clone()),
+                low_stock_threshold: v.low_stock_threshold,
+                scan_qty: Some(v.scan_qty),
                 barcodes: Vec::new(),
             })
             .collect(),
@@ -361,14 +354,14 @@ async fn stock(s: &AppServices) {
         (
             "Ceylon tea 100 g",
             "TEA",
-            "25000",
+            25_000,
             Unit::Ea,
             Some("4791234567891"),
             false,
         ),
-        ("Mug", "MUG", "120000", Unit::Ea, None, false),
-        ("Loose rice", "RICE", "32000", Unit::Kg, None, false),
-        ("Rice cake", "CAKE", "1500", Unit::Ea, None, true),
+        ("Mug", "MUG", 120_000, Unit::Ea, None, false),
+        ("Loose rice", "RICE", 32_000, Unit::Kg, None, false),
+        ("Rice cake", "CAKE", 1_500, Unit::Ea, None, true),
     ] {
         let goods = product(s, name, sku, price, unit, barcode, quick).await;
         api::sale::product_create(s, goods).await.unwrap();
@@ -379,7 +372,7 @@ async fn product(
     s: &AppServices,
     name: &str,
     sku: &str,
-    price: &str,
+    price: i64,
     unit: Unit,
     barcode: Option<&str>,
     quick: bool,
@@ -397,17 +390,17 @@ async fn product(
             variant_id: None,
             sku: Some(sku.into()),
             options: std::collections::BTreeMap::new(),
-            price_minor: price.into(),
-            cost_minor: None,
+            price: Money::from_minor(price),
+            cost: None,
             track_stock: true,
-            low_stock_threshold_milli: None,
-            scan_qty_milli: None,
+            low_stock_threshold: None,
+            scan_qty: None,
             barcodes: barcode
                 .map(|raw| BarcodeInputDto {
                     raw: raw.into(),
                     symbology: None,
                     qualifier: BarcodeQualifier::Primary,
-                    pack_qty_milli: None,
+                    pack_qty: None,
                 })
                 .into_iter()
                 .collect(),

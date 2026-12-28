@@ -180,13 +180,13 @@ fn price(c: Cart, line: CartLineId) -> impl IntoElement {
     let store = c.till;
     let name = held.as_ref().map(|l| l.name.clone()).unwrap_or_default();
     let typed = signal(
-        held.map(|l| store.money(&l.unit_price_minor).replace(',', ""))
+        held.map(|l| store.money(l.unit_price).replace(',', ""))
             .unwrap_or_default(),
     );
     let why = signal(String::new());
     let problem = signal(None::<String>);
     let submit = move || {
-        let Some(minor) = store.typed_money(&typed.get_untracked()) else {
+        let Some(price) = store.typed_money(&typed.get_untracked()) else {
             problem.set(Some(t!("common.enter_a_price_like_1_20")));
             return;
         };
@@ -195,7 +195,7 @@ fn price(c: Cart, line: CartLineId) -> impl IntoElement {
             return;
         }
         c.close();
-        c.override_price(line, minor, reason);
+        c.override_price(line, price, reason);
     };
     let label = move || {
         t!(
@@ -313,7 +313,7 @@ fn clear(c: Cart) -> impl IntoElement {
 fn recovered(c: Cart, left: &RecoveredCartDto) -> impl IntoElement {
     let revision = left.revision;
     let items = items(left.lines);
-    let total = left.total_minor.clone();
+    let total = left.total;
     let repriced = left.repriced_lines;
     let go_on = element_ref();
     ui::focus_as_it_appears(go_on);
@@ -327,7 +327,7 @@ fn recovered(c: Cart, left: &RecoveredCartDto) -> impl IntoElement {
                 t!(
                     "checkout.recovered_cart_items_total",
                     items = items.clone(),
-                    total = c.till.money(&total)
+                    total = c.till.money(total)
                 )
             }))
             .child(ui::body(|| t!("checkout.the_till_was_closed_during_a")))

@@ -10,6 +10,7 @@ use super::words;
 use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::radio_group;
 use nsh_core::prelude::*;
+use pos_domain::Money;
 use pos_runtime::api::sync;
 use pos_runtime::api::sync::{ConflictDto, FieldChoiceDto, FieldDiffDto};
 use serde_json::Value;
@@ -87,33 +88,35 @@ fn typed(d: &FieldDiffDto) -> Option<Typed> {
     if d.field == "pinHash" || d.field.ends_with("/barcodes") || d.field.ends_with("Id") || whole_variant {
         return None;
     }
-    match serde_json::from_str(&d.local_json).ok()? {
+    match d.local {
         Value::Number(_) => Some(Typed::Number),
         Value::String(_) | Value::Null => Some(Typed::Text),
         _ => None,
     }
 }
 
-fn shown(field: &str, json: &str, exponent: u8) -> String {
-    match serde_json::from_str(json) {
-        Ok(Value::Number(n)) if is_money(field) => money::amount(&n.to_string(), exponent),
-        Ok(Value::Null) => t!("common.none_2"),
-        Ok(Value::Array(a)) if a.is_empty() => t!("common.none_2"),
-        Ok(Value::Array(a)) => a
+fn shown(field: &str, value: &Value, exponent: u8) -> String {
+    match value {
+        Value::Number(n) if is_money(field) => n.as_i64().map_or_else(
+            || n.to_string(),
+            |n| money::amount(Money::from_minor(n), exponent),
+        ),
+        Value::Null => t!("common.none_2"),
+        Value::Array(a) if a.is_empty() => t!("common.none_2"),
+        Value::Array(a) => a
             .iter()
             .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned))
             .collect::<Vec<_>>()
             .join(", "),
-        Ok(Value::Bool(true)) => t!("sync.yes"),
-        Ok(Value::Bool(false)) => t!("sync.no"),
-        Ok(Value::String(s)) if field == "pinHash" && s == "changed" => t!("sync.changed"),
-        Ok(Value::String(s)) if field == "pinHash" => {
+        Value::Bool(true) => t!("sync.yes"),
+        Value::Bool(false) => t!("sync.no"),
+        Value::String(s) if field == "pinHash" && s == "changed" => t!("sync.changed"),
+        Value::String(s) if field == "pinHash" => {
             debug_assert_eq!(s, "unchanged");
             t!("sync.unchanged")
         }
-        Ok(Value::String(s)) => s,
-        Ok(v) => v.to_string(),
-        Err(_) => json.to_owned(),
+        Value::String(s) => s.clone(),
+        v => v.to_string(),
     }
 }
 
@@ -169,26 +172,27 @@ impl Field {
     fn choice(self, exponent: u8) -> Result<FieldChoiceDto, String> {
         let field = self.diff.with(|d| d.field.clone());
         let raw = self.other.with_untracked(|o| o.trim().to_owned());
-        let (keep, value_json) = match self.keep.get_untracked() {
+        let (keep, value) = match self.keep.get_untracked() {
             Keep::Here => ("local", None),
             Keep::Cloud => ("server", None),
             Keep::Other => (
                 "custom",
                 Some(match self.typed {
-                    Some(Typed::Money) => money::scaled(&raw, usize::from(exponent))
+                    Some(Typed::Money) => money::typed_amount(&raw, exponent)
+                        .map(|m| Value::from(m.minor()))
                         .ok_or_else(|| t!("sync.enter_an_amount_like_1_50"))?,
                     Some(Typed::Number) => raw
                         .parse::<i64>()
-                        .map(|n| n.to_string())
+                        .map(Value::from)
                         .map_err(|_| t!("sync.enter_a_whole_number"))?,
-                    _ => Value::String(raw).to_string(),
+                    _ => Value::String(raw),
                 }),
             ),
         };
         Ok(FieldChoiceDto {
             field,
             keep: keep.into(),
-            value_json,
+            value,
         })
     }
 }
@@ -313,8 +317,8 @@ fn field(f: Field, exponent: u8) -> impl IntoElement {
             },
             move || {
                 f.diff.with(|d| match which {
-                    Keep::Here => shown(&d.field, &d.local_json, exponent),
-                    Keep::Cloud => shown(&d.field, &d.server_json, exponent),
+                    Keep::Here => shown(&d.field, &d.local, exponent),
+                    Keep::Cloud => shown(&d.field, &d.server, exponent),
                     Keep::Other => t!("sync.type_it"),
                 })
             },

@@ -135,7 +135,7 @@ fn entry(
                     })
                 })),
         )
-        .child(ui::figure(move || p.with(|p| c.till.money(&p.total_minor))))
+        .child(ui::figure(move || p.with(|p| c.till.money(p.total))))
         .child(
             ui::tool_button(
                 icons::TRASH_2,

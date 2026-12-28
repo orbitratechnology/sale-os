@@ -6,6 +6,7 @@ use crate::money;
 use crate::ui::{self, Brief, Need, Rows, Tone, icons};
 use nsh_core::prelude::*;
 use pos_cloud_client::{self as cloud, PAGE_SIZE, Product};
+use pos_domain::Money;
 use std::time::Duration;
 
 /// Long enough that a word typed is one question.
@@ -152,7 +153,7 @@ fn price(p: &Product, exponent: u8) -> String {
             .filter(|v| !v.archived || p.archived)
             .map(|v| v.price)
     };
-    let says = |minor: i64| money::amount(&minor.to_string(), exponent);
+    let says = |minor: i64| money::amount(Money::from_minor(minor), exponent);
     match (on_sale().min(), on_sale().max()) {
         (Some(low), Some(high)) if low != high => format!("{} – {}", says(low), says(high)),
         (Some(low), _) => says(low),

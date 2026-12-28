@@ -86,13 +86,12 @@ fn shown(r: &CloudSalesReportDto) -> View {
             by_tender(x).unwrap_or_else(|| x.label.clone())
         }
     };
-    let sold =
-        move |x: &CloudReportRowDto| format!("{} ({})", money::amount(&x.sales_minor, e), x.sales_count);
+    let sold = move |x: &CloudReportRowDto| format!("{} ({})", money::amount(x.sales, e), x.sales_count);
     let back = move |x: &CloudReportRowDto| {
         if x.returns_count == 0 {
-            off(&x.refunds_minor, e)
+            off(x.refunds, e)
         } else {
-            format!("{} ({})", off(&x.refunds_minor, e), x.returns_count)
+            format!("{} ({})", off(x.refunds, e), x.returns_count)
         }
     };
     let (name, first) = match r.group_by.as_str() {
@@ -130,14 +129,14 @@ fn shown(r: &CloudSalesReportDto) -> View {
                     ui::column(
                         || t!("reports.discounts"),
                         120.0,
-                        move |x: &CloudReportRowDto| off(&x.discount_minor, e),
+                        move |x: &CloudReportRowDto| off(x.discount, e),
                     )
                     .figures()
                     .only_when(move || !tender),
                     ui::column(
                         || t!("common.tax"),
                         120.0,
-                        move |x: &CloudReportRowDto| money::amount(&x.tax_minor, e),
+                        move |x: &CloudReportRowDto| money::amount(x.tax, e),
                     )
                     .figures()
                     .only_when(move || !tender),
@@ -145,14 +144,14 @@ fn shown(r: &CloudSalesReportDto) -> View {
                     ui::column(
                         || t!("reports.net"),
                         140.0,
-                        move |x: &CloudReportRowDto| money::amount(&x.net_minor, e),
+                        move |x: &CloudReportRowDto| money::amount(x.net, e),
                     )
                     .figures(),
                 ],
                 move |x| Brief {
                     title: named(x),
                     detail: words::joined([sold(x), back(x)]),
-                    value: money::amount(&x.net_minor, e),
+                    value: money::amount(x.net, e),
                     state: None,
                 },
                 true,

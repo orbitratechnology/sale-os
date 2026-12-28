@@ -9,7 +9,8 @@ use crate::ui;
 use nsh_core::prelude::*;
 use pos_domain::catalog::Unit;
 use pos_domain::{
-    ApprovalId, CartId, CartLineId, ErrorCode, IdGenerator, SaleId, ScanEventId, UuidV7Generator, VariantId,
+    ApprovalId, CartId, CartLineId, ErrorCode, IdGenerator, Money, Quantity, SaleId, ScanEventId,
+    UuidV7Generator, VariantId,
 };
 use pos_runtime::api::sale::RecoveredCartDto;
 use pos_runtime::dto::{
@@ -51,7 +52,7 @@ pub struct Exchange {
     pub reason: pos_domain::returns::ReturnReason,
     pub note: Option<String>,
     /// The returned value, as the runtime planned it.
-    pub credit_minor: String,
+    pub credit: Money,
     /// What comes back, in words: "Tea ×1, Mug ×2".
     pub items: String,
 }
@@ -97,8 +98,8 @@ struct Applied {
 /// What a completed sale came to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Paid {
-    pub total_minor: String,
-    pub change_minor: String,
+    pub total: Money,
+    pub change: Money,
 }
 
 #[derive(Clone, Copy)]
@@ -337,8 +338,8 @@ impl Cart {
             announce_for_accessibility(t!(
                 "checkout.selected_name_quantity_qty_total",
                 name = l.name,
-                qty = money::quantity(&l.quantity_milli),
-                total = untracked(|| self.till.money(&l.total_minor))
+                qty = money::quantity(l.quantity),
+                total = untracked(|| self.till.money(l.total))
             ));
         }
     }
@@ -742,7 +743,7 @@ impl Cart {
     pub async fn weigh(
         self,
         what: &Weigh,
-        typed: Option<String>,
+        typed: Option<Quantity>,
     ) -> Result<Option<(String, String)>, ApiError> {
         let turn = self.next_turn();
         let Weigh {
@@ -752,8 +753,8 @@ impl Cart {
             line,
             ..
         } = what.clone();
-        if let (Some(line), Some(milli)) = (line, &typed) {
-            self.set_quantity(line, milli.clone());
+        if let (Some(line), Some(weight)) = (line, typed) {
+            self.set_quantity(line, weight);
             return Ok(None);
         }
         let outcome = self
@@ -800,8 +801,8 @@ impl Cart {
         };
         self.editing.set(None);
         match field {
-            Field::Quantity => match money::scaled(typed, 3).filter(|q| q != "0") {
-                Some(milli) => self.set_quantity(id, milli),
+            Field::Quantity => match money::typed_quantity(typed).filter(|q| q.is_positive()) {
+                Some(quantity) => self.set_quantity(id, quantity),
                 None => self.inform(t!("checkout.enter_a_quantity_above_zero_to")),
             },
             Field::Discount => {
@@ -821,13 +822,10 @@ impl Cart {
         }
     }
 
-    pub fn set_quantity(self, line: CartLineId, milli: String) {
+    pub fn set_quantity(self, line: CartLineId, quantity: Quantity) {
         self.change(
             Some(line),
-            move |s, _| {
-                let milli = milli.clone();
-                async move { api::sale::cart_set_quantity(&s, line, milli).await }
-            },
+            move |s, _| async move { api::sale::cart_set_quantity(&s, line, quantity).await },
             |_| (),
         );
     }
@@ -836,9 +834,9 @@ impl Cart {
     pub fn step(self, line: CartLineId, delta: i64) {
         let next = untracked(|| self.line(line))
             .filter(steps)
-            .and_then(|l| money::step(&l.quantity_milli, delta).filter(|n| *n != l.quantity_milli));
-        if let Some(milli) = next {
-            self.set_quantity(line, milli);
+            .and_then(|l| money::step(l.quantity, delta).filter(|n| *n != l.quantity));
+        if let Some(quantity) = next {
+            self.set_quantity(line, quantity);
         }
     }
 
@@ -875,15 +873,11 @@ impl Cart {
     }
 
     fn put_back(self, line: &CartLineDto) {
-        let (variant, qty, discount) = (
-            line.variant_id,
-            line.quantity_milli.clone(),
-            line.line_discount.clone(),
-        );
+        let (variant, qty, discount) = (line.variant_id, line.quantity, line.line_discount.clone());
         self.change(
             None,
             move |s, _| {
-                let (qty, discount) = (qty.clone(), discount.clone());
+                let discount = discount.clone();
                 async move {
                     let view = api::sale::cart_add_variant(&s, variant, Some(qty), AddViaDto::Search).await?;
                     let line = view
@@ -923,12 +917,12 @@ impl Cart {
         );
     }
 
-    pub fn override_price(self, line: CartLineId, minor: String, reason: String) {
+    pub fn override_price(self, line: CartLineId, price: Money, reason: String) {
         self.change(
             Some(line),
             move |s, token| {
-                let (minor, reason) = (minor.clone(), reason.clone());
-                async move { api::sale::cart_override_price(&s, line, minor, reason, token).await }
+                let reason = reason.clone();
+                async move { api::sale::cart_override_price(&s, line, price, reason, token).await }
             },
             |_| (),
         );

@@ -30,7 +30,7 @@ fn with_terminal() -> TestTill {
             kind: "payment_terminal".into(),
             role: Some("main".into()),
             name: "Terminal".into(),
-            config_json: r#"{"provider": "sandbox"}"#.into(),
+            config: serde_json::json!({"provider": "sandbox"}),
             enabled: true,
             base_version: None,
         };

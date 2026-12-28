@@ -9,6 +9,7 @@ use super::words;
 use crate::ui::{self, Kind, Tone, Width, icons};
 use nsh_core::LiveRegion;
 use nsh_core::prelude::*;
+use pos_domain::Money;
 use pos_runtime::dto::{CashSessionDto, CashStateDto, ClosedCashDto, SessionTotalsDto};
 use pos_runtime::{ApiError, api};
 use std::rc::Rc;
@@ -20,7 +21,7 @@ struct Drawer {
     amount: Signal<String>,
     note: Signal<String>,
     /// Asks before closing, about this count.
-    closing: Signal<Option<String>>,
+    closing: Signal<Option<Money>>,
     parked: Signal<usize>,
     closed: Signal<Option<Rc<ClosedCashDto>>>,
     problem: Signal<Option<String>>,
@@ -28,14 +29,14 @@ struct Drawer {
 }
 
 impl Drawer {
-    fn typed(self) -> Option<String> {
-        let minor = self
+    fn typed(self) -> Option<Money> {
+        let amount = self
             .amount
             .with_untracked(|a| self.till.typed_money(if a.trim().is_empty() { "0" } else { a }));
-        if minor.is_none() {
+        if amount.is_none() {
             self.problem.set(Some(t!("cash.enter_an_amount_e_g_100")));
         }
-        minor
+        amount
     }
 
     fn settle<T>(self, answer: Result<T, ApiError>, then: impl FnOnce(T)) {
@@ -229,7 +230,7 @@ fn running(d: Drawer, now: &CashStateDto, s: &CashSessionDto) -> View {
     let so_far = now
         .totals
         .as_ref()
-        .zip(now.expected_minor.as_ref())
+        .zip(now.expected)
         .map(|(totals, expected)| standing(store, totals, expected));
     view()
         .gap_5()
@@ -238,7 +239,7 @@ fn running(d: Drawer, now: &CashStateDto, s: &CashSessionDto) -> View {
             number = s.number,
             time = s.opened_local,
             name = s.opened_by_name,
-            amount = store.money(&s.opening_float_minor)
+            amount = store.money(s.opening_float)
         )))
         .child(
             view()
@@ -296,8 +297,8 @@ fn parked(d: Drawer) -> impl IntoElement {
 }
 
 /// The session so far, for managers.
-fn standing(store: Till, totals: &SessionTotalsDto, expected: &str) -> View {
-    let refunds = store.money(&totals.refunds_total_minor);
+fn standing(store: Till, totals: &SessionTotalsDto, expected: Money) -> View {
+    let refunds = store.money(totals.refunds_total);
     ui::card()
         .p_4()
         .role(AccessibilityRole::Group)
@@ -305,18 +306,18 @@ fn standing(store: Till, totals: &SessionTotalsDto, expected: &str) -> View {
         .child(ui::heading(|| t!("cash.so_far")).pb_1())
         .child(ui::fact(
             t!("common.sales_n", n = totals.sales_count),
-            store.money(&totals.sales_total_minor),
+            store.money(totals.sales_total),
         ))
         .children(totals.tenders.iter().map(|x| {
             ui::fact(
                 format!("{} ({})", words::tender(x.kind), x.count),
-                store.money(&x.amount_minor),
+                store.money(x.amount),
             )
             .pl_4()
         }))
         .child(ui::fact(
             t!("cash.returns_n", n = totals.returns_count),
-            if totals.refunds_total_minor == "0" {
+            if totals.refunds_total.is_zero() {
                 refunds
             } else {
                 words::less(&refunds)
@@ -342,7 +343,7 @@ fn confirm(d: Drawer, close: impl Fn() + Copy + 'static) -> impl IntoElement {
             .gap_4()
             .child(ui::body(t!(
                 "cash.counted_amount_closing_is_final_the",
-                amount = d.till.money(&amount)
+                amount = d.till.money(amount)
             )))
             .child(parked(d))
             .child(ui::dialog_actions(
@@ -356,9 +357,9 @@ fn confirm(d: Drawer, close: impl Fn() + Copy + 'static) -> impl IntoElement {
 
 /// Closed: what was counted, and for a manager how that compares, with the Z summary.
 fn finished(store: Till, c: &ClosedCashDto) -> View {
-    let counted = store.money(&c.counted_minor);
+    let counted = store.money(c.counted);
     let spoken = format!("{} {counted}", t!("cash.counted"));
-    let compared = c.expected_minor.as_ref().zip(c.variance_minor.as_ref());
+    let compared = c.expected.zip(c.variance);
     let next = element_ref();
     ui::focus_as_it_appears(next);
     view()
@@ -411,13 +412,13 @@ fn finished(store: Till, c: &ClosedCashDto) -> View {
         .children(untracked(|| store.manages()).then(|| z(Paper::Z(Some(c.session.cash_session_id)))))
 }
 
-fn variance(store: Till, difference: &str) -> (Tone, String) {
-    match difference.strip_prefix('-') {
-        _ if difference == "0" => (Tone::Good, t!("common.none")),
-        Some(short) => (Tone::Danger, t!("cash.amount_short", amount = store.money(short))),
-        None => (
-            Tone::Warning,
-            t!("cash.amount_over", amount = store.money(difference)),
-        ),
+fn variance(store: Till, difference: Money) -> (Tone, String) {
+    let amount = store.money(Money::from_minor(difference.minor().saturating_abs()));
+    if difference.is_zero() {
+        (Tone::Good, t!("common.none"))
+    } else if difference.is_negative() {
+        (Tone::Danger, t!("cash.amount_short", amount = amount))
+    } else {
+        (Tone::Warning, t!("cash.amount_over", amount = amount))
     }
 }

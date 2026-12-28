@@ -2,7 +2,7 @@
 mod support;
 
 use pos_application::sync::{PushRecord, SyncStore};
-use pos_domain::Timestamp;
+use pos_domain::{Money, Timestamp};
 use pos_local_db::SqliteStore;
 use pos_runtime::api;
 use pos_runtime::dto::{ProductFilterDto, ProductStatusDto, StaffDto};
@@ -23,13 +23,13 @@ fn staff(till: &TestTill) -> Vec<StaffDto> {
     till.run(api::app::staff_list(&till.services)).unwrap()
 }
 
-fn setting(till: &TestTill, key: &str) -> String {
+fn setting(till: &TestTill, key: &str) -> serde_json::Value {
     till.run(api::app::settings_get(&till.services))
         .unwrap()
         .into_iter()
         .find(|s| s.key == key)
         .unwrap_or_else(|| panic!("no setting {key}"))
-        .value_json
+        .value
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn a_network_printer_is_set_up_and_can_be_removed() {
     till.see("Saved. The next receipt prints here.");
     let kept = till.run(api::device::devices_list(&till.services)).unwrap();
     assert_eq!(kept.len(), 1);
-    let config: serde_json::Value = serde_json::from_str(&kept[0].config_json).unwrap();
+    let config = &kept[0].config;
     assert_eq!(config["connection"]["host"], "192.0.2.10");
     assert_eq!(config["connection"]["port"], 9100);
     till.see("label:Actions for Receipt printer");
@@ -164,7 +164,7 @@ fn a_serial_scale_keeps_its_format() {
     till.press("Save scale");
     till.see("text:/Saved\\. .*/");
     let kept = till.run(api::device::devices_list(&till.services)).unwrap();
-    let config: serde_json::Value = serde_json::from_str(&kept[0].config_json).unwrap();
+    let config = &kept[0].config;
     assert_eq!(config["serial"]["dataBits"], "eight");
     assert_eq!(config["protocol"], "toledo8217");
 }
@@ -238,7 +238,7 @@ fn disagree(till: &TestTill) {
             .remove(0);
         let mug = api::sale::product_get(s, row.product_id).await.unwrap();
         let mut input = support::edited(&mug);
-        input.variants[0].price_minor = "130000".into();
+        input.variants[0].price = Money::from_minor(130_000);
         api::sale::product_update(s, mug.product_id, mug.version, input)
             .await
             .unwrap();
@@ -311,5 +311,5 @@ fn a_conflict_is_settled_field_by_field() {
     let mug = till
         .run(api::sale::product_get(&till.services, mug.product_id))
         .unwrap();
-    assert_eq!(mug.variants[0].price_minor, "127500");
+    assert_eq!(mug.variants[0].price, Money::from_minor(127_500));
 }
