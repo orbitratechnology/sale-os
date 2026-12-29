@@ -1,7 +1,7 @@
 name: Release packages
 
 # Sale OS for every system, with checksums, plus the tools for the pilot PC's reference runs.
-# Run it from the Actions tab, by pushing a tag v*, or by changing this file on any branch.
+# Run it from the Actions tab (for all of them or one), by pushing a tag v*, or by changing this file on any branch.
 #
 # Each step that needs a key runs only when its secret is there (docs/releasing.md lists them).
 # Without them the packages are unsigned, which their systems warn about: compare SHA256SUMS.txt
@@ -12,6 +12,12 @@ name: Release packages
 
 on:
   workflow_dispatch:
+    inputs:
+      system:
+        description: Which system to package
+        type: choice
+        options: [all, windows, linux, macos, android, ios]
+        default: all
   push:
     # Tags always build (path filters are not applied to tags); a branch push builds only
     # when this file changed.
@@ -35,6 +41,7 @@ env:
 jobs:
   windows:
     name: Windows
+    if: ${{ !inputs.system || inputs.system == 'all' || inputs.system == 'windows' }}
     runs-on: windows-latest
     env:
       CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
@@ -122,6 +129,7 @@ jobs:
 
   linux:
     name: Linux
+    if: ${{ !inputs.system || inputs.system == 'all' || inputs.system == 'linux' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -140,6 +148,7 @@ jobs:
 
   macos:
     name: macOS
+    if: ${{ !inputs.system || inputs.system == 'all' || inputs.system == 'macos' }}
     runs-on: macos-15
     env:
       CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
@@ -194,6 +203,7 @@ jobs:
 
   android:
     name: Android
+    if: ${{ !inputs.system || inputs.system == 'all' || inputs.system == 'android' }}
     runs-on: ubuntu-24.04
     env:
       KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
@@ -230,6 +240,7 @@ jobs:
 
   ios:
     name: iOS
+    if: ${{ !inputs.system || inputs.system == 'all' || inputs.system == 'ios' }}
     runs-on: macos-15
     env:
       CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}

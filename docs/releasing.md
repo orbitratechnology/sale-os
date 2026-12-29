@@ -1,7 +1,7 @@
 # Releasing Sale OS
 
 One workflow, [`release.yml`](../.github/workflows/release.yml), packages Sale OS for every system
-with `nsh package` and writes checksums. It runs for a tag `v*`, from the Actions tab, and when the
+with `nsh package` and writes checksums. It runs for a tag `v*`, from the Actions tab (all systems or one), and when the
 file itself changes. The web back office is part of the cloud's image (`apps/cloud-api/Dockerfile`).
 
 ## Making a release
