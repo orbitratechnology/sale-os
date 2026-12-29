@@ -81,17 +81,6 @@ jobs:
   web:
     name: Back office (web package, Chromium)
     runs-on: ubuntu-24.04
-    services: &postgres
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: sale_os_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/sale_os_test
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -171,22 +160,19 @@ jobs:
       - run: nsh package --target ios-simulator
         working-directory: apps/pos
 
-  cloud-postgres:
-    name: Cloud API and sync end to end against PostgreSQL
+  # The cloud as Cloudflare runs it (ADR-028). What it answers is tested with everything else, on
+  # ordinary SQLite; its own runtime is tried by hand before a deployment (docs/runbooks/cloud.md).
+  worker:
+    name: Cloud Worker (WebAssembly)
     runs-on: ubuntu-24.04
-    services: *postgres
-    env:
-      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/sale_os_test
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
       - uses: Swatinem/rust-cache@v2
-      # With them the contract (E16-T06): made-up requests, allowed and broken, get only the
-      # statuses, content types and bodies it declares.
-      - run: cargo test -p cloud-api -p pos-cloud-db --locked
-      # Registers linked to the real API over HTTP (E17-T08), and the AT-06 smoke subset of
-      # the network fault matrix (E17-T10; the full matrix runs nightly).
-      - run: cargo test -p sync-e2e --locked
+      - run: cargo clippy -p cloud-worker --locked --target wasm32-unknown-unknown -- -D warnings
 
   cargo-deny:
     name: cargo-deny (licences, advisories, bans, sources)
@@ -198,8 +184,8 @@ jobs:
           command: check
           arguments: --all-features
 
-  # E19-T12: AT-01…AT-13 by name, on Windows and Linux, against a real PostgreSQL (the runner
-  # images ship one, stopped). The report is kept as an artefact for the pilot go/no-go.
+  # E19-T12: AT-01…AT-13 by name, on Windows and Linux. The report is kept as an artefact for the
+  # pilot go/no-go.
   acceptance:
     name: MVP acceptance suite (${{ matrix.os }})
     strategy:
@@ -214,23 +200,6 @@ jobs:
       - name: GTK 4 (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libdbus-1-dev clang
-      - name: Start PostgreSQL (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo systemctl start postgresql.service
-          sudo -u postgres psql -c "ALTER USER postgres PASSWORD 'postgres'"
-          sudo -u postgres createdb sale_os_test
-          echo "TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/sale_os_test" >> "$GITHUB_ENV"
-      - name: Start PostgreSQL (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $svc = Get-Service -Name "postgresql*"
-          Set-Service -InputObject $svc -StartupType Manual
-          Start-Service -InputObject $svc
-          $env:PGPASSWORD = "root"
-          & "$env:PGBIN\createdb.exe" -U postgres -h localhost sale_os_test
-          "TEST_DATABASE_URL=postgres://postgres:root@localhost:5432/sale_os_test" >> $env:GITHUB_ENV
       - name: cargo xtask acceptance
         run: cargo xtask acceptance --report acceptance-report
       - if: always()

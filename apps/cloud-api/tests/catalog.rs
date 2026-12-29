@@ -1,6 +1,6 @@
 //! E16-T06: `GET /v1/catalog/products`, the owner's read-only product list. By name, archived
 //! products included; a query matches part of a name or a SKU, or a whole barcode; pages
-//! with a total. PostgreSQL required (`TEST_DATABASE_URL`).
+//! with a total.
 
 mod common;
 
@@ -11,9 +11,7 @@ use uuid::Uuid;
 
 #[tokio::test]
 async fn the_owner_lists_and_searches_the_cloud_catalogue() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let t = tenant(&s, "Catalogue").await;
     let products = [
         ("Cola 330ml", Some("COLA-330"), Some("5012345678900"), false),

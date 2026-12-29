@@ -2,7 +2,7 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use cloud_api::{AppState, router};
+use cloud_api::local::Cloud;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -17,6 +17,9 @@ pub struct Contract {
     validators: RefCell<HashMap<String, Rc<jsonschema::Validator>>>,
 }
 
+/// What is sent and answered as it is, and not as JSON.
+pub const BYTES: &str = "application/octet-stream";
+
 pub struct Answer {
     pub status: StatusCode,
     content_type: Option<String>,
@@ -29,12 +32,12 @@ fn seg(s: &str) -> String {
 }
 
 /// Sends `request` from a client address of its own, so that the sign-in limits never interfere.
-pub async fn send(s: &AppState, mut request: Request<Body>) -> Answer {
+pub async fn send(s: &Cloud, mut request: Request<Body>) -> Answer {
     let id = Uuid::now_v7();
     let [.., a, b] = *id.as_bytes();
     let from = format!("10.99.{a}.{b}").parse().unwrap();
     request.headers_mut().insert("x-forwarded-for", from);
-    let res = router(s.clone()).oneshot(request).await.unwrap();
+    let res = s.router().oneshot(request).await.unwrap();
     let status = res.status();
     let content_type = res
         .headers()
@@ -106,6 +109,12 @@ impl Contract {
         v
     }
 
+    /// The kind of body the operation takes, if it takes one.
+    pub fn takes(&self, op: &str) -> Option<&str> {
+        let content = self.operation(op)["requestBody"]["content"].as_object()?;
+        content.keys().next().map(String::as_str)
+    }
+
     /// What the contract has against `body` in a request.
     pub fn objection(&self, op: &str, body: &Value) -> Option<String> {
         let at = Self::pointer(op) + "/requestBody/content/application~1json/schema";
@@ -153,6 +162,9 @@ impl Contract {
                 res.content_type
             )];
         };
+        if ct == BYTES {
+            return vec![];
+        }
         let Ok(body) = serde_json::from_str(&res.body) else {
             return vec![format!("{key}: the body is not JSON: {}", res.body)];
         };

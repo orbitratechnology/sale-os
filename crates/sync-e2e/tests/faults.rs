@@ -65,51 +65,27 @@ async fn assert_exactly_once(cloud: &Cloud, r: &Register, business: uuid::Uuid) 
         local("SELECT sum(quantity_delta_milli) FROM stock_movements WHERE source_type = 'sale'").await;
     let local_events = local("SELECT count(*) FROM outbox_events").await;
     assert_eq!(local_sales, SALES as i64);
-    let q = |sql: &'static str| async move {
-        sqlx::query_scalar::<_, i64>(sql)
-            .bind(business)
-            .fetch_one(&cloud.pool)
-            .await
-            .unwrap()
-    };
+    let q = |sql: &str| cloud.number(business, sql);
+    assert_eq!(q("SELECT count(*) FROM sales"), local_sales, "sales");
+    assert_eq!(q("SELECT sum(amount) FROM tenders"), local_tendered, "tenders");
     assert_eq!(
-        q("SELECT count(*) FROM sales WHERE business_id = $1").await,
-        local_sales,
-        "sales"
-    );
-    assert_eq!(
-        q("SELECT sum(amount_minor)::bigint FROM tenders WHERE business_id = $1").await,
-        local_tendered,
-        "tenders"
-    );
-    assert_eq!(
-        q("SELECT count(*) FROM stock_movements WHERE business_id = $1 AND source_type = 'sale'").await,
+        q("SELECT count(*) FROM movements WHERE movement_type = 'sale'"),
         local_moves,
         "stock movements"
     );
     assert_eq!(
-        q("SELECT sum(delta_milli)::bigint FROM stock_movements WHERE business_id = $1 AND source_type = 'sale'").await,
+        q("SELECT sum(delta_milli) FROM movements WHERE movement_type = 'sale'"),
         local_moved
     );
     // One inbox row per event, and no event applied twice (one feed row at most each).
+    assert_eq!(q("SELECT count(*) FROM inbox"), local_events, "inbox");
     assert_eq!(
-        q("SELECT count(*) FROM event_inbox WHERE business_id = $1").await,
-        local_events,
-        "inbox"
-    );
-    assert_eq!(
-        q(
-            "SELECT count(*) FROM (SELECT origin_event_id FROM change_log WHERE business_id = $1
-             GROUP BY origin_event_id HAVING count(*) > 1) d"
-        )
-        .await,
+        q("SELECT count(*) FROM (SELECT 1 FROM feed
+             GROUP BY register_id, local_sequence HAVING count(*) > 1) d"),
         0,
         "an event applied twice"
     );
-    assert_eq!(
-        q("SELECT sum(sales_count)::bigint FROM daily_sales_rollup WHERE business_id = $1").await,
-        local_sales
-    );
+    assert_eq!(q("SELECT sum(sales_count) FROM sales_by_day"), local_sales);
 }
 
 async fn scenario(fault: Action, every: usize) {
@@ -118,7 +94,7 @@ async fn scenario(fault: Action, every: usize) {
 
 async fn scenario_with(schedule: Arc<Schedule>) {
     let (fault, every) = (schedule.fault, schedule.every);
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let (r, business) = offline_register(&cloud, &schedule).await;
     let rounds = converge(&r.worker, &r.store).await;
     assert!(
@@ -220,7 +196,7 @@ impl SyncTransport for Reorder {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "nightly matrix"]
 async fn at06_reordered_batches() {
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let schedule = Schedule::new(Action::Pass, 1);
     let (r, business) = offline_register(&cloud, &schedule).await;
     let w = SyncWorker::new(
@@ -236,7 +212,7 @@ async fn at06_reordered_batches() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "nightly matrix"]
 async fn at06_flapping_connection() {
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let schedule = Schedule::new(Action::Pass, 1);
     let (r, business) = offline_register(&cloud, &schedule).await;
     // Down when the register first tries, then up and down. The flapping starts only once a
@@ -267,7 +243,7 @@ async fn at06_flapping_connection() {
 /// then restarts: a new session from the stored credentials converges without duplicates.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_client_killed_mid_push_converges_after_restart() {
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let schedule = Schedule::new(Action::Delay(500), 1);
     let (r, business) = offline_register(&cloud, &schedule).await;
     let worker = Arc::new(SyncWorker::new(
@@ -301,7 +277,7 @@ async fn a_client_killed_mid_push_converges_after_restart() {
 /// Online/offline flapping while the till sells: no sale waits on the network.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn flapping_during_checkout_never_blocks_a_sale() {
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let schedule = Schedule::new(Action::Delay(50), 1);
     let (r, business) = offline_register(&cloud, &schedule).await;
     let r = Arc::new(r);
@@ -336,10 +312,6 @@ async fn flapping_during_checkout_never_blocks_a_sale() {
     assert!(slowest < Duration::from_secs(2), "a sale waited {slowest:?}");
     converge(&r.worker, &r.store).await;
     // 240 sales now: the 200 and the 40.
-    let in_cloud: i64 = sqlx::query_scalar("SELECT count(*) FROM sales WHERE business_id = $1")
-        .bind(business)
-        .fetch_one(&cloud.pool)
-        .await
-        .unwrap();
+    let in_cloud: i64 = cloud.number(business, "SELECT count(*) FROM sales");
     assert_eq!(in_cloud, SALES as i64 + 40);
 }

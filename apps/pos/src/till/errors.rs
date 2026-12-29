@@ -14,7 +14,12 @@ pub fn describe(e: &ApiError) -> String {
             Some(n) => t!("shell.wrong_pin_n_tries_left_before", n = n),
         };
     }
-    t!(key(e.code))
+    describe_code(e.code)
+}
+
+/// The text for a failure of which only the code was kept.
+pub fn describe_code(code: ErrorCode) -> String {
+    t!(key(code))
 }
 
 fn key(code: ErrorCode) -> &'static str {
@@ -48,6 +53,7 @@ fn key(code: ErrorCode) -> &'static str {
         ErrorCode::SyncJoinNotAllowed => "shell.this_till_already_has_live_sales",
         ErrorCode::SyncBusinessIdTaken => "shell.another_cloud_account_already_has_this",
         ErrorCode::SyncRegisterInUse => "common.another_device_is_linked_to_this",
+        ErrorCode::SyncBackupsFull => "shell.the_cloud_has_no_room_for_backups",
         ErrorCode::SyncDeviceRevoked => "shell.this_register_was_disconnected_by_the",
         ErrorCode::SyncUpgradeRequired => "shell.the_cloud_needs_a_newer_version",
         ErrorCode::StoreSchemaTooNew => "shell.this_database_was_created_by_a",

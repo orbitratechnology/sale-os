@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 /// A week offline at a busy shop: 7 days of sales on a register that was never linked.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn create_path_a_week_offline_links_and_the_cloud_books_match_the_register() {
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let (email, password) = cloud.owner().await;
     let r = register(&cloud, "1234").await;
     let items = [
@@ -55,14 +55,15 @@ async fn create_path_a_week_offline_links_and_the_cloud_books_match_the_register
     .fetch_all(r.store.db().readers())
     .await
     .unwrap();
-    let cloud_rows: Vec<(String, i64, i64)> = sqlx::query_as(
-        "SELECT business_date::text, sum(sales_count)::bigint, sum(sales_total_minor)::bigint FROM daily_sales_rollup
-          WHERE business_id = $1 GROUP BY business_date ORDER BY 1",
-    )
-    .bind(linked.business_id)
-    .fetch_all(&cloud.pool)
-    .await
-    .unwrap();
+    let cloud_rows: Vec<(String, i64, i64)> = cloud
+        .rows(
+            linked.business_id,
+            "SELECT business_date, sum(sales_count), sum(sales_total) FROM sales_by_day
+              GROUP BY business_date ORDER BY 1",
+        )
+        .iter()
+        .map(|r| (r.text(0).unwrap(), r.int(1).unwrap(), r.int(2).unwrap()))
+        .collect();
     assert_eq!(local.len(), 7);
     assert_eq!(cloud_rows, local);
     // Linking is audited.
@@ -75,7 +76,7 @@ async fn create_path_a_week_offline_links_and_the_cloud_books_match_the_register
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn join_path_a_second_register_receives_the_business_and_numbers_its_own_receipts() {
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let (email, password) = cloud.owner().await;
     let one = register(&cloud, "1234").await;
     let cola = one.product("Cola", 120).await;
@@ -165,13 +166,10 @@ async fn join_path_a_second_register_receives_the_business_and_numbers_its_own_r
     let sale = two.sell(&two.carts(), cola, 1).await;
     assert_eq!(sale.receipt_number, "R02-000001");
     assert_eq!(two.sync().await, Next::Idle);
-    let in_cloud: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM sales WHERE business_id = $1 AND receipt_number = 'R02-000001'",
-    )
-    .bind(linked.business_id)
-    .fetch_one(&cloud.pool)
-    .await
-    .unwrap();
+    let in_cloud = cloud.number(
+        linked.business_id,
+        "SELECT count(*) FROM sales WHERE receipt_number = 'R02-000001'",
+    );
     assert_eq!(in_cloud, 1);
     // And register 1 sees its stock move.
     one.sync().await;
@@ -186,7 +184,7 @@ async fn join_path_a_second_register_receives_the_business_and_numbers_its_own_r
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_register_with_its_own_sales_or_products_cannot_join_and_only_the_owner_links() {
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let (email, password) = cloud.owner().await;
     let one = register(&cloud, "1234").await;
     let owner = one.sign_in(&email, &password).await;
@@ -247,7 +245,7 @@ impl pos_application::sync::SyncTransport for Flaky {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_join_that_loses_the_network_resumes_without_registering_again_or_wiping_early() {
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let (email, password) = cloud.owner().await;
     let one = register(&cloud, "1234").await;
     one.product("Cola", 120).await;
@@ -281,33 +279,28 @@ async fn a_join_that_loses_the_network_resumes_without_registering_again_or_wipi
     assert_eq!(joined.register_code, "R02");
     assert_eq!(two.local("SELECT count(*) FROM products").await, 1);
     // One device for that register: the retry did not register again.
-    let devices: i64 = sqlx::query_scalar("SELECT count(*) FROM devices WHERE business_id = $1")
-        .bind(linked.business_id)
-        .fetch_one(&cloud.pool)
-        .await
-        .unwrap();
+    let devices = cloud.number(linked.business_id, "SELECT count(*) FROM devices");
     assert_eq!(devices, 2);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_register_disconnected_by_the_owner_stops_syncing_and_keeps_selling() {
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let (email, password) = cloud.owner().await;
     let r = register(&cloud, "1234").await;
     let tea = r.product("Tea", 100).await;
     let owner = r.sign_in(&email, &password).await;
-    r.link.create(&r.owner, &owner, false).await.unwrap();
+    let linked = r.link.create(&r.owner, &owner, false).await.unwrap();
     r.sync().await;
     // The owner revokes the device in the cloud.
     let device: String = sqlx::query_scalar("SELECT device_id FROM sync_state")
         .fetch_one(r.store.db().readers())
         .await
         .unwrap();
-    sqlx::query("UPDATE devices SET status = 'revoked', revoked_at = now() WHERE device_id = $1::uuid")
-        .bind(&device)
-        .execute(&cloud.pool)
-        .await
-        .unwrap();
+    let db = cloud.local.business(linked.business_id).unwrap().db;
+    let device = device.parse().unwrap();
+    let revoked = pos_cloud_db::business::revoke_device(&*db, device, pos_cloud_db::now_ms()).unwrap();
+    assert_eq!(revoked, Some(true));
     r.go_live().await;
     r.sell(&r.carts(), tea, 1).await;
     let next = r.worker.push_once().await.unwrap().next;

@@ -1,6 +1,6 @@
 //! E17-T05: fact appliers. The end-of-day scenario's real outbox (from `pos-local-db`) is
 //! replayed into the cloud and its books checked against the day's known totals; then the
-//! cross-register cases of PRD §11.5. PostgreSQL required (`TEST_DATABASE_URL`).
+//! cross-register cases of PRD §11.5.
 
 mod common;
 
@@ -22,15 +22,19 @@ fn statuses(body: &Value) -> Vec<String> {
         .collect()
 }
 
-async fn sum(s: &cloud_api::AppState, t: &Tenant, sql: &str) -> i64 {
-    business_count(s, t, sql).await
+/// The details of the business's flags of one kind.
+fn flags(s: &cloud_api::local::Cloud, t: &Tenant, kind: &str) -> Vec<Value> {
+    let db = s.business(t.business).unwrap().db;
+    db.query("SELECT detail FROM flags WHERE kind = ?", vec![kind.into()])
+        .unwrap()
+        .iter()
+        .map(|r| r.json(0).unwrap())
+        .collect()
 }
 
 #[tokio::test]
 async fn the_end_of_day_replays_into_the_cloud_books() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let t = tenant(&s, "EndOfDay").await;
     let day = end_of_day(&t);
     let (code, body) = push(&s, &t, &day).await;
@@ -45,65 +49,28 @@ async fn the_end_of_day_replays_into_the_cloud_books() {
     assert_eq!(body["ackSequence"], day.len());
 
     // The day's figures (see the table in pos-local-db/tests/end_of_day.rs).
-    let q = |sql: &'static str| sum(&s, &t, sql);
+    let q = |sql: &'static str| business_count(&s, &t, sql);
+    assert_eq!(q("SELECT count(*) FROM sales WHERE mode = 'live'"), 12);
+    assert_eq!(q("SELECT sum(total) FROM sales"), 3016);
+    assert_eq!(q("SELECT sum(tax) FROM sales"), 504);
+    assert_eq!(q("SELECT sum(discount) FROM sales"), 74);
+    assert_eq!(q("SELECT sum(amount) FROM tenders WHERE kind = 'cash'"), 1986);
     assert_eq!(
-        q("SELECT count(*) FROM sales WHERE business_id = $1 AND mode = 'live'").await,
-        12
-    );
-    assert_eq!(
-        q("SELECT sum(total_minor)::bigint FROM sales WHERE business_id = $1").await,
-        3016
-    );
-    assert_eq!(
-        q("SELECT sum(tax_minor)::bigint FROM sales WHERE business_id = $1").await,
-        504
-    );
-    assert_eq!(
-        q("SELECT sum(discount_minor)::bigint FROM sales WHERE business_id = $1").await,
-        74
-    );
-    assert_eq!(
-        q("SELECT sum(amount_minor)::bigint FROM tenders WHERE business_id = $1 AND kind = 'cash'").await,
-        1986
-    );
-    assert_eq!(
-        q("SELECT sum(amount_minor)::bigint FROM tenders WHERE business_id = $1 AND kind = 'card_external'")
-            .await,
+        q("SELECT sum(amount) FROM tenders WHERE kind = 'card_external'"),
         780
     );
-    assert_eq!(q("SELECT count(*) FROM returns WHERE business_id = $1").await, 2);
-    assert_eq!(
-        q("SELECT sum(amount_minor)::bigint FROM refunds WHERE business_id = $1").await,
-        370
-    );
-    assert_eq!(
-        q("SELECT count(*) FROM inventory_documents WHERE business_id = $1").await,
-        3
-    );
+    assert_eq!(q("SELECT count(*) FROM facts WHERE kind = 'return'"), 2);
+    assert_eq!(q("SELECT sum(amount) FROM refunds"), 370);
+    assert_eq!(q("SELECT count(*) FROM facts WHERE kind = 'document'"), 3);
     // The rollup agrees with the facts.
-    assert_eq!(
-        q("SELECT sum(sales_count)::bigint FROM daily_sales_rollup WHERE business_id = $1").await,
-        12
-    );
-    assert_eq!(
-        q("SELECT sum(sales_total_minor)::bigint FROM daily_sales_rollup WHERE business_id = $1").await,
-        3016
-    );
-    assert_eq!(
-        q("SELECT sum(tax_minor)::bigint FROM daily_sales_rollup WHERE business_id = $1").await,
-        504
-    );
-    assert_eq!(
-        q("SELECT sum(returns_count)::bigint FROM daily_sales_rollup WHERE business_id = $1").await,
-        2
-    );
-    assert_eq!(
-        q("SELECT sum(refunds_total_minor)::bigint FROM daily_sales_rollup WHERE business_id = $1").await,
-        370
-    );
+    assert_eq!(q("SELECT sum(sales_count) FROM sales_by_day"), 12);
+    assert_eq!(q("SELECT sum(sales_total) FROM sales_by_day"), 3016);
+    assert_eq!(q("SELECT sum(tax) FROM sales_by_day"), 504);
+    assert_eq!(q("SELECT sum(returns_count) FROM sales_by_day"), 2);
+    assert_eq!(q("SELECT sum(refunds_total) FROM sales_by_day"), 370);
     // The drawer: 0.36 short.
     assert_eq!(
-        q("SELECT variance_minor FROM cash_session_closings WHERE business_id = $1").await,
+        q("SELECT payload -> '$.session' ->> 'variance' FROM inbox WHERE event_type = 'cash_session.closed'"),
         -36
     );
     // Every stock movement of the day, and balances that are their sums.
@@ -116,45 +83,28 @@ async fn the_end_of_day_replays_into_the_cloud_books() {
                 .map_or(0, Vec::len)
         })
         .sum();
+    assert_eq!(q("SELECT count(*) FROM movements"), movements as i64);
     assert_eq!(
-        q("SELECT count(*) FROM stock_movements WHERE business_id = $1").await,
-        movements as i64
-    );
-    assert_eq!(
-        q(
-            "SELECT count(*) FROM stock_balances b WHERE business_id = $1 AND on_hand_milli <>
-             (SELECT sum(delta_milli) FROM stock_movements m WHERE m.business_id = b.business_id
-                AND m.location_id = b.location_id AND m.variant_id = b.variant_id AND m.bucket = b.bucket)"
-        )
-        .await,
+        q("SELECT count(*) FROM balances b WHERE on_hand_milli <>
+             (SELECT sum(delta_milli) FROM movements m
+               WHERE m.location_id = b.location_id AND m.variant_id = b.variant_id AND m.bucket = b.bucket)"),
         0
     );
     // Gum was sold with none in stock: flagged, not refused.
-    assert_eq!(
-        q("SELECT count(*) FROM sync_flags WHERE business_id = $1 AND kind = 'negative_stock'").await,
-        1
-    );
+    assert_eq!(q("SELECT count(*) FROM flags WHERE kind = 'negative_stock'"), 1);
     // Facts go to the other registers' feed: 12 sales, 2 returns, 3 documents, 2 drawer events.
-    assert_eq!(
-        q("SELECT count(*) FROM change_log WHERE business_id = $1 AND change_kind = 'fact'").await,
-        19
-    );
+    assert_eq!(q("SELECT count(*) FROM feed WHERE change_kind = 'fact'"), 19);
 
     // Sending the day again changes nothing.
     let (_, again) = push(&s, &t, &day).await;
     assert!(statuses(&again).iter().all(|st| st == "duplicate"));
-    assert_eq!(q("SELECT count(*) FROM sales WHERE business_id = $1").await, 12);
-    assert_eq!(
-        q("SELECT sum(sales_count)::bigint FROM daily_sales_rollup WHERE business_id = $1").await,
-        12
-    );
+    assert_eq!(q("SELECT count(*) FROM sales"), 12);
+    assert_eq!(q("SELECT sum(sales_count) FROM sales_by_day"), 12);
 }
 
 #[tokio::test]
 async fn a_tampered_total_is_rejected_as_a_snapshot_mismatch() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let t = tenant(&s, "Tamper").await;
     let mut day = end_of_day(&t);
     let first_sale = day.iter().position(|e| e.event_type == "sale.completed").unwrap();
@@ -167,54 +117,12 @@ async fn a_tampered_total_is_rejected_as_a_snapshot_mismatch() {
     );
     // The rest of the day still goes through; the books just lack that sale.
     assert_eq!(body["ackSequence"], day.len());
-    assert_eq!(
-        business_count(&s, &t, "SELECT count(*) FROM sales WHERE business_id = $1").await,
-        11
-    );
-}
-
-#[tokio::test]
-async fn facts_cannot_be_updated_or_deleted_by_the_app_role() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
-    let t = tenant(&s, "Immutable").await;
-    push(&s, &t, &end_of_day(&t)).await;
-    let principal = pos_cloud_db::Principal {
-        business_id: pos_domain::BusinessId::from_uuid(t.business),
-    };
-    for table in [
-        "sales",
-        "sale_lines",
-        "tenders",
-        "returns",
-        "return_lines",
-        "refunds",
-        "inventory_documents",
-        "stock_movements",
-        "cash_sessions",
-        "cash_session_closings",
-        "audit_events",
-        "sync_flags",
-    ] {
-        for sql in [
-            format!("UPDATE {table} SET business_id = business_id"),
-            format!("DELETE FROM {table}"),
-        ] {
-            let mut tx = pos_cloud_db::TenantTx::begin(s.db.as_ref().unwrap(), &principal)
-                .await
-                .unwrap();
-            let err = sqlx::query(&sql).execute(tx.test_conn()).await.unwrap_err();
-            assert!(err.to_string().contains("permission denied"), "{sql}: {err}");
-        }
-    }
+    assert_eq!(business_count(&s, &t, "SELECT count(*) FROM sales"), 11);
 }
 
 #[tokio::test]
 async fn two_registers_selling_the_last_unit_both_apply_and_the_balance_is_flagged() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let one = tenant(&s, "LastUnit").await;
     let two = second_register(&s, &one).await;
     let cola = Uuid::now_v7();
@@ -225,26 +133,12 @@ async fn two_registers_selling_the_last_unit_both_apply_and_the_balance_is_flagg
     let (sale_two, ..) = sale_event(&two, 1, cola, 1000, 120, "live");
     let (_, b2) = push(&s, &two, &[sale_two]).await;
     assert_eq!(statuses(&b2), ["applied"]);
-    let principal = pos_cloud_db::Principal {
-        business_id: pos_domain::BusinessId::from_uuid(one.business),
-    };
-    let mut tx = pos_cloud_db::TenantTx::begin(s.db.as_ref().unwrap(), &principal)
-        .await
-        .unwrap();
+    let db = s.business(one.business).unwrap().db;
     assert_eq!(
-        pos_cloud_db::facts::balance(&mut tx, one.location, cola, "sellable")
-            .await
-            .unwrap(),
+        pos_cloud_db::facts::balance(&*db, one.location, cola, "sellable").unwrap(),
         -1000
     );
-    tx.rollback().await.unwrap();
-    let flags: Vec<Value> = sqlx::query_scalar(
-        "SELECT detail FROM sync_flags WHERE business_id = $1 AND kind = 'negative_stock'",
-    )
-    .bind(one.business)
-    .fetch_all(s.db.as_ref().unwrap())
-    .await
-    .unwrap();
+    let flags = flags(&s, &one, "negative_stock");
     assert_eq!(flags.len(), 1, "{flags:?}");
     assert_eq!(flags[0]["registerId"], json!(two.register));
     assert_eq!(flags[0]["onHandMilli"], -1000);
@@ -252,9 +146,7 @@ async fn two_registers_selling_the_last_unit_both_apply_and_the_balance_is_flagg
 
 #[tokio::test]
 async fn a_return_before_its_sale_waits_and_an_over_return_is_flagged() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let one = tenant(&s, "Returns").await;
     let two = second_register(&s, &one).await;
     let cola = Uuid::now_v7();
@@ -276,12 +168,7 @@ async fn a_return_before_its_sale_waits_and_an_over_return_is_flagged() {
     // Register 2's return now goes through: two returns of one unit sold, flagged.
     let (_, b) = push(&s, &two, &[early]).await;
     assert_eq!(statuses(&b), ["applied"]);
-    let over: Vec<Value> =
-        sqlx::query_scalar("SELECT detail FROM sync_flags WHERE business_id = $1 AND kind = 'over_return'")
-            .bind(one.business)
-            .fetch_all(s.db.as_ref().unwrap())
-            .await
-            .unwrap();
+    let over = flags(&s, &one, "over_return");
     assert_eq!(over.len(), 1, "{over:?}");
     assert_eq!(
         (over[0]["soldMilli"].as_i64(), over[0]["returnedMilli"].as_i64()),
@@ -291,31 +178,21 @@ async fn a_return_before_its_sale_waits_and_an_over_return_is_flagged() {
 
 #[tokio::test]
 async fn sandbox_sales_are_kept_but_not_counted_or_shared() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let t = tenant(&s, "Sandbox").await;
     let (practice, ..) = sale_event(&t, 1, Uuid::now_v7(), 1000, 500, "sandbox");
     let (_, b) = push(&s, &t, &[practice]).await;
     assert_eq!(statuses(&b), ["applied"]);
     assert!(b["results"][0].get("serverSeq").is_none());
     let q = |sql: &'static str| business_count(&s, &t, sql);
-    assert_eq!(q("SELECT count(*) FROM sales WHERE business_id = $1").await, 1);
-    assert_eq!(
-        q("SELECT count(*) FROM daily_sales_rollup WHERE business_id = $1").await,
-        0
-    );
-    assert_eq!(
-        q("SELECT count(*) FROM change_log WHERE business_id = $1").await,
-        0
-    );
+    assert_eq!(q("SELECT count(*) FROM sales"), 1);
+    assert_eq!(q("SELECT count(*) FROM sales_by_day"), 0);
+    assert_eq!(q("SELECT count(*) FROM feed"), 0);
 }
 
 #[tokio::test]
 async fn a_fact_for_another_register_or_location_is_rejected() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let t = tenant(&s, "Place").await;
     let other = Tenant {
         location: Uuid::now_v7(),
@@ -336,25 +213,68 @@ async fn a_fact_for_another_register_or_location_is_rejected() {
             .iter()
             .all(|r| r["code"] == "EVENT_INVALID")
     );
-    assert_eq!(
-        business_count(&s, &t, "SELECT count(*) FROM sales WHERE business_id = $1").await,
-        0
-    );
+    assert_eq!(business_count(&s, &t, "SELECT count(*) FROM sales"), 0);
 }
 
 #[tokio::test]
 async fn audit_entries_are_kept_with_their_register() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let t = tenant(&s, "Audit").await;
     let (_, b) = push(&s, &t, &[common::audit_event(&t, 1, "auth.login_failed")]).await;
     assert_eq!(statuses(&b), ["applied"]);
-    let row: (Uuid, String) =
-        sqlx::query_as("SELECT register_id, action FROM audit_events WHERE business_id = $1")
-            .bind(t.business)
-            .fetch_one(s.db.as_ref().unwrap())
-            .await
-            .unwrap();
-    assert_eq!(row, (t.register, "auth.login_failed".into()));
+    let db = s.business(t.business).unwrap().db;
+    let rows = db
+        .query(
+            "SELECT register_id, payload ->> 'action' FROM inbox WHERE event_type = 'audit.recorded'",
+            vec![],
+        )
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].uuid(0).unwrap(), rows[0].text(1).unwrap().as_str()),
+        (t.register, "auth.login_failed")
+    );
+}
+
+/// Cloudflare counts every row written, so this number decides how many sales a day fit in the
+/// free plan (ADR-028).
+#[tokio::test]
+async fn a_cash_sale_of_three_items_writes_eleven_rows() {
+    let s = state_with(fact_appliers());
+    let t = tenant(&s, "Rows").await;
+    let (mut sale, ..) = sale_event(&t, 1, Uuid::now_v7(), 1000, 300, "live");
+    let line = sale.payload["lines"][0].clone();
+    let movement = sale.payload["stockMovements"][0].clone();
+    let (mut lines, mut movements) = (Vec::new(), Vec::new());
+    for i in 1..=3 {
+        let (id, variant) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut l = line.clone();
+        l["id"] = json!(id);
+        l["lineNo"] = json!(i);
+        l["variantId"] = json!(variant);
+        for k in ["unitPrice", "gross", "total"] {
+            l[k] = json!(100);
+        }
+        let mut m = movement.clone();
+        m["id"] = json!(Uuid::now_v7());
+        m["variantId"] = json!(variant);
+        m["source"]["line_id"] = json!(id);
+        lines.push(l);
+        movements.push(m);
+    }
+    sale.payload["lines"] = json!(lines);
+    sale.payload["stockMovements"] = json!(movements);
+    let (_, b) = push(&s, &t, &[sale]).await;
+    assert_eq!(statuses(&b), ["applied"], "{b}");
+    // One a table, and one more for each index; stock below zero is flagged once an item, which
+    // a sale of what is in stock does not do.
+    let q = |sql: &str| business_count(&s, &t, sql);
+    let rows = q("SELECT count(*) * 2 FROM inbox")
+        + q("SELECT count(*) FROM feed")
+        + q("SELECT count(*) FROM facts")
+        + q("SELECT count(*) FROM balances")
+        + q("SELECT count(*) FROM sales_by_day")
+        + q("SELECT count(*) FROM tenders_by_day")
+        + q("SELECT count(*) FROM registers WHERE ack_sequence = 1");
+    assert_eq!(rows, 11);
 }

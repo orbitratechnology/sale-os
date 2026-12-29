@@ -24,7 +24,7 @@ ignore = [
   # it. Remove when krilla moves to harfrust. Review by 2027-02-01.
   { id = "RUSTSEC-2026-0206", reason = "unmaintained, no known vulnerability; required by krilla 0.8; review 2027-02-01" },
   # chrono and chrono-tz: unmaintained, not vulnerable. Used for dates, business-day time
-  # zones and Postgres timestamps across the workspace (and by sqlx); moving to jiff is its own
+  # zones and timestamps across the workspace (and by sqlx); moving to jiff is its own
   # piece of work. Review by 2027-02-01.
   { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no known vulnerability; migration to jiff to be planned; review 2027-02-01" },
   { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained, no known vulnerability; migration to jiff to be planned; review 2027-02-01" },

@@ -23,12 +23,20 @@ use tokio::sync::oneshot::Receiver;
 pub const OWNER_PIN: &str = "1234";
 pub const CASHIER_PIN: &str = "5678";
 
+/// The search field, in each language: the till is open.
+const ENTRY: &str = "label:/^(Scan, or type a name, SKU or code|ස්කෑන් කරන්න, නැත්නම් නමක්, SKU එකක් හෝ කේතයක් ටයිප් කරන්න|ஸ்கேன் செய்யவும், அல்லது பெயர், SKU அல்லது குறியீட்டைத் தட்டச்சு செய்யவும்)$/";
+
+/// How long a slow computer may take over one step.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
+
 pub struct TestTill {
     pub app: Headless,
     pub services: Arc<AppServices>,
     pub runtime: &'static Runtime,
     pub dir: tempfile::TempDir,
     pub files: Files,
+    /// Who holds the services while the till does nothing.
+    holders: std::cell::Cell<usize>,
 }
 
 /// Stands in for the system's file dialogs: answers with `next`, or cancels.
@@ -95,6 +103,55 @@ impl nsh_core::element::Component for Shop {
     }
 }
 
+/// A cloud of its own on this computer, with one owner's account.
+pub struct Cloud {
+    url: String,
+    pub email: &'static str,
+    pub password: &'static str,
+}
+
+impl Cloud {
+    async fn start() -> Self {
+        let cloud = cloud_api::local::Cloud::in_memory(cloud_api::Config::for_tests()).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        let app = cloud
+            .router()
+            .into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let me = Self {
+            url: format!("http://{at}"),
+            email: "nuwan@example.com",
+            password: "correct horse battery",
+        };
+        me.sign_up(at).await;
+        me
+    }
+
+    /// The till has no way to make an account: the back office does.
+    async fn sign_up(&self, at: std::net::SocketAddr) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let body = format!(r#"{{"email":"{}","password":"{}"}}"#, self.email, self.password);
+        let ask = format!(
+            "POST /v1/auth/signup HTTP/1.1\r\nHost: {at}\r\nContent-Type: application/json\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let mut line = tokio::net::TcpStream::connect(at).await.unwrap();
+        line.write_all(ask.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        line.read_to_string(&mut answer).await.unwrap();
+        assert!(answer.starts_with("HTTP/1.1 201"), "{answer}");
+    }
+
+    async fn till(&self, dir: &std::path::Path) -> AppServices {
+        let hasher = Arc::new(pos_application::auth::Argon2PinHasher::with_params(8, 1, 1));
+        let credentials = Arc::new(pos_sync_http::MemoryCredentials::default());
+        let at = pos_runtime::CloudAt::new(&self.url, credentials).unwrap();
+        AppServices::start_on(dir, None, hasher, Arc::new(MemoryDbKey::default()), Some(at)).await
+    }
+}
+
 /// How far the shop is when the window opens.
 #[derive(Clone, Copy, PartialEq)]
 pub enum At {
@@ -142,12 +199,18 @@ impl TestTill {
             }
             Arc::new(s)
         });
-        Self::window(runtime, dir, files, services, configure)
+        let mut till = Self::window(runtime, dir, files, services, configure);
+        if at == At::Till {
+            till.see(ENTRY);
+            till.settle();
+        }
+        till
     }
 
     /// The same shop after a restart of the window, still signed in.
     pub fn reopened(self) -> Self {
         let mut till = Self::window(self.runtime, self.dir, self.files, self.services, |_| {});
+        till.see(ENTRY);
         till.settle();
         till
     }
@@ -175,6 +238,40 @@ impl TestTill {
         (till, recovery)
     }
 
+    /// A till that is linked to a cloud of its own.
+    pub fn linked() -> (Self, Cloud) {
+        let runtime: &'static Runtime = Box::leak(Box::new(Runtime::new().unwrap()));
+        let dir = tempfile::tempdir().unwrap();
+        let cloud = runtime.block_on(Cloud::start());
+        let services = runtime.block_on(async {
+            let s = cloud.till(dir.path()).await;
+            let made = api::app::setup_create_workspace(&s, shop()).await.unwrap();
+            api::app::auth_login(&s, made.owner_user_id, OWNER_PIN.into())
+                .await
+                .unwrap();
+            stock(&s).await;
+            api::sync::sync_link_start(&s, cloud.email.into(), cloud.password.into())
+                .await
+                .unwrap();
+            api::sync::sync_link_complete(&s, api::sync::LinkMode::Create, None, false)
+                .await
+                .unwrap();
+            Arc::new(s)
+        });
+        let mut till = Self::window(runtime, dir, Files::default(), services, |_| {});
+        till.settle();
+        (till, cloud)
+    }
+
+    /// A new device that has never been set up, with the same cloud to reach.
+    pub fn new_device(&self, cloud: &Cloud) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let services = Arc::new(self.run(cloud.till(dir.path())));
+        let mut till = Self::window(self.runtime, dir, Files::default(), services, |_| {});
+        till.settle();
+        till
+    }
+
     fn window(
         runtime: &'static Runtime,
         dir: tempfile::TempDir,
@@ -200,6 +297,7 @@ impl TestTill {
             runtime,
             dir,
             files,
+            holders: std::cell::Cell::new(usize::MAX),
         }
     }
 
@@ -270,6 +368,7 @@ impl TestTill {
     /// till gets to them, so what it is still drawing or reading is let finish first.
     pub fn scan(&mut self, code: &str) {
         self.app.wait(std::time::Duration::from_millis(400)).unwrap();
+        self.finish();
         let mut keys: Vec<String> = code.chars().map(String::from).collect();
         keys.push("enter".into());
         let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
@@ -287,7 +386,7 @@ impl TestTill {
         self.settle();
         self.typed(pin);
         self.keys(&["enter"]);
-        self.see("label:Scan, or type a name, SKU or code");
+        self.see(ENTRY);
         self.settle();
     }
 
@@ -300,16 +399,34 @@ impl TestTill {
         self.runtime.block_on(work)
     }
 
-    /// Presses keys one after another.
+    /// Presses keys one after another, each once the last one's work is done.
     pub fn keys(&mut self, keys: &[&str]) {
         for key in keys {
+            self.finish();
             self.app.press_key(key).unwrap();
         }
     }
 
-    /// Lets what was started finish: focus moves, short loads.
+    /// Lets what was started finish: focus moves, loads, what is being saved.
     pub fn settle(&mut self) {
         self.app.wait(std::time::Duration::from_millis(100)).unwrap();
+        self.finish();
+    }
+
+    /// Waits for the operations that run: each holds the services until it is done. One that waits
+    /// for a person or a terminal is not waited for long.
+    fn finish(&mut self) {
+        let began = std::time::Instant::now();
+        loop {
+            let now = Arc::strong_count(&self.services);
+            if now <= self.holders.get() {
+                return self.holders.set(now);
+            }
+            if began.elapsed() > std::time::Duration::from_secs(1) {
+                return;
+            }
+            self.app.wait(std::time::Duration::from_millis(20)).unwrap();
+        }
     }
 
     /// Presses the key of each character, as fingers and scanners do.
@@ -319,21 +436,49 @@ impl TestTill {
         }
     }
 
+    #[track_caller]
     pub fn see(&mut self, what: &str) {
         if let Err(e) = self.app.wait_for(what) {
             panic!("{e}\non screen: {:#?}", self.app.screen().texts());
         }
     }
 
+    /// Presses `what` as soon as it is there and can be pressed, as a person does.
+    #[track_caller]
     pub fn press(&mut self, what: &str) {
-        if let Err(e) = self.app.press(what) {
-            panic!("{e}\non screen: {:#?}", self.app.screen().texts());
+        self.when_ready(|app| app.press(what));
+    }
+
+    #[track_caller]
+    pub fn fill(&mut self, field: &str, text: &str) {
+        self.when_ready(|app| app.clear(field));
+        self.app.type_text(field, text).unwrap();
+    }
+
+    /// Does `act`, again until it can be done: what refused did nothing.
+    #[track_caller]
+    fn when_ready<T, E: std::fmt::Display>(&mut self, act: impl Fn(&mut Headless) -> Result<T, E>) {
+        let began = std::time::Instant::now();
+        while let Err(e) = act(&mut self.app) {
+            if began.elapsed() > PATIENCE {
+                panic!("{e}\non screen: {:#?}", self.app.screen().texts());
+            }
+            self.settle();
         }
     }
 
-    pub fn fill(&mut self, field: &str, text: &str) {
-        self.app.clear(field).unwrap();
-        self.app.type_text(field, text).unwrap();
+    /// Waits until the shop's data is as `holds` says: what was pressed is saved a moment later.
+    #[track_caller]
+    pub fn until(&mut self, what: &str, holds: impl Fn(&Self) -> bool) {
+        let began = std::time::Instant::now();
+        while !holds(self) {
+            assert!(
+                began.elapsed() < PATIENCE,
+                "{what} never happened; on screen: {:#?}",
+                self.app.screen().texts()
+            );
+            self.settle();
+        }
     }
 
     pub fn texts(&self) -> Vec<String> {

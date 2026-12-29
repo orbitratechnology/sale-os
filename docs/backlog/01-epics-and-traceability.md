@@ -20,7 +20,7 @@
 | E13 | Receipts and printing | 0, 2 | Canonical receipt document, HTML/PDF/ESC-POS renderers, print queue with safe uncertain outcomes | T01–T07 |
 | E14 | Reports and exports | 2–3 | Defined measures, device and cloud scopes with staleness labels, CSV | T01–T05 |
 | E15 | Audit, cash sessions and end of day | 2 | Audit catalogue and viewer, cash sessions, reconciled operating day | T01–T03 |
-| E16 | Cloud platform and tenancy | 0, 3 | Axum API, Postgres with RLS, owner auth, device credentials, deploy, observability, backups | T01–T09 |
+| E16 | Cloud platform and tenancy | 0, 3 | Axum API on Cloudflare, a database for each business, owner auth, device credentials, deploy, observability, backups | T01–T09 |
 | E17 | Sync engine | 3 | Event contracts, push worker, idempotent ingestion, master-data versioning, pull, linking, fault suite | T01–T10 |
 | E18 | Conflict resolution | 3 | Field-level conflict review and audited resolution | T01–T02 |
 | E19 | Pilot hardening | 4 | Performance, crash and power-loss resilience, backup and restore, security, signing and updates, diagnostics, usability, acceptance suite | T01–T12 |

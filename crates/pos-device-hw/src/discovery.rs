@@ -4,6 +4,7 @@
 
 use crate::printer::{IdentifiedPrinter, identify_on};
 use crate::profiles;
+use crate::transport::usb::{UsbBus, UsbPrinter, UsbSettings};
 use crate::transport::{TcpTransport, Transport, TransportError, spooler};
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr};
@@ -100,6 +101,68 @@ pub const KNOWN_VENDORS: &[KnownVendor] = &[
 
 pub fn known_vendor(vid: u16) -> Option<&'static KnownVendor> {
     KNOWN_VENDORS.iter().find(|k| k.vid == vid)
+}
+
+/// A USB printer this device can drive itself, ready to be put in the settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsbCandidate {
+    pub settings: UsbSettings,
+    /// The profile of exactly this model, when there is one.
+    pub profile_id: Option<String>,
+}
+
+/// Names a printer from what it says about itself, else from its vendor id.
+pub fn describe_usb(found: &UsbPrinter) -> UsbCandidate {
+    let said = |s: &Option<String>| {
+        s.as_deref()
+            .map(|s| s.trim_matches(|c: char| c.is_whitespace() || c.is_control()))
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let (maker, model) = (said(&found.manufacturer), said(&found.product));
+    let profile_id = profiles::match_identified(&IdentifiedPrinter {
+        maker: maker.clone(),
+        model: model.clone(),
+        model_id: None,
+    })
+    .map(|p| p.id.clone());
+    let maker = maker.or_else(|| known_vendor(found.vendor_id).map(|v| v.name.to_owned()));
+    let name = match (maker, model) {
+        // Many models repeat their maker: "EPSON" "EPSON TM-T20".
+        (Some(maker), Some(model)) if !model.to_lowercase().starts_with(&maker.to_lowercase()) => {
+            Some(format!("{maker} {model}"))
+        }
+        (maker, model) => model.or(maker),
+    };
+    UsbCandidate {
+        settings: UsbSettings {
+            vendor_id: found.vendor_id,
+            product_id: found.product_id,
+            serial_number: said(&found.serial_number),
+            name,
+        },
+        profile_id,
+    }
+}
+
+/// The USB printers plugged into this device; none where the system drives them.
+pub async fn usb_printers(bus: Arc<dyn UsbBus>, timeout: Duration) -> Vec<UsbCandidate> {
+    match tokio::time::timeout(timeout, tokio::task::spawn_blocking(move || bus.printers())).await {
+        Ok(Ok(Ok(found))) => found.iter().map(describe_usb).collect(),
+        Ok(Ok(Err(e))) => {
+            tracing::warn!(target: "pos_device_hw", error = %e, "USB printers could not be listed");
+            Vec::new()
+        }
+        Ok(Err(e)) => {
+            tracing::warn!(target: "pos_device_hw", error = %e, "listing USB printers failed");
+            Vec::new()
+        }
+        Err(_) => {
+            tracing::warn!(target: "pos_device_hw", "listing USB printers took too long");
+            Vec::new()
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

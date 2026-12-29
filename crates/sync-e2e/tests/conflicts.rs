@@ -5,7 +5,7 @@ mod common;
 use common::{Register, cloud, register};
 use pos_application::conflict::{Choice, FieldChoice};
 use pos_application::sync::Next;
-use pos_domain::catalog::{BarcodeInput, ProductInput};
+use pos_domain::catalog::{BarcodeInput, Glyph, ProductInput, Tint};
 use pos_domain::{Money, ProductId};
 use serde_json::json;
 
@@ -32,7 +32,8 @@ async fn two_registers(cloud: &common::Cloud) -> (Register, Register, ProductId)
     (one, two, id.parse().unwrap())
 }
 
-async fn reprice(r: &Register, id: ProductId, price: i64) {
+/// The product as it is on `r`, with `change` made to it.
+async fn edit(r: &Register, id: ProductId, change: impl FnOnce(&mut ProductInput)) {
     let catalog = r.catalog();
     let p = catalog.get(&r.owner, id).await.unwrap();
     let mut input = ProductInput {
@@ -45,12 +46,15 @@ async fn reprice(r: &Register, id: ProductId, price: i64) {
         quick_select: p.quick_select,
         icon: p.icon,
         colour: p.colour,
-        variants: vec![pos_domain::catalog::VariantInput::simple(Money::from_minor(
-            price,
-        ))],
+        variants: vec![pos_domain::catalog::VariantInput::simple(p.variants[0].price)],
     };
     input.variants[0].id = Some(p.variants[0].id);
+    change(&mut input);
     catalog.update(&r.owner, id, p.version, input).await.unwrap();
+}
+
+async fn reprice(r: &Register, id: ProductId, price: i64) {
+    edit(r, id, |p| p.variants[0].price = Money::from_minor(price)).await;
 }
 
 async fn price(r: &Register, id: ProductId) -> i64 {
@@ -61,7 +65,7 @@ async fn price(r: &Register, id: ProductId) -> i64 {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn at07_two_registers_reprice_offline_one_conflicts_and_nothing_is_overwritten() {
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let (one, two, cola) = two_registers(&cloud).await;
     // Both offline: register 1 makes it 1.30, register 2 makes it 1.50.
     reprice(&one, cola, 130).await;
@@ -70,14 +74,20 @@ async fn at07_two_registers_reprice_offline_one_conflicts_and_nothing_is_overwri
     assert_eq!(two.sync().await, Next::Idle);
     // Register 1's edit was applied; register 2's is a conflict, and register 2 keeps
     // selling at its own price meanwhile.
-    let cloud_price = || async {
-        sqlx::query_scalar::<_, i64>("SELECT price_minor FROM product_variants WHERE product_id = $1")
-            .bind(uuid::Uuid::parse_str(&cola.to_string()).unwrap())
-            .fetch_one(&cloud.pool)
-            .await
-            .unwrap()
+    let business: String = sqlx::query_scalar("SELECT business_id FROM device_identity")
+        .fetch_one(one.store.db().readers())
+        .await
+        .unwrap();
+    let business = business.parse().unwrap();
+    let cloud_price = || {
+        cloud.number(
+            business,
+            &format!(
+                "SELECT snapshot ->> '$.variants[0].price' FROM master WHERE kind = 'product' AND id = '{cola}'"
+            ),
+        )
     };
-    assert_eq!(cloud_price().await, 130);
+    assert_eq!(cloud_price(), 130);
     assert_eq!(price(&two, cola).await, 150);
     assert_eq!(
         two.local(&format!(
@@ -114,7 +124,7 @@ async fn at07_two_registers_reprice_offline_one_conflicts_and_nothing_is_overwri
         1
     );
     assert_eq!(two.sync().await, Next::Idle);
-    assert_eq!(cloud_price().await, 150, "the resolution went to the cloud");
+    assert_eq!(cloud_price(), 150, "the resolution went to the cloud");
     // And register 1 receives it.
     assert_eq!(one.sync().await, Next::Idle);
     assert_eq!(price(&one, cola).await, 150);
@@ -127,7 +137,7 @@ async fn at07_two_registers_reprice_offline_one_conflicts_and_nothing_is_overwri
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_barcode_two_registers_gave_two_products_moves_to_one_of_them() {
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let (one, two, _) = two_registers(&cloud).await;
     let code = "4006381333931";
     let new_product = |name: &str, price: i64| {
@@ -177,27 +187,30 @@ async fn a_barcode_two_registers_gave_two_products_moves_to_one_of_them() {
         .await
         .unwrap();
     let business = uuid::Uuid::parse_str(&business).unwrap();
-    let owner_of = |code: &'static str| {
-        let pool = cloud.pool.clone();
-        async move {
-            sqlx::query_scalar::<_, uuid::Uuid>(
-                "SELECT product_id FROM product_barcodes
-                  WHERE business_id = $2 AND value_normalized = $1 AND status = 'active'",
-            )
-            .bind(code)
-            .bind(business)
-            .fetch_all(&pool)
-            .await
-            .unwrap()
-        }
-    };
-    let holders = owner_of("4006381333931").await;
-    assert_eq!(
-        holders,
-        vec![uuid::Uuid::parse_str(&lemonade.id.to_string()).unwrap()]
+    let holders = cloud.rows(
+        business,
+        "SELECT product_id FROM claims WHERE kind = 'barcode' AND value = '4006381333931'",
     );
+    assert_eq!(holders.len(), 1);
+    assert_eq!(holders[0].text(0).unwrap(), lemonade.id.to_string());
     // Register 1 hears it: Water no longer has the barcode.
     assert_eq!(one.sync().await, Next::Idle);
     let water_now = one.catalog().get(&one.owner, water.id).await.unwrap();
     assert!(water_now.variants[0].barcodes.is_empty());
+}
+
+/// CAT-010: the icon and colour chosen on one till show on the other, and so does going back to
+/// the automatic picture.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_products_icon_and_colour_reach_the_other_register() {
+    let cloud = cloud().await;
+    let (one, two, cola) = two_registers(&cloud).await;
+    let chosen = (Some(Glyph::Milk), Some(Tint::Teal));
+    for picture in [chosen, (None, None)] {
+        edit(&one, cola, |p| (p.icon, p.colour) = picture).await;
+        assert_eq!(one.sync().await, Next::Idle);
+        assert_eq!(two.sync().await, Next::Idle);
+        let there = two.catalog().get(&two.owner, cola).await.unwrap();
+        assert_eq!((there.icon, there.colour), picture);
+    }
 }

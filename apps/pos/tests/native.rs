@@ -176,8 +176,9 @@ fn the_tray_follows_who_is_signed_in() {
 
     choose(&mut till, "Lock");
     till.see("Nuwan");
-    let locked = labels(&tray(&till).menu);
-    assert_eq!(locked, ["Open Sale OS", "Locked", "Quit Sale OS"]);
+    till.until("the tray of a locked till", |till| {
+        labels(&tray(till).menu) == ["Open Sale OS", "Locked", "Quit Sale OS"]
+    });
 }
 
 #[test]

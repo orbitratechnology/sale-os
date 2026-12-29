@@ -8,8 +8,8 @@ use crate::{ApiError, AppServices, card_guard};
 use pos_application::devices::{DeviceConfigProblem, DeviceDriver, DeviceInput, PrinterHandle, PrinterView};
 use pos_application::records::{DeviceKind, DeviceRecord};
 use pos_device_hw::{
-    DisplayConfig, HidBackend, HidPosScanner, HwCustomerDisplay, HwScale, PrinterConfig, ScaleConfig,
-    ScannerSettings, SerialScanner,
+    DisplayConfig, HidBackend, HidPosScanner, HwCustomerDisplay, HwScale, NoUsb, PrinterConfig, ScaleConfig,
+    ScannerSettings, SerialScanner, TransportError, UsbBus, UsbPipe, UsbPrinter, UsbSettings,
 };
 use pos_device_ports::{BarcodeInputPort, DeviceError, DeviceHealth, PaperLevel, PrintResult, PushedStatus};
 use pos_domain::{DeviceId, ErrorCode};
@@ -23,8 +23,35 @@ use std::time::Duration;
 /// exist (E22-T03); the sandbox terminal works only in sandbox mode.
 pub const PAYMENT_PROVIDERS: &[&str] = &["sandbox"];
 
+/// The USB printers of this device. The app hands them over once it runs
+/// ([`AppServices::set_usb`]); until then, and on computers, there are none to drive directly.
+#[derive(Debug, Default)]
+pub struct Usb(std::sync::OnceLock<Arc<dyn UsbBus>>);
+
+impl Usb {
+    pub(crate) fn set(&self, bus: Arc<dyn UsbBus>) {
+        let _ = self.0.set(bus);
+    }
+}
+
+impl UsbBus for Usb {
+    fn printers(&self) -> Result<Vec<UsbPrinter>, TransportError> {
+        self.0
+            .get()
+            .map_or_else(|| NoUsb.printers(), |bus| bus.printers())
+    }
+
+    fn open(&self, which: &UsbSettings, timeout: Duration) -> Result<Box<dyn UsbPipe>, TransportError> {
+        self.0
+            .get()
+            .map_or_else(|| NoUsb.open(which, timeout), |bus| bus.open(which, timeout))
+    }
+}
+
 /// Builds real devices from stored configuration (`pos-device-hw`).
-pub struct HwDriver;
+pub struct HwDriver {
+    pub usb: Arc<Usb>,
+}
 
 fn first_problem(errors: Vec<pos_device_hw::FieldError>) -> DeviceConfigProblem {
     errors
@@ -110,7 +137,7 @@ impl DeviceDriver for HwDriver {
         let c: PrinterConfig = serde_json::from_value(config.clone())
             .map_err(|e| DeviceError::Unsupported(format!("stored printer settings: {e}")))?;
         let pin = c.drawer_pin.into();
-        let printer = pos_device_hw::build_printer(&c)?;
+        let printer = pos_device_hw::build_printer_on(&c, self.usb.clone())?;
         // Printers that push their status (ESC/POS automatic status back) do so from now on;
         // the others are polled as before.
         printer.start_status_watch();
@@ -451,6 +478,8 @@ pub struct DiscoveryDto {
     pub serial_ports: Vec<pos_device_hw::discovery::SerialCandidate>,
     pub device_files: Vec<String>,
     pub queues: Vec<String>,
+    /// USB printers this device drives itself (Android).
+    pub usb_printers: Vec<pos_device_hw::discovery::UsbCandidate>,
     pub network: Vec<pos_device_hw::discovery::NetworkResponder>,
     /// Why the network scan did not run, when it did not.
     pub network_problem: Option<String>,
@@ -708,10 +737,11 @@ pub async fn devices_discover(
     ctx.authorize(pos_domain::Permission::DeviceConfigure)
         .map_err(err)?;
     let t = Duration::from_secs(3);
-    let (serial_ports, device_files, queues) = tokio::join!(
+    let (serial_ports, device_files, queues, usb_printers) = tokio::join!(
         pos_device_hw::discovery::serial_ports(t),
         pos_device_hw::discovery::device_files(t),
         pos_device_hw::discovery::spooler_queues(t),
+        pos_device_hw::discovery::usb_printers(services.usb.clone(), t),
     );
     let (network, network_problem) = match subnet.filter(|s| !s.trim().is_empty()) {
         None => (Vec::new(), None),
@@ -732,6 +762,7 @@ pub async fn devices_discover(
         serial_ports,
         device_files,
         queues,
+        usb_printers,
         network,
         network_problem,
     })

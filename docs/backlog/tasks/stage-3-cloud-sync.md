@@ -5,7 +5,7 @@ ingestion, master-data pull, conflict handling, cloud backup, and consolidated r
 
 **Exit gate (PRD §17).** Sales made while disconnected replay correctly after reconnection,
 with no duplicate business effects. This is proven by the `E17-T10` fault-injection suite,
-which uses a real Postgres and a real `cloud-api` and covers AT-06, AT-07 and AT-12.
+which uses the real `cloud-api` and covers AT-06, AT-07 and AT-12.
 
 **Rough size.** ≈ 70–85 engineer-days. About 25 of those (E16-T02..T05, E17-T01) can be pulled into Stage 2 by the cloud engineer.
 
@@ -15,16 +15,14 @@ which uses a real Postgres and a real `cloud-api` and covers AT-06, AT-07 and AT
 
 ## E16 Cloud platform
 
-### E16-T02 · Cloud schema: identity, tenancy and RLS foundation
-- **Size** M · **Deps** E16-T01 · **PRD** §10.1, §10.2, ADR-016
+### E16-T02 · Cloud databases: owners, businesses and their separation
+- **Size** M · **Deps** E16-T01 · **PRD** §10.1, §10.2, ADR-028
 - **Scope:**
-  - Migrations C0001, C0002 and C0007 (the policy pattern).
-  - The roles `pos_owner` (migrations) and `pos_app` (runtime, no `BYPASSRLS`).
-  - `TenantTx::begin(pool, principal)`.
+  - A database for each business, and a directory of owners ([05](../05-cloud-database.md)).
 - **Acceptance:**
-  - [ ] Every tenant table has RLS `ENABLE` and `FORCE` set. A catalogue query test fails if any table holding `business_id` lacks a policy.
-  - [ ] As `pos_app`, a query without `app.business_id` set returns 0 rows (fails closed).
-  - [ ] Repositories accept only `TenantTx`. This is a compile-time check, documented with a `compile_fail` doctest.
+  - [x] No table names the business; the signed token alone chooses the database.
+  - [x] The business checks the caller itself (`a_business_checks_the_caller_itself`).
+  - [x] A business that does not exist is not created by being asked for.
 
 ### E16-T03 · Owner account authentication
 - **Size** M · **Deps** E16-T02 · **PRD** §7.1 step 2, D-09, ADR-013
@@ -65,19 +63,15 @@ which uses a real Postgres and a real `cloud-api` and covers AT-06, AT-07 and AT
   - [x] A contract test validates real responses against the spec for every route (`apps/cloud-api/tests/contract_routes.rs`, and made-up requests in `contract_fuzz.rs`).
   - [x] The desktop `HttpSyncTransport` DTOs deserialize the spec examples.
 
-### E16-T07 · Deployment, environments and database backups
+### E16-T07 · Deployment and environments
 - **Size** M · **Deps** E16-T01, D-06
-- **Scope:**
-  - Container image.
-  - Infrastructure as code for staging and production: the API service, the worker service, managed Postgres with point-in-time recovery, and object storage.
-  - Migrations run as a pre-deploy job.
-  - Secrets come from the platform secret store.
-  - TLS and HSTS.
-  - Health checks.
+- **Scope:** Cloudflare (ADR-028): the Worker, its Durable Objects, D1, the back office's files, from
+  `apps/cloud-worker/wrangler.toml`; secrets in Cloudflare's store.
 - **Acceptance:**
-  - [ ] One-command deploy to staging from CI on merge to `main`. Production deploy is manual-approval.
-  - [ ] Daily logical backup to object storage (encrypted, 35-day retention). A **restore drill** is scripted and run once, with a documented recovery time (feeds E16-T09).
-  - [ ] No secrets in the image or the repo (`gitleaks` in CI).
+  - [x] The API runs on staging, and a shop goes from sign-up to deletion on it ([runbook](../../runbooks/cloud.md)).
+  - [ ] The back office is on staging too.
+  - [ ] Production has its own Worker, databases, key and address. The owner approves each deployment.
+  - [x] No secrets in the repository.
 
 ### E16-T08 · Cloud observability
 - **Size** S · **Deps** E16-T07 · **PRD** §13, §14
@@ -86,11 +80,11 @@ which uses a real Postgres and a real `cloud-api` and covers AT-06, AT-07 and AT
   - [ ] Metrics: request rate, latency and errors per route; events ingested per status; ingestion lag; pull lag. An alert on a rejected-event spike.
   - [ ] Error reporting with PII scrubbing.
 
-### E16-T09 · Cloud backup and restore verification
+### E16-T09 · Bringing cloud data back
 - **Size** S · **Deps** E16-T07 · **PRD** §10.1, §13, §20
 - **Acceptance:**
-  - [ ] A weekly automated job restores the latest backup into a scratch database, runs the row-count and checksum queries against production, and reports the result.
-  - [ ] A runbook exists for restoring one tenant's data.
+  - [ ] The directory brought back to an earlier time once, on staging (D1 Time Travel).
+  - [ ] One business brought back to an earlier time once, on staging.
 
 ## E17 Sync engine
 

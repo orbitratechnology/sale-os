@@ -24,7 +24,7 @@ async fn receipts(store: &SqliteStore) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_linked_till_restores_and_gets_its_later_sales_back_from_the_cloud() {
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let (email, password) = cloud.owner().await;
     let r = register(&cloud, "1234").await;
     let tea = r.product("Tea", 250).await;
@@ -52,7 +52,9 @@ async fn a_linked_till_restores_and_gets_its_later_sales_back_from_the_cloud() {
     // The restore, as the app does it: close, replace, reopen, schedule the replay.
     let db = r.store.db().clone();
     let opts = db.options();
-    let (state, device) = backup::link_of(&made.path, db.key()).await.unwrap();
+    let (state, device) = backup::link_of(&made.path, db.key(), &std::env::temp_dir())
+        .await
+        .unwrap();
     assert_eq!(state, "linked");
     assert_eq!(device, backup::device_of(&db).await.unwrap());
     db.close().await;
@@ -166,13 +168,9 @@ async fn a_linked_till_restores_and_gets_its_later_sales_back_from_the_cloud() {
             break;
         }
     }
-    let in_cloud: (i64, i64) =
-        sqlx::query_as("SELECT count(*), count(DISTINCT receipt_number) FROM sales WHERE business_id = $1")
-            .bind(linked.business_id)
-            .fetch_one(&cloud.pool)
-            .await
-            .unwrap();
-    assert_eq!(in_cloud, (6, 6));
+    let count = |sql| cloud.number(linked.business_id, sql);
+    assert_eq!(count("SELECT count(*) FROM sales"), 6);
+    assert_eq!(count("SELECT count(DISTINCT receipt_number) FROM sales"), 6);
     let audited: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_events WHERE action = 'sale.completed' AND json_extract(metadata_json, '$.restoredFromCloud')",
     )

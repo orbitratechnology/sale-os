@@ -62,3 +62,51 @@ fn locking_goes_back_to_sign_in() {
     till.keys(&["enter"]);
     till.see("Audit log");
 }
+
+#[test]
+fn a_lost_till_comes_back_from_the_cloud_on_a_new_device() {
+    let (mut old, cloud) = TestTill::linked();
+    old.press("Settings");
+    old.press("Backups");
+    old.see("One backup a day goes to the cloud, encrypted. None has been sent yet.");
+    old.press("Send now");
+    old.see("Backed up and sent to the cloud.");
+    old.see("text:/The newest there was made /");
+    let key = old
+        .run(pos_runtime::api::backup::security_recovery_key(&old.services))
+        .unwrap();
+
+    let mut new = old.new_device(&cloud);
+    new.see("Set up Sale OS");
+    new.press("Restore a till from the cloud");
+    new.fill("label:Cloud account email", cloud.email);
+    new.fill("label:Password", "not this one");
+    new.press("role:button[Sign in]");
+    new.see("That email or password is not right for the cloud account.");
+    new.fill("label:Password", cloud.password);
+    new.keys(&["enter"]);
+    new.see("Nuwan Stores · Till 1 (R01)");
+    new.press("label:/Choose the backup of .*/");
+    new.see("text:/The device this till was on is disconnected from the cloud/");
+    new.fill("label:Recovery key", "1234");
+    new.press("Restore on this device");
+    new.see("text:/That recovery key does not open this backup/");
+    new.fill("label:Recovery key", &key);
+    new.press("Restore on this device");
+    new.see("Restored. Sale OS is restarting…");
+}
+
+#[test]
+fn a_new_shop_can_still_be_set_up_after_looking_in_the_cloud() {
+    let (old, cloud) = TestTill::linked();
+    let mut new = old.new_device(&cloud);
+    new.press("Restore a till from the cloud");
+    new.fill("label:Cloud account email", cloud.email);
+    new.fill("label:Password", cloud.password);
+    new.keys(&["enter"]);
+    new.see("text:/This account has no backups in the cloud/");
+    new.press("Back");
+    new.see("label:Cloud account email");
+    new.press("Back");
+    new.see("Set up Sale OS");
+}

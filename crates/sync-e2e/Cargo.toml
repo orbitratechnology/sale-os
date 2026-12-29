@@ -1,6 +1,6 @@
 [package]
 name = "sync-e2e"
-description = "End-to-end sync tests: real registers (SQLite) linked over HTTP to the real cloud API (PostgreSQL). Tests only."
+description = "End-to-end sync tests: real registers (SQLite) linked over HTTP to the real cloud API (in process). Tests only."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,18 +10,21 @@ publish.workspace = true
 [dependencies]
 
 [dev-dependencies]
-axum.workspace = true
-cloud-api = { path = "../../apps/cloud-api" }
+axum = { workspace = true, features = ["http1", "tokio"] }
+cloud-api = { path = "../../apps/cloud-api", features = ["local"] }
 pos-application.workspace = true
 pos-cloud-db.workspace = true
 pos-domain.workspace = true
 pos-local-db.workspace = true
+# The whole till, driven as its screens drive it.
+pos-runtime = { path = "../pos-runtime", features = ["dispatch"] }
 pos-sync.workspace = true
 pos-sync-http.workspace = true
 pos-testkit.workspace = true
 serde_json.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
-sqlx = { workspace = true, features = ["postgres", "sqlite"] }
+sha2.workspace = true
+sqlx = { workspace = true, features = ["sqlite"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net"] }
 uuid.workspace = true

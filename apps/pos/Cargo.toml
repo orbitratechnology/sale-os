@@ -33,12 +33,14 @@ pos-observability.workspace = true
 pos-runtime.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-# Barcodes in a photo, on phones and tablets.
+# Photos of products, on phones and tablets.
 nsh-extra = { workspace = true, features = ["camera"] }
 image.workspace = true
 base64.workspace = true
 url = "2"
-rxing = { version = "0.9", default-features = false, features = ["oned", "qrcode", "decoders", "encoders", "encoding_rs"] }
+# Barcodes from the camera's live view, on phones and tablets. A community module: read in full at
+# this version, and pinned to it (ADR-027).
+nsh-scanner = { version = "=0.3.0", features = ["linear"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { version = "0.11.1", default-features = false, features = ["svg", "net"] }
@@ -54,13 +56,26 @@ nsh-platform-windows = { version = "0.11.1", default-features = false, features 
 nsh-core = { workspace = true, features = ["svg"] }
 nsh-extra = { workspace = true, features = ["share"] }
 
+# A folder in Files for the second copies of backups (`src/till/ios.rs`): the picker and the
+# bookmark, which are `unsafe` to call. Reviewed at this version, so pinned.
+[target.'cfg(target_os = "ios")'.dependencies]
+frust-file-dialogs = "=0.6.10"
+
+# Android's own API, for USB printers and folders (`src/till/android`). The version `nsh build` links.
+[target.'cfg(target_os = "android")'.dependencies]
+nsh-platform-android = { version = "0.11.1", default-features = false }
+
 [dev-dependencies]
+# A real cloud in the process, for a till that is brought back from it.
+axum = { workspace = true, features = ["http1", "tokio"] }
+cloud-api = { path = "../cloud-api", features = ["local"] }
 # Without its JavaScript engine: this app has none.
 nsh-engine = { version = "0.11.1", default-features = false }
 nsh-testing = "0.11.1"
 pos-application.workspace = true
 pos-local-db.workspace = true
 pos-sync.workspace = true
+pos-sync-http.workspace = true
 tempfile.workspace = true
 
 [lints]

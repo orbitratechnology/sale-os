@@ -35,7 +35,7 @@ pub use picture::{Photos, Slot, initials, mark, picture, portrait};
 pub use surface::{
     Overlays, Width, badge, banner, bar, card, cover, dialog_actions, empty, fact, focus_as_it_appears,
     headline, loading, modal, page, page_under, pane, pane_actions, part, progress, roomy, row, rule,
-    scroller, setting, spacer, split, stack, sum, upright_rule,
+    scroller, setting, spacer, split, stack, sum, upright_rule, whole_window,
 };
 pub use table::{Brief, Column, Mark, Need, Rows, Table, column, lines, short_table, table};
 pub use tiles::{Choice, Press, Tile, chip, marked, tiles};

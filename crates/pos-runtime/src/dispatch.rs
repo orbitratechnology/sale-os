@@ -65,6 +65,11 @@ commands! {
     backup_clear_folder();
     backup_verify(backup_id: String);
     backup_restore(backup_id: String, confirm_loss: bool);
+    backup_look_in_cloud();
+    backup_send_to_cloud();
+    cloud_restore_offered();
+    cloud_restore_sign_in(email: String, password: String);
+    cloud_restore(business_id: String, backup_id: String, recovery_key: String);
     data_export_full();
     security_recovery_key();
     security_recovery_key_confirmed();

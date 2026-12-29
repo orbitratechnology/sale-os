@@ -60,6 +60,7 @@ fn the_registry_is_valid() {
                 "network",
                 "serial",
                 "device_file",
+                "usb",
                 "spooler",
                 "usb_hid_keyboard",
                 "usb_hid_pos",

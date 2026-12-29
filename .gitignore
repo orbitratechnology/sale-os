@@ -8,3 +8,8 @@
 
 # NSH build output
 .nsh/
+
+# The cloud Worker's build, local runtime and local secrets (docs/runbooks/cloud.md)
+/apps/cloud-worker/build/
+/apps/cloud-worker/.wrangler/
+.dev.vars*

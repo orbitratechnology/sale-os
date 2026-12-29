@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// The services as a component's prop: equal when they are the same ones.
 #[derive(Clone)]
@@ -170,6 +171,8 @@ pub struct Till {
     memory: Stored<HashMap<TypeId, Box<dyn Any>>>,
     /// What the till does when another screen opens over it, and when it is back.
     left: Stored<Option<Hook>>,
+    /// When someone last used the till, for the lock.
+    used: Stored<Instant>,
     returned: Stored<Option<Hook>>,
     pub notices: Notices,
 }
@@ -216,6 +219,7 @@ impl Till {
             scans: stored(None),
             memory: stored(HashMap::new()),
             left: stored(None),
+            used: stored(Instant::now()),
             returned: stored(None),
             notices: Notices::new(),
         };
@@ -683,6 +687,15 @@ impl Till {
                 Err(e) => self.report(&e),
             }
         });
+    }
+
+    /// Someone uses the till: the time to its lock starts again.
+    pub fn used(self) {
+        self.used.with(|at| *at = Instant::now());
+    }
+
+    pub fn unused_for(self) -> Duration {
+        self.used.with(|at| at.elapsed())
     }
 
     /// Nobody touched the till for the shop's chosen time.

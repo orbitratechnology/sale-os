@@ -20,7 +20,7 @@ use nsh_core::element::desktop::current_window;
 use nsh_core::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The keyboard on the screen is up.
 fn typing_on_screen() -> bool {
@@ -258,8 +258,7 @@ fn leave_dialog() -> impl IntoElement {
 /// Locks the till when nobody used it for the shop's chosen time. The answer is what every key,
 /// press and turn of the wheel calls.
 fn lock_when_idle(store: Till) -> impl Fn() + Copy + 'static {
-    let last = stored(Instant::now());
-    let touched = move || last.with(|l| *l = Instant::now());
+    let touched = move || store.used();
     let after = computed(move || store.preferences().lock_timeout_secs);
     effect(move || {
         let secs = after.get();
@@ -268,7 +267,7 @@ fn lock_when_idle(store: Till) -> impl Fn() + Copy + 'static {
         }
         touched();
         set_interval(Duration::from_secs(1), move || {
-            if last.with(|l| l.elapsed()) >= Duration::from_secs(u64::from(secs)) {
+            if store.unused_for() >= Duration::from_secs(u64::from(secs)) {
                 store.idle();
             }
         });

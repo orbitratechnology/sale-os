@@ -4,6 +4,7 @@ members = [
   "crates/*",
   "apps/pos",
   "apps/cloud-api",
+  "apps/cloud-worker",
   "xtask",
 ]
 
@@ -41,7 +42,7 @@ argon2 = { version = "0.5.3", features = ["std"] }
 base64 = "0.22"
 ed25519-dalek = "3.0"
 async-trait = "0.1"
-axum = "0.8"
+axum = { version = "0.8", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
 chrono-tz = "0.10"
 deunicode = "1.6"
@@ -70,6 +71,8 @@ getrandom = "0.3"
 # sysfs, no libudev) and Windows (hid.dll through windows-sys); macOS compiles hidapi's C
 # backend against IOKit, which every macOS has.
 hidapi = { version = "2.6.7", default-features = false, features = ["linux-native-basic-udev", "windows-native"] }
+# The cloud's SQLite in tests and development. Follows sqlx's version of libsqlite3-sys.
+rusqlite = { version = "0.32", default-features = false }
 # SQLCipher in place of SQLite (ADR-023): the same crate sqlx uses, built with encryption.
 libsqlite3-sys = { version = "0.30", features = ["bundled-sqlcipher-vendored-openssl"] }
 flate2 = "1.1"

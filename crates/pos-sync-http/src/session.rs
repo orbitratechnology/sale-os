@@ -4,6 +4,7 @@ use crate::client::CloudClient;
 use pos_application::link::{CredentialStore, SessionSeed};
 use pos_application::sync::{SyncTransport, TransportError};
 use pos_domain::Secret;
+use pos_sync::backups::{BackupProgress, CloudBackup, NewBackup};
 use pos_sync::pull::{BootstrapPage, ChangesResponse, ReplayPage};
 use pos_sync::reports::{GroupBy, SalesReport};
 use pos_sync::{PushRequest, PushResponse};
@@ -90,6 +91,36 @@ impl DeviceSession {
             }
             other => other,
         }
+    }
+
+    // ---------- this register's own backups (ADR-028) ----------
+
+    pub async fn start_backup(&self, new: &NewBackup) -> Result<BackupProgress, TransportError> {
+        self.call(|t| async move { self.client.start_backup(&t, new).await })
+            .await
+    }
+
+    pub async fn send_backup_piece(
+        &self,
+        backup_id: &str,
+        n: u64,
+        piece: &[u8],
+    ) -> Result<BackupProgress, TransportError> {
+        self.call(|t| async move {
+            self.client
+                .send_backup_piece(&t, backup_id, n, piece.to_vec())
+                .await
+        })
+        .await
+    }
+
+    pub async fn backups(&self) -> Result<Vec<CloudBackup>, TransportError> {
+        self.call(|t| async move { self.client.backups(&t).await }).await
+    }
+
+    pub async fn backup_piece(&self, backup_id: &str, n: u64) -> Result<Vec<u8>, TransportError> {
+        self.call(|t| async move { self.client.backup_piece(&t, backup_id, n).await })
+            .await
     }
 }
 

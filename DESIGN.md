@@ -49,8 +49,8 @@ and each job keeps its colours to itself.
   5. a general icon for goods or a service.
 - The picture has a fixed place and size (28 in tables, 40 on the bill, 56 on tiles), so names line
   up whether there is a photo or not. Screen readers skip it: the name is beside it.
-- Photos stay on the till that took them and are in its backups. Icons and colours go to the other
-  tills. The web back office shows the product's own icon or the one its name gives; it does not
+- Photos stay on the till that took them and are in its backups, those in the cloud too. Icons and
+  colours go to the other tills. The web back office shows the product's own icon or the one its name gives; it does not
   follow a category's.
 
 ## Space and alignment

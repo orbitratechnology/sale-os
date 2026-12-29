@@ -1,31 +1,24 @@
-//! E16-T04: businesses, device registration, refresh rotation and revocation against
-//! PostgreSQL (`TEST_DATABASE_URL`; skipped without it).
+//! E16-T04: businesses, device registration, refresh rotation and revocation.
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use axum::routing::get;
-use axum::{Json, Router};
-use cloud_api::devices::DevicePrincipal;
-use cloud_api::{AppState, Config, router};
+use cloud_api::Config;
+use cloud_api::local::Cloud;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-async fn state() -> Option<AppState> {
-    let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
-        eprintln!("skipping: TEST_DATABASE_URL not set");
-        return None;
-    };
-    let pool = pos_cloud_db::connect_lazy(&url).unwrap();
-    pos_cloud_db::migrate(&pool).await.unwrap();
-    let mut cfg = Config::for_tests();
-    cfg.trust_proxy = true;
-    Some(AppState::new(cfg, Some(pool)))
+fn state() -> Cloud {
+    Cloud::in_memory(Config {
+        address_header: Some("x-forwarded-for"),
+        ..Config::for_tests()
+    })
+    .unwrap()
 }
 
 async fn call(
-    s: &AppState,
+    s: &Cloud,
     method: Method,
     path: &str,
     token: Option<&str>,
@@ -46,12 +39,7 @@ async fn call(
         None => r.body(Body::empty()),
     }
     .unwrap();
-    let app = router(s.clone()).merge(
-        Router::new()
-            .route("/v1/whoami", get(whoami))
-            .with_state(s.clone()),
-    );
-    let res = app.oneshot(req).await.unwrap();
+    let res = s.router().oneshot(req).await.unwrap();
     let status = res.status();
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
@@ -62,12 +50,10 @@ fn rand_byte() -> u8 {
 }
 
 /// A route that needs a device: proves what a device token can still do.
-async fn whoami(d: DevicePrincipal) -> Json<Value> {
-    Json(json!({"deviceId": d.device_id, "registerId": d.register_id}))
-}
+const DEVICE_ONLY: &str = "/v1/sync/ack";
 
 /// Signs up and signs in a new owner; returns the user token.
-async fn owner(s: &AppState) -> String {
+async fn owner(s: &Cloud) -> String {
     let email = format!("owner-{}@example.com", Uuid::now_v7().simple());
     let creds = json!({"email": email, "password": "correct horse battery staple"});
     assert_eq!(
@@ -94,7 +80,7 @@ fn register_body(business: Uuid, register: Uuid, location: Uuid, replace: bool) 
 
 #[tokio::test]
 async fn a_business_is_created_once_by_its_owner() {
-    let Some(s) = state().await else { return };
+    let s = state();
     let (a, b) = (owner(&s).await, owner(&s).await);
     let id = Uuid::now_v7();
     let (code, body) = call(
@@ -165,7 +151,7 @@ async fn a_business_is_created_once_by_its_owner() {
 
 #[tokio::test]
 async fn devices_register_rotate_and_are_revoked() {
-    let Some(s) = state().await else { return };
+    let s = state();
     let a = owner(&s).await;
     let (business, register, location) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     call(
@@ -190,24 +176,24 @@ async fn devices_register_rotate_and_are_revoked() {
         first["accessToken"].as_str().unwrap(),
         first["refreshToken"].as_str().unwrap(),
     );
-    let (code, me) = call(&s, Method::GET, "/v1/whoami", Some(first_access), None).await;
+    let (code, me) = call(&s, Method::GET, DEVICE_ONLY, Some(first_access), None).await;
     assert_eq!(
         (code, me["registerId"].as_str()),
         (StatusCode::OK, Some(register.to_string().as_str()))
     );
     // A user token is not a device token.
     assert_eq!(
-        call(&s, Method::GET, "/v1/whoami", Some(&a), None).await.0,
+        call(&s, Method::GET, DEVICE_ONLY, Some(&a), None).await.0,
         StatusCode::UNAUTHORIZED
     );
     // Only the refresh token's hash is stored.
-    let pool = s.db.clone().unwrap();
-    let stored: Vec<Vec<u8>> =
-        sqlx::query_scalar("SELECT token_hash FROM device_refresh_tokens WHERE business_id = $1")
-            .bind(business)
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+    let rows = s
+        .business(business)
+        .unwrap()
+        .db
+        .query("SELECT token_hash FROM refresh_tokens", vec![])
+        .unwrap();
+    let stored: Vec<Vec<u8>> = rows.iter().map(|r| r.blob(0).unwrap()).collect();
     use sha2::Digest;
     assert_eq!(
         stored,
@@ -237,7 +223,7 @@ async fn devices_register_rotate_and_are_revoked() {
     )
     .await;
     assert_eq!(code, StatusCode::CREATED);
-    let (code, body) = call(&s, Method::GET, "/v1/whoami", Some(first_access), None).await;
+    let (code, body) = call(&s, Method::GET, DEVICE_ONLY, Some(first_access), None).await;
     assert_eq!(
         (code, body["code"].as_str()),
         (StatusCode::UNAUTHORIZED, Some("SYNC_DEVICE_REVOKED"))
@@ -270,7 +256,7 @@ async fn devices_register_rotate_and_are_revoked() {
     );
     assert_ne!(r1, r0);
     assert_eq!(
-        call(&s, Method::GET, "/v1/whoami", Some(&a1), None).await.0,
+        call(&s, Method::GET, DEVICE_ONLY, Some(&a1), None).await.0,
         StatusCode::OK
     );
     // The spent token again: someone has a copy, so the device is revoked.
@@ -287,7 +273,7 @@ async fn devices_register_rotate_and_are_revoked() {
         (StatusCode::UNAUTHORIZED, Some("SYNC_DEVICE_REVOKED"))
     );
     assert_eq!(
-        call(&s, Method::GET, "/v1/whoami", Some(&a1), None).await.0,
+        call(&s, Method::GET, DEVICE_ONLY, Some(&a1), None).await.0,
         StatusCode::UNAUTHORIZED
     );
     let (code, _) = call(
@@ -326,7 +312,7 @@ async fn devices_register_rotate_and_are_revoked() {
 
 #[tokio::test]
 async fn two_refreshes_with_one_token_cannot_both_win() {
-    let Some(s) = state().await else { return };
+    let s = state();
     let a = owner(&s).await;
     let (business, register) = (Uuid::now_v7(), Uuid::now_v7());
     call(
@@ -369,7 +355,7 @@ async fn two_refreshes_with_one_token_cannot_both_win() {
 
 #[tokio::test]
 async fn owners_reach_only_their_own_businesses_and_devices() {
-    let Some(s) = state().await else { return };
+    let s = state();
     let (a, b) = (owner(&s).await, owner(&s).await);
     let (business, register) = (Uuid::now_v7(), Uuid::now_v7());
     call(
@@ -419,7 +405,7 @@ async fn owners_reach_only_their_own_businesses_and_devices() {
     .await;
     assert_eq!(code, StatusCode::NOT_FOUND);
     assert_eq!(
-        call(&s, Method::GET, "/v1/whoami", Some(&access), None).await.0,
+        call(&s, Method::GET, DEVICE_ONLY, Some(&access), None).await.0,
         StatusCode::OK
     );
     // A revokes it: cut off immediately.
@@ -432,7 +418,7 @@ async fn owners_reach_only_their_own_businesses_and_devices() {
     )
     .await;
     assert_eq!(code, StatusCode::NO_CONTENT);
-    let (code, body) = call(&s, Method::GET, "/v1/whoami", Some(&access), None).await;
+    let (code, body) = call(&s, Method::GET, DEVICE_ONLY, Some(&access), None).await;
     assert_eq!(
         (code, body["code"].as_str()),
         (StatusCode::UNAUTHORIZED, Some("SYNC_DEVICE_REVOKED"))
@@ -441,15 +427,7 @@ async fn owners_reach_only_their_own_businesses_and_devices() {
 
 #[tokio::test]
 async fn a_joining_register_gets_the_business_location_and_the_next_free_code() {
-    let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
-        eprintln!("skipping: TEST_DATABASE_URL not set");
-        return;
-    };
-    let pool = pos_cloud_db::connect_lazy(&url).unwrap();
-    pos_cloud_db::migrate(&pool).await.unwrap();
-    let mut cfg = cloud_api::Config::for_tests();
-    cfg.trust_proxy = true;
-    let s = cloud_api::AppState::new(cfg, Some(pool));
+    let s = state();
     let email = format!("owner-{}@example.com", Uuid::now_v7().simple());
     let creds = serde_json::json!({"email": email, "password": "correct horse battery staple"});
     let post = |path: &'static str, token: Option<String>, body: serde_json::Value| {
@@ -464,7 +442,8 @@ async fn a_joining_register_gets_the_business_location_and_the_next_free_code() 
             if let Some(t) = token {
                 r = r.header(header::AUTHORIZATION, format!("Bearer {t}"));
             }
-            let res = cloud_api::router(s)
+            let res = s
+                .router()
                 .oneshot(r.body(Body::from(body.to_string())).unwrap())
                 .await
                 .unwrap();

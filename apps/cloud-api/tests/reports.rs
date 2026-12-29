@@ -1,11 +1,11 @@
 //! E14-T05: the consolidated sales report. Two registers' facts summed by day, register and
 //! tender; per-register completeness from what each register last reported; who may read
-//! it. PostgreSQL required (`TEST_DATABASE_URL`).
+//! it.
 
 mod common;
 
 use axum::http::{Method, StatusCode};
-use cloud_api::AppState;
+use cloud_api::local::Cloud;
 use common::{
     Tenant, assert_matches_spec, call, end_of_day, fact_appliers, push, return_event, sale_event,
     second_register, state_with, tenant,
@@ -14,7 +14,7 @@ use pos_sync::reports::SalesReport;
 use serde_json::Value;
 use uuid::Uuid;
 
-async fn report(s: &AppState, token: &str, query: &str) -> (StatusCode, String) {
+async fn report(s: &Cloud, token: &str, query: &str) -> (StatusCode, String) {
     call(
         s,
         Method::GET,
@@ -25,7 +25,7 @@ async fn report(s: &AppState, token: &str, query: &str) -> (StatusCode, String) 
     .await
 }
 
-async fn ok(s: &AppState, token: &str, query: &str) -> SalesReport {
+async fn ok(s: &Cloud, token: &str, query: &str) -> SalesReport {
     let (code, body) = report(s, token, query).await;
     assert_eq!(code, StatusCode::OK, "{body}");
     let v: Value = serde_json::from_str(&body).unwrap();
@@ -34,7 +34,7 @@ async fn ok(s: &AppState, token: &str, query: &str) -> SalesReport {
 }
 
 /// The register reports what it still holds, as its sync loop does with every pull.
-async fn pull_reporting(s: &AppState, t: &Tenant, unsent: i64) {
+async fn pull_reporting(s: &Cloud, t: &Tenant, unsent: i64) {
     let (code, body) = call(
         s,
         Method::GET,
@@ -46,26 +46,19 @@ async fn pull_reporting(s: &AppState, t: &Tenant, unsent: i64) {
     assert_eq!(code, StatusCode::OK, "{body}");
 }
 
-async fn age(s: &AppState, t: &Tenant, minutes: i32) {
-    sqlx::query(
-        "UPDATE register_sync_state
-            SET last_push_at = last_push_at - make_interval(mins => $3),
-                unsent_reported_at = unsent_reported_at - make_interval(mins => $3)
-          WHERE business_id = $1 AND register_id = $2",
+/// As if everything `t`'s register said had been said `minutes` earlier.
+fn age(s: &Cloud, t: &Tenant, minutes: i64) {
+    let db = s.business(t.business).unwrap().db;
+    db.query(
+        "UPDATE registers SET last_push_at = last_push_at - ?2, unsent_at = unsent_at - ?2 WHERE register_id = ?1",
+        vec![t.register.into(), (minutes * 60_000).into()],
     )
-    .bind(t.business)
-    .bind(t.register)
-    .bind(minutes)
-    .execute(s.db.as_ref().unwrap())
-    .await
     .unwrap();
 }
 
 #[tokio::test]
 async fn two_registers_add_up_by_day_register_and_tender() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let one = tenant(&s, "Reports").await;
     let two = second_register(&s, &one).await;
     // R01: the end-of-day scenario (2026-01-01; 12 live sales 30.16, 2 returns 3.70).
@@ -137,9 +130,7 @@ async fn two_registers_add_up_by_day_register_and_tender() {
 
 #[tokio::test]
 async fn completeness_follows_what_each_register_last_reported() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let one = tenant(&s, "Complete").await;
     let two = second_register(&s, &one).await;
     let q = "from=2026-11-05&to=2026-11-05&groupBy=day";
@@ -178,7 +169,7 @@ async fn completeness_follows_what_each_register_last_reported() {
 
     // R02 catches up, but R01 has not been heard from for 6 minutes.
     pull_reporting(&s, &two, 0).await;
-    age(&s, &one, 6).await;
+    age(&s, &one, 6);
     let r = ok(&s, &two.device_token, q).await;
     assert_eq!(
         regs(&r),
@@ -208,9 +199,7 @@ async fn completeness_follows_what_each_register_last_reported() {
 
 #[tokio::test]
 async fn only_the_business_may_read_it() {
-    let Some(s) = state_with(fact_appliers()).await else {
-        return;
-    };
+    let s = state_with(fact_appliers());
     let mine = tenant(&s, "Mine").await;
     let theirs = tenant(&s, "Theirs").await;
     let q = |b: Uuid| format!("from=2026-11-05&to=2026-11-05&groupBy=day&businessId={b}");

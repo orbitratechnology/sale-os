@@ -18,7 +18,8 @@ see the business away from the shop: the cloud had the API and no screens.
   and business deletion.
 - It shares the till's components, words and tokens, and calls the cloud through
   `pos-cloud-client`, which knows the contract and no transport.
-- `cloud-api` serves it from its own origin (`POS_WEB_DIR`), with a content policy that allows the
+- It is served from the API's own origin (Workers static assets, ADR-028; `POS_WEB_DIR` on a
+  developer's computer), with a content policy that allows the
   site's own files and API and nothing else. There is no CORS.
 - The session is the short access token, in memory. A reload or 15 minutes asks for the password
   again; nothing that opens the business is kept in the browser.

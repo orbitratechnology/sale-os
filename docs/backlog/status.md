@@ -17,8 +17,9 @@ What there is, how it is known to work, and what is open. Plans and acceptance c
 | **After the sale**: receipts, returns, stock, cash sessions, reports, audit, Sri Lankan tax invoices | E11 to E15 | `records.rs`; `crates/pos-receipts/tests`: bytes, PDF, previews |
 | **Devices**: network, serial, USB and system printers, drawers, serial and USB HID scanners, scales, pole displays | E20, E21 | `crates/pos-device-hw/tests`, against emulators; [the list of devices](../hardware/README.md) |
 | **Native**: menus, tray, notifications, a customer's screen, reports in their own window, one copy at a time, a backup before closing | E01, [ADR-025](../adr/0025-native-shell-everywhere.md) | `native.rs`, `window.rs`; the window on a virtual screen (`cargo xtask window-smoke`) |
-| **Phones and tablets**: the till with a tab bar and sheets, camera scanning, network printers | ADR-025 | `phone.rs`; the Android and iOS packages |
-| **Cloud and sync**: accounts, linking, push, pull, conflicts, reports, retention | E16 to E18 | `apps/cloud-api/tests`, `crates/sync-e2e/tests`: several tills over a network that fails |
+| **Phones and tablets**: the till with a tab bar and sheets, live camera scanning, network printers, USB printers on Android, backups to a second folder | ADR-025 | `phone.rs`; the Android and iOS packages |
+| **Cloud and sync**: accounts, linking, push, pull, conflicts, reports, retention, on Cloudflare | E16 to E18, [ADR-028](../adr/0028-the-cloud-on-cloudflare.md) | `apps/cloud-api/tests`, `crates/sync-e2e/tests`: several tills over a network that fails; `live.rs` against the real Worker ([measurements](../runbooks/cloud.md#measurements)) |
+| **A till's backups in the cloud**: one a day, encrypted, in pieces; restored on the same till or a new device | [ADR-028](../adr/0028-the-cloud-on-cloudflare.md#the-tills-backups) | `cloud_backups.rs` in `crates/sync-e2e/tests`: two whole tills and a cut-off line, also against staging; `start.rs` on the real screens |
 | **The owner's back office** on the web | [ADR-026](../adr/0026-the-web-is-the-owners-back-office.md) | `office.rs`; every page in Chromium (`apps/cloud-api/tests/back_office.rs`) |
 | **Languages**: English, Sinhala, Tamil | D-02 | `words.rs`: every text in every language, no overflow. Accepted by the owner on 2026-12-28 |
 | **Speed** | E19-T01 | [Performance runs](../perf/README.md); `work.rs` compares the work of each step on every change |
@@ -44,7 +45,7 @@ report is in [`docs/acceptance`](../acceptance/2026-12-27-linux.md).
 | What | Task |
 |---|---|
 | Accounts, certificates, signing, the stores; with them updates, which are built and off | E19-T06 |
-| Hosting the cloud, then its metrics and its verified backups | D-06, E16-T07 to T09 |
+| The cloud for real shops: production on Cloudflare, its address, its metrics ([runbook](../runbooks/cloud.md)) | E16-T07 to T09 |
 
 **Needs someone else:**
 
@@ -59,7 +60,9 @@ report is in [`docs/acceptance`](../acceptance/2026-12-27-linux.md).
 - The developer's scanner panel (E07-T03): tests type scans into the real screens instead.
 - "Verified" marks in the app from the list of devices (E20-T01): there is nothing verified yet.
 - Owners stay signed in on the web for 15 minutes; more needs a refresh cookie in the API.
-- A phone has no second backup folder, and the update prompt is in English.
+- The update prompt on a phone is in English.
+- An iPhone or iPad prints on network printers only.
+- USB printers and the second backup folder are not yet tried on real phones ([releasing](../releasing.md)).
 - On Linux the app ends if the desktop's message bus goes away while it runs, at logout (`gio` 0.22;
   a fix in gtk-rs). Sales are safe on disk.
 

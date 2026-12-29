@@ -1,8 +1,9 @@
 # Releasing Sale OS
 
 One workflow, [`release.yml`](../.github/workflows/release.yml), packages Sale OS for every system
-with `nsh package` and writes checksums. It runs for a tag `v*`, from the Actions tab (all systems or one), and when the
-file itself changes. The web back office is part of the cloud's image (`apps/cloud-api/Dockerfile`).
+with `nsh package` and writes checksums. It runs for a tag `v*`, from the Actions tab (all systems
+or one), and when the file itself changes. The web back office goes out with the cloud
+([runbook](runbooks/cloud.md)).
 
 ## Making a release
 
@@ -36,7 +37,7 @@ repository's settings (Secrets and variables → Actions).
 | iOS | `IOS_CERTIFICATE`, `IOS_CERTIFICATE_PASSWORD`, `IOS_IDENTITY` (`Apple Distribution: …`), `IOS_PROFILE` (the `.mobileprovision`, base64) | Apple Developer Program |
 | Android | `ANDROID_KEYSTORE` (base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` | `keytool -genkeypair -keystore release.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`. **Keep it: an installed app only accepts updates signed with the same key** |
 | Updates | `UPDATE_KEY`; variable `UPDATE_BASE_URL` | See below |
-| The cloud | variable `POS_CLOUD_URL`, such as `https://pos.example.com` | The hosted `cloud-api` (D-06). A package remembers the address it was built with; `POS_CLOUD_URL` in the environment wins over it |
+| The cloud | variable `POS_CLOUD_URL`, such as `https://pos.example.com` | The cloud's address ([runbook](runbooks/cloud.md)). A package remembers the address it was built with; `POS_CLOUD_URL` in the environment wins over it |
 
 Uploading to Google Play and App Store Connect is `nsh publish android` and `nsh publish ios`
 ([NSH: Publishing](https://nsh.dev/docs/publish)). They need the store records first, so the
@@ -76,6 +77,12 @@ It cannot prove what only a device shows. By hand, on each system:
 - install, first start, a sale with a real scanner and printer, the drawer, a restart, uninstall;
 - the keychain: the second start opens the encrypted data without asking;
 - tray, notifications, closing to the tray, the customer's screen on a second display;
-- on a phone and a tablet: camera scanning, a network printer, the share sheet, rotation, and
-  coming back after an hour in the background;
+- on a phone and a tablet: ten items in a row with the camera, in good and in low light; a network
+  printer, the share sheet, rotation, and coming back after an hour in the background;
+- on an Android device with a USB receipt printer on an OTG cable: allow it, print, cut, open the
+  drawer; pull the cable out while it prints (the receipt must say it may have printed), plug it in
+  again and print; two printers of one model, if the shop has them;
+- on an Android device and on an iPhone or iPad with a USB stick: choose a folder on it for the
+  second copies, back up, restart the app, back up again, check and restore a backup that is only
+  on the stick; pull the stick out and back up (Settings must say the copy failed);
 - a screen reader (Narrator, VoiceOver, TalkBack) through sign-in and one sale.

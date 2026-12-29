@@ -1,9 +1,9 @@
 //! Sync ingestion (E17-T04, SYN-005/006, ADR-010): `POST /v1/sync/events` and
 //! `GET /v1/sync/ack`.
 //!
-//! A register's events are applied in its `localSequence` order, each in its own transaction
-//! that first locks the register's `register_sync_state` row, so two pushes from one register
-//! never interleave. Per event:
+//! A register's events are applied in its `localSequence` order, each in its own transaction.
+//! A business answers one request step at a time and nothing here waits, so two pushes never
+//! interleave within an event. Per event:
 //!
 //! 1. Already in the inbox: the same envelope gets `duplicate` with the first outcome; a
 //!    different envelope under that id is refused (`EVENT_ID_REUSED`, an integrity alert).
@@ -11,22 +11,23 @@
 //! 3. An unknown type or a newer schema version: `rejected: EVENT_VERSION_UNSUPPORTED`, not
 //!    recorded and not acknowledged, so the client keeps the event and sends it again once
 //!    the server supports it; the batch stops.
-//! 4. Otherwise the applier runs. Applied, conflict and rejected outcomes are recorded in the
-//!    inbox and the ack moves to this event, in the same commit; a rejection first undoes the
-//!    applier's own writes. A transient failure rolls everything back and stops the batch.
+//! 4. Otherwise the applier runs. What it wrote, the outcome in the inbox and the ack moving to
+//!    this event are one transaction. A conflict or a rejection first undoes that transaction,
+//!    and is then recorded, with the ack, in one of its own. A transient failure undoes
+//!    everything and stops the batch.
 //!
 //! The response's `ackSequence` is read after the loop: everything up to it is committed.
 
-use crate::devices::{DevicePrincipal, internal, pool, same_tenant};
-use crate::{AppState, Problem};
-use async_trait::async_trait;
+use crate::Problem;
+use crate::business::{Business, DevicePrincipal};
+use crate::devices::same_tenant;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use pos_cloud_db::sync::{self as db, NewInboxEntry};
-use pos_cloud_db::{Principal, TenantTx};
+use pos_cloud_db::{DbError, Sql, now_ms, transaction};
 use pos_domain::ErrorCode;
 use pos_sync::envelope::{MAX_PUSH_BYTES, MAX_PUSH_EVENTS};
 use pos_sync::{
@@ -43,7 +44,7 @@ pub mod facts;
 pub mod master;
 pub mod pull;
 
-pub fn routes() -> Router<AppState> {
+pub(crate) fn routes() -> Router<Business> {
     Router::new()
         // Room above the 2 MB contract limit, so an oversized push gets a problem, not a reset.
         .route(
@@ -84,8 +85,18 @@ pub enum ApplyError {
     Transient { code: &'static str, detail: String },
 }
 
-impl From<sqlx::Error> for ApplyError {
-    fn from(e: sqlx::Error) -> Self {
+impl From<DbError> for ApplyError {
+    fn from(e: DbError) -> Self {
+        // A key that is taken, a broken rule or a number out of range is the event's fault.
+        if e.is_final() {
+            return ApplyError::Rejected {
+                code: codes::EVENT_INVALID,
+                detail: match e {
+                    DbError::Taken(_) => "something with this id or number was already recorded".into(),
+                    e => format!("the event breaks a rule of the cloud data: {e}"),
+                },
+            };
+        }
         tracing::error!(error = %e, "applier database error");
         ApplyError::Transient {
             code: codes::SERVER_BUSY,
@@ -95,15 +106,14 @@ impl From<sqlx::Error> for ApplyError {
 }
 
 /// Applies one event type to the cloud tables (E17-T05 facts, E17-T06 master data).
-#[async_trait]
 pub trait EventApplier: Send + Sync {
     fn event_type(&self) -> &'static str;
     /// The (upcast) schema versions it handles.
     fn supported_versions(&self) -> RangeInclusive<u32>;
-    /// Runs inside the event's transaction; must not commit.
-    async fn apply(
+    /// Runs inside the event's transaction.
+    fn apply(
         &self,
-        tx: &mut TenantTx<'_>,
+        db: &dyn Sql,
         me: &DevicePrincipal,
         env: &EventEnvelope,
         payload: &Payload,
@@ -134,39 +144,46 @@ impl Appliers {
 
 // ---------- the push ----------
 
+/// The longest payload one event may have: a row of a Durable Object holds 2 MB.
+const MAX_PAYLOAD_BYTES: usize = 1_800_000;
+
+fn too_large(what: String) -> Problem {
+    Problem::new(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        ErrorCode::ValidationFailed,
+        "Push too large",
+        Some(what),
+    )
+}
+
 async fn push(
     me: DevicePrincipal,
-    State(state): State<AppState>,
+    State(b): State<Business>,
     body: Bytes,
 ) -> Result<Json<PushResponse>, Problem> {
     if body.len() > MAX_PUSH_BYTES {
-        return Err(Problem::new(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            ErrorCode::ValidationFailed,
-            "Push too large",
-            Some(format!("at most {MAX_PUSH_BYTES} bytes per push")),
-        ));
+        return Err(too_large(format!("at most {MAX_PUSH_BYTES} bytes per push")));
     }
     let req: PushRequest = serde_json::from_slice(&body).map_err(|e| Problem::validation(e.to_string()))?;
     if req.events.len() > MAX_PUSH_EVENTS {
-        return Err(Problem::new(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            ErrorCode::ValidationFailed,
-            "Push too large",
-            Some(format!("at most {MAX_PUSH_EVENTS} events per push")),
-        ));
+        return Err(too_large(format!("at most {MAX_PUSH_EVENTS} events per push")));
     }
     same_tenant(&me, None, Some(req.register_id))?;
     for e in &req.events {
         same_tenant(&me, Some(e.business_id), Some(e.register_id))?;
     }
-    let pool = pool(&state)?;
-    let principal = Principal {
-        business_id: me.business_id,
-    };
+    // Most pushes are far below it as a whole; only then is each payload measured.
+    if body.len() > MAX_PAYLOAD_BYTES
+        && req
+            .events
+            .iter()
+            .any(|e| e.payload.to_string().len() > MAX_PAYLOAD_BYTES)
+    {
+        return Err(too_large(format!("at most {MAX_PAYLOAD_BYTES} bytes per event")));
+    }
     let mut results = Vec::with_capacity(req.events.len());
     for env in &req.events {
-        let (result, stop) = match ingest_one(pool, &principal, &me, &state.appliers, env).await {
+        let (result, stop) = match ingest_one(&*b.db, &me, &b.appliers, env) {
             Ok(step) => step,
             Err(e) => {
                 tracing::error!(error = %e, event_id = %env.event_id, "sync ingestion failed");
@@ -180,9 +197,7 @@ async fn push(
             break;
         }
     }
-    let mut tx = TenantTx::begin(pool, &principal).await.map_err(internal)?;
-    let ack = db::ack(&mut tx, me.register_id).await.map_err(internal)?;
-    tx.commit().await.map_err(internal)?;
+    let ack = db::ack(&*b.db, me.register_id)?;
     Ok(Json(PushResponse {
         ack_sequence: u64::try_from(ack).unwrap_or(0),
         server_time: now_rfc3339(),
@@ -190,22 +205,39 @@ async fn push(
     }))
 }
 
-/// One event, in its own transaction. Returns its result and whether the batch stops.
-async fn ingest_one(
-    pool: &sqlx::PgPool,
-    principal: &Principal,
+/// Why an event's transaction was undone.
+enum Undone {
+    Apply(ApplyError),
+    /// Nothing changed; recorded afterwards.
+    Conflict(ApplyOutcome),
+    /// Recording it failed.
+    Database(DbError),
+}
+
+impl From<ApplyError> for Undone {
+    fn from(e: ApplyError) -> Self {
+        Undone::Apply(e)
+    }
+}
+
+impl From<DbError> for Undone {
+    fn from(e: DbError) -> Self {
+        Undone::Database(e)
+    }
+}
+
+/// One event. Returns its result and whether the batch stops.
+fn ingest_one(
+    db: &dyn Sql,
     me: &DevicePrincipal,
     appliers: &Appliers,
     env: &EventEnvelope,
-) -> Result<(EventResult, bool), sqlx::Error> {
+) -> Result<(EventResult, bool), DbError> {
     let hash = envelope_hash(env);
     let seq = i64::try_from(env.local_sequence).unwrap_or(i64::MAX);
     let result = |status| EventResult::new(env.event_id, env.local_sequence, status);
-    let mut tx = TenantTx::begin(pool, principal).await?;
-    let ack = db::lock_register(&mut tx, me.register_id).await?;
 
-    if let Some(entry) = db::inbox_entry(&mut tx, env.event_id).await? {
-        tx.rollback().await?;
+    if let Some(entry) = db::inbox_entry(db, env.event_id)? {
         let same = entry.payload_sha256 == hash
             && entry.register_id == env.register_id
             && entry.local_sequence == seq;
@@ -224,27 +256,30 @@ async fn ingest_one(
             return Ok((r, true));
         }
         let mut r: EventResult =
-            serde_json::from_value(entry.result).map_err(|e| sqlx::Error::Decode(Box::new(e)))?;
+            serde_json::from_value(entry.result).map_err(|e| DbError::Failed(e.to_string()))?;
         r.original_status = Some(r.status);
         r.status = ResultStatus::Duplicate;
         return Ok((r, false));
     }
+    let ack = db::ack(db, me.register_id)?;
     if seq != ack + 1 {
-        tx.rollback().await?;
         let mut r = result(ResultStatus::OutOfOrder);
         r.expected_sequence = Some(u64::try_from(ack + 1).unwrap_or(1));
         return Ok((r, true));
     }
 
-    let clean = without_nul(env)?;
+    let clean = without_nul(env).map_err(|e| DbError::Failed(e.to_string()))?;
     // Recorded outcomes need a valid timestamp to store; an envelope without one is invalid.
-    let occurred_at = chrono::DateTime::parse_from_rfc3339(&env.occurred_at).map(|t| t.to_utc());
+    let occurred_at = chrono::DateTime::parse_from_rfc3339(&env.occurred_at).map(|t| t.timestamp_millis());
+    let invalid = |detail: String| ApplyError::Rejected {
+        code: codes::EVENT_INVALID,
+        detail,
+    };
     let checked = match (
         &occurred_at,
         pos_sync::parse_payload(&env.event_type, env.schema_version, &env.payload),
     ) {
         (_, Err(PayloadError::UnknownType(_) | PayloadError::UnsupportedVersion { .. })) => {
-            tx.rollback().await?;
             let r = result(ResultStatus::Rejected).with_code(
                 codes::EVENT_VERSION_UNSUPPORTED,
                 Some(format!(
@@ -254,114 +289,102 @@ async fn ingest_one(
             );
             return Ok((r, true));
         }
-        // Neither an applier nor the inbox could store it, now or later.
-        _ if clean.is_some() => Err(ApplyError::Rejected {
-            code: codes::EVENT_INVALID,
-            detail: "text cannot hold the NUL character".into(),
-        }),
-        (Err(_), _) => Err(ApplyError::Rejected {
-            code: codes::EVENT_INVALID,
-            detail: "occurredAt is not an RFC 3339 time".into(),
-        }),
-        (_, Err(e @ PayloadError::Invalid { .. })) => Err(ApplyError::Rejected {
-            code: codes::EVENT_INVALID,
-            detail: e.to_string(),
-        }),
+        // Now or later, it could not be stored as it is.
+        _ if clean.is_some() => Err(invalid("text cannot hold the NUL character".into())),
+        (Err(_), _) => Err(invalid("occurredAt is not an RFC 3339 time".into())),
+        (_, Err(e @ PayloadError::Invalid { .. })) => Err(invalid(e.to_string())),
         (Ok(_), Ok(payload)) => envelope_consistent(env).map(|()| payload),
     };
-    let outcome = match checked {
-        Err(e) => Err(e),
-        Ok(payload) => {
-            let version = pos_sync::events::current_version(&env.event_type).unwrap_or(env.schema_version);
-            match appliers.get(&env.event_type) {
-                Some(a) if a.supported_versions().contains(&version) => {
-                    tx.savepoint().await?;
-                    let o = a.apply(&mut tx, me, env, &payload).await;
-                    // A rejection or a conflict changes nothing: undo whatever the applier wrote.
-                    if matches!(
-                        o,
-                        Err(ApplyError::Rejected { .. }) | Ok(ApplyOutcome::Conflict { .. })
-                    ) {
-                        tx.rollback_to_savepoint().await?;
-                    }
-                    tx.release_savepoint().await?;
-                    o
-                }
-                _ => Err(ApplyError::Transient {
-                    code: codes::APPLIER_UNAVAILABLE,
-                    detail: format!("{} cannot be applied by this server yet", env.event_type),
-                }),
-            }
-        }
+
+    let now = now_ms();
+    let entry = clean.as_ref().unwrap_or(env);
+    let record = |r: &EventResult, status: &str| -> Result<(), DbError> {
+        let stored = serde_json::to_value(r).map_err(|e| DbError::Failed(e.to_string()))?;
+        db::insert_inbox(
+            db,
+            &NewInboxEntry {
+                register_id: entry.register_id,
+                local_sequence: seq,
+                event_id: entry.event_id,
+                event_type: &entry.event_type,
+                schema_version: entry.schema_version,
+                aggregate_type: &entry.aggregate_type,
+                aggregate_id: &entry.aggregate_id,
+                base_version: entry.base_version.and_then(|v| i64::try_from(v).ok()),
+                // Rejected for a bad time: stored with the receipt time instead.
+                occurred_at: *occurred_at.as_ref().unwrap_or(&now),
+                payload: &entry.payload,
+                payload_sha256: &hash,
+                status,
+                result: &stored,
+            },
+            now,
+        )?;
+        db::set_ack(db, me.register_id, seq, now)
     };
-    let (r, status) = match outcome {
-        Err(ApplyError::Transient { code, detail }) => {
-            tx.rollback().await?;
-            return Ok((
-                result(ResultStatus::Transient).with_code(code, Some(detail)),
-                true,
-            ));
+
+    let applied = checked.map_err(Undone::Apply).and_then(|payload| {
+        let version = pos_sync::events::current_version(&env.event_type).unwrap_or(env.schema_version);
+        let applier = appliers
+            .get(&env.event_type)
+            .filter(|a| a.supported_versions().contains(&version))
+            .ok_or_else(|| ApplyError::Transient {
+                code: codes::APPLIER_UNAVAILABLE,
+                detail: format!("{} cannot be applied by this server yet", env.event_type),
+            })?;
+        transaction(db, || {
+            match applier.apply(db, me, env, &payload)? {
+                ApplyOutcome::Applied {
+                    server_seq,
+                    new_version,
+                } => {
+                    let mut r = result(ResultStatus::Applied);
+                    r.server_seq = server_seq;
+                    r.server_version = new_version;
+                    record(&r, "applied")?;
+                    Ok(r)
+                }
+                // A conflict changes nothing: undo whatever the applier wrote.
+                conflict @ ApplyOutcome::Conflict { .. } => Err(Undone::Conflict(conflict)),
+            }
+        })
+    });
+    let (r, status) = match applied {
+        Ok(r) => return Ok((r, false)),
+        Err(Undone::Database(e)) => return Err(e),
+        Err(Undone::Apply(ApplyError::Transient { code, detail })) => {
+            let r = result(ResultStatus::Transient).with_code(code, Some(detail));
+            return Ok((r, true));
         }
-        Ok(ApplyOutcome::Applied {
-            server_seq,
-            new_version,
-        }) => {
-            let mut r = result(ResultStatus::Applied);
-            r.server_seq = server_seq;
-            r.server_version = new_version;
-            (r, "applied")
-        }
-        Ok(ApplyOutcome::Conflict {
+        Err(Undone::Apply(ApplyError::Rejected { code, detail })) => (
+            result(ResultStatus::Rejected).with_code(code, Some(detail)),
+            "rejected",
+        ),
+        Err(Undone::Conflict(ApplyOutcome::Conflict {
             server_version,
             server_snapshot,
             reason,
-        }) => {
+        })) => {
             let mut r = result(ResultStatus::Conflict).with_code(reason, None);
             r.server_version = Some(server_version);
             r.server_snapshot = Some(server_snapshot);
             (r, "conflict")
         }
-        Err(ApplyError::Rejected { code, detail }) => (
-            result(ResultStatus::Rejected).with_code(code, Some(detail)),
-            "rejected",
-        ),
+        Err(Undone::Conflict(ApplyOutcome::Applied { .. })) => {
+            return Err(DbError::Failed("an applied event was undone".into()));
+        }
     };
-    let stored = serde_json::to_value(&r).map_err(|e| sqlx::Error::Encode(Box::new(e)))?;
-    let env = clean.as_ref().unwrap_or(env);
-    db::insert_inbox(
-        &mut tx,
-        &NewInboxEntry {
-            event_id: env.event_id,
-            register_id: env.register_id,
-            local_sequence: seq,
-            event_type: &env.event_type,
-            schema_version: i32::try_from(env.schema_version).unwrap_or(i32::MAX),
-            // Rejected for a bad time: stored with the receipt time instead.
-            occurred_at: occurred_at.unwrap_or_else(|_| chrono::Utc::now()),
-            payload: &env.payload,
-            payload_sha256: &hash,
-            result_status: status,
-            result: &stored,
-            aggregate_type: &env.aggregate_type,
-            aggregate_id: &env.aggregate_id,
-            base_version: env.base_version.and_then(|v| i64::try_from(v).ok()),
-        },
-    )
-    .await?;
-    db::set_ack(&mut tx, me.register_id, seq).await?;
-    tx.commit().await?;
+    transaction(db, || record(&r, status))?;
     Ok((r, false))
 }
 
 /// The event as the inbox can record it, when it holds a NUL character somewhere.
-fn without_nul(env: &EventEnvelope) -> Result<Option<EventEnvelope>, sqlx::Error> {
-    let text = serde_json::to_string(env).map_err(|e| sqlx::Error::Encode(Box::new(e)))?;
+fn without_nul(env: &EventEnvelope) -> serde_json::Result<Option<EventEnvelope>> {
+    let text = serde_json::to_string(env)?;
     if !crate::nul_text::in_json(&text) {
         return Ok(None);
     }
-    serde_json::from_str(&crate::nul_text::replaced(&text))
-        .map(Some)
-        .map_err(|e| sqlx::Error::Decode(Box::new(e)))
+    serde_json::from_str(&crate::nul_text::replaced(&text)).map(Some)
 }
 
 /// Envelope rules the payload schema cannot see: master events carry `baseVersion`, facts
@@ -420,23 +443,13 @@ pub fn envelope_hash(env: &EventEnvelope) -> Vec<u8> {
 }
 
 fn now_rfc3339() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    crate::devices::rfc3339(now_ms())
 }
 
 // ---------- the ack ----------
 
-async fn ack(me: DevicePrincipal, State(state): State<AppState>) -> Result<Json<AckResponse>, Problem> {
-    let pool = pool(&state)?;
-    let mut tx = TenantTx::begin(
-        pool,
-        &Principal {
-            business_id: me.business_id,
-        },
-    )
-    .await
-    .map_err(internal)?;
-    let ack = db::ack(&mut tx, me.register_id).await.map_err(internal)?;
-    tx.commit().await.map_err(internal)?;
+async fn ack(me: DevicePrincipal, State(b): State<Business>) -> Result<Json<AckResponse>, Problem> {
+    let ack = db::ack(&*b.db, me.register_id)?;
     Ok(Json(AckResponse {
         register_id: me.register_id,
         ack_sequence: u64::try_from(ack).unwrap_or(0),

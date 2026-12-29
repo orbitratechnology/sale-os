@@ -2,26 +2,24 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use cloud_api::{AppState, Config, router};
+use cloud_api::Config;
+use cloud_api::local::Cloud;
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
-fn state(dir: &std::path::Path) -> AppState {
-    let mut config = Config::for_tests();
-    config.web_dir = Some(dir.to_owned());
-    AppState::new(config, None)
+fn state(dir: &std::path::Path) -> Cloud {
+    Cloud::in_memory(Config::for_tests())
+        .unwrap()
+        .with_site(dir.to_owned())
 }
 
-async fn get(
-    s: &AppState,
-    path: &str,
-    headers: &[(&str, &str)],
-) -> (StatusCode, axum::http::HeaderMap, String) {
+async fn get(s: &Cloud, path: &str, headers: &[(&str, &str)]) -> (StatusCode, axum::http::HeaderMap, String) {
     let mut req = Request::builder().uri(path);
     for (name, value) in headers {
         req = req.header(*name, *value);
     }
-    let res = router(s.clone())
+    let res = s
+        .router()
         .oneshot(req.body(Body::empty()).unwrap())
         .await
         .unwrap();
@@ -110,6 +108,24 @@ async fn the_page_may_only_reach_its_own_origin() {
 
 #[tokio::test]
 async fn without_a_site_there_is_only_the_api() {
-    let s = AppState::new(Config::for_tests(), None);
+    let s = Cloud::in_memory(Config::for_tests()).unwrap();
     assert_eq!(get(&s, "/", &[PERSON]).await.0, StatusCode::NOT_FOUND);
+}
+
+/// On Cloudflare the files are served without this code, by `_headers` (ADR-028).
+#[test]
+fn cloudflare_sends_the_same_headers_with_the_site() {
+    let rules = include_str!("../../cloud-worker/_headers");
+    let everywhere: Vec<(&str, &str)> = rules
+        .lines()
+        .skip_while(|l| *l != "/*")
+        .skip(1)
+        .take_while(|l| l.starts_with("  "))
+        .map(|l| l.trim().split_once(": ").unwrap())
+        .collect();
+    let ours: Vec<(&str, &str)> = cloud_api::web::HEADERS
+        .iter()
+        .map(|(name, value)| (name.as_str(), *value))
+        .collect();
+    assert_eq!(everywhere, ours);
 }

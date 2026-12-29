@@ -1,0 +1,34 @@
+[package]
+name = "cloud-worker"
+description = "Runs the cloud API on Cloudflare: Workers, a Durable Object per business, D1 (ADR-028)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+# Only WebAssembly: elsewhere this crate is empty.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+async-trait.workspace = true
+axum.workspace = true
+cloud-api = { path = "../cloud-api" }
+futures-util = { version = "0.3", default-features = false }
+# Random numbers from the platform, for `argon2`'s salts and the ids.
+getrandom = { version = "0.2", features = ["js"] }
+pos-cloud-db.workspace = true
+pos-observability.workspace = true
+serde_json.workspace = true
+tower.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid = { workspace = true, features = ["js"] }
+worker = { version = "=0.10.0", features = ["d1", "http"] }
+
+# As the workspace's, but for `unsafe`: the exports to JavaScript that `worker` generates for a
+# Durable Object need it. `#![deny(unsafe_code)]` holds for what is written here.
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

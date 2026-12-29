@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_outdated_till_keeps_selling_and_loses_nothing_until_it_updates() {
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let (email, password) = cloud.owner().await;
     let r = register(&cloud, "1234").await;
     let tea = r.product("Tea", 250).await;
@@ -85,10 +85,6 @@ async fn an_outdated_till_keeps_selling_and_loses_nothing_until_it_updates() {
     assert_eq!(r.sync().await, Next::Idle);
     let state = r.store.push_state().await.unwrap();
     assert_eq!(state.last_ack_sequence, state.max_sequence);
-    let in_cloud: i64 = sqlx::query_scalar("SELECT count(*) FROM sales WHERE business_id = $1")
-        .bind(linked.business_id)
-        .fetch_one(&cloud.pool)
-        .await
-        .unwrap();
+    let in_cloud: i64 = cloud.number(linked.business_id, "SELECT count(*) FROM sales");
     assert_eq!(in_cloud, 5);
 }

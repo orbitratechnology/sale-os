@@ -62,7 +62,7 @@ The steps below are for Windows, where the pilot is; the others are the same but
 5. **Logo.** Settings → Business → Choose a logo… (PNG or JPEG). It is printed on receipts
    saved as PDF.
 6. **Second backup folder.** Settings → Backups → Choose a folder… (a USB stick, ideally
-   BitLocker To Go).
+   BitLocker To Go). Phones and tablets have it too: make a folder on the stick first.
 7. **Practise** a few sales, a return, and a drawer open and close. Then **Go live** (the
    SANDBOX banner → Go live…). Sandbox sales stay excluded from reports.
 
@@ -94,11 +94,13 @@ Only when the shop uses the cloud (several tills, or reports away from the shop)
    - "Offline (n pending)" is fine overnight: it sends when the internet is back.
    - "Attention needed": see §7.
 4. Backups happen on their own: daily, hourly when something changed, and when the app closes.
-   Once a week, check Settings → Backups shows recent ones in both places.
+   A linked till also sends one a day to the cloud. Once a week, check Settings → Backups shows
+   recent ones in every place.
 
 ## 5. A replaced or broken PC
 
-**Linked till.**
+**Linked till.** With the recovery key, bring the till back as it was, from its backup in the cloud
+([restore drill](restore-drill.md#a-new-device-from-the-cloud)). Without it:
 1. Install Sale OS on the new PC (§1).
 2. Settings → Cloud → Link this till → Join a business. It downloads the business.
 3. The owner opens the back office in a browser (the cloud's address), **Registers**, and

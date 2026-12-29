@@ -160,6 +160,9 @@ async fn open_file(path: &Path, key: Option<&DbKey>) -> Result<sqlx::SqliteConne
 /// memory when a database is opened with a crafted sibling `-wal` file. A backup is one
 /// self-contained file (`VACUUM INTO`), so only that file is copied, into a new folder of our
 /// own: a `-wal` placed next to the original is never read.
+///
+/// The folder is made in `work`, one of the app's own: Android before 13 names a temporary folder
+/// that apps may not write to.
 struct Staged {
     dir: PathBuf,
     file: PathBuf,
@@ -171,10 +174,11 @@ impl Drop for Staged {
     }
 }
 
-fn stage(path: &Path) -> Result<Staged, StoreError> {
+fn stage(path: &Path, work: &Path) -> Result<Staged, StoreError> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    std::fs::create_dir_all(work).map_err(io("stage backup"))?;
+    let dir = work.join(format!(
         "sale-os-stage-{}-{}-{}",
         std::process::id(),
         now_ms(),
@@ -355,10 +359,10 @@ pub fn copy_to(backup: &BackupInfo, folder: &Path) -> Result<BackupInfo, StoreEr
 }
 
 /// A full `integrity_check` of a backup file, and whether this app can open it. The file is
-/// checked as a private copy (see [`Staged`]).
+/// checked as a private copy in `work` (see [`Staged`]).
 /// An encrypted backup that `key` does not open is refused with [`StoreError::Locked`].
-pub async fn verify(path: &Path, key: Option<&DbKey>) -> Result<Verification, StoreError> {
-    let staged = stage(path)?;
+pub async fn verify(path: &Path, key: Option<&DbKey>, work: &Path) -> Result<Verification, StoreError> {
+    let staged = stage(path, work)?;
     check(&staged.file, key).await
 }
 
@@ -381,8 +385,12 @@ async fn check(path: &Path, key: Option<&DbKey>) -> Result<Verification, StoreEr
 
 /// How a database file is linked to the cloud: `(link_state, device_id)` from its
 /// `sync_state` (`("unlinked", None)` if it has none).
-pub async fn link_of(path: &Path, key: Option<&DbKey>) -> Result<(String, Option<String>), StoreError> {
-    let staged = stage(path)?;
+pub async fn link_of(
+    path: &Path,
+    key: Option<&DbKey>,
+    work: &Path,
+) -> Result<(String, Option<String>), StoreError> {
+    let staged = stage(path, work)?;
     let mut c = open_file(&staged.file, key).await?;
     let row: Option<(String, Option<String>)> =
         sqlx::query_as("SELECT link_state, device_id FROM sync_state WHERE id = 1")
@@ -395,11 +403,86 @@ pub async fn link_of(path: &Path, key: Option<&DbKey>) -> Result<(String, Option
 
 /// The device id the open database is linked with, if any.
 pub async fn device_of(db: &crate::LocalDb) -> Result<Option<String>, StoreError> {
-    sqlx::query_scalar("SELECT device_id FROM sync_state WHERE id = 1")
+    link(db).await.map(|(_, device)| device)
+}
+
+/// How the open database is linked to the cloud: `(link_state, device_id)`.
+pub async fn link(db: &crate::LocalDb) -> Result<(String, Option<String>), StoreError> {
+    let row = sqlx::query_as("SELECT link_state, device_id FROM sync_state WHERE id = 1")
         .fetch_optional(db.readers())
         .await
-        .map(Option::flatten)
-        .map_err(StoreError::from_sqlx)
+        .map_err(StoreError::from_sqlx)?;
+    Ok(row.unwrap_or_else(|| ("unlinked".into(), None)))
+}
+
+/// Makes a till's database, brought back from its backup, that of the device now taking its
+/// place in the cloud. The till's events after the backup are to come back first, as after
+/// [`begin_replay`].
+pub async fn move_to_device(
+    db: &crate::LocalDb,
+    installation_id: &str,
+    device_id: &str,
+) -> Result<(), StoreError> {
+    let mut tx = db
+        .writer()
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(StoreError::from_sqlx)?;
+    sqlx::query("UPDATE device_identity SET installation_id = ? WHERE id = 1")
+        .bind(installation_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(StoreError::from_sqlx)?;
+    sqlx::query(
+        "INSERT INTO sync_state (id, link_state, device_id, replay_after) VALUES (1, 'linked', ?1, 0)
+         ON CONFLICT (id) DO UPDATE SET link_state = 'linked', device_id = ?1, link_progress = NULL,
+           last_error_code = NULL, replay_after = last_ack_sequence",
+    )
+    .bind(device_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(StoreError::from_sqlx)?;
+    tx.commit().await.map_err(StoreError::from_sqlx)
+}
+
+/// Whether a database file was never set up. `false` when it cannot be read.
+async fn has_no_shop(path: &Path, key: Option<&DbKey>) -> bool {
+    let Ok(mut c) = open_file(path, key).await else {
+        return false;
+    };
+    let shops: Result<i64, _> = sqlx::query_scalar("SELECT count(*) FROM businesses")
+        .fetch_one(&mut c)
+        .await;
+    let _ = c.close().await;
+    matches!(shops, Ok(0))
+}
+
+/// Puts a till's database in place on a device where no shop was set up. **The database there
+/// must be closed.** It holds nothing and `old_key` is given up with it, so it is not kept, and
+/// neither are the backups made of it.
+pub async fn install(
+    opts: &DbOptions,
+    old_key: Option<&DbKey>,
+    database: &Path,
+) -> Result<RestoreReport, StoreError> {
+    if opts.path.exists() && !has_no_shop(&opts.path, old_key).await {
+        return Err(StoreError::io(
+            "install a till's database",
+            std::io::Error::other("a shop is already set up here"),
+        ));
+    }
+    for b in list(&opts.backups_dir) {
+        if has_no_shop(&b.path, old_key).await {
+            crate::remove_file_patient(&b.path).map_err(io("remove an empty backup"))?;
+            let _ = std::fs::remove_file(meta_path(&b.path));
+        }
+    }
+    for suffix in ["-wal", "-shm", ""] {
+        let mut p = opts.path.as_os_str().to_owned();
+        p.push(suffix);
+        crate::remove_file_patient(&PathBuf::from(p)).map_err(io("remove the empty database"))?;
+    }
+    restore(opts, database).await
 }
 
 /// After restoring a linked register: its events after what the backup knew the cloud had are
@@ -549,7 +632,7 @@ mod tests {
         let mut wal = original.as_os_str().to_owned();
         wal.push("-wal");
         std::fs::write(&wal, b"stranger").unwrap();
-        let staged = stage(&original).unwrap();
+        let staged = stage(&original, &dir.path().join("work")).unwrap();
         let folder = staged.dir.clone();
         assert_eq!(std::fs::read(&staged.file).unwrap(), b"abc");
         let names: Vec<_> = std::fs::read_dir(&folder)

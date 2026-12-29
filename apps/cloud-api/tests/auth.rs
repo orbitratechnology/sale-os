@@ -1,42 +1,36 @@
-//! E16-T03: owner sign-up and sign-in against PostgreSQL (`TEST_DATABASE_URL`; skipped
-//! without it).
+//! E16-T03: owner sign-up and sign-in.
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use axum::routing::get;
 use axum::{Json, Router};
+use cloud_api::Config;
 use cloud_api::auth::UserPrincipal;
-use cloud_api::auth::identity::{IdentityError, IdentityProvider, PasswordIdentity};
-use cloud_api::auth::password::Hasher;
-use cloud_api::{AppState, Config, router};
+use cloud_api::auth::identity::IdentityError;
+use cloud_api::local::Cloud;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tower::ServiceExt;
 
-fn url() -> Option<String> {
-    let u = std::env::var("TEST_DATABASE_URL").ok();
-    if u.is_none() {
-        eprintln!("skipping: TEST_DATABASE_URL not set");
+fn config() -> Config {
+    Config {
+        address_header: Some("x-forwarded-for"),
+        ..Config::for_tests()
     }
-    u
 }
 
-async fn state(url: &str) -> AppState {
-    let pool = pos_cloud_db::connect_lazy(url).unwrap();
-    pos_cloud_db::migrate(&pool).await.unwrap();
-    let mut cfg = Config::for_tests();
-    cfg.trust_proxy = true;
-    AppState::new(cfg, Some(pool))
+fn state() -> Cloud {
+    Cloud::in_memory(config()).unwrap()
 }
 
 fn email() -> String {
     format!("owner-{}@example.com", uuid::Uuid::now_v7().simple())
 }
 
-async fn post(state: &AppState, path: &str, body: Value, ip: &str) -> (StatusCode, Option<String>, Value) {
-    let res = router(state.clone())
+async fn post(state: &Cloud, path: &str, body: Value, ip: &str) -> (StatusCode, Option<String>, Value) {
+    let res = state
+        .router()
         .oneshot(
             Request::post(path)
                 .header(header::CONTENT_TYPE, "application/json")
@@ -63,8 +57,7 @@ const GOOD: &str = "correct horse battery staple";
 
 #[tokio::test]
 async fn signup_then_login_gives_a_15_minute_user_token() {
-    let Some(url) = url() else { return };
-    let s = state(&url).await;
+    let s = state();
     let e = email();
     let (code, _, body) = post(
         &s,
@@ -127,7 +120,7 @@ async fn signup_then_login_gives_a_15_minute_user_token() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
-    let claims = s.auth.signer.verify(token, "user", now).unwrap();
+    let claims = s.front.signer.verify(token, "user", now).unwrap();
     assert_eq!(claims.sub, account);
     assert_eq!(claims.exp - claims.iat, 900);
 
@@ -137,7 +130,7 @@ async fn signup_then_login_gives_a_15_minute_user_token() {
             "/me",
             get(|p: UserPrincipal| async move { Json(json!({"accountId": p.account_id})) }),
         )
-        .with_state(s.clone());
+        .with_state(s.front.clone());
     let call = |auth: Option<String>| {
         let app = app.clone();
         async move {
@@ -170,14 +163,13 @@ async fn signup_then_login_gives_a_15_minute_user_token() {
     // A device token is not a user token.
     let mut device = claims.clone();
     device.kind = "device".into();
-    let (code, _) = call(Some(format!("Bearer {}", s.auth.signer.sign(&device)))).await;
+    let (code, _) = call(Some(format!("Bearer {}", s.front.signer.sign(&device)))).await;
     assert_eq!(code, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
 async fn wrong_password_and_unknown_email_look_the_same() {
-    let Some(url) = url() else { return };
-    let s = state(&url).await;
+    let s = state();
     let e = email();
     post(
         &s,
@@ -211,12 +203,15 @@ async fn wrong_password_and_unknown_email_look_the_same() {
 
 #[tokio::test]
 async fn wrong_password_and_unknown_email_take_the_same_time() {
-    let Some(url) = url() else { return };
     // A realistic cost (OWASP's minimum for Argon2id, 19 MiB × 2): if an unknown email
     // skipped the hash it would answer measurably faster.
-    let pool = pos_cloud_db::connect_lazy(&url).unwrap();
-    pos_cloud_db::migrate(&pool).await.unwrap();
-    let id = PasswordIdentity::new(pool, Arc::new(Hasher::new(19_456, 2)));
+    let s = Cloud::in_memory(Config {
+        argon2_memory_kib: 19_456,
+        argon2_passes: 2,
+        ..config()
+    })
+    .unwrap();
+    let id = &s.front.identity;
     let e = email();
     id.signup(&e, GOOD).await.unwrap();
     let unknown = email();
@@ -248,8 +243,7 @@ async fn wrong_password_and_unknown_email_take_the_same_time() {
 
 #[tokio::test]
 async fn sign_in_attempts_are_rate_limited_per_email_and_per_ip() {
-    let Some(url) = url() else { return };
-    let s = state(&url).await;
+    let s = state();
     let e = email();
     // Five attempts on one email (from different addresses) are answered; the sixth waits.
     for i in 0..5 {

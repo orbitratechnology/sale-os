@@ -4,7 +4,8 @@
 //! - [`printer::HwPrinter`]: ESC/POS, Star Line Mode or plain-text printers, with
 //!   real-time status where the link allows, and a cash drawer on the kick connector.
 //! - [`transport`]: TCP raw (port 9100), serial (RS-232, USB COM, Bluetooth SPP), device
-//!   files (`/dev/usb/lp0`, `LPT1`) and the OS spooler (winspool RAW, CUPS `lp -o raw`).
+//!   files (`/dev/usb/lp0`, `LPT1`), the OS spooler (winspool RAW, CUPS `lp -o raw`), and USB
+//!   printers driven directly behind a [`UsbBus`] the app supplies (Android).
 //! - [`scanner::SerialScanner`]: serial barcode scanners with auto-reconnect.
 //! - [`hidpos::HidPosScanner`]: USB HID-POS barcode scanners (usage page 0x8C), behind a
 //!   [`hidpos::HidBackend`] so tests drive an emulated device.
@@ -32,7 +33,7 @@ pub mod transport;
 
 pub use config::{
     FieldError, PrinterConfig, PrinterConnection, ScannerConfig, ScannerSettings, SerialSettings, Terminator,
-    build_printer,
+    build_printer, build_printer_on,
 };
 pub use display::{DisplayConfig, DisplayProtocol, HwCustomerDisplay};
 pub use hidpos::{HidApiBackend, HidBackend, HidPosConfig, HidPosDevice, HidPosScanner};
@@ -40,4 +41,5 @@ pub use printer::{AsbTimings, DrawerOpenLevel, HwPrinter, IdentifiedPrinter, Pri
 pub use profiles::{FontChoice, PrinterProfile, match_identified, profile, profiles};
 pub use scale::{HwScale, ScaleConfig, ScaleProtocol, ScaleUnit};
 pub use scanner::SerialScanner;
+pub use transport::usb::{NoUsb, UsbBus, UsbPipe, UsbPrinter, UsbSettings};
 pub use transport::{SendOutcome, Transport, TransportError};

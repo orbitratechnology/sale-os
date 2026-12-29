@@ -13,7 +13,7 @@ money, and hardware independence. This ADR records the engineering choice the ba
 ## Decision
 
 - **UUIDv7**, generated on the client (time-ordered, which helps index locality).
-- Stored as canonical lowercase `TEXT` in SQLite and as native `uuid` in PostgreSQL.
+- Stored as canonical lowercase `TEXT` in SQLite, on the till and in the cloud.
 - Each ID kind has a Rust newtype (`SaleId`, `VariantId`, …). Mixing them up is a compile
   error.
 - Human-readable numbers (receipt and return numbers) are separate. They are allocated per

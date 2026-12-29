@@ -46,6 +46,8 @@ icons! {
     FILE_DOWN = "icons/file-down.svg",
     FILE_SPREADSHEET = "icons/file-spreadsheet.svg",
     FILE_TEXT = "icons/file-text.svg",
+    FLASHLIGHT = "icons/flashlight.svg",
+    FLASHLIGHT_OFF = "icons/flashlight-off.svg",
     FLASK_CONICAL = "icons/flask-conical.svg",
     FOLDER_TREE = "icons/folder-tree.svg",
     GAUGE = "icons/gauge.svg",

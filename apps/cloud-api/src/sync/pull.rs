@@ -6,14 +6,15 @@
 //! the `snapshotCursor` taken before the first page, and applies a change only when it is
 //! newer than what it holds.
 
-use crate::devices::{DevicePrincipal, internal, pool};
+use crate::Problem;
+use crate::business::{Business, DevicePrincipal};
 use crate::extract::ApiQuery;
-use crate::{AppState, Problem};
 use axum::Json;
 use axum::extract::State;
+use pos_cloud_db::business::record_unsent;
 use pos_cloud_db::master::{Kind, snapshot_page};
-use pos_cloud_db::sync::{changes_after, feed_position, own_events};
-use pos_cloud_db::{Principal, TenantTx};
+use pos_cloud_db::now_ms;
+use pos_cloud_db::sync::{ack, changes_after, feed_position, own_events};
 use pos_sync::pull::{
     BootstrapEntity, BootstrapPage, Change, ChangeKind, ChangesResponse, ReplayPage, ReplayedEvent, cursor,
     parse_cursor,
@@ -36,15 +37,9 @@ pub struct ChangesQuery {
     unsent: Option<i64>,
 }
 
-fn principal(me: &DevicePrincipal) -> Principal {
-    Principal {
-        business_id: me.business_id,
-    }
-}
-
 pub async fn changes(
     me: DevicePrincipal,
-    State(state): State<AppState>,
+    State(b): State<Business>,
     ApiQuery(q): ApiQuery<ChangesQuery>,
 ) -> Result<Json<ChangesResponse>, Problem> {
     let after = match q.cursor.as_deref() {
@@ -58,19 +53,13 @@ pub async fn changes(
     if !(1..=CHANGES_MAX).contains(&limit) {
         return Err(Problem::validation(format!("limit is 1 to {CHANGES_MAX}")));
     }
-    let mut tx = TenantTx::begin(pool(&state)?, &principal(&me))
-        .await
-        .map_err(internal)?;
     if let Some(n) = q.unsent {
         if n < 0 {
             return Err(Problem::validation("unsent is negative"));
         }
-        pos_cloud_db::reports::record_unsent(&mut tx, me.register_id, n)
-            .await
-            .map_err(internal)?;
+        record_unsent(&*b.db, me.register_id, n, now_ms())?;
     }
-    let mut rows = changes_after(&mut tx, after, limit + 1).await.map_err(internal)?;
-    tx.commit().await.map_err(internal)?;
+    let mut rows = changes_after(&*b.db, after, limit + 1)?;
     let has_more = rows.len() > usize::try_from(limit).unwrap_or(usize::MAX);
     rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
     let next = rows.last().map_or(after, |r| r.server_seq);
@@ -136,20 +125,17 @@ impl PageToken {
 }
 
 pub async fn bootstrap(
-    me: DevicePrincipal,
-    State(state): State<AppState>,
+    _: DevicePrincipal,
+    State(b): State<Business>,
     ApiQuery(q): ApiQuery<BootstrapQuery>,
 ) -> Result<Json<BootstrapPage>, Problem> {
     let size = q.size.unwrap_or(PAGE_DEFAULT);
     if !(1..=PAGE_MAX).contains(&size) {
         return Err(Problem::validation(format!("size is 1 to {PAGE_MAX}")));
     }
-    let mut tx = TenantTx::begin(pool(&state)?, &principal(&me))
-        .await
-        .map_err(internal)?;
     let mut at = match q.page.as_deref() {
         None | Some("") => PageToken {
-            snapshot: feed_position(&mut tx).await.map_err(internal)?,
+            snapshot: feed_position(&*b.db)?,
             kind: 0,
             after: String::new(),
         },
@@ -162,9 +148,7 @@ pub async fn bootstrap(
     while at.kind < Kind::BOOTSTRAP_ORDER.len() {
         let kind = Kind::BOOTSTRAP_ORDER[at.kind];
         let room = size - i64::try_from(entities.len()).unwrap_or(i64::MAX);
-        let rows = snapshot_page(&mut tx, kind, &at.after, room)
-            .await
-            .map_err(internal)?;
+        let rows = snapshot_page(&*b.db, kind, &at.after, room)?;
         let full = i64::try_from(rows.len()).unwrap_or(i64::MAX) == room;
         if let Some((last, ..)) = rows.last() {
             at.after = last.clone();
@@ -185,7 +169,6 @@ pub async fn bootstrap(
         at.kind += 1;
         at.after.clear();
     }
-    tx.commit().await.map_err(internal)?;
     Ok(Json(BootstrapPage {
         snapshot_cursor: cursor(at.snapshot),
         entities,
@@ -228,7 +211,7 @@ pub struct ReplayQuery {
 /// pushed them, with what the cloud did with each. Only ever the token's own register.
 pub async fn replay(
     me: DevicePrincipal,
-    State(state): State<AppState>,
+    State(b): State<Business>,
     ApiQuery(q): ApiQuery<ReplayQuery>,
 ) -> Result<Json<ReplayPage>, Problem> {
     if q.after < 0 {
@@ -238,40 +221,23 @@ pub async fn replay(
     if !(1..=REPLAY_MAX).contains(&limit) {
         return Err(Problem::validation(format!("limit is 1 to {REPLAY_MAX}")));
     }
-    let mut tx = TenantTx::begin(pool(&state)?, &principal(&me))
-        .await
-        .map_err(internal)?;
-    let mut rows = own_events(&mut tx, me.register_id, q.after, limit + 1)
-        .await
-        .map_err(internal)?;
-    let ack = pos_cloud_db::sync::ack(&mut tx, me.register_id)
-        .await
-        .map_err(internal)?;
-    tx.commit().await.map_err(internal)?;
+    let mut rows = own_events(&*b.db, me.register_id, q.after, limit + 1)?;
+    let ack = ack(&*b.db, me.register_id)?;
     let has_more = rows.len() > usize::try_from(limit).unwrap_or(usize::MAX);
     rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
     let mut events = Vec::with_capacity(rows.len());
     for r in rows {
-        // Written before the inbox kept aggregates (none of those were ever restored).
-        let (Some(aggregate_type), Some(aggregate_id)) = (r.aggregate_type, r.aggregate_id) else {
-            return Err(Problem::new(
-                axum::http::StatusCode::CONFLICT,
-                pos_domain::ErrorCode::ValidationFailed,
-                "Not replayable",
-                Some(format!("event {} predates replay support", r.local_sequence)),
-            ));
-        };
         events.push(ReplayedEvent {
             event_id: r.event_id,
             local_sequence: u64::try_from(r.local_sequence).unwrap_or(0),
             event_type: r.event_type,
             schema_version: u32::try_from(r.schema_version).unwrap_or(1),
-            occurred_at: r.occurred_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-            aggregate_type,
-            aggregate_id,
+            occurred_at: crate::devices::rfc3339(r.occurred_at),
+            aggregate_type: r.aggregate_type,
+            aggregate_id: r.aggregate_id,
             base_version: r.base_version.and_then(|v| u64::try_from(v).ok()),
             payload: r.payload,
-            status: r.result_status,
+            status: r.status,
         });
     }
     Ok(Json(ReplayPage {

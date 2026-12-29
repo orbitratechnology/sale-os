@@ -1,6 +1,6 @@
 //! E14-T05 end to end: two registers sell, sync over HTTP, and either one reads the
 //! consolidated report from the cloud, complete or not by what each last reported.
-//! PostgreSQL required (`TEST_DATABASE_URL`).
+//!
 
 mod common;
 
@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_registers_sales_add_up_in_the_cloud_and_completeness_follows_their_syncs() {
-    let Some(cloud) = cloud().await else { return };
+    let cloud = cloud().await;
     let (email, password) = cloud.owner().await;
     let one = register(&cloud, "1234").await;
     let cola = one.product("Cola", 120).await;

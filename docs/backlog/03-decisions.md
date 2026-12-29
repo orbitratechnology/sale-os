@@ -69,7 +69,7 @@ Each ADR becomes a file under `docs/adr/` in task `E00-T03`. Here they are kept 
 ### ADR-005 Identifiers
 
 - **UUIDv7**, generated on the client (time-ordered, which helps index locality).
-- Stored as canonical lowercase `TEXT` in SQLite and as native `uuid` in PostgreSQL.
+- Stored as canonical lowercase `TEXT` in SQLite, on the till and in the cloud.
 - Each ID kind has a Rust newtype (`SaleId`, `VariantId`, …). Mixing them up is a compile
   error.
 - Human-readable numbers (receipt and return numbers) are separate. They are allocated per
@@ -211,22 +211,10 @@ campaign in `E19-T02`.
   - prefix indexes 2 and 3
 - The FTS index is maintained by the store inside the same transaction as the catalogue write.
 
-### ADR-016 Cloud tenancy
+### ADR-016 and ADR-017 Cloud tenancy and deployment
 
-- `business_id` is on every tenant row. Foreign keys are composite, `(business_id, id)`.
-- PostgreSQL RLS is enabled on every tenant table. Its policy reads
-  `current_setting('app.business_id')`, which is set by `SET LOCAL` at the start of each
-  request transaction. The value comes from the authenticated principal, never from the
-  request body.
-- The application database role is **not** the table owner and does **not** have
-  `BYPASSRLS`. Migrations run as a separate owner role.
-
-### ADR-017 Deployment shape
-
-- Modular monolith. `cloud-api` is a single binary with two roles: `--role api` and
-  `--role worker`. The worker handles report rollups, export generation and backup
-  verification.
-- No microservices in the MVP (PRD §8.4).
+Replaced by [ADR-028](../adr/0028-the-cloud-on-cloudflare.md): the cloud runs on Cloudflare, and
+each business has a database of its own.
 
 ### ADR-019 Product aggregate always has at least one variant
 
@@ -257,7 +245,7 @@ is the latest point at which a different answer stops being cheap.
 | D-03 | One or several concurrent registers per location for the pilot | Support several in the data model and sync. The pilot runs **one register per location**, and the multi-register offline stock caveat (PRD §11.5) is documented in the UI. | E17 test matrix scope | Start of Stage 3 |
 | D-04 | Cloud account before the first sale, or linked later? | **Linked later.** Local-first setup works with no account (ADR-009). | E04-T02 wizard flow | Start of Stage 1 |
 | D-05 | Supported Windows versions and minimum hardware | Windows 11 23H2+ x64. Reference machine: 4-core CPU (≈ i3-12100 class), 8 GB RAM, SSD, 1366×768 minimum display. | E19-T01 benchmarks | Start of Stage 4 |
-| D-06 | Cloud region, backup retention, budget | **Deferred by the owner (2026-12-28).** When it comes back: a single region close to the pilot. Managed PostgreSQL with point-in-time recovery for 14 days, plus daily logical backups for 35 days. | E16-T07 | Start of Stage 3 |
+| D-06 | Cloud region, backup retention, budget | **Decided by the owner (2026-12-28): Cloudflare, on its free plan, near Mumbai or in Asia** ([ADR-028](../adr/0028-the-cloud-on-cloudflare.md)). A city cannot be chosen; each shop's data is kept near the shop. Going back in time: 7 days for the directory (D1). Workers Paid, from $5 a month, only when the owner says so. | E16-T07 | Decided |
 | D-07 | First scanner and printer models | One generic USB HID scanner, plus Epson TM-T20III (USB) and TM-m30III (Ethernet) as reference ESC/POS printers | E20 | Start of Stage 5 |
 | D-08 | Real payment provider for the pilot? | **No.** Cash plus manual external tender is enough for the pilot. | PAY-007 timing | Start of Stage 4 |
 | D-09 | *(new)* Build or buy the cloud owner identity | Minimal in-house email + password behind the `IdentityProvider` trait for the pilot. Move to a managed OIDC provider before general availability (needed for MFA, IAM-006). | E16-T03 | Start of Stage 3 |
@@ -269,7 +257,7 @@ is the latest point at which a different answer stops being cheap.
 
 - The web version is the owner's back office (ADR-026).
 - The Sinhala and Tamil translations are done.
-- Accounts, certificates, signing and the stores (E19-T06) and hosting (D-06, E16-T07 to T09) wait.
+- Accounts, certificates, signing and the stores (E19-T06) wait. Hosting was chosen later that day: Cloudflare (D-06).
 - Trying the app on real devices and hardware is still to be done.
 - The repository holds NSH and Rust only, with nothing left of the first app.
 

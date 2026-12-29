@@ -1,31 +1,33 @@
-//! Businesses, device registration, refresh-token rotation and revocation (E16-T04,
-//! SYN-001, ADR-013). The tenant always comes from a verified token; a business or device id
-//! in a request is only ever looked up inside what that token may see.
+//! The business, its linked devices, refresh-token rotation and revocation (E16-T04,
+//! SYN-001, ADR-013), as the business itself answers them.
 
+use crate::Problem;
 use crate::auth::jwt::Claims;
 use crate::auth::{UserPrincipal, now_secs};
+use crate::business::{Business, DevicePrincipal, Owner, not_found, problem};
 use crate::extract::{ApiJson, ApiPath};
-use crate::{AppState, Problem};
-use axum::extract::{FromRequestParts, State};
-use axum::http::request::Parts;
-use axum::http::{StatusCode, header};
+use axum::extract::State;
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use pos_cloud_db::devices::{self as db, Rotation};
-use pos_cloud_db::{AccountTx, Principal, TenantTx};
-use pos_domain::{BusinessId, ErrorCode};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+use pos_cloud_db::business::{self as db, Rotation};
+use pos_cloud_db::{now_ms, schema, transaction};
+use pos_domain::ErrorCode;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 /// Device access tokens live 15 minutes; refresh tokens 90 days (rotated on every use).
 pub const DEVICE_TOKEN_SECS: i64 = 15 * 60;
-pub const REFRESH_DAYS: i32 = 90;
+pub const REFRESH_DAYS: i64 = 90;
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
-pub fn routes() -> Router<AppState> {
+pub(crate) fn routes() -> Router<Business> {
     Router::new()
-        .route("/businesses", post(create_business).get(list_businesses))
+        .route("/businesses", post(create_business).get(this_business))
         .route(
             "/businesses/{business_id}/deletion",
             post(request_deletion).delete(cancel_deletion),
@@ -36,45 +38,48 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/device/refresh", post(refresh))
 }
 
-fn problem(status: StatusCode, code: ErrorCode, title: &str) -> Problem {
-    Problem::new(status, code, title, None)
+/// RFC 3339, to the millisecond.
+pub(crate) fn rfc3339(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms)
+        .unwrap_or_default()
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-fn not_found() -> Problem {
-    problem(StatusCode::NOT_FOUND, ErrorCode::NotFound, "Not found")
-}
-
-pub(crate) fn internal(e: impl std::fmt::Display) -> Problem {
-    tracing::error!(error = %e, "database error");
-    problem(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        ErrorCode::Internal,
-        "Internal error",
-    )
-}
-
-pub(crate) fn pool(state: &AppState) -> Result<&PgPool, Problem> {
-    state.db.as_ref().ok_or_else(|| {
-        problem(
-            StatusCode::SERVICE_UNAVAILABLE,
-            ErrorCode::Internal,
-            "Service unavailable",
-        )
-    })
-}
-
-// ---------- businesses ----------
+// ---------- the business ----------
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct NewBusinessRequest {
-    business_id: Uuid,
+pub(crate) struct NewBusinessRequest {
+    pub business_id: Uuid,
     name: String,
     country_code: String,
     timezone: String,
     currency_code: String,
     currency_exponent: i16,
     prices_include_tax: bool,
+}
+
+impl NewBusinessRequest {
+    pub fn check(&self) -> Result<(), Problem> {
+        let name = self.name.trim();
+        if name.is_empty() || name.chars().count() > 80 {
+            return Err(Problem::validation("name: required, at most 80 characters"));
+        }
+        if self.country_code.len() != 2 || !self.country_code.chars().all(|c| c.is_ascii_uppercase()) {
+            return Err(Problem::validation("countryCode: two capital letters (ISO 3166)"));
+        }
+        if self.timezone.len() > 64 || pos_domain::time::parse_time_zone(&self.timezone).is_err() {
+            return Err(Problem::validation("timezone: an IANA time zone name"));
+        }
+        let currency = pos_domain::Currency::from_iso(&self.currency_code)
+            .map_err(|e| Problem::validation(e.to_string()))?;
+        if i16::from(currency.exponent) != self.currency_exponent {
+            return Err(Problem::validation(
+                "currencyExponent: does not match the currency",
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
@@ -85,7 +90,7 @@ pub struct BusinessDto {
     pub country_code: String,
     pub timezone: String,
     pub currency_code: String,
-    pub currency_exponent: i16,
+    pub currency_exponent: i64,
     pub prices_include_tax: bool,
     pub version: i64,
     pub status: String,
@@ -94,8 +99,8 @@ pub struct BusinessDto {
     pub deletion_due_at: Option<String>,
 }
 
-impl From<db::BusinessFull> for BusinessDto {
-    fn from(b: db::BusinessFull) -> Self {
+impl From<db::Business> for BusinessDto {
+    fn from(b: db::Business) -> Self {
         Self {
             business_id: b.business_id,
             name: b.name,
@@ -105,43 +110,21 @@ impl From<db::BusinessFull> for BusinessDto {
             currency_exponent: b.currency_exponent,
             prices_include_tax: b.prices_include_tax,
             version: b.version,
-            status: b.status,
-            deletion_due_at: b.deletion_due_at.map(|t| t.to_rfc3339()),
+            status: if b.active { "active" } else { "deleted" }.to_owned(),
+            deletion_due_at: b.deletion_due_at.map(rfc3339),
         }
     }
 }
 
-/// Creates the cloud business for a till's workspace (its id is the till's own, ADR-005).
-/// The same owner sending the same id again gets it back (200); another account's id: 409.
+/// Creates this business, whose id the front has claimed for the caller.
 async fn create_business(
-    State(state): State<AppState>,
+    State(b): State<Business>,
     user: UserPrincipal,
     ApiJson(req): ApiJson<NewBusinessRequest>,
 ) -> Result<Response, Problem> {
-    let pool = pool(&state)?;
-    let name = req.name.trim();
-    if name.is_empty() || name.chars().count() > 80 {
-        return Err(Problem::validation("name: required, at most 80 characters"));
-    }
-    if req.country_code.len() != 2 || !req.country_code.chars().all(|c| c.is_ascii_uppercase()) {
-        return Err(Problem::validation("countryCode: two capital letters (ISO 3166)"));
-    }
-    if req.timezone.len() > 64 || pos_domain::time::parse_time_zone(&req.timezone).is_err() {
-        return Err(Problem::validation("timezone: an IANA time zone name"));
-    }
-    let currency =
-        pos_domain::Currency::from_iso(&req.currency_code).map_err(|e| Problem::validation(e.to_string()))?;
-    if i16::from(currency.exponent) != req.currency_exponent {
-        return Err(Problem::validation(
-            "currencyExponent: does not match the currency",
-        ));
-    }
-    let principal = Principal {
-        business_id: BusinessId::from_uuid(req.business_id),
-    };
-    let mut tx = TenantTx::begin(pool, &principal).await.map_err(internal)?;
-    if let Some(existing) = db::business_full(&mut tx).await.map_err(internal)? {
-        if !db::is_member(&mut tx, user.account_id).await.map_err(internal)? {
+    req.check()?;
+    if let Some(existing) = b.record()? {
+        if existing.owner_id != user.account_id || existing.business_id != req.business_id {
             return Err(problem(
                 StatusCode::CONFLICT,
                 ErrorCode::SyncBusinessIdTaken,
@@ -150,50 +133,40 @@ async fn create_business(
         }
         return Ok(Json(BusinessDto::from(existing)).into_response());
     }
-    pos_cloud_db::repo::insert_business(
-        &mut tx,
-        &pos_cloud_db::repo::NewBusiness {
-            business_id: principal.business_id,
-            name: name.to_owned(),
-            country_code: req.country_code.clone(),
-            timezone: req.timezone.trim().to_owned(),
-            currency_code: req.currency_code.clone(),
-            currency_exponent: req.currency_exponent,
-            prices_include_tax: req.prices_include_tax,
-        },
-    )
-    .await
-    .map_err(internal)?;
-    db::insert_owner(&mut tx, user.account_id)
-        .await
-        .map_err(internal)?;
-    let created = db::business_full(&mut tx)
-        .await
-        .map_err(internal)?
-        .ok_or_else(not_found)?;
-    tx.commit().await.map_err(internal)?;
+    let now = now_ms();
+    schema::create_business(&*b.db, now)?;
+    transaction(&*b.db, || {
+        db::insert_business(
+            &*b.db,
+            &db::NewBusiness {
+                business_id: req.business_id,
+                owner_id: user.account_id,
+                name: req.name.trim(),
+                country_code: &req.country_code,
+                timezone: &req.timezone,
+                currency_code: &req.currency_code,
+                currency_exponent: i64::from(req.currency_exponent),
+                prices_include_tax: req.prices_include_tax,
+            },
+            now,
+        )
+    })?;
+    let created = b.record()?.ok_or_else(not_found)?;
     tracing::info!(business_id = %req.business_id, account_id = %user.account_id, "business created");
     Ok((StatusCode::CREATED, Json(BusinessDto::from(created))).into_response())
 }
 
-/// The businesses the owner belongs to (the "join existing" path, D-10).
-async fn list_businesses(
-    State(state): State<AppState>,
-    user: UserPrincipal,
-) -> Result<Json<Vec<BusinessDto>>, Problem> {
-    let pool = pool(&state)?;
-    let mut tx = AccountTx::begin(pool, user.account_id).await.map_err(internal)?;
-    let all = db::member_businesses(&mut tx).await.map_err(internal)?;
-    tx.commit().await.map_err(internal)?;
-    Ok(Json(all.into_iter().map(BusinessDto::from).collect()))
+/// This business, as a list of one: the front joins the lists of all an owner has.
+async fn this_business(owner: Owner) -> Json<[BusinessDto; 1]> {
+    Json([owner.business.into()])
 }
 
 // ---------- devices ----------
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RegisterRequest {
-    business_id: Uuid,
+pub(crate) struct RegisterRequest {
+    pub business_id: Uuid,
     register_id: Uuid,
     register_name: String,
     /// Omitted, or taken by another register: the next free `Rnn` is assigned.
@@ -202,8 +175,6 @@ struct RegisterRequest {
     /// Omitted when joining a business: its first location.
     #[serde(default)]
     location_id: Option<Uuid>,
-    #[serde(default)]
-    location_name: Option<String>,
     installation_id: Uuid,
     app_version: String,
     os_info: Option<String>,
@@ -228,44 +199,86 @@ pub struct DeviceCredentials {
     pub location_id: Option<Uuid>,
 }
 
-fn new_refresh_token() -> (String, Vec<u8>) {
-    use argon2::password_hash::rand_core::{OsRng, RngCore};
-    use base64::Engine;
-    use sha2::Digest;
-    let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
-    let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
-    let hash = sha2::Sha256::digest(token.as_bytes()).to_vec();
-    (token, hash)
+/// A refresh token: which business and device it is for, its number, and 32 random bytes. The
+/// device keeps the text; the cloud keeps its SHA-256. Never derive Debug.
+pub(crate) struct RefreshToken {
+    pub business_id: Uuid,
+    device_id: Uuid,
+    n: i64,
+    text: String,
 }
 
-fn hash_token(token: &str) -> Vec<u8> {
-    use sha2::Digest;
-    sha2::Sha256::digest(token.as_bytes()).to_vec()
+impl RefreshToken {
+    const LEN: usize = 16 + 16 + 8 + 32;
+
+    fn new(business_id: Uuid, device_id: Uuid, n: i64) -> Self {
+        use argon2::password_hash::rand_core::{OsRng, RngCore};
+        let mut secret = [0u8; 32];
+        OsRng.fill_bytes(&mut secret);
+        let mut bytes = Vec::with_capacity(Self::LEN);
+        bytes.extend(business_id.as_bytes());
+        bytes.extend(device_id.as_bytes());
+        bytes.extend(n.to_be_bytes());
+        bytes.extend(secret);
+        Self {
+            business_id,
+            device_id,
+            n,
+            text: B64.encode(bytes),
+        }
+    }
+
+    pub fn read(text: &str) -> Option<Self> {
+        let bytes: [u8; Self::LEN] = B64.decode(text).ok()?.try_into().ok()?;
+        Some(Self {
+            business_id: Uuid::from_slice(&bytes[..16]).ok()?,
+            device_id: Uuid::from_slice(&bytes[16..32]).ok()?,
+            n: i64::from_be_bytes(bytes[32..40].try_into().ok()?),
+            text: text.to_owned(),
+        })
+    }
+
+    fn hash(&self) -> Vec<u8> {
+        Sha256::digest(self.text.as_bytes()).to_vec()
+    }
 }
 
-fn device_token(state: &AppState, business: Uuid, register: Uuid, device: Uuid) -> String {
+/// Stores a new token for the device and signs an access token to go with it.
+fn credentials(
+    b: &Business,
+    business_id: Uuid,
+    register_id: Uuid,
+    token: RefreshToken,
+) -> Result<DeviceCredentials, Problem> {
+    let expires = now_ms() + REFRESH_DAYS * DAY_MS;
+    db::insert_refresh_token(&*b.db, token.device_id, token.n, &token.hash(), expires)?;
     let now = now_secs();
-    state.auth.signer.sign(&Claims {
-        sub: device.to_string(),
-        kind: "device".into(),
-        iss: state.auth.signer.issuer().to_owned(),
-        iat: now,
-        exp: now + DEVICE_TOKEN_SECS,
-        business_id: Some(business.to_string()),
-        register_id: Some(register.to_string()),
-        device_id: Some(device.to_string()),
+    Ok(DeviceCredentials {
+        device_id: None,
+        access_token: b.signer.sign(&Claims {
+            sub: token.device_id.to_string(),
+            kind: "device".into(),
+            iss: b.signer.issuer().to_owned(),
+            iat: now,
+            exp: now + DEVICE_TOKEN_SECS,
+            business_id: Some(business_id.to_string()),
+            register_id: Some(register_id.to_string()),
+            device_id: Some(token.device_id.to_string()),
+        }),
+        refresh_token: token.text,
+        expires_in: DEVICE_TOKEN_SECS,
+        register_code: None,
+        location_id: None,
     })
 }
 
-/// Links this installation to a register of a business the owner belongs to. A device
-/// already active on the register is revoked only when the owner confirmed it.
+/// Links this installation to a register of the business. A device already active on the
+/// register is revoked only when the owner confirmed it.
 async fn register_device(
-    State(state): State<AppState>,
-    user: UserPrincipal,
+    State(b): State<Business>,
+    owner: Owner,
     ApiJson(req): ApiJson<RegisterRequest>,
 ) -> Result<Response, Problem> {
-    let pool = pool(&state)?;
     let code_ok = req.register_code.as_deref().is_none_or(|c| {
         (1..=6).contains(&c.len()) && c.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
     });
@@ -274,122 +287,93 @@ async fn register_device(
             "registerCode (A-Z, 0-9, up to 6), registerName and appVersion are required",
         ));
     }
-    let principal = Principal {
-        business_id: BusinessId::from_uuid(req.business_id),
-    };
-    let mut tx = TenantTx::begin(pool, &principal).await.map_err(internal)?;
-    // Not a member, or no such business: the same answer.
-    if !db::is_member(&mut tx, user.account_id).await.map_err(internal)? {
-        return Err(not_found());
-    }
-    let location_name = req
-        .location_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|n| !n.is_empty())
-        .unwrap_or("Main");
-    let placed = db::ensure_register(
-        &mut tx,
-        req.location_id.map(|l| (l, location_name)),
-        req.register_id,
-        req.register_name.trim(),
-        req.register_code.as_deref(),
-    )
-    .await
-    .map_err(internal)?
-    .ok_or_else(|| Problem::validation("this business has no location yet: give locationId"))?;
-    if let Some(previous) = db::active_device(&mut tx, req.register_id)
-        .await
-        .map_err(internal)?
-    {
-        if !req.replace_existing {
-            return Err(problem(
-                StatusCode::CONFLICT,
-                ErrorCode::SyncRegisterInUse,
-                "Register already linked",
-            ));
-        }
-        db::revoke_device(&mut tx, previous).await.map_err(internal)?;
-        tracing::info!(device_id = %previous, "device replaced and revoked");
-    }
+    owner.of_active(req.business_id)?;
     let device_id = Uuid::now_v7();
-    db::insert_device(
-        &mut tx,
-        &db::NewDevice {
-            device_id,
-            register_id: req.register_id,
-            installation_id: req.installation_id,
-            app_version: req.app_version.trim(),
-            os_info: req.os_info.as_deref(),
-            registered_by: user.account_id,
-        },
-    )
-    .await
-    .map_err(internal)?;
-    let (refresh, hash) = new_refresh_token();
-    db::insert_refresh_token(&mut tx, &hash, device_id, Uuid::now_v7(), REFRESH_DAYS)
-        .await
-        .map_err(internal)?;
-    tx.commit().await.map_err(internal)?;
-    tracing::info!(%device_id, register_id = %req.register_id, "device registered");
-    Ok((
-        StatusCode::CREATED,
-        Json(DeviceCredentials {
+    let now = now_ms();
+    let made = transaction(&*b.db, || {
+        let placed = db::ensure_register(
+            &*b.db,
+            req.location_id,
+            req.register_id,
+            req.register_name.trim(),
+            req.register_code.as_deref(),
+        )?
+        .ok_or_else(|| Problem::validation("this business has no location yet: give locationId"))?;
+        if let Some(previous) = db::active_device(&*b.db, req.register_id)? {
+            if !req.replace_existing {
+                return Err(problem(
+                    StatusCode::CONFLICT,
+                    ErrorCode::SyncRegisterInUse,
+                    "Register already linked",
+                ));
+            }
+            db::revoke_device(&*b.db, previous, now)?;
+            tracing::info!(device_id = %previous, "device replaced and revoked");
+        }
+        db::insert_device(
+            &*b.db,
+            &db::NewDevice {
+                device_id,
+                register_id: req.register_id,
+                installation_id: req.installation_id,
+                app_version: req.app_version.trim(),
+                os_info: req.os_info.as_deref(),
+                registered_by: owner.account_id,
+            },
+            now,
+        )?;
+        let token = RefreshToken::new(req.business_id, device_id, 1);
+        Ok(DeviceCredentials {
             device_id: Some(device_id),
-            access_token: device_token(&state, req.business_id, req.register_id, device_id),
-            refresh_token: refresh,
-            expires_in: DEVICE_TOKEN_SECS,
             register_code: Some(placed.code),
             location_id: Some(placed.location_id),
-        }),
-    )
-        .into_response())
+            ..credentials(&b, req.business_id, req.register_id, token)?
+        })
+    })?;
+    tracing::info!(%device_id, register_id = %req.register_id, "device registered");
+    Ok((StatusCode::CREATED, Json(made)).into_response())
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RefreshRequest {
-    refresh_token: String,
+pub(crate) struct RefreshRequest {
+    pub refresh_token: String,
 }
 
 /// Rotation: the token is spent and a new one issued. A spent token used again revokes
 /// the device (`401 SYNC_DEVICE_REVOKED`), as does a revoked device.
 async fn refresh(
-    State(state): State<AppState>,
+    State(b): State<Business>,
     ApiJson(req): ApiJson<RefreshRequest>,
 ) -> Result<Json<DeviceCredentials>, Problem> {
-    let pool = pool(&state)?;
-    let (next, next_hash) = new_refresh_token();
-    match db::rotate(pool, &hash_token(&req.refresh_token), &next_hash, REFRESH_DAYS)
-        .await
-        .map_err(internal)?
-    {
-        Rotation::Rotated {
-            business_id,
-            register_id,
-            device_id,
-        } => Ok(Json(DeviceCredentials {
-            device_id: None,
-            access_token: device_token(&state, business_id, register_id, device_id),
-            refresh_token: next,
-            expires_in: DEVICE_TOKEN_SECS,
-            register_code: None,
-            location_id: None,
-        })),
-        Rotation::Reused => {
-            tracing::warn!("a spent refresh token was reused; the device is revoked");
-            Err(revoked())
-        }
-        Rotation::Revoked => Err(revoked()),
-        Rotation::Expired | Rotation::Unknown => Err(problem(
-            StatusCode::UNAUTHORIZED,
-            ErrorCode::AuthRequired,
-            "Link again",
-        )),
+    let token = RefreshToken::read(&req.refresh_token).ok_or_else(link_again)?;
+    let known = b.record()?.is_some_and(|r| r.business_id == token.business_id);
+    if !known {
+        return Err(link_again());
     }
+    // A refusal is an outcome here, not a failure: what a reused token changes must be kept.
+    transaction(&*b.db, || {
+        let spent = db::spend_refresh_token(&*b.db, token.device_id, token.n, &token.hash(), now_ms())?;
+        Ok::<_, Problem>(match spent {
+            Rotation::Spent { register_id } => {
+                let next = RefreshToken::new(token.business_id, token.device_id, token.n + 1);
+                Ok(Json(credentials(&b, token.business_id, register_id, next)?))
+            }
+            Rotation::Reused => {
+                tracing::warn!(device_id = %token.device_id, "a spent refresh token was reused; the device is revoked");
+                Err(revoked())
+            }
+            Rotation::Revoked => Err(revoked()),
+            Rotation::Expired | Rotation::Unknown => Err(link_again()),
+        })
+    })?
 }
 
-fn revoked() -> Problem {
+pub(crate) fn link_again() -> Problem {
+    problem(StatusCode::UNAUTHORIZED, ErrorCode::AuthRequired, "Link again")
+}
+
+pub(crate) fn revoked() -> Problem {
     Problem::new(
         StatusCode::UNAUTHORIZED,
         ErrorCode::SyncDeviceRevoked,
@@ -414,38 +398,41 @@ pub struct DeviceDto {
     pub revoked_at: Option<String>,
 }
 
-async fn list_devices(
-    State(state): State<AppState>,
-    user: UserPrincipal,
-) -> Result<Json<Vec<DeviceDto>>, Problem> {
-    let pool = pool(&state)?;
-    let mut tx = AccountTx::begin(pool, user.account_id).await.map_err(internal)?;
-    let rows = db::member_devices(&mut tx).await.map_err(internal)?;
-    tx.commit().await.map_err(internal)?;
+async fn list_devices(State(b): State<Business>, owner: Owner) -> Result<Json<Vec<DeviceDto>>, Problem> {
+    let business_id = owner.business.business_id;
     Ok(Json(
-        rows.into_iter()
-            .map(
-                |db::LinkedDevice {
-                     device: d,
-                     register_code,
-                     register_name,
-                 }| DeviceDto {
-                    device_id: d.device_id,
-                    business_id: d.business_id,
-                    register_id: d.register_id,
-                    register_code,
-                    register_name,
-                    app_version: d.app_version,
-                    os_info: d.os_info,
-                    status: d.status,
-                    registered_at: d.registered_at.to_rfc3339(),
-                    last_seen_at: d.last_seen_at.map(|t| t.to_rfc3339()),
-                    revoked_at: d.revoked_at.map(|t| t.to_rfc3339()),
-                },
-            )
+        db::devices(&*b.db)?
+            .into_iter()
+            .map(|d| DeviceDto {
+                device_id: d.device_id,
+                business_id,
+                register_id: d.register_id,
+                register_code: d.register_code,
+                register_name: d.register_name,
+                app_version: d.app_version,
+                os_info: d.os_info,
+                status: if d.active { "active" } else { "revoked" }.to_owned(),
+                registered_at: rfc3339(d.registered_at),
+                last_seen_at: d.last_seen_at.map(rfc3339),
+                revoked_at: d.revoked_at.map(rfc3339),
+            })
             .collect(),
     ))
 }
+
+/// The owner disconnects a device.
+async fn revoke(
+    State(b): State<Business>,
+    owner: Owner,
+    ApiPath(device_id): ApiPath<Uuid>,
+) -> Result<StatusCode, Problem> {
+    owner.of_active(owner.business.business_id)?;
+    transaction(&*b.db, || db::revoke_device(&*b.db, device_id, now_ms()))?.ok_or_else(not_found)?;
+    tracing::info!(%device_id, "device revoked by the owner");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------- deletion ----------
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -466,150 +453,53 @@ struct DeletionDto {
 /// once (its tills are revoked, owner reports refuse it) and its data is removed after the
 /// grace period (`POS_DELETION_GRACE_DAYS`). The tills keep their own data.
 async fn request_deletion(
-    State(state): State<AppState>,
-    user: UserPrincipal,
+    State(b): State<Business>,
+    owner: Owner,
     ApiPath(business_id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<DeletionRequest>,
 ) -> Result<(StatusCode, Json<DeletionDto>), Problem> {
-    let pool = pool(&state)?;
-    let principal = Principal {
-        business_id: BusinessId::from_uuid(business_id),
-    };
-    let mut tx = TenantTx::begin(pool, &principal).await.map_err(internal)?;
-    if !db::is_member(&mut tx, user.account_id).await.map_err(internal)? {
-        return Err(not_found());
-    }
-    let name = db::business_full(&mut tx)
-        .await
-        .map_err(internal)?
-        .ok_or_else(not_found)?
-        .name;
-    if body.confirm_name.trim() != name.trim() {
+    owner.of_active(business_id)?;
+    if body.confirm_name.trim() != owner.business.name.trim() {
         return Err(Problem::validation("confirmName must be the business's name"));
     }
-    let due = chrono::Utc::now() + chrono::Duration::days(i64::from(state.config.deletion_grace_days));
-    if !pos_cloud_db::retention::request_deletion(&mut tx, due)
-        .await
-        .map_err(internal)?
-    {
+    let now = now_ms();
+    let due = now + i64::from(b.config.deletion_grace_days) * DAY_MS;
+    // Asked for first: woken for nothing is harmless, never woken would keep the data.
+    b.host.wake_at(due).await.map_err(|e| {
+        tracing::error!(error = %e, "the deletion could not be scheduled");
+        problem(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ErrorCode::Internal,
+            "Internal error",
+        )
+    })?;
+    if !transaction(&*b.db, || db::request_deletion(&*b.db, due, now))? {
         return Err(not_found());
     }
-    tx.commit().await.map_err(internal)?;
-    tracing::warn!(%business_id, due = %due.to_rfc3339(), "cloud business deletion requested");
+    let deletion_due_at = rfc3339(due);
+    tracing::warn!(%business_id, due = %deletion_due_at, "cloud business deletion requested");
     Ok((
         StatusCode::ACCEPTED,
         Json(DeletionDto {
             business_id,
-            deletion_due_at: due.to_rfc3339(),
+            deletion_due_at,
         }),
     ))
 }
 
 /// Cancels a pending deletion during the grace period. The tills were revoked: link them again.
 async fn cancel_deletion(
-    State(state): State<AppState>,
-    user: UserPrincipal,
+    State(b): State<Business>,
+    owner: Owner,
     ApiPath(business_id): ApiPath<Uuid>,
 ) -> Result<StatusCode, Problem> {
-    let pool = pool(&state)?;
-    let principal = Principal {
-        business_id: BusinessId::from_uuid(business_id),
-    };
-    let mut tx = TenantTx::begin(pool, &principal).await.map_err(internal)?;
-    if !db::is_member_any_status(&mut tx, user.account_id)
-        .await
-        .map_err(internal)?
-        || !pos_cloud_db::retention::cancel_deletion(&mut tx)
-            .await
-            .map_err(internal)?
+    if owner.business.business_id != business_id
+        || !transaction(&*b.db, || db::cancel_deletion(&*b.db, now_ms()))?
     {
         return Err(not_found());
     }
-    tx.commit().await.map_err(internal)?;
     tracing::warn!(%business_id, "cloud business deletion cancelled");
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// The owner disconnects a device. Another owner's device: 404, as if it did not exist.
-async fn revoke(
-    State(state): State<AppState>,
-    user: UserPrincipal,
-    ApiPath(device_id): ApiPath<Uuid>,
-) -> Result<StatusCode, Problem> {
-    let pool = pool(&state)?;
-    let mut tx = AccountTx::begin(pool, user.account_id).await.map_err(internal)?;
-    let business = db::device_business(&mut tx, device_id)
-        .await
-        .map_err(internal)?
-        .ok_or_else(not_found)?;
-    tx.commit().await.map_err(internal)?;
-    let principal = Principal {
-        business_id: BusinessId::from_uuid(business),
-    };
-    let mut tx = TenantTx::begin(pool, &principal).await.map_err(internal)?;
-    if !db::is_member(&mut tx, user.account_id).await.map_err(internal)? {
-        return Err(not_found());
-    }
-    db::revoke_device(&mut tx, device_id).await.map_err(internal)?;
-    tx.commit().await.map_err(internal)?;
-    tracing::info!(%device_id, "device revoked by the owner");
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// A linked register (`Authorization: Bearer <device token>`). The token is checked, and so
-/// is the device's status in the database on every request, so a revoked device is cut off
-/// at once rather than when its token expires.
-#[derive(Clone, Copy, Debug)]
-pub struct DevicePrincipal {
-    pub business_id: BusinessId,
-    pub register_id: Uuid,
-    pub device_id: Uuid,
-}
-
-impl FromRequestParts<AppState> for DevicePrincipal {
-    type Rejection = Problem;
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
-        let required = || {
-            problem(
-                StatusCode::UNAUTHORIZED,
-                ErrorCode::AuthRequired,
-                "Device token required",
-            )
-        };
-        let token = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .ok_or_else(required)?;
-        let c = state
-            .auth
-            .signer
-            .verify(token, "device", now_secs())
-            .map_err(|_| required())?;
-        let parse = |v: Option<String>| v.and_then(|s| s.parse::<Uuid>().ok()).ok_or_else(required);
-        let me = DevicePrincipal {
-            business_id: BusinessId::from_uuid(parse(c.business_id)?),
-            register_id: parse(c.register_id)?,
-            device_id: parse(c.device_id)?,
-        };
-        let pool = pool(state)?;
-        let mut tx = TenantTx::begin(
-            pool,
-            &Principal {
-                business_id: me.business_id,
-            },
-        )
-        .await
-        .map_err(internal)?;
-        let status = db::device_seen(&mut tx, me.device_id).await.map_err(internal)?;
-        tx.commit().await.map_err(internal)?;
-        match status.as_deref() {
-            Some("active") => Ok(me),
-            Some(_) => Err(revoked()),
-            None => Err(required()),
-        }
-    }
 }
 
 /// PRD §10.2: the tenant comes from the token. A request body that names a business or a
@@ -619,7 +509,7 @@ pub fn same_tenant(
     business_id: Option<Uuid>,
     register_id: Option<Uuid>,
 ) -> Result<(), Problem> {
-    let business_ok = business_id.is_none_or(|b| b == *me.business_id.as_uuid());
+    let business_ok = business_id.is_none_or(|b| b == me.business_id);
     let register_ok = register_id.is_none_or(|r| r == me.register_id);
     if business_ok && register_ok {
         Ok(())
@@ -630,5 +520,24 @@ pub fn same_tenant(
             ErrorCode::PermissionDenied,
             "Not this device's business",
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RefreshToken;
+    use uuid::Uuid;
+
+    #[test]
+    fn a_refresh_token_says_whose_it_is_and_is_never_the_same_twice() {
+        let (business, device) = (Uuid::now_v7(), Uuid::now_v7());
+        let a = RefreshToken::new(business, device, 7);
+        let back = RefreshToken::read(&a.text).unwrap();
+        assert_eq!((back.business_id, back.device_id, back.n), (business, device, 7));
+        assert_eq!(back.hash(), a.hash());
+        assert_ne!(RefreshToken::new(business, device, 7).text, a.text);
+        for bad in ["", "x", &a.text[1..], &format!("{}A", a.text)] {
+            assert!(RefreshToken::read(bad).is_none(), "{bad}");
+        }
     }
 }

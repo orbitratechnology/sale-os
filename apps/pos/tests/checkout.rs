@@ -423,6 +423,9 @@ fn find_rice(till: &mut TestTill) {
 fn a_phone_sells_with_the_same_steps() {
     let mut till = TestTill::on_a_phone();
     till.see("Scan the first item");
+    let screen = till.app.screen();
+    let scans = screen.count("role:button[Scan with the camera]");
+    assert_eq!(scans.unwrap(), 0, "there is no camera to scan with");
     till.press("Quick items");
     till.see("role:dialog >> Rice cake");
     till.press("role:dialog >> Rice cake");
@@ -456,12 +459,9 @@ fn a_scan_is_heard_after_any_press() {
         }
         till.scan("4791234567891");
         till.see(if n == 0 { "1 item" } else { "Ceylon tea 100 g" });
-        till.settle();
-        assert_eq!(
-            till.cart().lines[0].quantity.milli(),
-            (n as i64 + 1) * 1000,
-            "after {what}"
-        );
+        till.until(&format!("the scan after {what}"), |till| {
+            till.cart().lines[0].quantity.milli() == (n as i64 + 1) * 1000
+        });
     }
     // Typing goes on in the field that has the keyboard.
     till.keys(&["f2"]);

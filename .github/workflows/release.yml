@@ -1,14 +1,15 @@
 name: Release packages
 
 # Sale OS for every system, with checksums, plus the tools for the pilot PC's reference runs.
-# Run it from the Actions tab (for all of them or one), by pushing a tag v*, or by changing this file on any branch.
+# Run it from the Actions tab (for all of them or one), by pushing a tag v*, or by changing this
+# file on any branch.
 #
 # Each step that needs a key runs only when its secret is there (docs/releasing.md lists them).
 # Without them the packages are unsigned, which their systems warn about: compare SHA256SUMS.txt
 # before installing (pilot runbook §1).
 #
-# The cloud: set the repository variable POS_CLOUD_URL to the hosted cloud-api and the packages
-# are built for it. Without it a till works on its own (no hosting is chosen yet, D-06).
+# The cloud: set the repository variable POS_CLOUD_URL to the cloud's address (docs/runbooks/cloud.md)
+# and the packages are built for it. Without it a till works on its own.
 
 on:
   workflow_dispatch:

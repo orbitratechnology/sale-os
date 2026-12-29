@@ -57,6 +57,10 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
         "cloud-api",
         &["pos-domain", "pos-sync", "pos-cloud-db", "pos-observability"],
     ),
+    (
+        "cloud-worker",
+        &["cloud-api", "pos-cloud-db", "pos-observability"],
+    ),
     ("xtask", &[]),
     ("sync-e2e", &[]),
     (
@@ -73,7 +77,20 @@ pub const FORBIDDEN_EXTERNAL: &[(&str, &[&str])] = &[
     ("pos-cloud-client", &["reqwest", "tokio", "nsh-core"]),
     // The till must build and be tested without any UI toolkit.
     ("pos-runtime", &["nsh-core", "nsh-base"]),
-    ("cloud-api", &["nsh-core", "libsqlite3-sys", "sqlx-sqlite"]),
+    // Cloudflare runs it as WebAssembly and brings the databases and the network; only the
+    // feature `local`, for tests and development, brings its own.
+    ("cloud-api", CLOUDFLARE_BRINGS),
+    ("cloud-worker", CLOUDFLARE_BRINGS),
+];
+
+const CLOUDFLARE_BRINGS: &[&str] = &[
+    "nsh-core",
+    "libsqlite3-sys",
+    "rusqlite",
+    "sqlx",
+    "hyper",
+    "mio",
+    "reqwest",
 ];
 
 /// `crate -> set of workspace crates it depends on (normal deps only)`.

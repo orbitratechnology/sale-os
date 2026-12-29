@@ -45,6 +45,9 @@ pub fn parked() -> impl IntoElement {
         view()
             .element_ref(&here)
             .focusable(true)
+            // Before the sales are read too: a view without a height cannot take the keyboard, and
+            // Enter would press the dialog's Close.
+            .min_h(px(64.0))
             .gap_3()
             .on_key_down(move |e: &KeyEvent| {
                 if leaving.with_untracked(Option::is_some) {

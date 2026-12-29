@@ -33,6 +33,12 @@ and the escpos-printer-db model database, found these gaps:
 
    USB printers on Windows go through the spooler, which works with every installed driver
    including "Generic / Text Only". Direct WinUSB is not needed for the common case.
+
+   Android has no printer drivers, so there the till drives USB printers itself
+   (`transport/usb.rs`, over a `UsbBus` the app supplies from Android's `UsbManager`). Android
+   does not say how much of a failed transfer arrived, so a transfer that was tried counts as
+   sent: such a receipt is "may be on paper", never printed again by itself. The user is asked
+   once per plugging in. iPhone and iPad give apps no such access: network printers only.
 3. **Profiles, not code, describe models.** The data is curated from escpos-printer-db (with
    attribution) plus hand-added common models, each flagged unverified until E20-T01 records
    a hardware test. Per-till overrides cover columns, cut, drawer pin, barcode/QR and font.
@@ -60,7 +66,7 @@ and the escpos-printer-db model database, found these gaps:
 - New models are mostly data changes. A new command language is a new encoder dialect.
 - `unsafe` stays forbidden in our code: OS access goes through maintained crates (serialport,
   printers, tokio).
-- **Still unverified on hardware:** the Star Line Mode commands, Windows spooler job-state
+- **Still unverified on hardware:** USB printers on Android, the Star Line Mode commands, Windows spooler job-state
   tracking, and the `GS I` replies of non-Epson models. E20-T01 records each one as it is
   tested.
 - **Known gaps:** USB HID-POS scanners, raster-only printers, label languages (ZPL/EPL) and

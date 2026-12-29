@@ -301,15 +301,15 @@ fn an_icon_and_a_colour_are_chosen_from_the_list_and_can_be_automatic_again() {
     till.press("role:dialog >> role:radio[/mbrella/]");
     till.press("role:dialog >> role:radio[Violet]");
     till.press("role:dialog >> Save");
-    till.settle();
-    let now = row(&till, "Mug").look;
-    assert_eq!((now.icon, now.colour), (Glyph::Umbrella, Tint::Violet));
+    till.until("the violet umbrella", |till| {
+        let now = row(till, "Mug").look;
+        (now.icon, now.colour) == (Glyph::Umbrella, Tint::Violet)
+    });
     till.press("Change the picture of Mug");
     till.see("role:dialog >> Automatic");
     till.press("role:dialog >> Automatic");
     till.press("role:dialog >> Save");
-    till.settle();
-    assert_eq!(row(&till, "Mug").look, was);
+    till.until("the automatic picture", |till| row(till, "Mug").look == was);
 }
 
 #[test]

@@ -52,6 +52,20 @@ entries:
     evidence: crates/pos-device-hw/tests/device_file_and_discovery.rs
     notes: Real /dev/usb/lp0 not tested.
   - vendor: Generic
+    model: USB receipt printer driven directly (in-test device)
+    kind: receipt_printer
+    connection: usb
+    profile_id: generic-escpos-80mm-48
+    os: Linux (CI container)
+    adapter: pos-device-hw escpos_usb
+    firmware: n/a
+    capabilities: [print, drawer_kick, status, uncertain_outcome]
+    result: emulator-pass
+    tested_on: 2026-12-28
+    tester: engineering (automated)
+    evidence: crates/pos-device-hw/tests/usb_printer.rs, apps/pos/tests/phone.rs
+    notes: Android's UsbManager side is built but not tried on a device. USB-to-serial adapters are not included.
+  - vendor: Generic
     model: Serial barcode scanner (PTY null-modem)
     kind: scanner
     connection: serial

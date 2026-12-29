@@ -1,15 +1,19 @@
-//! E16-T01 acceptance: the API starts, answers health, and reuses `pos-domain`.
-//! The Postgres-backed test runs when `TEST_DATABASE_URL` is set (CI provides a service
-//! container); otherwise it is skipped with a message.
+//! E16-T01 acceptance: the API answers health, reuses `pos-domain`, and says so when what it
+//! relies on does not answer.
+
+mod common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use cloud_api::{AppState, Config, router};
+use cloud_api::Config;
+use cloud_api::auth::jwt::Claims;
+use cloud_api::local::Cloud;
+use common::down;
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
-async fn call(state: AppState, req: Request<Body>) -> (StatusCode, serde_json::Value, String) {
-    let res = router(state).oneshot(req).await.unwrap();
+async fn call(front: axum::Router, req: Request<Body>) -> (StatusCode, serde_json::Value, String) {
+    let res = front.oneshot(req).await.unwrap();
     let status = res.status();
     let ctype = res
         .headers()
@@ -24,8 +28,8 @@ async fn call(state: AppState, req: Request<Body>) -> (StatusCode, serde_json::V
     )
 }
 
-fn state(config: Config) -> AppState {
-    AppState::new(config, None)
+fn state(config: Config) -> axum::Router {
+    Cloud::in_memory(config).unwrap().router()
 }
 
 fn get(uri: &str) -> Request<Body> {
@@ -40,22 +44,54 @@ fn post_json(uri: &str, body: serde_json::Value) -> Request<Body> {
 }
 
 #[tokio::test]
-async fn health_without_database() {
+async fn health() {
     let (status, body, _) = call(state(Config::for_tests()), get("/v1/health")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["status"], "ok");
-    assert_eq!(body["database"], "not_configured");
+    assert_eq!(body["database"], "ok");
     assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
 }
 
 #[tokio::test]
-async fn health_reports_unavailable_database_as_503() {
-    let mut cfg = Config::for_tests();
-    cfg.database_url = Some("postgres://nobody@127.0.0.1:1/none".into());
-    let db = Some(pos_cloud_db::connect_lazy(cfg.database_url.as_deref().unwrap()).unwrap());
-    let (status, body, _) = call(AppState::new(cfg, db), get("/v1/health")).await;
+async fn health_reports_an_unavailable_database_as_503() {
+    let (status, body, _) = call(down().router(), get("/v1/health")).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["database"], "unavailable");
+}
+
+#[tokio::test]
+async fn a_business_that_does_not_answer_is_asked_again_later() {
+    let front = down();
+    let now = pos_cloud_db::now_ms() / 1000;
+    let id = || Some(uuid::Uuid::now_v7().to_string());
+    let token = front.signer.sign(&Claims {
+        sub: "a till".into(),
+        kind: "device".into(),
+        iss: front.signer.issuer().to_owned(),
+        iat: now,
+        exp: now + 60,
+        business_id: id(),
+        register_id: id(),
+        device_id: id(),
+    });
+    let req = Request::get("/v1/sync/ack")
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let res = front.router().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(res.headers()["retry-after"], "30");
+}
+
+#[tokio::test]
+async fn nobody_signs_in_while_attempts_cannot_be_counted() {
+    let req = post_json(
+        "/v1/auth/login",
+        serde_json::json!({"email": "a@example.com", "password": "correct horse battery"}),
+    );
+    let (status, body, _) = call(down().router(), req).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(body["code"], "INTERNAL");
 }
 
 #[tokio::test]
@@ -101,27 +137,4 @@ async fn debug_routes_absent_unless_enabled() {
     );
     let (status, _, _) = call(state(cfg), req).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn migrates_and_reports_healthy_with_postgres() {
-    let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
-        eprintln!("skipping: TEST_DATABASE_URL not set");
-        return;
-    };
-    let pool = pos_cloud_db::connect_lazy(&url).unwrap();
-    pos_cloud_db::migrate(&pool).await.unwrap();
-    pos_cloud_db::migrate(&pool)
-        .await
-        .expect("migrations are idempotent");
-    let family: String = sqlx::query_scalar("SELECT value FROM service_meta WHERE key = 'schema_family'")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(family, "sale-os-cloud");
-    let mut cfg = Config::for_tests();
-    cfg.database_url = Some(url);
-    let (status, body, _) = call(AppState::new(cfg, Some(pool)), get("/v1/health")).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["database"], "ok");
 }

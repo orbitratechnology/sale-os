@@ -233,8 +233,8 @@ simulate a barcode scan, and commit a demo sale atomically. This is shown by
 ### E16-T01 · Cloud API skeleton reusing the domain
 - **Size** S · **Deps** E03-T02 · **PRD** §17 Stage 0 ("validate Rust domain crate reuse in Axum")
 - **Scope:**
-  - An Axum app with `/v1/health`, config through env vars, `sqlx` Postgres, a migration runner, and a Dockerfile.
+  - An Axum app with `/v1/health`, config through env vars, and a database (since ADR-028: SQLite, on Cloudflare).
   - A `/v1/_debug/price` endpoint (dev only) that calls `pos-domain` pricing, to prove reuse.
 - **Acceptance:**
-  - [ ] An integration test with Postgres starts the API and gets 200 from `/v1/health`.
+  - [ ] An integration test starts the API and gets 200 from `/v1/health`.
   - [ ] `cloud-api` depends on `pos-domain` with no feature flags or forks. `cargo tree` shows no user interface and no SQLite.

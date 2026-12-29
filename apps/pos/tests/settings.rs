@@ -122,11 +122,10 @@ fn a_switch_is_kept_at_once() {
     let mut till = settings("Cash drawer >> nth=1");
     let was = setting(&till, "cash.require_session_for_sale");
     till.settle();
-    till.app
-        .press("role:switch >> nth=0")
-        .unwrap_or_else(|e| panic!("{e}\n{:#?}", till.texts()));
-    till.settle();
-    assert_ne!(setting(&till, "cash.require_session_for_sale"), was);
+    till.press("role:switch >> nth=0");
+    till.until("the other setting", |till| {
+        setting(till, "cash.require_session_for_sale") != was
+    });
 }
 
 #[test]

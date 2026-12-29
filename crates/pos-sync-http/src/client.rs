@@ -5,6 +5,7 @@ use pos_application::link::{
 };
 use pos_application::sync::TransportError;
 use pos_domain::Secret;
+use pos_sync::backups::{BackupProgress, CloudBackup, NewBackup};
 use pos_sync::pull::{BootstrapPage, ChangesResponse, ReplayPage};
 use pos_sync::reports::{GroupBy, SalesReport};
 use pos_sync::{PushRequest, PushResponse};
@@ -13,6 +14,9 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::time::Duration;
 use uuid::Uuid;
+
+/// How long 4 MiB may take: a shop's line can be slow, and a piece is sent whole or not at all.
+const PIECE_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// One cloud, at `base_url` (e.g. `https://api.example.com`).
 #[derive(Clone)]
@@ -74,6 +78,19 @@ impl CloudClient {
     }
 
     async fn send<T: DeserializeOwned>(&self, r: RequestBuilder) -> Result<(StatusCode, T), Failure> {
+        let (status, bytes) = self.answer(r).await?;
+        let body = if bytes.is_empty() {
+            b"null".as_slice()
+        } else {
+            &bytes
+        };
+        serde_json::from_slice(body)
+            .map(|v| (status, v))
+            .map_err(|e| Failure::Decode(e.to_string()))
+    }
+
+    /// The body of a call that worked.
+    async fn answer(&self, r: RequestBuilder) -> Result<(StatusCode, Vec<u8>), Failure> {
         let res: Response = r.send().await.map_err(|e| Failure::Network {
             timeout: e.is_timeout(),
         })?;
@@ -82,14 +99,7 @@ impl CloudClient {
             timeout: e.is_timeout(),
         })?;
         if status.is_success() {
-            let body = if bytes.is_empty() {
-                b"null".as_slice()
-            } else {
-                &bytes
-            };
-            return serde_json::from_slice(body)
-                .map(|v| (status, v))
-                .map_err(|e| Failure::Decode(e.to_string()));
+            return Ok((status, bytes.to_vec()));
         }
         let problem: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         Err(Failure::Status {
@@ -175,6 +185,99 @@ impl CloudClient {
         self.send(r).await.map(|(_, v)| v).map_err(transport)
     }
 
+    /// `POST /v1/backups`: this backup is coming, or goes on; the answer says which piece is next.
+    pub async fn start_backup(
+        &self,
+        token: &Secret<String>,
+        new: &NewBackup,
+    ) -> Result<BackupProgress, TransportError> {
+        let r = self.request(Method::POST, "/v1/backups", Some(token)).json(new);
+        self.send(r).await.map(|(_, v)| v).map_err(transport)
+    }
+
+    /// `PUT /v1/backups/{id}/pieces/{n}`.
+    pub async fn send_backup_piece(
+        &self,
+        token: &Secret<String>,
+        backup_id: &str,
+        n: u64,
+        piece: Vec<u8>,
+    ) -> Result<BackupProgress, TransportError> {
+        let r = self
+            .request(Method::PUT, &piece_path(backup_id, n), Some(token))
+            .header("content-type", "application/octet-stream")
+            .timeout(PIECE_TIMEOUT)
+            .body(piece);
+        self.send(r).await.map(|(_, v)| v).map_err(transport)
+    }
+
+    /// `GET /v1/backups`: this register's own.
+    pub async fn backups(&self, token: &Secret<String>) -> Result<Vec<CloudBackup>, TransportError> {
+        self.list_backups(token, None).await.map_err(transport)
+    }
+
+    /// `GET /v1/backups/{id}/pieces/{n}` of one of this register's own.
+    pub async fn backup_piece(
+        &self,
+        token: &Secret<String>,
+        backup_id: &str,
+        n: u64,
+    ) -> Result<Vec<u8>, TransportError> {
+        self.get_piece(token, None, backup_id, n).await.map_err(transport)
+    }
+
+    /// Every till's backups in a business of the owner's.
+    pub async fn owner_backups(
+        &self,
+        owner: &OwnerSession,
+        business: Uuid,
+    ) -> Result<Vec<CloudBackup>, LinkError> {
+        self.list_backups(&owner.token, Some(business))
+            .await
+            .map_err(link)
+    }
+
+    /// A piece of one of them.
+    pub async fn owner_backup_piece(
+        &self,
+        owner: &OwnerSession,
+        business: Uuid,
+        backup_id: &str,
+        n: u64,
+    ) -> Result<Vec<u8>, LinkError> {
+        self.get_piece(&owner.token, Some(business), backup_id, n)
+            .await
+            .map_err(link)
+    }
+
+    async fn list_backups(
+        &self,
+        token: &Secret<String>,
+        business: Option<Uuid>,
+    ) -> Result<Vec<CloudBackup>, Failure> {
+        let mut r = self.request(Method::GET, "/v1/backups", Some(token));
+        if let Some(b) = business {
+            r = r.query(&[("businessId", b)]);
+        }
+        self.send(r).await.map(|(_, v)| v)
+    }
+
+    async fn get_piece(
+        &self,
+        token: &Secret<String>,
+        business: Option<Uuid>,
+        backup_id: &str,
+        n: u64,
+    ) -> Result<Vec<u8>, Failure> {
+        let mut r = self
+            .request(Method::GET, &piece_path(backup_id, n), Some(token))
+            .timeout(PIECE_TIMEOUT);
+        if let Some(b) = business {
+            r = r.query(&[("businessId", b)]);
+        }
+        self.answer(r).await.map(|(_, bytes)| bytes)
+    }
+
     /// Rotates the refresh token (the old one is spent the moment the cloud answers).
     pub async fn refresh(&self, refresh_token: &Secret<String>) -> Result<DeviceTokens, TransportError> {
         let r = self
@@ -190,6 +293,10 @@ impl CloudClient {
         })?;
         tokens(&v).ok_or_else(|| TransportError::Decode("refresh reply".into()))
     }
+}
+
+fn piece_path(backup_id: &str, n: u64) -> String {
+    format!("/v1/backups/{backup_id}/pieces/{n}")
 }
 
 /// E19-T05: tokens and passwords only travel over TLS. Plain HTTP is allowed to this
@@ -255,6 +362,7 @@ fn link(f: Failure) -> LinkError {
         Failure::Decode(d) => LinkError::Other(format!("unreadable reply from the cloud: {d}")),
         Failure::Status { status, code, .. } => match (status.as_u16(), code.as_deref()) {
             (401, Some("AUTH_CREDENTIALS_INVALID")) => LinkError::CredentialsInvalid,
+            (401, _) => LinkError::SignInAgain,
             (429, _) => LinkError::RateLimited,
             (409, Some("SYNC_BUSINESS_ID_TAKEN")) => LinkError::BusinessTaken,
             (409, Some("SYNC_REGISTER_IN_USE")) => LinkError::RegisterInUse,
@@ -431,6 +539,12 @@ mod spec_examples {
         let ack: AckResponse = typed("/v1/sync/ack", "get", "200");
         assert_eq!(ack.ack_sequence, 41);
         let report: SalesReport = typed("/v1/reports/sales", "get", "200");
+        let started: BackupProgress = typed("/v1/backups", "post", "200");
+        assert_eq!((started.have, started.complete), (0, false));
+        let sent: BackupProgress = typed("/v1/backups/{backupId}/pieces/{n}", "put", "200");
+        assert!(sent.complete);
+        let kept: Vec<CloudBackup> = typed("/v1/backups", "get", "200");
+        assert!(!kept.is_empty());
         assert!(report.completeness.fully_synchronized());
     }
 }

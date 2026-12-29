@@ -1,8 +1,9 @@
 //! Who an owner is (D-09): email and password for the pilot, behind `IdentityProvider` so a
 //! managed OIDC provider can replace it before general availability.
 
-use super::password::Hasher;
-use sqlx::PgPool;
+use super::sign_in::{Answer, Ask, SignIn};
+use pos_cloud_db::{DbError, Shared, directory, now_ms};
+use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -19,33 +20,30 @@ pub enum IdentityError {
     Store(String),
 }
 
+impl From<DbError> for IdentityError {
+    fn from(e: DbError) -> Self {
+        Self::Store(e.to_string())
+    }
+}
+
 #[async_trait::async_trait]
 pub trait IdentityProvider: Send + Sync {
     async fn signup(&self, email: &str, password: &str) -> Result<Uuid, IdentityError>;
     async fn login(&self, email: &str, password: &str) -> Result<Uuid, IdentityError>;
 }
 
-/// Email and password accounts in `accounts`, hashed with Argon2id.
-pub struct PasswordIdentity {
-    pool: PgPool,
-    hasher: Arc<Hasher>,
-    /// A hash of a random password with the same cost: an unknown email is verified against
-    /// it, so it takes as long as a wrong password and the two cannot be told apart.
-    dummy: String,
+/// The desk an email's passwords are hashed and its attempts counted at. Named by a digest,
+/// so that no address shows in the platform's list of objects.
+pub(crate) fn desk_for(email: &str) -> String {
+    let digest = Sha256::digest(email.trim().to_lowercase().as_bytes());
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    format!("email:{hex}")
 }
 
-impl PasswordIdentity {
-    pub fn new(pool: PgPool, hasher: Arc<Hasher>) -> Self {
-        let random: String = {
-            use argon2::password_hash::rand_core::{OsRng, RngCore};
-            let mut b = [0u8; 24];
-            OsRng.fill_bytes(&mut b);
-            b.iter().map(|x| format!("{x:02x}")).collect()
-        };
-        // Even if guessed it signs no one in: it is only used when there is no account.
-        let dummy = hasher.hash(&random);
-        Self { pool, hasher, dummy }
-    }
+/// Email and password accounts in the directory, hashed with Argon2id.
+pub struct PasswordIdentity {
+    pub directory: Arc<dyn Shared>,
+    pub sign_in: Arc<dyn SignIn>,
 }
 
 /// Trimmed, and plausibly an email address.
@@ -74,40 +72,42 @@ impl IdentityProvider for PasswordIdentity {
     async fn signup(&self, email: &str, password: &str) -> Result<Uuid, IdentityError> {
         check_email(email)?;
         super::password::check(password).map_err(IdentityError::Invalid)?;
-        let hasher = self.hasher.clone();
-        let password = password.to_owned();
-        let hash = tokio::task::spawn_blocking(move || hasher.hash(&password))
+        let ask = Ask::Hash {
+            password: password.to_owned(),
+        };
+        let Answer::Hash { hash } = self
+            .sign_in
+            .ask(&desk_for(email), ask)
             .await
-            .map_err(|e| IdentityError::Store(e.to_string()))?;
+            .map_err(IdentityError::Store)?
+        else {
+            return Err(IdentityError::Store("no hash came back".into()));
+        };
         let id = Uuid::now_v7();
-        pos_cloud_db::accounts::create(&self.pool, id, email, &hash)
-            .await
-            .map_err(|e| match e {
-                pos_cloud_db::accounts::AccountError::EmailTaken => IdentityError::EmailTaken,
-                other => IdentityError::Store(other.to_string()),
-            })?;
-        Ok(id)
+        if directory::create_account(&*self.directory, id, email, &hash, now_ms()).await? {
+            Ok(id)
+        } else {
+            Err(IdentityError::EmailTaken)
+        }
     }
 
     async fn login(&self, email: &str, password: &str) -> Result<Uuid, IdentityError> {
-        let row = match check_email(email) {
-            Ok(()) => pos_cloud_db::accounts::by_email(&self.pool, email)
-                .await
-                .map_err(|e| IdentityError::Store(e.to_string()))?,
+        let account = match check_email(email) {
+            Ok(()) => directory::account(&*self.directory, email).await?,
             Err(_) => None,
+        }
+        .filter(|a| a.active);
+        let ask = Ask::Verify {
+            hash: account.as_ref().map(|a| a.password_hash.clone()),
+            password: password.to_owned(),
         };
-        let usable = row.filter(|r| r.status == "active");
-        let hash = usable
-            .as_ref()
-            .and_then(|r| r.password_hash.clone())
-            .unwrap_or_else(|| self.dummy.clone());
-        let hasher = self.hasher.clone();
-        let password = password.to_owned();
-        let matches = tokio::task::spawn_blocking(move || hasher.verify(&hash, &password))
+        let answer = self
+            .sign_in
+            .ask(&desk_for(email), ask)
             .await
-            .map_err(|e| IdentityError::Store(e.to_string()))?;
-        match usable {
-            Some(r) if matches && r.password_hash.is_some() => Ok(r.account_id),
+            .map_err(IdentityError::Store)?;
+        match (account, answer) {
+            (Some(a), Answer::Verify { matches: true }) => Ok(a.account_id),
             _ => Err(IdentityError::InvalidCredentials),
         }
     }

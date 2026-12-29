@@ -40,7 +40,12 @@ async fn encrypted_at_rest_with_backups_and_nothing_opens_without_the_key() {
     let db = LocalDb::open(&opts).await.unwrap();
     write_name(&db).await;
     let made = db.backup(BackupKind::Manual).await.unwrap();
-    assert!(backup::verify(&made.path, Some(&key)).await.unwrap().restorable());
+    assert!(
+        backup::verify(&made.path, Some(&key), &std::env::temp_dir())
+            .await
+            .unwrap()
+            .restorable()
+    );
     db.clone().close().await;
 
     for f in [&opts.path, &made.path] {
@@ -53,7 +58,7 @@ async fn encrypted_at_rest_with_backups_and_nothing_opens_without_the_key() {
         o.key = wrong.clone();
         assert!(matches!(LocalDb::open(&o).await, Err(StoreError::Locked)));
         assert!(matches!(
-            backup::verify(&made.path, wrong.as_ref()).await,
+            backup::verify(&made.path, wrong.as_ref(), &std::env::temp_dir()).await,
             Err(StoreError::Locked)
         ));
     }
@@ -91,7 +96,12 @@ async fn a_database_from_before_encryption_and_its_backups_are_converted() {
         assert_eq!(crypto::file_kind(f), FileKind::Encrypted, "{}", f.display());
         assert!(!shows(f, SECRET), "{} still shows the data", f.display());
     }
-    assert!(backup::verify(&old.path, Some(&key)).await.unwrap().restorable());
+    assert!(
+        backup::verify(&old.path, Some(&key), &std::env::temp_dir())
+            .await
+            .unwrap()
+            .restorable()
+    );
     // The old backup's description still reads.
     assert_eq!(backup::list(&plain.backups_dir)[0].id, old.id);
 }

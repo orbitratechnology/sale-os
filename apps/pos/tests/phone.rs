@@ -3,55 +3,83 @@
 #![allow(clippy::disallowed_types)] // Layout is measured in floating point.
 mod support;
 
-use nsh_core::picker::PickedFile;
 use nsh_core::platform::{Languages, Locale, Os};
 use nsh_core::prelude::{Bounds, Points, Size, px};
-use nsh_core::{EventKind, EventPayload, ROOT_ID, ViewKind};
-use nsh_extra::camera::{self, CameraBackend, PhotoFuture, PhotoRequest};
-use rxing::{BarcodeFormat, MultiFormatWriter, Writer};
+use nsh_core::{JsonValue, ViewKind};
+use pos_runtime::{Chosen, FolderFile, PhoneFolder, Place, api, usb};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, Once};
+use std::ops::{Deref, DerefMut};
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use support::{At, TestTill};
 
-/// The next photo the device's camera takes; without one, taking it is cancelled.
-static PHOTO: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+const TEA: &str = "4791234567891";
+const OPENS: &str = "role:button[/camera|කැමරා|கேமரா/] >> nth=0";
 
-struct Camera;
+/// A till on a phone, and the process's only camera, which tests side by side take turns with.
+struct Phone {
+    till: TestTill,
+    _camera: MutexGuard<'static, ()>,
+}
 
-impl CameraBackend for Camera {
-    fn available(&self) -> bool {
-        true
-    }
-    fn take_photo(&self, _: PhotoRequest) -> PhotoFuture {
-        let photo = PHOTO.lock().unwrap().take();
-        Box::pin(async move {
-            Ok(photo.map(|bytes| {
-                let mut file = PickedFile::default();
-                file.data = bytes.into();
-                file
-            }))
-        })
+impl Deref for Phone {
+    type Target = TestTill;
+    fn deref(&self) -> &TestTill {
+        &self.till
     }
 }
 
-fn photo_of(code: &str) -> Vec<u8> {
-    let label = MultiFormatWriter
-        .encode(code, &BarcodeFormat::EAN_13, 380, 200)
-        .unwrap();
-    let shot = image::GrayImage::from_fn(900, 600, |x, y| {
-        let ink = x >= 260 && y >= 200 && x < 640 && y < 400 && label.get(x - 260, y - 200);
-        image::Luma([if ink { 30 } else { 220 }])
-    });
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    shot.write_to(&mut bytes, image::ImageFormat::Jpeg).unwrap();
-    bytes.into_inner()
+impl DerefMut for Phone {
+    fn deref_mut(&mut self) -> &mut TestTill {
+        &mut self.till
+    }
 }
 
-fn device(width: f32, height: f32, language: &str) -> TestTill {
-    static CAMERA: Once = Once::new();
-    CAMERA.call_once(|| camera::set_backend(Some(Arc::new(Camera))));
+impl Phone {
+    /// Has the scanner's stand-in camera do something.
+    fn camera(&mut self, method: &str, args: &[JsonValue]) -> JsonValue {
+        let answer = self.app.call_fake("nsh-scanner/camera", method, args);
+        let answer = answer.unwrap_or_else(|e| panic!("{method}: {e}"));
+        self.settle();
+        answer
+    }
+
+    /// Holds codes before the camera, then takes them away.
+    fn show(&mut self, codes: &[(&str, &str)]) {
+        let codes = codes.iter().map(|(format, text)| {
+            JsonValue::from_iter([
+                ("format", JsonValue::from(*format)),
+                ("rawValue", JsonValue::from(*text)),
+            ])
+        });
+        self.camera("show", &[codes.collect()]);
+        self.camera("show", &[JsonValue::Array(Vec::new())]);
+    }
+
+    fn open_camera(&mut self) {
+        self.press(OPENS);
+        self.settle();
+        assert_eq!(self.views(), 1, "one camera view is open");
+    }
+
+    fn views(&mut self) -> usize {
+        self.camera("views", &[]).as_array().unwrap().len()
+    }
+
+    /// What the open view asked of the camera.
+    fn view(&mut self, what: &str) -> JsonValue {
+        let views = self.camera("views", &[]);
+        views.as_array().unwrap()[0].get(what).unwrap().clone()
+    }
+}
+
+fn device(width: f32, height: f32, language: &str) -> Phone {
+    // There is one camera in the process, whatever a test that failed left of it.
+    static CAMERA: Mutex<()> = Mutex::new(());
+    let camera = CAMERA.lock().unwrap_or_else(PoisonError::into_inner);
     let language = Locale::parse(language).unwrap();
-    TestTill::stocked_with(At::Till, move |config| {
+    let till = TestTill::stocked_with(At::Till, move |config| {
+        config.ui_sets.push(nsh_scanner::registry());
         config.environment.os = Os::Android;
         config.environment.locale = language;
         config.environment.locale_settings.languages = Languages::parse([language.as_str()]).unwrap();
@@ -61,7 +89,11 @@ fn device(width: f32, height: f32, language: &str) -> TestTill {
             width: px(width),
             height: px(height),
         };
-    })
+    });
+    Phone {
+        till,
+        _camera: camera,
+    }
 }
 
 /// The status bar and the home indicator.
@@ -147,7 +179,13 @@ fn every_screen_fits_the_device_in_every_language() {
             };
             till.settle();
             look(&till, "till");
-            till.scan_from(photo_of("4791234567891"));
+            till.open_camera();
+            look(&till, "the camera");
+            till.show(&[("ean_13", TEA)]);
+            look(&till, "an item from the camera");
+            till.camera("fail", &["EBUSY".into()]);
+            look(&till, "no camera");
+            till.keys(&["escape"]);
             till.settle();
             look(&till, "a cart");
             till.keys(&["f9"]);
@@ -190,32 +228,122 @@ fn every_screen_fits_the_device_in_every_language() {
 }
 
 #[test]
-fn the_camera_scans_like_a_scanner() {
+fn the_checkout_scans_one_item_after_another() {
     let mut till = device(390.0, 844.0, "en-LK");
     till.see("Scan the first item");
-    till.scan_from(photo_of("4791234567891"));
-    till.see("Ceylon tea 100 g");
-    assert_eq!(till.cart().lines.len(), 1);
+    till.open_camera();
+    till.see("Point the camera at a barcode.");
+    till.show(&[("ean_13", TEA)]);
+    till.see("× 1");
+    till.show(&[("ean_13", TEA)]);
+    till.see("× 2");
+    // An advertisement's code beside the product's is not the product.
+    till.show(&[("qr_code", "https://example.com/win"), ("ean_13", TEA)]);
+    till.see("× 3");
 
-    // Cancelled: nothing happens. No code in it: it says so.
-    till.scan_from(None);
-    assert_eq!(till.cart().lines.len(), 1);
-    let mut blank = std::io::Cursor::new(Vec::new());
-    image::GrayImage::new(300, 200)
-        .write_to(&mut blank, image::ImageFormat::Png)
-        .unwrap();
-    till.scan_from(blank.into_inner());
-    till.see("No barcode in that photo. Hold the camera closer, with the whole code in view.");
+    // Something the shop does not sell is said there, and the next item goes on.
+    till.show(&[("ean_13", "4006381333931")]);
+    till.see("No product with code 4006381333931.");
+    till.show(&[("ean_13", TEA)]);
+    till.see("× 4");
+    assert_eq!(till.views(), 1, "it stays open until it is closed");
+    let cart = till.cart();
+    assert_eq!(cart.lines.len(), 1);
+    assert_eq!(
+        cart.lines[0].quantity,
+        pos_domain::Quantity::from_whole(4).unwrap()
+    );
 
-    // On another screen the code goes where that screen takes codes.
+    till.press("role:button[Done]");
+    till.settle();
+    assert_eq!(till.views(), 0);
+    till.show(&[("ean_13", TEA)]);
+    assert_eq!(till.cart().lines[0].quantity, cart.lines[0].quantity);
+}
+
+/// An item to weigh asks for its weight: the camera makes room, and does not read it again.
+#[test]
+fn a_question_closes_the_camera() {
+    let mut till = device(390.0, 844.0, "en-LK");
+    till.run(async {
+        let scale = pos_runtime::api::device::DeviceInputDto {
+            device_id: None,
+            kind: "scale".into(),
+            role: None,
+            name: "Counter scale".into(),
+            config: serde_json::json!({"serial": {"port": "/dev/ttyNONE", "baud": 9600}}),
+            enabled: true,
+            base_version: None,
+        };
+        let saved = pos_runtime::api::device::device_save(&till.services, scale).await;
+        saved.unwrap();
+    });
+    till.press("Sales");
+    till.press("Till");
+    till.settle();
+    till.open_camera();
+    till.show(&[("code_128", "RICE")]);
+    till.see("Weigh Loose rice");
+    assert_eq!(till.views(), 0);
+    assert!(till.cart().lines.is_empty());
+}
+
+#[test]
+fn a_field_takes_one_code_and_the_camera_closes() {
+    let mut till = device(390.0, 844.0, "en-LK");
     till.press("Sales");
     till.see("role:header[Sales]");
-    till.scan_from(photo_of("4791234567891"));
+    till.open_camera();
+    till.show(&[("code_128", TEA)]);
+    assert_eq!(till.views(), 0);
+    assert_eq!(till.app.screen().input_text("Receipt number").unwrap(), Some(TEA));
+    assert!(till.cart().lines.is_empty(), "it is no item of the sale");
+}
+
+#[test]
+fn the_light_is_there_when_the_camera_has_one() {
+    let mut till = device(390.0, 844.0, "en-LK");
+    till.open_camera();
+    assert_eq!(till.view("torch"), JsonValue::Bool(false));
+    till.press("role:button[Turn the light on]");
     till.settle();
-    assert_eq!(
-        till.app.screen().input_text("Receipt number").unwrap(),
-        Some("4791234567891")
+    assert_eq!(till.view("torch"), JsonValue::Bool(true));
+    till.press("role:button[Turn the light off]");
+    till.settle();
+    assert_eq!(till.view("torch"), JsonValue::Bool(false));
+    till.keys(&["escape"]);
+    till.settle();
+
+    till.camera(
+        "device",
+        &[JsonValue::from_iter([("torch", JsonValue::Bool(false))])],
     );
+    till.open_camera();
+    assert_eq!(
+        till.app.screen().count("role:button[Turn the light on]").unwrap(),
+        0
+    );
+}
+
+#[test]
+fn a_camera_that_does_not_start_says_what_helps() {
+    let mut till = device(390.0, 844.0, "en-LK");
+    till.camera("access", &["denied".into()]);
+    till.open_camera();
+    till.see("Sale OS may not use the camera. Allow it in this device's settings.");
+    till.see("role:button[Open the settings]");
+    till.keys(&["escape"]);
+    till.settle();
+
+    till.camera("access", &["granted".into()]);
+    till.open_camera();
+    till.camera("fail", &["EBUSY".into()]);
+    till.see("The camera did not start. Close other apps that use it, then try again.");
+    till.press("role:button[Try again]");
+    till.settle();
+    assert_eq!(till.view("running"), JsonValue::Bool(true));
+    till.show(&[("ean_13", TEA)]);
+    till.see("× 1");
 }
 
 #[test]
@@ -227,7 +355,10 @@ fn the_back_button_steps_back_and_then_leaves() {
     till.see("role:header[Products]");
     back(&mut till);
     till.see("Scan the first item");
-    till.scan_from(photo_of("4791234567891"));
+    till.open_camera();
+    till.show(&[("ean_13", TEA)]);
+    back(&mut till);
+    assert_eq!(till.views(), 0, "back closes the camera");
     till.see("Ceylon tea 100 g");
     till.press("Pay");
     till.see("Cash received (LKR)");
@@ -245,21 +376,153 @@ fn the_back_button_steps_back_and_then_leaves() {
 }
 
 fn back(till: &mut TestTill) {
-    till.app
-        .engine()
-        .control()
-        .dispatch_event(ROOT_ID, EventKind::BackPress, EventPayload::None);
+    till.app.back().unwrap();
     till.settle();
 }
 
-impl TestTill {
-    fn scan_from(&mut self, photo: impl Into<Option<Vec<u8>>>) {
-        // There is one camera, and the tests run side by side.
-        static HELD: Mutex<()> = Mutex::new(());
-        let _held = HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        *PHOTO.lock().unwrap() = photo.into();
-        let button = "role:button[/camera|කැමරා|கேமரா/] >> nth=0";
-        self.press(button);
-        self.app.wait(std::time::Duration::from_millis(600)).unwrap();
+/// One receipt printer on a cable, which takes whatever is sent.
+#[derive(Clone, Debug, Default)]
+struct OnACable(std::sync::Arc<Mutex<Vec<u8>>>);
+
+impl usb::UsbBus for OnACable {
+    fn printers(&self) -> Result<Vec<usb::UsbPrinter>, usb::TransportError> {
+        Ok(vec![usb::UsbPrinter {
+            vendor_id: 0x04B8,
+            product_id: 0x0E15,
+            manufacturer: Some("EPSON".into()),
+            product: Some("TM-T88V".into()),
+            serial_number: None,
+        }])
     }
+
+    fn open(
+        &self,
+        _: &usb::UsbSettings,
+        _: std::time::Duration,
+    ) -> Result<Box<dyn usb::UsbPipe>, usb::TransportError> {
+        Ok(Box::new(self.clone()))
+    }
+}
+
+impl usb::UsbPipe for OnACable {
+    fn answers(&self) -> bool {
+        false
+    }
+
+    fn write(&mut self, bytes: &[u8], _: std::time::Duration) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn read(&mut self, _: usize, _: std::time::Duration) -> std::io::Result<Vec<u8>> {
+        Ok(Vec::new())
+    }
+}
+
+#[test]
+fn a_usb_printer_is_found_set_up_and_printed_on() {
+    let mut till = device(390.0, 844.0, "en-LK");
+    let printer = OnACable::default();
+    till.services.set_usb(std::sync::Arc::new(printer.clone()));
+    till.keys(&["ctrl+,"]);
+    till.settle();
+    till.press("Devices");
+    till.see("label:Set up Receipt printer");
+    till.press("label:Set up Receipt printer");
+    till.settle();
+    till.press("Find printers and ports");
+    till.see("USB · EPSON TM-T88V");
+    till.press("label:Use USB · EPSON TM-T88V");
+    till.settle();
+    till.see("text:/Android asks whether Sale OS may use the printer.*/");
+    till.press("Save printer");
+    till.see("Saved. The next receipt prints here.");
+
+    let kept = till.run(api::device::devices_list(&till.services)).unwrap();
+    let config = &kept[0].config;
+    assert_eq!(config["connection"]["kind"], "usb");
+    assert_eq!(config["connection"]["vendorId"], 0x04B8);
+    assert_eq!(config["profileId"], "TM-T88V");
+    let printed = till.run(api::device::printer_test(&till.services));
+    assert!(printed.is_ok(), "{printed:?}");
+    assert!(!printer.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn an_iphone_says_why_it_has_no_usb_printer() {
+    let mut till = TestTill::stocked_with(At::Till, |config| {
+        config.environment.os = Os::Ios;
+        config.viewport = Size {
+            width: px(390.0),
+            height: px(844.0),
+        };
+    });
+    till.keys(&["cmd+,"]);
+    till.settle();
+    till.press("Devices");
+    till.see("label:Set up Receipt printer");
+    till.press("label:Set up Receipt printer");
+    till.see("text:/An iPhone or iPad prints on network printers only.*/");
+}
+
+/// A folder the system opens for the till, in memory.
+#[derive(Clone, Debug, Default)]
+struct Stick(std::sync::Arc<Mutex<std::collections::BTreeMap<String, Vec<u8>>>>);
+
+impl PhoneFolder for Stick {
+    fn choose(&self) -> Chosen {
+        Box::pin(async {
+            Ok(Some(Place {
+                key: "stick".into(),
+                name: "Kingston 32 GB".into(),
+            }))
+        })
+    }
+
+    fn files(&self, _: &Place) -> std::io::Result<Vec<FolderFile>> {
+        let all = self.0.lock().unwrap();
+        Ok(all
+            .iter()
+            .map(|(name, bytes)| FolderFile {
+                name: name.clone(),
+                size: bytes.len() as u64,
+            })
+            .collect())
+    }
+
+    fn put(&self, _: &Place, name: &str, from: &Path) -> std::io::Result<()> {
+        let bytes = std::fs::read(from)?;
+        self.0.lock().unwrap().insert(name.to_owned(), bytes);
+        Ok(())
+    }
+
+    fn get(&self, _: &Place, name: &str, to: &Path) -> std::io::Result<()> {
+        std::fs::write(to, &self.0.lock().unwrap()[name])
+    }
+
+    fn remove(&self, _: &Place, name: &str) -> std::io::Result<()> {
+        self.0.lock().unwrap().remove(name);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_phone_copies_its_backups_to_a_second_folder() {
+    let mut till = device(390.0, 844.0, "en-LK");
+    let stick = Stick::default();
+    till.services.set_phone_folder(std::sync::Arc::new(stick.clone()));
+    till.keys(&["ctrl+,"]);
+    till.settle();
+    till.press("Backups");
+    till.see("text:/No second folder: .*Android does not allow the Download folder.*/s");
+    till.press("Choose a folder…");
+    till.see("Copies also go to Kingston 32 GB.");
+    till.press("Back up now");
+    till.until("a backup and its description", |_| {
+        stick.0.lock().unwrap().len() == 2
+    });
+    let names: Vec<String> = stick.0.lock().unwrap().keys().cloned().collect();
+    assert_eq!(names.len(), 2, "a backup and its description: {names:?}");
+    till.press("Stop copying");
+    till.see("text:/No second folder: .*/s");
 }

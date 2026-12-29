@@ -8,6 +8,7 @@
 //! test replays a scripted day's outbox and requires every event to parse into these types
 //! with unknown fields refused, so the two cannot drift apart unnoticed.
 
+pub mod backups;
 pub mod codes;
 pub mod compat;
 pub mod envelope;

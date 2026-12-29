@@ -7,10 +7,6 @@ use common::{audit_event, push, state_with, tenant, test_appliers};
 
 #[test]
 fn a_reused_event_id_raises_an_alert() {
-    if std::env::var("TEST_DATABASE_URL").is_err() {
-        eprintln!("skipping: TEST_DATABASE_URL not set");
-        return;
-    }
     let mut ids = (String::new(), String::new());
     let lines = pos_observability::capture_json_lines(|| {
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -18,7 +14,7 @@ fn a_reused_event_id_raises_an_alert() {
             .build()
             .unwrap();
         rt.block_on(async {
-            let s = state_with(test_appliers()).await.unwrap();
+            let s = state_with(test_appliers());
             let t = tenant(&s, "Alert").await;
             let e = audit_event(&t, 1, "ok");
             push(&s, &t, std::slice::from_ref(&e)).await;

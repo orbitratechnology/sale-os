@@ -1,7 +1,6 @@
-//! E16-T05 / AT-12: one business can never read or change another's data, at the SQL level
-//! (every table with `business_id`) and the HTTP level (every secured route in the OpenAPI
-//! contract, called with business A's token and business B's ids). PostgreSQL required
-//! (`TEST_DATABASE_URL`); skipped without it.
+//! E16-T05 / AT-12: one business can never read or change another's data. Each has a database
+//! of its own, which knows its owner and its devices and refuses everyone else; and every
+//! secured route in the OpenAPI contract is called with business A's token and B's ids.
 
 mod common;
 
@@ -11,14 +10,35 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-async fn state() -> Option<cloud_api::AppState> {
-    common::state_with(fact_appliers()).await
+fn state() -> cloud_api::local::Cloud {
+    common::state_with(fact_appliers())
+}
+
+/// Everything in a business's database, as text, a table each.
+fn contents(s: &cloud_api::local::Cloud, business: Uuid) -> BTreeMap<String, String> {
+    let db = s.business(business).unwrap().db;
+    db.query(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'migrations'",
+        vec![],
+    )
+    .unwrap()
+    .iter()
+    .map(|r| {
+        let table = r.text(0).unwrap();
+        let rows = db.query(&format!("SELECT * FROM {table}"), vec![]).unwrap();
+        let text = if rows.is_empty() {
+            String::new()
+        } else {
+            format!("{rows:?}")
+        };
+        (table, text)
+    })
+    .collect()
 }
 
 #[tokio::test]
-async fn at12_sql_no_table_shows_another_business_rows() {
-    let Some(s) = state().await else { return };
-    let pool = s.db.clone().unwrap();
+async fn at12_each_business_has_a_database_of_its_own() {
+    let s = state();
     let (a, b) = (tenant(&s, "A").await, tenant(&s, "B").await);
     // B's register has pushed a whole day (sales, returns, stock, the drawer, a flag) and an
     // audit entry: rows in the inbox, the feed and every fact table.
@@ -53,51 +73,71 @@ async fn at12_sql_no_table_shows_another_business_rows() {
     let (code, body) = push(&s, &b, &day).await;
     assert_eq!(code, StatusCode::OK);
     assert_eq!(body["ackSequence"], day.len(), "{body}");
-    let tables: Vec<String> = sqlx::query_scalar(
-        "SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = 'public' AND c.relkind = 'r'
-            AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'business_id' AND NOT a.attisdropped)
-          ORDER BY 1",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    assert!(tables.len() >= 6, "{tables:?}");
-    for table in &tables {
-        // B has rows here (seen without RLS, as the migration owner)...
-        let b_rows: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table} WHERE business_id = $1"))
-            .bind(b.business)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert!(b_rows > 0, "the fixture should give B rows in {table}");
-        // ...and A's transaction sees none of them, by id or in total.
-        let mut tx = pool.begin().await.unwrap();
-        sqlx::query("SET LOCAL ROLE pos_app")
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        sqlx::query("SELECT set_config('app.business_id', $1, true)")
-            .bind(a.business.to_string())
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        let seen: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table} WHERE business_id = $1"))
-            .bind(b.business)
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap();
-        assert_eq!(seen, 0, "{table}: A sees B's rows");
-        let foreign: i64 =
-            sqlx::query_scalar(&format!("SELECT count(*) FROM {table} WHERE business_id <> $1"))
-                .bind(a.business)
-                .fetch_one(&mut *tx)
-                .await
-                .unwrap();
-        assert_eq!(foreign, 0, "{table}: A sees another business's rows");
-        tx.rollback().await.unwrap();
+    common::send_backup(&s, &b, BACKUP, "2026-11-17T18:30:00Z").await;
+    let (of_a, of_b) = (contents(&s, a.business), contents(&s, b.business));
+    let empty: Vec<&String> = of_b
+        .iter()
+        .filter(|(_, t)| t.is_empty())
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(
+        empty,
+        Vec::<&String>::new(),
+        "the fixture should give B rows in every table"
+    );
+    for (mine, theirs) in [(&of_a, &b), (&of_b, &a)] {
+        for (table, text) in mine {
+            for id in [theirs.business, theirs.register, theirs.device, theirs.location] {
+                assert!(
+                    !text.contains(&id.to_string()),
+                    "{table} holds another business's rows"
+                );
+            }
+        }
     }
 }
+
+/// Even handed a request meant for another business, a business answers only its own people,
+/// and one that was never created stays that way.
+#[tokio::test]
+async fn a_business_checks_the_caller_itself() {
+    let s = state();
+    let (a, b) = (tenant(&s, "A").await, tenant(&s, "B").await);
+    let nowhere = Uuid::now_v7();
+    for (business, uri, token) in [
+        (b.business, "/v1/sync/ack", &a.device_token),
+        (
+            b.business,
+            "/v1/reports/sales?from=2026-01-01&to=2026-01-02&groupBy=day",
+            &a.device_token,
+        ),
+        (b.business, "/v1/businesses", &a.user_token),
+        (b.business, "/v1/devices", &a.user_token),
+        (nowhere, "/v1/sync/ack", &a.device_token),
+        (nowhere, "/v1/businesses", &a.user_token),
+    ] {
+        let req = axum::http::Request::get(uri)
+            .header("authorization", format!("Bearer {token}"))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let there = s.business(business).unwrap();
+        let res = tower::ServiceExt::oneshot(there.router(), req).await.unwrap();
+        assert!(
+            [StatusCode::UNAUTHORIZED, StatusCode::NOT_FOUND].contains(&res.status()),
+            "{uri}: {}",
+            res.status()
+        );
+    }
+    let tables = s
+        .business(nowhere)
+        .unwrap()
+        .db
+        .query("SELECT name FROM sqlite_master", vec![])
+        .unwrap();
+    assert!(tables.is_empty(), "{tables:?}");
+}
+
+const BACKUP: &[u8] = b"everything B's till holds";
 
 /// Every operation in the contract that needs a token, as `METHOD path`.
 fn secured_operations() -> Vec<String> {
@@ -124,11 +164,13 @@ fn secured_operations() -> Vec<String> {
 
 #[tokio::test]
 async fn at12_http_every_secured_route_refuses_another_business() {
-    let Some(s) = state().await else { return };
+    let s = state();
     let (a, b) = (tenant(&s, "A").await, tenant(&s, "B").await);
     // B has data in the feed and snapshots that A's pulls must never show.
     let (code, _) = push(&s, &b, &end_of_day(&b)).await;
     assert_eq!(code, StatusCode::OK);
+    let backup = common::send_backup(&s, &b, BACKUP, "2026-11-17T18:30:00Z").await;
+    let another = common::send_backup(&s, &b, b"the day before", "2026-11-16T18:30:00Z").await;
     // For each secured operation: A's call aimed at B. Adding a secured route to the
     // contract without a case here fails the test.
     let cases: BTreeMap<&str, (Method, String, Option<Value>)> = BTreeMap::from([
@@ -233,6 +275,36 @@ async fn at12_http_every_secured_route_refuses_another_business() {
                 None,
             ),
         ),
+        // B's till sent a backup: A's owner lists and reads it, and A's till adds to it.
+        (
+            "GET /v1/backups",
+            (
+                Method::GET,
+                format!("/v1/backups?businessId={}", b.business),
+                None,
+            ),
+        ),
+        (
+            "GET /v1/backups/{backupId}/pieces/{n}",
+            (
+                Method::GET,
+                format!("/v1/backups/{backup}/pieces/0?businessId={}", b.business),
+                None,
+            ),
+        ),
+        (
+            "PUT /v1/backups/{backupId}/pieces/{n}",
+            (Method::PUT, format!("/v1/backups/{another}/pieces/0"), None),
+        ),
+        // The same file announced by A is A's own: the answer says nothing of B's.
+        (
+            "POST /v1/backups",
+            (
+                Method::POST,
+                "/v1/backups".into(),
+                Some(common::new_backup(BACKUP, "2026-11-17T18:30:00Z")),
+            ),
+        ),
     ]);
     let secured = secured_operations();
     let covered: Vec<String> = cases.keys().map(|k| (*k).to_owned()).collect();
@@ -245,7 +317,10 @@ async fn at12_http_every_secured_route_refuses_another_business() {
         b.device.to_string(),
     ];
     for (op, (method, path, body)) in cases {
-        let token = if path.starts_with("/v1/sync/") {
+        let of_a_device = path.starts_with("/v1/sync/")
+            || method == Method::PUT
+            || (method == Method::POST && path == "/v1/backups");
+        let token = if of_a_device {
             &a.device_token
         } else {
             &a.user_token
@@ -272,7 +347,8 @@ async fn at12_http_every_secured_route_refuses_another_business() {
             // A's own listings show A (A has pushed nothing, so its pulls are empty).
             let pull = op.starts_with("GET /v1/sync/changes")
                 || op.starts_with("GET /v1/sync/bootstrap")
-                || op.starts_with("GET /v1/sync/replay");
+                || op.starts_with("GET /v1/sync/replay")
+                || (op == "POST /v1/backups" && text.contains("\"have\":0"));
             assert!(
                 pull || text.contains(&a.business.to_string()) || text.contains(&a.register.to_string()),
                 "{op}: {text}"
@@ -313,15 +389,16 @@ async fn at12_http_every_secured_route_refuses_another_business() {
 
 #[test]
 fn a_body_naming_another_business_or_register_is_forbidden() {
-    use cloud_api::devices::{DevicePrincipal, same_tenant};
+    use cloud_api::business::DevicePrincipal;
+    use cloud_api::devices::same_tenant;
     let me = DevicePrincipal {
-        business_id: pos_domain::BusinessId::from_uuid(Uuid::now_v7()),
+        business_id: Uuid::now_v7(),
         register_id: Uuid::now_v7(),
         device_id: Uuid::now_v7(),
     };
-    assert!(same_tenant(&me, Some(*me.business_id.as_uuid()), Some(me.register_id)).is_ok());
+    assert!(same_tenant(&me, Some(me.business_id), Some(me.register_id)).is_ok());
     assert!(same_tenant(&me, None, None).is_ok());
     let p = same_tenant(&me, Some(Uuid::now_v7()), Some(me.register_id)).unwrap_err();
     assert_eq!((p.status, p.code.as_str()), (403, "PERMISSION_DENIED"));
-    assert!(same_tenant(&me, Some(*me.business_id.as_uuid()), Some(Uuid::now_v7())).is_err());
+    assert!(same_tenant(&me, Some(me.business_id), Some(Uuid::now_v7())).is_err());
 }

@@ -12,6 +12,7 @@ pub mod info;
 pub mod payment;
 pub mod photo;
 pub mod report;
+pub mod restore;
 pub mod sale;
 pub mod sync;
 
@@ -26,5 +27,6 @@ pub use info::*;
 pub use payment::*;
 pub use photo::*;
 pub use report::*;
+pub use restore::*;
 pub use sale::*;
 pub use sync::*;

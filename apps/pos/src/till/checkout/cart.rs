@@ -5,7 +5,7 @@ use super::beep;
 use crate::scan::detector::{Diagnostic, Scan};
 use crate::till::money;
 use crate::till::state::{Till, till};
-use crate::ui;
+use crate::ui::{self, Tone};
 use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
 use pos_domain::catalog::Unit;
@@ -31,6 +31,24 @@ pub enum Message {
     NotFound { code: String, hint: Option<String> },
     Problem(ApiError),
     Info(String),
+}
+
+impl Message {
+    /// Its words, and how bad it is.
+    pub fn says(&self) -> (Tone, String) {
+        match self {
+            Self::Info(text) => (Tone::Neutral, text.clone()),
+            Self::Problem(e) => (Tone::Danger, crate::till::errors::describe(e)),
+            Self::NotFound { code, hint } => {
+                let first = format!("{} {code}.", t!("checkout.no_product_with_code"));
+                let says = match hint {
+                    Some(h) => format!("{first} {}", scan_hint(h)),
+                    None => first,
+                };
+                (Tone::Danger, says)
+            }
+        }
+    }
 }
 
 /// An item sold by weight to put on the scale: a new line, or `line` weighed again.
