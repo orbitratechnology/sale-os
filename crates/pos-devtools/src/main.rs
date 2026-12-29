@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo xtask db-reset [--dir DIR] --yes
-//! cargo xtask seed --profile demo20|shop5k|bench50k [--seed N] [--dir DIR] [--yes]
+//! cargo xtask seed --profile demo20|month|shop5k|bench50k [--seed N] [--dir DIR] [--yes]
 //! cargo xtask export check|sqlite|rows EXPORT.zip [OUT.db|TABLE]
 //! ```
 //!
@@ -74,7 +74,7 @@ async fn main() -> Result<()> {
         }
         "seed" => {
             let Some(profile) = a.profile else {
-                bail!("seed needs --profile demo20|shop5k|bench50k");
+                bail!("seed needs --profile demo20|month|shop5k|bench50k");
             };
             let profile = Profile::parse(&profile)?;
             if exists {
@@ -82,12 +82,13 @@ async fn main() -> Result<()> {
             }
             let s = seed(&dir, profile, a.seed).await?;
             println!(
-                "seeded {} ({profile:?}, seed {}): {} products, {} variants, {} barcodes in {:.1} s",
+                "seeded {} ({profile:?}, seed {}): {} products, {} variants, {} barcodes, {} sales in {:.1} s",
                 dir.display(),
                 a.seed,
                 s.products,
                 s.variants,
                 s.barcodes,
+                s.sales,
                 s.elapsed.as_secs_f64()
             );
             println!("sign in as:");

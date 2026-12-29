@@ -8,104 +8,197 @@ use crate::till::shell::phone;
 use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use pos_domain::CartLineId;
 use pos_domain::catalog::Unit;
-use pos_domain::{CartLineId, Quantity};
 use pos_runtime::dto::{CartLineDto, DiscountDto};
 
 /// In a list narrower than this the price and the discount stand under the name: beside the
 /// columns a name needs 200 points, or it breaks into single words.
 const COLUMNS: f32 = 770.0;
 
-const QUANTITY: f32 = 136.0;
+const QUANTITY: f32 = 148.0;
 const PRICE: f32 = 104.0;
 const DISCOUNT: f32 = 128.0;
 const TOTAL: f32 = 116.0;
 
 /// The lines, and under them what can be done with the chosen one. `narrow`: they stand in the
-/// bill, beside the items; else they take the window's width, and their own once it is known.
+/// bill, beside the items; else they are a card of their own in the window's wide part, under what
+/// was just added, and take what room there is.
 pub fn lines(narrow: bool) -> impl IntoElement {
     let c = cart();
     let empty = computed(move || c.empty());
     let room = signal(if narrow || phone() { 0.0_f32 } else { COLUMNS });
     let stacked = computed(move || room.get() < COLUMNS);
     let measured = move |at: &Bounds<Points>| room.set(at.size.width.0);
-    view().flex_1().min_h(px(0.0)).on_layout(measured).child(
+    // A low window needs its height for the lines.
+    let shows_newest = move || !narrow && !phone() && window().height.0 >= 700.0 && !(c.paying() || c.done());
+    let whole = if narrow {
+        view()
+    } else {
+        view().px_4().pb_3().gap_3()
+    };
+    whole.flex_1().min_h(px(0.0)).on_layout(measured).child(
         when(empty, move || {
-            when(
-                move || c.loaded(),
-                move || {
-                    ui::empty(
-                        icons::SCAN_BARCODE,
-                        || t!("checkout.scan_the_first_item"),
-                        move || {
-                            if narrow {
-                                t!("checkout.or_press_it_on_the_left")
-                            } else {
-                                t!("checkout.or_find_it_by_name")
-                            }
-                        },
-                    )
-                    // The items are not in sight: the way to them is as large as a finger.
-                    .children((!narrow).then(|| {
-                        ui::icon_button(
-                            Kind::Secondary,
-                            icons::LAYOUT_GRID,
-                            || t!("checkout.quick_items"),
-                            move || c.toggle_items(),
-                        )
-                        .min_h(ui::tall_height())
-                        .mt_4()
-                    }))
-                },
-            )
-            .otherwise(ui::loading)
+            when(move || c.loaded(), move || nothing_yet(c, narrow)).otherwise(ui::loading)
         })
         .otherwise(move || {
             view()
                 .flex_1()
                 .min_h(px(0.0))
-                .child(when(move || !stacked.get(), header))
+                .gap_3()
+                .child(when(shows_newest, move || newest(c)))
                 .child(
-                    ui::scroller().flex_1().child(
+                    if narrow {
                         view()
-                            .px_2()
-                            .py_1()
-                            .role(AccessibilityRole::List)
-                            .label(|| SharedString::from(t!("checkout.cart_lines")))
-                            .child(each(
-                                move || c.lines(),
-                                |l| l.line_id,
-                                move |line, _| row(c, computed(move || line.get()), stacked),
-                            )),
-                    ),
+                    } else {
+                        ui::card().overflow_hidden()
+                    }
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .child(when(move || !stacked.get(), header))
+                    .child(
+                        ui::scroller().flex_1().child(
+                            view()
+                                .px_2()
+                                .py_1()
+                                .gap(px(2.0))
+                                .role(AccessibilityRole::List)
+                                .label(|| SharedString::from(t!("checkout.cart_lines")))
+                                .child(each(
+                                    move || c.lines(),
+                                    |l| l.line_id,
+                                    move |line, _| row(c, computed(move || line.get()), stacked),
+                                )),
+                        ),
+                    )
+                    .child(when(move || !(c.paying() || c.done()), move || tools(narrow))),
                 )
-                .child(when(move || !(c.paying() || c.done()), move || tools(narrow)))
         }),
     )
 }
 
+/// What to do first.
+fn nothing_yet(c: Cart, narrow: bool) -> impl IntoElement {
+    let words = ui::empty(
+        icons::SCAN_BARCODE,
+        || t!("checkout.scan_the_first_item"),
+        move || {
+            if narrow {
+                t!("checkout.or_press_it_on_the_left")
+            } else {
+                t!("checkout.or_find_it_by_name")
+            }
+        },
+    )
+    // The items are not in sight: the way to them is as large as a finger.
+    .children((!narrow).then(|| {
+        ui::icon_button(
+            Kind::Secondary,
+            icons::LAYOUT_GRID,
+            || t!("checkout.quick_items"),
+            move || c.toggle_items(),
+        )
+        .min_h(ui::tall_height)
+        .mt_4()
+    }));
+    if narrow { view() } else { ui::card() }.flex_1().child(words)
+}
+
+/// The line that was scanned or chosen last, large: whether it was the right one shows from an
+/// arm's length away.
+fn newest(c: Cart) -> impl IntoElement {
+    let line = computed(move || c.chosen_line());
+    dynamic(move || {
+        let id = line.with(|l| l.as_ref().map(|l| l.line_id))?;
+        let first = line.with_untracked(|l| l.as_ref().map(|l| l.look))?;
+        Some(untracked(|| {
+            let store = c.till;
+            let last = stored(line.get());
+            // The last one stays while the next is on its way.
+            let now = computed(move || {
+                if let Some(l) = line.get().filter(|l| l.line_id == id) {
+                    last.with(|kept| *kept = Some(l));
+                }
+                last.with(|l| l.clone())
+            });
+            let read =
+                move |f: &dyn Fn(&CartLineDto) -> String| now.with(|l| l.as_ref().map(f).unwrap_or_default());
+            let can = computed(move || now.with(|l| l.as_ref().is_some_and(steps)));
+            let look = move || now.with(|l| l.as_ref().map_or(first, |l| l.look));
+            ui::card()
+                .bind_motion(&motion().entering(ui::arrives()))
+                .flex_row()
+                .items_center()
+                .gap_5()
+                .p_3()
+                .pr_6()
+                .child(ui::picture(look, ui::Slot::Huge))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap_1()
+                        .child(ui::title(move || read(&|l| full_name(&l.name, &l.label))).number_of_lines(2))
+                        .child(
+                            ui::muted(move || {
+                                read(&|l| format!("{} × {}", amount(l), store.money(l.unit_price)))
+                            })
+                            .tabular_nums(),
+                        )
+                        .child(when(can, move || {
+                            ui::row()
+                                .gap_2()
+                                .mt_2()
+                                .child(
+                                    ui::round_button(
+                                        ui::Round::Quiet,
+                                        icons::MINUS,
+                                        || t!("checkout.one_fewer"),
+                                        move || c.step(id, -1),
+                                    )
+                                    .size(|| px(48.0))
+                                    .focusable(false),
+                                )
+                                .child(
+                                    ui::sized(ui::figure(move || read(&amount)), 20.0)
+                                        .font_weight(FontWeight::BOLD)
+                                        .min_w(px(44.0))
+                                        .text_center(),
+                                )
+                                .child(
+                                    ui::round_button(
+                                        ui::Round::Filled,
+                                        icons::PLUS,
+                                        || t!("checkout.one_more"),
+                                        move || c.step(id, 1),
+                                    )
+                                    .size(|| px(48.0))
+                                    .focusable(false),
+                                )
+                        })),
+                )
+                .child(ui::big(move || read(&|l| store.money(l.total)), 32.0))
+                .into_element()
+        }))
+    })
+}
+
 fn header() -> impl IntoElement {
     let cell = |w: f32, says: fn() -> String| ui::caption(says).w(px(w)).text_right();
-    view()
-        .child(
-            ui::row()
-                .px_4()
-                .min_h(px(28.0))
-                .gap_3()
-                .accessibility_elements_hidden(true)
-                .child(ui::caption(|| t!("common.item")).flex_1().pl(px(52.0)))
-                .child(
-                    ui::caption(|| t!("common.qty"))
-                        .w(px(QUANTITY))
-                        .pl(px(QUANTITY - 72.0))
-                        .pr(px(32.0))
-                        .text_center(),
-                )
-                .child(cell(PRICE, || t!("common.price")))
-                .child(cell(DISCOUNT, || t!("common.discount")))
-                .child(cell(TOTAL, || t!("common.total"))),
-        )
-        .child(ui::rule().mb_1())
+    view().child(
+        ui::row()
+            .px_4()
+            .min_h(px(40.0))
+            .gap_3()
+            .border_b_1()
+            .border_color(move || theme().border)
+            .accessibility_elements_hidden(true)
+            .child(ui::caption(|| t!("common.item")).flex_1().pl(px(60.0)))
+            .child(ui::caption(|| t!("common.qty")).w(px(QUANTITY)).text_center())
+            .child(cell(PRICE, || t!("common.price")))
+            .child(cell(DISCOUNT, || t!("common.discount")))
+            .child(cell(TOTAL, || t!("common.total"))),
+    )
 }
 
 fn row(c: Cart, line: Memo<CartLineDto>, narrow: Memo<bool>) -> impl IntoElement {
@@ -160,15 +253,19 @@ fn row(c: Cart, line: Memo<CartLineDto>, narrow: Memo<bool>) -> impl IntoElement
         .flex_row()
         .items_center()
         .gap_3()
-        .px_2()
-        .py_1()
-        .min_h(px(48.0))
-        .rounded(px(8.0));
+        .p_2()
+        .min_h(px(68.0))
+        .rounded(px(16.0));
     ui::eased(frame, ui::Pace::Fast)
         .hover(move |s| s.bg(move || if on.get() { ui::selected() } else { theme().muted }))
         .style_when(on, |s| s.bg(ui::selected))
         .style_when(flash, |s| s.bg(move || Tone::Good.soft()))
-        .child(ui::picture(move || line.with(|l| l.look), ui::Slot::Medium))
+        .child(
+            when(narrow, move || {
+                ui::picture(move || line.with(|l| l.look), ui::Slot::Large)
+            })
+            .otherwise(move || ui::picture(move || line.with(|l| l.look), ui::Slot::Medium)),
+        )
         .child(
             when(narrow, move || stacked(c, line, on, id, editing))
                 .otherwise(move || columns(c, line, on, id, editing)),
@@ -181,15 +278,13 @@ type Editing = (Memo<bool>, Memo<bool>);
 fn stacked(c: Cart, line: Memo<CartLineDto>, on: Memo<bool>, id: CartLineId, editing: Editing) -> View {
     let (quantity, discount) = editing;
     let store = c.till;
-    // One piece at its price says nothing the total does not.
     let made_of = computed(move || {
         line.with(|l| {
             let off = off(&l.line_discount, &store.money(l.discount));
-            let plain = l.quantity == Quantity::from_milli(1000) && off.is_empty() && !l.price_overridden;
-            match (plain, off.is_empty()) {
-                (true, _) => String::new(),
-                (_, true) => store.money(l.unit_price),
-                _ => format!("{} · {off}", store.money(l.unit_price)),
+            if off.is_empty() {
+                store.money(l.unit_price)
+            } else {
+                format!("{} · {off}", store.money(l.unit_price))
             }
         })
     });
@@ -207,26 +302,22 @@ fn stacked(c: Cart, line: Memo<CartLineDto>, on: Memo<bool>, id: CartLineId, edi
                 .child(name(c, line, id))
                 .child(
                     when(discount, move || discount_input(c, line)).otherwise(move || {
-                        when(
-                            move || made_of.with(|m| !m.is_empty()),
-                            move || ui::caption(move || made_of.get()).tabular_nums(),
-                        )
+                        ui::row()
+                            .flex_wrap()
+                            .gap_x(px(8.0))
+                            .child(ui::caption(move || made_of.get()).tabular_nums())
+                            .child(stock_left(line))
                     }),
-                )
-                .child(stock_left(line)),
+                ),
         )
         .child(
             view()
                 .items_end()
-                .gap(px(2.0))
-                .child(
-                    ui::figure(move || line.with(|l| store.money(l.total)))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .pr(px(6.0)),
-                )
+                .gap(px(4.0))
+                .child(ui::figure(move || line.with(|l| store.money(l.total))).font_weight(FontWeight::BOLD))
                 .child(
                     when(quantity, move || quantity_input(c, line))
-                        .otherwise(move || quantity_cell(c, line, on, id, true)),
+                        .otherwise(move || quantity_cell(c, line, on, id)),
                 ),
         )
 }
@@ -253,10 +344,10 @@ fn columns(c: Cart, line: Memo<CartLineDto>, on: Memo<bool>, id: CartLineId, edi
                 .w(px(QUANTITY))
                 .flex_row()
                 .items_center()
-                .justify_end()
+                .justify_center()
                 .child(
                     when(quantity, move || quantity_input(c, line))
-                        .otherwise(move || quantity_cell(c, line, on, id, false)),
+                        .otherwise(move || quantity_cell(c, line, on, id)),
                 ),
         )
         .child(
@@ -275,7 +366,7 @@ fn columns(c: Cart, line: Memo<CartLineDto>, on: Memo<bool>, id: CartLineId, edi
             ui::figure(move || line.with(|l| store.money(l.total)))
                 .w(px(TOTAL))
                 .text_right()
-                .font_weight(FontWeight::SEMIBOLD),
+                .font_weight(FontWeight::BOLD),
         )
 }
 
@@ -340,42 +431,37 @@ fn stock_left(line: Memo<CartLineDto>) -> impl IntoElement {
                     t!("checkout.only_qty_in_stock", qty = money::quantity(left))
                 }
             })
-            .text_xs()
+            .text_size(|| px(12.5))
         },
     )
 }
 
-/// The quantity between one fewer and one more. In the bill every line has the two buttons, so
-/// that a tap is enough; in the wide list only the chosen one, and the numbers stay in line.
-fn quantity_cell(
-    c: Cart,
-    line: Memo<CartLineDto>,
-    on: Memo<bool>,
-    id: CartLineId,
-    always: bool,
-) -> impl IntoElement {
-    let buttons = computed(move || (always || on.get()) && line.with(steps) && !(c.paying() || c.done()));
-    let side = if ui::touch() { 44.0 } else { 32.0 };
-    let slot = move |src: ImageAsset, name: fn() -> String, delta: i64| {
-        view()
-            .h(px(side))
-            .w(move || px(if buttons.get() || !always { side } else { 0.0 }))
-            .child(when(buttons, move || {
-                ui::tool_button(src, name, move || c.step(id, delta))
-                    .min_h(px(side))
-                    .size(px(side))
-                    .focusable(false)
-            }))
+/// The quantity between one fewer and one more, on every line, so that a tap is enough.
+fn quantity_cell(c: Cart, line: Memo<CartLineDto>, on: Memo<bool>, id: CartLineId) -> impl IntoElement {
+    let buttons = computed(move || line.with(steps) && !(c.paying() || c.done()));
+    let step = move |look: ui::Round, src: ImageAsset, name: fn() -> String, delta: i64| {
+        when(buttons, move || {
+            ui::round_button(look, src, name, move || c.step(id, delta))
+                .focusable(false)
+                // The chosen line is tinted itself.
+                .style_when(on, |s| s.bg(move || theme().card))
+        })
     };
     ui::row()
-        .child(slot(icons::MINUS, || t!("checkout.one_fewer"), -1))
+        .gap(px(2.0))
+        .child(step(
+            ui::Round::Quiet,
+            icons::MINUS,
+            || t!("checkout.one_fewer"),
+            -1,
+        ))
         .child(
             view()
-                .min_w(px(32.0))
-                .min_h(px(side))
+                .min_w(px(36.0))
+                .min_h(ui::snug_height)
                 .px_1()
                 .justify_center()
-                .rounded(px(6.0))
+                .rounded(px(10.0))
                 .focusable(false)
                 .on_press(move || {
                     if untracked(|| on.get()) && untracked(|| !(c.paying() || c.done())) {
@@ -386,11 +472,11 @@ fn quantity_cell(
                 })
                 .child(
                     ui::figure(move || line.with(amount))
-                        .font_weight(FontWeight::MEDIUM)
+                        .font_weight(FontWeight::BOLD)
                         .text_center(),
                 ),
         )
-        .child(slot(icons::PLUS, || t!("checkout.one_more"), 1))
+        .child(step(ui::Round::Soft, icons::PLUS, || t!("checkout.one_more"), 1))
 }
 
 /// A number being changed in its place: Enter keeps it, Escape or going elsewhere does not.
@@ -405,8 +491,8 @@ fn cell_input(c: Cart, label: impl Fn() -> String + 'static, now: String) -> imp
             c.rest();
         })
         .on_blur(move || c.stop_editing())
-        .w(px(96.0))
-        .min_h(px(32.0))
+        .w(px(108.0))
+        .min_h(ui::snug_height)
         .text_right()
         .tabular_nums()
 }
@@ -429,17 +515,17 @@ fn tools(narrow: bool) -> impl IntoElement {
                 move || ui::stacked_button(src, name, act).disabled(none).flex_1(),
             )
             .otherwise(move || {
-                ui::icon_button(Kind::Ghost, src, name, act)
+                ui::icon_button(Kind::Soft, src, name, act)
                     .disabled(none)
                     .children(key.and_then(ui::hint))
             })
         };
-    view().child(ui::rule()).child(
+    view().child(
         ui::row()
             .flex_wrap()
-            .gap_1()
-            .px_3()
-            .py_1()
+            .gap_2()
+            .px_4()
+            .py_2()
             .role(AccessibilityRole::Toolbar)
             .label(|| SharedString::from(t!("checkout.this_line")))
             .child(tool(

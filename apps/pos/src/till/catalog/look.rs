@@ -93,7 +93,7 @@ pub fn picker(chosen: Signal<Chosen>, look: Memo<Look>) -> View {
                 radio_group()
                     .accessibility_label(|| Some(SharedString::from(t!("catalog.icon"))))
                     .grid()
-                    .grid_template_columns("repeat(auto-fill, minmax(76px, 1fr))")
+                    .grid_template_columns("repeat(auto-fill, minmax(92px, 1fr))")
                     .gap_1()
                     .child(each(
                         move || found.get(),
@@ -114,20 +114,15 @@ fn option(chosen: Signal<Chosen>, look: Memo<Look>, glyph: Glyph) -> impl IntoEl
         .gap_1()
         .px_1()
         .py_2()
-        .min_h(px(64.0))
-        .rounded(px(8.0))
+        .min_h(px(84.0))
+        .rounded(px(14.0))
         .bg(move || if on.get() { ui::selected() } else { theme().popover })
         .hover(move |s| s.bg(move || if on.get() { ui::selected() } else { theme().accent }))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
         .child(
-            ui::icon(ui::glyph(glyph), move || {
-                ui::tint_ink(if on.get() {
-                    look.with(|l| l.colour)
-                } else {
-                    glyph.tint()
-                })
-            })
-            .size(px(24.0)),
+            image(ui::glyph(glyph))
+                .size(px(44.0))
+                .object_fit(ResizeMode::Contain),
         )
         .child(
             ui::caption(move || glyph.name(tongue()))
@@ -137,7 +132,7 @@ fn option(chosen: Signal<Chosen>, look: Memo<Look>, glyph: Glyph) -> impl IntoEl
 }
 
 fn colours(chosen: Signal<Chosen>, look: Memo<Look>) -> View {
-    let side = if ui::touch() { 44.0 } else { 32.0 };
+    let side = if ui::touch() { 48.0 } else { 40.0 };
     view().child(
         radio_group()
             .accessibility_label(|| Some(SharedString::from(t!("catalog.colour"))))

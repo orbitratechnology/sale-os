@@ -394,6 +394,12 @@ fn reports_show_the_day_and_export_it() {
     till.calm();
     sell(&mut till, 2);
     till.press("Reports");
+    // How the day goes, at a glance: two sold for cash, and the tea runs out.
+    till.see("Net sales by day");
+    till.see("Payment mix");
+    till.see("2 sold");
+    till.see("None in stock");
+    till.press("Daily sales");
     till.see("Totals for the period");
     till.see("500.00 (1)");
     till.press("Payments");

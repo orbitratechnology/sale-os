@@ -2,6 +2,7 @@
 
 use super::field::{choice, segmented};
 use super::surface::setting;
+use super::touch::{Targets, set_targets, targets};
 use crate::{look, text};
 use nsh_core::prelude::*;
 
@@ -26,6 +27,24 @@ pub fn appearance() -> AnyElement {
                 looks.set(tag);
                 look::choose(tag);
             },
+        ),
+    )
+    .into_element()
+}
+
+/// How large what is pressed is.
+pub fn control_sizes() -> AnyElement {
+    setting(
+        || t!("settings.buttons_and_rows"),
+        || t!("settings.buttons_and_rows_help"),
+        segmented(
+            targets,
+            vec![
+                (Targets::Automatic, Box::new(|| t!("settings.automatic")) as _),
+                (Targets::Large, Box::new(|| t!("layout.large")) as _),
+                (Targets::Small, Box::new(|| t!("layout.small")) as _),
+            ],
+            set_targets,
         ),
     )
     .into_element()

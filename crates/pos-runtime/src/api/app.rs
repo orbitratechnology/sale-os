@@ -76,6 +76,7 @@ pub async fn setup_create_workspace(
         .setup
         .create_workspace(CreateWorkspace {
             business_name: input.business_name,
+            shop_kind: input.shop_kind,
             legal_name: input.legal_name,
             address: serde_json::json!({ "lines": input.address_lines }),
             phone: input.phone,
@@ -345,6 +346,7 @@ pub async fn app_preferences(services: &AppServices) -> Result<crate::dto::Prefe
     let ctx = services.context().await?;
     let p = services.app()?.settings.preferences(&ctx).await.map_err(err)?;
     Ok(crate::dto::PreferencesDto {
+        shop_kind: p.shop_kind,
         scanner_suffix: p.scanner_suffix,
         scanner_max_key_gap_ms: p.scanner_max_key_gap_ms,
         lock_timeout_secs: p.lock_timeout_secs,

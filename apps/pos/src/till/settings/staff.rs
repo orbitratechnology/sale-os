@@ -170,7 +170,7 @@ fn person(team: Team, p: StaffDto) -> AnyElement {
     let show = move |open: fn(StaffDto) -> Open| move || team.show(Some(open(which.with(|p| p.clone()))));
     ui::row()
         .gap_3()
-        .px_4()
+        .px_5()
         .py_2()
         .min_h(px(48.0))
         .child(

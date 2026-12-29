@@ -73,7 +73,7 @@ pub fn Unlock() -> impl IntoElement {
                             .multiline(true)
                             .auto_focus(true)
                             .auto_correct(false)
-                            .min_h(px(64.0)),
+                            .min_h(|| px(64.0)),
                     ))
                     .child(
                         ui::button(Kind::Primary, || t!("shell.unlock"), unlock)

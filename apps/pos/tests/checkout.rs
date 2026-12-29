@@ -272,14 +272,14 @@ fn an_approval_nobody_gives_changes_nothing() {
 #[test]
 fn what_is_pressed_beside_the_bill_goes_on_it() {
     let mut till = open(At::Till);
-    till.see("role:button[/Rice cake/]");
-    till.press("role:button[/Rice cake/]");
+    till.see("role:button[/^Rice cake/]");
+    till.press("role:button[/^Rice cake/]");
     till.see("1 item");
-    till.press("role:button[/Rice cake/]");
+    till.press("role:button[/^Rice cake/]");
     till.see("2 items");
     // Everything there is, not only what was marked as quick.
     till.press("All");
-    till.press("role:button[/Mug/]");
+    till.press("role:button[/^Mug/]");
     till.see("3 items");
     assert_eq!(till.cart().total, Money::from_minor(123_000));
     // The next customer's first item starts their sale.
@@ -287,18 +287,41 @@ fn what_is_pressed_beside_the_bill_goes_on_it() {
     till.settle();
     till.keys(&["enter"]);
     till.see("Sale completed");
-    till.press("role:button[/Mug/]");
+    till.press("role:button[/^Mug/]");
     till.see("1 item");
     assert_eq!(till.cart().total, Money::from_minor(120_000));
+}
+
+/// One presses an item again and again in its middle: nothing there may take one back.
+#[test]
+fn every_layout_counts_each_press_on_an_item() {
+    let mut till = open(At::Till);
+    till.press("All");
+    for (n, layout) in ["Gallery", "Tiles", "Compact", "List"].into_iter().enumerate() {
+        till.press("role:button[Checkout layout]");
+        till.press(&format!("role:dialog >> role:radio[/^{layout}/]"));
+        till.press("Done");
+        till.settle();
+        for press in 1..=2 {
+            till.press("role:button[/^Mug/]");
+            till.until(&format!("{layout}, press {press}"), |till| {
+                till.cart().lines[0].quantity.milli() == (n as i64 * 2 + press) * 1000
+            });
+        }
+    }
+    till.press("role:button[One fewer: Mug]");
+    till.until("one taken back", |till| {
+        till.cart().lines[0].quantity.milli() == 7000
+    });
 }
 
 #[test]
 fn a_shop_that_only_scans_hides_the_items_and_the_till_remembers() {
     let mut till = open(At::Till);
-    till.see("role:button[/Rice cake/]");
+    till.see("role:button[/^Rice cake/]");
     till.keys(&["shift+f2"]);
     till.settle();
-    assert_eq!(till.app.screen().count("role:button[/Rice cake/]").unwrap(), 0);
+    assert_eq!(till.app.screen().count("role:button[/^Rice cake/]").unwrap(), 0);
     // The list has room for its headings again.
     till.scan(TEA);
     till.see("Qty");
@@ -306,9 +329,9 @@ fn a_shop_that_only_scans_hides_the_items_and_the_till_remembers() {
     till.see("role:header[Returns]");
     till.press("role:button[Till]");
     till.see("Qty");
-    assert_eq!(till.app.screen().count("role:button[/Rice cake/]").unwrap(), 0);
+    assert_eq!(till.app.screen().count("role:button[/^Rice cake/]").unwrap(), 0);
     till.keys(&["shift+f2"]);
-    till.see("role:button[/Rice cake/]");
+    till.see("role:button[/^Rice cake/]");
 }
 
 #[test]
@@ -316,9 +339,9 @@ fn a_phone_picks_items_in_a_dialog_that_stays_open() {
     let mut till = TestTill::on_a_phone();
     till.see("Quick items");
     till.press("Quick items");
-    till.press("role:dialog >> role:button[/Rice cake/]");
+    till.press("role:dialog >> role:button[/^Rice cake/]");
     till.see("Added Rice cake.");
-    till.press("role:dialog >> role:button[/Rice cake/]");
+    till.press("role:dialog >> role:button[/^Rice cake/]");
     till.settle();
     till.press("Done");
     assert_eq!(till.cart().total, Money::from_minor(3_000));
@@ -451,7 +474,7 @@ fn a_scan_is_heard_after_any_press() {
     let mut till = TestTill::stocked(At::Till);
     till.see("Scan the first item");
     // Each is a press that puts nothing on the bill and opens nothing that stays.
-    let presses = ["All", "Quick items", "Show only the icons", "Commands"];
+    let presses = ["All", "Quick items", "Commands"];
     for (n, what) in presses.iter().enumerate() {
         till.press(what);
         if *what == "Commands" {
@@ -466,5 +489,5 @@ fn a_scan_is_heard_after_any_press() {
     // Typing goes on in the field that has the keyboard.
     till.keys(&["f2"]);
     till.scan("rice");
-    assert_eq!(till.cart().lines[0].quantity.milli(), 4000);
+    assert_eq!(till.cart().lines[0].quantity.milli(), presses.len() as i64 * 1000);
 }

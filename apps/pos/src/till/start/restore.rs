@@ -266,7 +266,7 @@ fn with_key(r: Restore, of: Chosen, back: impl Fn() + 'static) -> View {
                 .multiline(true)
                 .auto_focus(true)
                 .auto_correct(false)
-                .min_h(px(64.0)),
+                .min_h(|| px(64.0)),
         ))
         .child(when(r.busy, || ui::muted(|| t!("setup.bringing_the_till_back"))))
         .child(

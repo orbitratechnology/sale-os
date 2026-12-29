@@ -202,6 +202,7 @@ impl Till {
             workspace: signal(None),
             session: signal(None),
             preferences: signal(PreferencesDto {
+                shop_kind: "other".into(),
                 scanner_suffix: "Enter".into(),
                 scanner_max_key_gap_ms: 35,
                 lock_timeout_secs: 0,

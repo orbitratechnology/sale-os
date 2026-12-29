@@ -117,6 +117,7 @@ const PIN: &str = "1234";
 fn workspace() -> CreateWorkspaceInput {
     CreateWorkspaceInput {
         business_name: "Nuwan Stores".into(),
+        shop_kind: None,
         legal_name: None,
         address_lines: vec!["12 Galle Road".into(), "Colombo 3".into()],
         phone: Some("011 234 5678".into()),

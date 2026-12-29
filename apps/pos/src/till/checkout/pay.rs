@@ -123,6 +123,14 @@ impl Pay {
         (self.total - self.paid()).max(0)
     }
 
+    /// What was typed as cash, where it is an amount.
+    fn typed(self) -> Option<i64> {
+        self.cash
+            .with(|t| self.till.typed_money(t))
+            .map(Money::minor)
+            .filter(|m| *m > 0)
+    }
+
     fn settles_exchange(self) -> bool {
         self.exchange.with(|e| e.is_some())
     }
@@ -412,6 +420,7 @@ pub fn pay() -> impl IntoElement {
     }
     view()
         .flex_1()
+        .min_h(px(0.0))
         .role(AccessibilityRole::Region)
         .label(|| SharedString::from(t!("common.payment")))
         .child(
@@ -425,25 +434,20 @@ pub fn pay() -> impl IntoElement {
 }
 
 fn taking(p: Pay) -> impl IntoElement {
-    let in_method = computed(move || p.method.with(Option::is_some));
+    let external = computed(move || p.method.with(Option::is_some));
     view()
         .flex_1()
-        .child(ui::bar(
+        .min_h(px(0.0))
+        .child(phone_bar(
             ui::row()
-                .min_h(px(60.0))
+                .min_h(px(64.0))
                 .gap_2()
                 .px_3()
                 .child(
                     ui::tool_button(
                         icons::ARROW_LEFT,
-                        move || {
-                            if in_method.get() {
-                                t!("common.back")
-                            } else {
-                                t!("checkout.back_to_cart")
-                            }
-                        },
-                        move || p.back(),
+                        || t!("checkout.back_to_cart"),
+                        move || p.cart.back_to_cart(),
                     )
                     .disabled(move || p.busy.get()),
                 )
@@ -455,6 +459,7 @@ fn taking(p: Pay) -> impl IntoElement {
                             t!("common.payment")
                         }
                     })
+                    .text_xl()
                     .flex_1(),
                 )
                 .children(ui::key("escape")),
@@ -462,20 +467,20 @@ fn taking(p: Pay) -> impl IntoElement {
         .child(
             ui::scroller().flex_1().child(
                 view()
-                    .px_5()
-                    .pb_5()
-                    .gap_4()
-                    .children(p.settles_exchange().then(|| exchanged(p)))
+                    .px_4()
+                    .pb_2()
+                    .gap(|| px(if ui::low() { 12.0 } else { 16.0 }))
                     .child(due(p))
                     .child(dynamic(move || {
                         p.problem
                             .get()
                             .map(|says| ui::banner(Tone::Danger, says).into_element())
                     }))
+                    .child(when(move || external.get() || p.due() > 0, move || ways(p)))
                     .child(dynamic(move || {
                         let method = p.method.get();
                         Some(untracked(|| match method {
-                            Some(Method::External(kind)) => external(p, kind).into_element(),
+                            Some(Method::External(kind)) => external_payment(p, kind).into_element(),
                             Some(Method::Terminal) => terminal(
                                 p.view.with(|v| v.cart_id),
                                 p.due(),
@@ -484,121 +489,139 @@ fn taking(p: Pay) -> impl IntoElement {
                                 move |a| p.approved(a),
                             )
                             .into_element(),
-                            None => ways(p).into_element(),
+                            None => when(move || p.due() > 0, move || cash(p)).into_element(),
                         }))
                     })),
             ),
         )
+        // Where Pay was: pressing the same place twice takes the exact amount in cash.
+        .child(when(
+            move || !external.get(),
+            move || view().px_4().pt_2().pb_4().child(finishes(p)),
+        ))
 }
 
-/// What came back pays first.
-fn exchanged(p: Pay) -> impl IntoElement {
+/// On a phone the panel is the whole screen, and keeps clear of what the phone has on top.
+fn phone_bar(content: View) -> impl IntoElement {
+    if untracked(ui::phone) {
+        ui::bar(content).into_element()
+    } else {
+        content.into_element()
+    }
+}
+
+/// What is still to be paid, with what was paid already.
+fn due(p: Pay) -> impl IntoElement {
+    let left = computed(move || p.due());
+    let items = p.view.with(|v| v.total);
+    let give_back = (p.credit - items.minor()).max(0);
+    let receipt = p.exchange.with(|e| e.as_ref().map(|e| e.receipt_number.clone()));
     let row = |name: String, amount: String| {
         ui::row()
             .justify_between()
             .gap_3()
             .child(ui::muted(name).flex_shrink(1.0))
-            .child(ui::figure(amount).text_sm())
+            .child(ui::figure(amount).font_weight(FontWeight::SEMIBOLD))
     };
-    let items = p.view.with(|v| v.total);
-    let receipt = p
-        .exchange
-        .with(|e| e.as_ref().map(|e| e.receipt_number.clone()))
-        .unwrap_or_default();
-    view()
-        .gap(px(6.0))
-        .child(row(t!("checkout.new_items"), p.till.money(items)))
-        .child(row(
-            t!("checkout.returned_receipt", receipt = receipt),
-            format!("−{}", p.money(p.credit)),
-        ))
+    ui::inset()
+        .rounded(px(18.0))
+        .px_4()
+        .py(|| px(if ui::low() { 8.0 } else { 14.0 }))
+        .gap_2()
+        // What came back pays first.
+        .children(receipt.map(|receipt| {
+            view()
+                .gap(px(6.0))
+                .child(row(t!("checkout.new_items"), p.till.money(items)))
+                .child(row(
+                    t!("checkout.returned_receipt", receipt = receipt),
+                    format!("−{}", p.money(p.credit)),
+                ))
+                .child(ui::dashes())
+        }))
+        .child(
+            view()
+                .items_center()
+                .child(ui::muted(move || {
+                    if give_back > 0 {
+                        t!("checkout.give_back_cash")
+                    } else if p.tenders.with(Vec::is_empty) {
+                        t!("checkout.total_due_currency", currency = p.currency())
+                    } else {
+                        t!("checkout.still_due")
+                    }
+                }))
+                .child(ui::big(
+                    move || {
+                        if give_back > 0 {
+                            p.money(give_back)
+                        } else {
+                            p.money(left.get())
+                        }
+                    },
+                    48.0,
+                )),
+        )
+        .child(each(move || p.tenders.get(), |t| t.id, move |t, _| taken(p, t)))
 }
 
-fn due(p: Pay) -> impl IntoElement {
-    let left = computed(move || p.due());
-    let items = p.view.with(|v| v.total.minor());
-    let give_back = (p.credit - items).max(0);
-    view()
-        .child(ui::muted(move || {
-            if give_back > 0 {
-                t!("checkout.give_back_cash")
-            } else if p.tenders.with(Vec::is_empty) {
-                t!("checkout.total_due_currency", currency = p.currency())
-            } else {
-                t!("checkout.still_due")
-            }
-        }))
-        .child(ui::big(move || {
-            if give_back > 0 {
-                p.money(give_back)
-            } else {
-                p.money(left.get())
-            }
-        }))
-        .child(each(
-            move || p.tenders.get(),
-            |t| t.id,
-            move |t, _| {
-                let what = move || t.with(|t| method_name(t.kind));
-                let amount = move || t.with(|t| p.money(t.amount));
-                ui::row()
-                    .gap_2()
-                    .min_h(px(40.0))
-                    .border_t_1()
-                    .border_color(move || theme().border)
-                    .child(untracked(|| t.with(|t| marks::tender(t.kind))).show(ui::Slot::Small))
-                    .child(
-                        view()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .child(ui::body(what).text_sm().number_of_lines(1))
-                            .child(when(
-                                move || t.with(|t| t.kind != TenderKind::Cash),
-                                move || {
-                                    ui::caption(move || {
-                                        t.with(|t| {
-                                            let who = if t.attempt.is_some() {
-                                                t!("checkout.approved_by_terminal")
-                                            } else {
-                                                t!("common.externally_confirmed_by_operator")
-                                            };
-                                            match &t.reference {
-                                                Some(r) => format!("{who} · {r}"),
-                                                None => who,
-                                            }
-                                        })
-                                    })
-                                },
-                            )),
-                    )
-                    .child(ui::figure(amount).text_sm())
-                    .child(when(
-                        // Money already taken by the terminal is reversed there, not here.
-                        move || t.with(|t| t.attempt.is_none()),
-                        move || {
-                            ui::tool_button(
-                                icons::X,
-                                move || t!("checkout.remove_what_amount", what = what(), amount = amount()),
-                                move || {
-                                    let id = t.with_untracked(|t| t.id);
-                                    p.tenders.update(|all| all.retain(|t| t.id != id));
-                                },
-                            )
-                            .disabled(move || p.busy.get())
-                        },
-                    ))
+/// One payment that was taken.
+fn taken(p: Pay, t: ReadSignal<Tender>) -> impl IntoElement {
+    let what = move || t.with(|t| method_name(t.kind));
+    let amount = move || t.with(|t| p.money(t.amount));
+    ui::row()
+        .gap_3()
+        .min_h(px(52.0))
+        .child(untracked(|| t.with(|t| marks::tender(t.kind))).show(ui::Slot::Small))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(ui::strong(what).number_of_lines(1))
+                .child(when(
+                    move || t.with(|t| t.kind != TenderKind::Cash),
+                    move || {
+                        ui::caption(move || {
+                            t.with(|t| {
+                                let who = if t.attempt.is_some() {
+                                    t!("checkout.approved_by_terminal")
+                                } else {
+                                    t!("common.externally_confirmed_by_operator")
+                                };
+                                match &t.reference {
+                                    Some(r) => format!("{who} · {r}"),
+                                    None => who,
+                                }
+                            })
+                        })
+                    },
+                )),
+        )
+        .child(ui::figure(amount).font_weight(FontWeight::SEMIBOLD))
+        .child(when(
+            // Money already taken by the terminal is reversed there, not here.
+            move || t.with(|t| t.attempt.is_none()),
+            move || {
+                ui::tool_button(
+                    icons::X,
+                    move || t!("checkout.remove_what_amount", what = what(), amount = amount()),
+                    move || {
+                        let id = t.with_untracked(|t| t.id);
+                        p.tenders.update(|all| all.retain(|t| t.id != id));
+                    },
+                )
+                .disabled(move || p.busy.get())
             },
         ))
 }
 
-/// Cash first, because it is the most common and needs one key; then everything else.
-fn ways(p: Pay) -> impl IntoElement {
+/// The large button at the bottom: the exact amount, what was typed, or the end.
+fn finishes(p: Pay) -> impl IntoElement {
     let covered = computed(move || p.due() == 0);
     when(covered, move || {
         let here = element_ref();
         ui::focus_as_it_appears(here);
-        ui::button(
-            Kind::Pay,
+        ui::main_button(
             move || {
                 if p.settles_exchange() {
                     t!("checkout.complete_exchange")
@@ -609,98 +632,61 @@ fn ways(p: Pay) -> impl IntoElement {
             move || p.complete(),
         )
         .element_ref(&here)
-        .min_h(px(56.0))
         .disabled(move || p.busy.get())
     })
-    .otherwise(move || view().gap_4().child(cash(p)).child(ui::rule()).child(others(p)))
-}
-
-fn cash(p: Pay) -> impl IntoElement {
-    let label = move || t!("checkout.cash_received_currency", currency = p.currency());
-    let quick = computed(move || quick_cash(p.due(), p.exponent));
-    let note = move |amount: String, press: Box<dyn Fn()>| {
-        ui::button(Kind::Secondary, amount, press)
-            .flex_grow(1.0)
-            .w(px(88.0))
-            .min_h(px(48.0))
-            .tabular_nums()
-            .disabled(move || p.busy.get())
-    };
-    view()
-        .gap_3()
-        .child(ui::field(
-            label,
-            // On a phone the amounts under the field do it with one tap, and its keyboard would
-            // cover them.
-            || (!ui::touch()).then(|| t!("checkout.type_the_amount_the_customer_gave", key = "Enter")),
-            ui::none,
-            ui::text_box(label)
-                .value(move || p.cash.get())
-                .on_change(move |next: &str| {
-                    p.pace.typed(p.cash.with_untracked(String::is_empty));
-                    p.cash.set(next.to_owned());
-                })
-                .keyboard_type(KeyboardType::Decimal)
-                .auto_focus(!ui::touch())
-                .on_submit(move |_: &str| p.add_cash())
-                .disabled(move || p.busy.get())
-                .min_h(px(48.0))
-                .text_right()
-                .text_2xl()
-                .tabular_nums(),
-        ))
-        .child(
-            ui::row()
-                .flex_wrap()
-                .gap_2()
-                .child(dynamic(move || {
-                    let due = p.due();
-                    Some(
-                        ui::icon_button(
-                            Kind::Pay,
-                            icons::BANKNOTE,
-                            t!("checkout.exact_amount", amount = p.money(due)),
-                            move || p.take_cash(due),
-                        )
-                        .w(relative(1.0))
-                        .min_h(px(52.0))
-                        .disabled(move || p.busy.get()),
-                    )
-                }))
-                .child(each(
-                    quick,
-                    |a| *a,
-                    move |a, _| {
-                        let amount = a.get_untracked();
-                        note(p.money(amount), Box::new(move || p.take_cash(amount)))
-                    },
-                )),
+    .otherwise(move || {
+        ui::main_button(
+            move || match p.typed() {
+                Some(typed) => t!("checkout.take_amount", amount = p.money(typed)),
+                None => t!("checkout.exact_amount", amount = p.money(p.due())),
+            },
+            move || p.add_cash(),
         )
+        .child(ui::icon(icons::BANKNOTE, move || theme().primary_foreground))
+        .disabled(move || p.busy.get())
+    })
 }
 
-fn others(p: Pay) -> impl IntoElement {
-    let way = move |mark: ui::Mark, name: String, to: Method| {
-        ui::choice_button(mark, name, move || {
-            batch(|| {
-                p.problem.set(None);
-                p.method.set(Some(to));
-            });
-        })
-        .disabled(move || p.busy.get())
+/// Every way to pay, side by side. Cash is there first, because it is the most common.
+fn ways(p: Pay) -> impl IntoElement {
+    let way =
+        move |mark: ui::Mark, short: fn() -> String, name: Box<dyn Fn() -> String>, to: Option<Method>| {
+            let on = computed(move || p.method.get() == to);
+            ui::way_button(mark, short, name, on, move || {
+                batch(|| {
+                    p.problem.set(None);
+                    p.method.set(to);
+                });
+            })
+            .disabled(move || p.busy.get())
+        };
+    let short = |k: TenderKind| -> fn() -> String {
+        match k {
+            TenderKind::Cash => || t!("common.cash"),
+            TenderKind::CardExternal => || t!("checkout.card"),
+            TenderKind::BankTransferExternal => || t!("checkout.transfer"),
+            TenderKind::QrExternal => || t!("checkout.qr"),
+            TenderKind::OtherExternal => || t!("common.other"),
+        }
     };
-    view()
-        .grid()
-        .grid_template_columns("repeat(2, minmax(0, 1fr))")
-        .gap_2()
+    ui::row()
+        .gap(px(6.0))
         .role(AccessibilityRole::Group)
         .label(|| SharedString::from(t!("checkout.other_payment_methods")))
+        .child(way(
+            marks::tender(TenderKind::Cash),
+            short(TenderKind::Cash),
+            Box::new(|| method_name(TenderKind::Cash)),
+            None,
+        ))
         .child(when(
             move || p.has_terminal.get() && !p.settles_exchange(),
             move || {
                 way(
                     ui::Mark::Icon(icons::SMARTPHONE, Tint::Blue),
-                    t!("checkout.card_terminal"),
-                    Method::Terminal,
+                    || t!("checkout.terminal"),
+                    Box::new(|| t!("checkout.card_terminal")),
+                    Some(Method::Terminal),
                 )
             },
         ))
@@ -711,12 +697,92 @@ fn others(p: Pay) -> impl IntoElement {
                 TenderKind::QrExternal,
                 TenderKind::OtherExternal,
             ]
-            .map(|k| way(marks::tender(k), method_name(k), Method::External(k))),
+            .map(|k| {
+                way(
+                    marks::tender(k),
+                    short(k),
+                    Box::new(move || method_name(k)),
+                    Some(Method::External(k)),
+                )
+            }),
+        )
+}
+
+/// What the customer gave: typed, pressed on the number pad, or one of the likely amounts.
+fn cash(p: Pay) -> impl IntoElement {
+    let label = move || t!("checkout.cash_received_currency", currency = p.currency());
+    let quick = computed(move || quick_cash(p.due(), p.exponent));
+    // Beside a keyboard, only where nothing has to move for it.
+    let pad = computed(|| ui::touch() || (!ui::phone() && window().height.0 >= 720.0));
+    let change = move || {
+        p.typed()
+            .map(|t| t - p.due())
+            .filter(|c| *c > 0)
+            .map(|c| t!("checkout.amount_back", amount = p.money(c)))
+    };
+    let likely = move || {
+        each(
+            quick,
+            |a| *a,
+            move |a, _| {
+                let amount = a.get_untracked();
+                ui::pad_key(move || p.money(amount), move || p.take_cash(amount))
+                    .bg(ui::selected)
+                    .child(
+                        ui::figure(p.money(amount))
+                            .font_weight(FontWeight::BOLD)
+                            .number_of_lines(1),
+                    )
+                    .disabled(move || p.busy.get())
+            },
+        )
+    };
+    view()
+        .gap_3()
+        .child(ui::field(
+            label,
+            move || {
+                change().or_else(|| {
+                    (!pad.get()).then(|| t!("checkout.type_the_amount_the_customer_gave", key = "Enter"))
+                })
+            },
+            ui::none,
+            ui::text_box(label)
+                .value(move || p.cash.get())
+                .on_change(move |next: &str| {
+                    p.pace.typed(p.cash.with_untracked(String::is_empty));
+                    p.cash.set(next.to_owned());
+                })
+                .keyboard_type(KeyboardType::Decimal)
+                // A tablet's own keyboard would cover the number pad.
+                .auto_focus(!cfg!(any(target_os = "android", target_os = "ios")))
+                .on_submit(move |_: &str| p.add_cash())
+                .disabled(move || p.busy.get())
+                .min_h(|| px(56.0))
+                .rounded(px(16.0))
+                .text_right()
+                .text_size(|| px(24.0))
+                .font_weight(FontWeight::BOLD)
+                .tabular_nums(),
+        ))
+        .child(
+            when(pad, move || {
+                ui::row()
+                    .items_stretch()
+                    .gap_2()
+                    .child(
+                        ui::number_pad(p.cash, || true, || if ui::low() { 46.0 } else { 56.0 })
+                            .flex_grow(3.0)
+                            .w(px(0.0)),
+                    )
+                    .child(view().flex_1().w(px(0.0)).gap_2().child(likely()))
+            })
+            .otherwise(move || ui::row().gap_2().child(likely())),
         )
 }
 
 /// Money taken somewhere else, which the person at the till has seen arrive.
-fn external(p: Pay, kind: TenderKind) -> impl IntoElement {
+fn external_payment(p: Pay, kind: TenderKind) -> impl IntoElement {
     let amount = signal(String::new());
     let reference = signal(String::new());
     let problem = signal(None::<String>);
@@ -757,12 +823,7 @@ fn external(p: Pay, kind: TenderKind) -> impl IntoElement {
     let note = || t!("checkout.reference_optional_approval_code_or_transfer");
     view()
         .gap_4()
-        .child(
-            ui::row()
-                .gap_2()
-                .child(marks::tender(kind).show(ui::Slot::Small))
-                .child(ui::strong(method_name(kind)).flex_1()),
-        )
+        .child(ui::heading(method_name(kind)))
         .child(ui::muted(move || {
             if kind == TenderKind::CardExternal {
                 t!("checkout.take_the_payment_on_the_card")
@@ -788,8 +849,7 @@ fn external(p: Pay, kind: TenderKind) -> impl IntoElement {
                 .on_submit(move |_: &str| submit()),
         ))
         .child(
-            ui::button(
-                Kind::Pay,
+            ui::main_button(
                 move || {
                     if covers.get() {
                         t!("checkout.complete_sale")
@@ -799,7 +859,6 @@ fn external(p: Pay, kind: TenderKind) -> impl IntoElement {
                 },
                 submit,
             )
-            .min_h(px(48.0))
             .disabled(move || p.busy.get()),
         )
 }
@@ -823,40 +882,44 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
     } else {
         t!("checkout.change_due")
     };
-    let extra = |tone: Tone, says: String| ui::toned(tone, says).text_sm();
+    let extra = |tone: Tone, says: String| ui::toned(tone, says);
     view()
         .flex_1()
-        .child(ui::bar(
+        .child(phone_bar(
             ui::row()
-                .min_h(px(60.0))
-                .gap_2()
+                .min_h(px(64.0))
+                .gap(px(10.0))
                 .px_5()
-                .child(ui::icon(icons::CIRCLE_CHECK, move || Tone::Good.ink()))
-                .child(ui::heading(title).flex_1()),
+                .child(ui::icon(icons::CIRCLE_CHECK, move || Tone::Good.ink()).size(px(24.0)))
+                .child(ui::heading(title).text_xl().flex_1()),
         ))
         .child(
             ui::scroller().flex_1().child(
                 view()
-                    .px_5()
+                    .px_4()
                     .pb_4()
                     .gap_4()
                     .child(
                         // What the cashier's hand does next: nothing on the screen is as large.
                         view()
                             .bind_motion(&motion().entering(ui::arrives()))
+                            .items_center()
                             .px_4()
-                            .py_3()
-                            .rounded(px(12.0))
+                            .py_6()
+                            .rounded(px(20.0))
                             .bg(|| Tone::Good.soft())
                             .accessible(true)
                             .accessibility_live_region(|| LiveRegion::Assertive)
                             .label(SharedString::from(format!("{change_name} {change}")))
-                            .child(ui::toned(Tone::Good, change_name))
-                            .child(ui::big(move || change.clone())),
+                            .child(ui::sized(ui::toned(Tone::Good, change_name), 16.0))
+                            .child(
+                                ui::big(move || change.clone(), 60.0).text_color(move || Tone::Good.ink()),
+                            ),
                     )
                     .child(
                         view()
                             .gap_1()
+                            .px_2()
                             .child(ui::body(format!(
                                 "{} {} · {}",
                                 t!("common.receipt"),
@@ -923,10 +986,9 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
             ),
         )
         .child(
-            view().p_5().child(
-                ui::button(Kind::Pay, || t!("checkout.new_sale"), move || p.cart.next_sale())
+            view().px_4().pt_2().pb_4().child(
+                ui::main_button(|| t!("checkout.new_sale"), move || p.cart.next_sale())
                     .element_ref(&next)
-                    .min_h(px(56.0))
                     .children(ui::hint("enter")),
             ),
         )

@@ -331,16 +331,14 @@ fn progress(cart: Cart, read_any: Signal<bool>, close: impl Fn() + Copy + 'stati
             ui::row()
                 .gap_3()
                 .child(
-                    view().flex_1().child(ui::caption(|| t!("common.total"))).child(
-                        ui::figure(move || cart.read(|c| store.money(c.total)).unwrap_or_default())
-                            .text_2xl()
-                            .font_weight(FontWeight::SEMIBOLD),
-                    ),
+                    view()
+                        .flex_1()
+                        .child(ui::caption(|| t!("common.total")))
+                        .child(ui::big(
+                            move || cart.read(|c| store.money(c.total)).unwrap_or_default(),
+                            30.0,
+                        )),
                 )
-                .child(
-                    ui::button(Kind::Primary, || t!("checkout.done"), close)
-                        .min_w(px(132.0))
-                        .min_h(px(56.0)),
-                ),
+                .child(ui::main_button(|| t!("checkout.done"), close).min_w(px(148.0))),
         )
 }

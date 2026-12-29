@@ -9,51 +9,37 @@ use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_runtime::api;
 
-/// Always there while sales are not counted, for everyone who sells.
-pub fn banner() -> impl IntoElement {
+/// Always there while sales are not counted, for everyone who sells. The owner's leads on.
+pub fn pill() -> impl IntoElement {
     let c = cart();
     let store = c.till;
-    ui::bar(
-        ui::row()
-            .flex_wrap()
-            .justify_between()
-            .gap_x_2()
-            .pl_4()
-            .pr_3()
-            .py_1()
-            .min_h(px(36.0))
-            .child(
-                ui::row()
-                    .gap_2()
-                    .flex_shrink(1.0)
-                    .child(ui::icon(icons::FLASK_CONICAL, move || Tone::Warning.ink()))
-                    .child(
-                        ui::body(|| t!("shell.practice_banner"))
-                            .text_sm()
-                            .flex_shrink(1.0),
-                    ),
-            )
-            .child(when(
-                move || store.owns(),
-                move || {
-                    ui::row()
-                        .gap_1()
-                        .child(
-                            ui::button(
-                                Kind::Ghost,
-                                || t!("common.getting_started"),
-                                move || c.ask(Ask::GettingStarted),
-                            )
-                            .min_h(ui::snug_height()),
-                        )
-                        .child(
-                            ui::button(Kind::Ghost, || t!("common.go_live_2"), move || c.ask(Ask::GoLive))
-                                .min_h(ui::snug_height()),
-                        )
-                },
-            )),
+    let tone = || Tone::Warning;
+    let says = || t!("shell.practice_mode");
+    when(
+        move || store.owns(),
+        move || {
+            ui::pill_menu(tone, says)
+                .child(
+                    ui::muted(|| t!("shell.practice_banner"))
+                        .px_3()
+                        .py_2()
+                        .max_w(px(260.0)),
+                )
+                .child(ui::menu_action(
+                    icons::CLIPBOARD_LIST,
+                    || t!("common.getting_started"),
+                    || false,
+                    move || c.ask(Ask::GettingStarted),
+                ))
+                .child(ui::menu_action(
+                    icons::STORE,
+                    || t!("common.go_live_2"),
+                    || false,
+                    move || c.ask(Ask::GoLive),
+                ))
+        },
     )
-    .bg(move || Tone::Warning.soft())
+    .otherwise(move || ui::pill(tone, says).tooltip(ui::tip(|| t!("shell.practice_banner"))))
 }
 
 pub fn getting_started() -> impl IntoElement {

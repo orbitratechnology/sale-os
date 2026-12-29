@@ -323,18 +323,22 @@ impl CatalogQueries for SqliteStore {
             Shelf::All => ("?1 IS NULL".to_owned(), None),
             Shelf::Category(c) => (WITHIN.replace("{top}", "?1"), Some(c.to_string())),
         };
-        let quick: i64 = sqlx::query_scalar(&format!(
-            "SELECT count(*) FROM products p WHERE p.quick_select = 1 AND {SELLS}"
+        let (all, quick): (i64, i64) = sqlx::query_as(&format!(
+            "SELECT count(*), coalesce(sum(p.quick_select), 0) FROM products p WHERE {SELLS}"
         ))
         .fetch_one(r)
         .await
         .map_err(q)?;
         let within = WITHIN.replace("{top}", "c.category_id");
-        let categories: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(&format!(
-            "SELECT c.category_id, c.name, c.icon, c.colour FROM categories c
-              WHERE c.parent_id IS NULL AND c.status = 'active'
-                AND EXISTS (SELECT 1 FROM products p WHERE {within} AND {SELLS})
-              ORDER BY c.sort_order, c.name COLLATE NOCASE"
+        type Row = (String, String, Option<String>, Option<String>, i64);
+        let categories: Vec<Row> = sqlx::query_as(&format!(
+            "SELECT * FROM (
+               SELECT c.category_id, c.name, c.icon, c.colour,
+                      (SELECT count(*) FROM products p WHERE {within} AND {SELLS}) AS n
+                 FROM categories c
+                WHERE c.parent_id IS NULL AND c.status = 'active'
+                ORDER BY c.sort_order, c.name COLLATE NOCASE)
+              WHERE n > 0"
         ))
         .fetch_all(r)
         .await
@@ -376,7 +380,7 @@ impl CatalogQueries for SqliteStore {
         Ok(ShelfPage {
             categories: categories
                 .into_iter()
-                .map(|(id, name, icon, colour)| {
+                .map(|(id, name, icon, colour, count)| {
                     let chosen = Chosen {
                         icon: icon.as_deref().and_then(Glyph::from_code),
                         colour: colour.as_deref().and_then(Tint::from_code),
@@ -385,10 +389,12 @@ impl CatalogQueries for SqliteStore {
                         category_id: id.parse().map_err(q)?,
                         look: Look::of(&name, ProductType::Stock, chosen, &[]),
                         name,
+                        count: u32::try_from(count).unwrap_or(u32::MAX),
                     })
                 })
                 .collect::<Result<_, QueryError>>()?,
             quick: u32::try_from(quick).unwrap_or(u32::MAX),
+            all: u32::try_from(all).unwrap_or(u32::MAX),
             total: u32::try_from(total).unwrap_or(u32::MAX),
             products,
         })

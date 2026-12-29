@@ -212,7 +212,8 @@ fn managers_see_only_what_the_day_needs() {
     });
     let mut till = till.reopened();
     till.keys(&["ctrl+,"]);
-    till.see("Receipt printer");
+    // The first of their pages is how the checkout looks.
+    till.see("Checkout layout");
     let texts = till.texts();
     for hidden in ["Backups", "Taxes", "Security"] {
         assert!(!texts.iter().any(|t| t == hidden), "{hidden} is offered");
@@ -277,8 +278,9 @@ fn a_conflict_is_settled_field_by_field() {
     let till = TestTill::stocked(At::Till);
     disagree(&till);
     let mut till = till.reopened();
-    till.see("Resolve conflicts");
+    // The pill on the till says so, and leads there.
     till.press("Resolve conflicts");
+    till.press("role:dialog >> role:button[Resolve conflicts]");
     till.see("text:/1,250\\.00/");
     assert!(till.app.shows("Large mug"));
     // The name from the cloud, and a price of neither.

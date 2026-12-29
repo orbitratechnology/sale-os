@@ -1,11 +1,11 @@
 //! What all registers sold: the headline figures, the days beside each other, and a table by day,
 //! register or payment. It always says how complete that is.
 
-use super::chart;
 use super::shell::{page, phone, shown};
 use super::state::office;
+use crate::chart::Part;
 use crate::ui::{self, Brief, Period, Tone, icons};
-use crate::{clock, marks, money, words};
+use crate::{chart, clock, marks, money, words};
 use nsh_core::prelude::*;
 use pos_cloud_client::{self as cloud, GroupBy, RegisterCompleteness, SalesReport, SalesReportRow};
 use pos_domain::Money;
@@ -37,6 +37,9 @@ pub fn sales() -> impl IntoElement {
         },
         |((shop, to, from), by)| cloud::sales(shop, &from, &to, by),
     );
+    let paid = office.load(asked, |(shop, to, from)| {
+        cloud::sales(shop, &from, &to, GroupBy::Tender)
+    });
     page(
         super::state::Page::Sales,
         ui::period(
@@ -51,12 +54,23 @@ pub fn sales() -> impl IntoElement {
         ),
         ui::scroller()
             .flex_1()
-            .child(view().p_5().child(shown(days, move |r| {
+            .child(view().px(ui::edge).py_5().child(shown(days, move |r| {
                 view()
-                    .gap_5()
-                    .child(ui::banner(Tone::Neutral, complete(r)))
+                    .gap_4()
                     .child(headlines(r))
-                    .children(chart::by_day(r))
+                    .child(
+                        ui::row()
+                            .flex_wrap()
+                            .items_stretch()
+                            .gap_4()
+                            .children(days_of(r).map(|b| b.flex_grow(2.0).basis(px(480.0)).flex_shrink(1.0)))
+                            // It comes when it comes; the figures do not wait for it.
+                            .child(dynamic(move || {
+                                let of = paid.get()?;
+                                untracked(|| ways(&of)).map(IntoElement::into_element)
+                            })),
+                    )
+                    .child(ui::banner(Tone::Neutral, complete(r)))
                     .child(table_of(by, r, split))
                     .children((!r.completeness.registers.is_empty()).then(|| {
                         ui::part(
@@ -88,6 +102,40 @@ fn off(minor: i64, exponent: u8) -> String {
     if minor == 0 { says } else { words::less(&says) }
 }
 
+/// The days as bars, where there are a few of them.
+fn days_of(r: &SalesReport) -> Option<View> {
+    let (from, to) = (r.from.parse().ok()?, r.to.parse().ok()?);
+    let sold = |day: &str| {
+        r.rows
+            .iter()
+            .find(|row| row.key == day)
+            .map(|row| (row.net_minor, row.sales_count))
+    };
+    chart::by_day(chart::days(from, to, clock::today(), sold), r.currency_exponent)
+}
+
+/// How it was paid, where anything was.
+fn ways(r: &SalesReport) -> Option<View> {
+    let parts: Vec<Part> = r
+        .rows
+        .iter()
+        .filter_map(|row| {
+            let kind = words::TENDERS.into_iter().find(|k| k.as_str() == row.key)?;
+            Some(Part::paid(
+                kind,
+                words::tender(kind),
+                Money::from_minor(row.net_minor),
+            ))
+        })
+        .collect();
+    parts.iter().any(|p| p.minor > 0).then(|| {
+        chart::made_of(|| t!("reports.payment_mix"), &parts, r.currency_exponent)
+            .flex_grow(1.0)
+            .basis(px(300.0))
+            .flex_shrink(1.0)
+    })
+}
+
 /// The rows added up.
 fn total(rows: &[SalesReportRow]) -> SalesReportRow {
     let sum = |of: fn(&SalesReportRow) -> i64| rows.iter().map(of).fold(0_i64, i64::saturating_add);
@@ -115,15 +163,15 @@ fn headlines(r: &SalesReport) -> View {
     ui::row()
         .flex_wrap()
         .items_stretch()
-        .gap_3()
+        .gap_4()
         .child(ui::headline(
-            ui::Mark::Icon(icons::CHART_COLUMN, Tint::Teal),
+            ui::Mark::Icon(icons::CHART_COLUMN, Tint::Blue),
             format!("{} ({})", t!("reports.net"), r.currency_code),
             amount(all.net_minor, e),
             t!("office.after_refunds"),
         ))
         .child(ui::headline(
-            ui::Mark::Icon(icons::RECEIPT, Tint::Blue),
+            ui::Mark::Icon(icons::RECEIPT, Tint::Teal),
             t!("common.sales"),
             all.sales_count.to_string(),
             amount(all.gross_minor, e),

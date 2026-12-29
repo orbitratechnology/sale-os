@@ -164,6 +164,8 @@ fn five_wrong_pins_lock_the_pad_for_a_while() {
 #[test]
 fn the_owner_goes_live_once_and_only_the_owner() {
     let mut till = open(At::Till);
+    till.see("Practice mode");
+    till.press("Practice mode");
     till.see("Practice mode: sales here are not counted.");
     till.press("Go live…");
     till.see("Enter your owner PIN to confirm.");
@@ -180,7 +182,9 @@ fn the_owner_goes_live_once_and_only_the_owner() {
 
     let mut till = open(At::SignIn);
     till.sign_in("Kamala", CASHIER_PIN);
-    till.see("Practice mode: sales here are not counted.");
+    // For a cashier it only says so.
+    till.see("Practice mode");
+    assert_eq!(till.app.screen().count("role:button[Practice mode]").unwrap(), 0);
     assert!(!says(&till, "Go live"));
 }
 

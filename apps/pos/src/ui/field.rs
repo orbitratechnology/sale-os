@@ -2,6 +2,7 @@
 
 use super::icons::{self, quiet_icon};
 use super::tokens::{self, Lift, Lifts, Tone};
+use super::touch::touch;
 use super::typography::{caption, strong, toned};
 use nsh_base::{
     SelectElement, SelectEntry, SelectItem, TabsElement, checkbox, input, radio, select, switch, tab, tabs,
@@ -17,7 +18,7 @@ pub fn field(
     control: impl IntoElement,
 ) -> View {
     let shown = error.clone();
-    view().gap_1().child(strong(label)).child(control).child(
+    view().gap(px(6.0)).child(strong(label)).child(control).child(
         when(
             move || error().is_some(),
             move || {
@@ -89,10 +90,10 @@ impl Typing {
 pub fn text_box(name: impl Fn() -> String + 'static) -> Input {
     Typing::follow(input())
         .label(name)
-        .min_h(tokens::control_height())
-        .px_3()
+        .min_h(tokens::control_height)
+        .px(px(14.0))
         .py_1()
-        .text_sm()
+        .text_size(|| px(if touch() { 16.0 } else { 14.0 }))
         .text_color(move || theme().foreground)
         .placeholder_color(move || color(theme().muted_foreground))
         .bg(move || theme().card)
@@ -145,11 +146,11 @@ pub fn search(name: impl Fn() -> String + Clone + 'static, value: Signal<String>
         .flex_1()
         .min_w(px(200.0))
         .justify_center()
-        .child(text_input(name, value).placeholder(shown).pl(px(34.0)))
+        .child(text_input(name, value).placeholder(shown).pl(px(42.0)))
         .child(
             view()
                 .absolute()
-                .left(px(11.0))
+                .left(px(14.0))
                 .pointer_events(nsh_core::PointerEvents::None)
                 .child(quiet_icon(icons::SEARCH)),
         )
@@ -190,25 +191,23 @@ fn picker(
         .offset(px(4.0))
         .popup_style(|s| {
             super::menu::floating(
-                s.p_1()
-                    .rounded(px(10.0))
-                    .border_1()
-                    .border_color(move || theme().border)
+                s.p(px(6.0))
+                    .rounded(px(16.0))
                     .bg(move || theme().popover)
                     .text_color(move || theme().popover_foreground),
             )
         })
         .popup_starting_style(tokens::unborn)
         .popup_ending_style(|s| s.opacity(0.0))
-        .item_class("rounded-md focus:bg-accent selected:font-medium disabled:opacity-50")
+        .item_class("rounded-[10px] focus:bg-accent selected:font-semibold disabled:opacity-50")
         .trigger(
             view()
-                .min_h(tokens::control_height())
+                .min_h(tokens::control_height)
                 .flex_row()
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .px_3()
+                .px(px(14.0))
                 .rounded(move || theme().radius)
                 .border_1()
                 .border_color(move || theme().input)
@@ -225,7 +224,7 @@ fn picker(
         )
         .render_item(|item: &SelectEntry| {
             view()
-                .min_h(tokens::control_height())
+                .min_h(tokens::control_height)
                 .justify_center()
                 .px_2()
                 .child(super::body(item.title.clone()))
@@ -241,15 +240,15 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
     let mut row = tabs()
         .flex_row()
         .self_start()
-        .p(px(2.0))
+        .p(px(4.0))
         .gap(px(2.0))
-        .rounded(move || theme().radius)
-        .bg(move || theme().muted)
+        .rounded(px(14.0))
+        .bg(move || theme().accent)
         .indicator_style(|s| {
-            s.top(px(2.0))
-                .bottom(px(2.0))
-                .rounded(px(6.0))
-                .bg(move || theme().card)
+            s.top(px(4.0))
+                .bottom(px(4.0))
+                .rounded(px(10.0))
+                .bg(tokens::raised)
                 .lift(Lift::Resting)
         });
     for (id, label) in items {
@@ -262,12 +261,12 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
             tab()
                 .selected(selected)
                 .on_press(move |_: &()| on_change(id))
-                .min_h(tokens::snug_height())
+                .min_h(tokens::snug_height)
                 .justify_center()
-                .px_3()
-                .rounded(px(6.0))
+                .px_4()
+                .rounded(px(10.0))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
-                .child(text(label).text_sm().text_color(move || {
+                .child(strong(label).text_center().text_color(move || {
                     if value() == id {
                         theme().foreground
                     } else {
@@ -292,16 +291,16 @@ pub fn tick(
         .on_change(move |next: &bool| on_change(*next))
         .flex_row()
         .items_center()
-        .gap_2()
-        .min_h(tokens::control_height())
-        .rounded(px(6.0))
+        .gap_3()
+        .min_h(tokens::control_height)
+        .rounded(px(10.0))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
         .indicator_style(|s| {
-            s.size(px(16.0))
+            s.size(px(22.0))
                 .flex_shrink(0.0)
                 .items_center()
                 .justify_center()
-                .rounded(px(4.0))
+                .rounded(px(7.0))
                 .border_1()
                 .border_color(move || theme().muted_foreground)
                 .checked(|s| {
@@ -311,7 +310,7 @@ pub fn tick(
         })
         .indicator(
             image(icons::CHECK)
-                .size(px(12.0))
+                .size(px(16.0))
                 .tint_color(move || theme().primary_foreground),
         )
         .child(super::body(label).flex_shrink(1.0))
@@ -330,10 +329,10 @@ pub fn option_card(
         .on_change(move |_: &bool| on_choose())
         .flex_1()
         .min_w(px(140.0))
-        .px_3()
-        .py_2()
-        .rounded(move || theme().radius)
-        .border_1()
+        .gap_1()
+        .p_4()
+        .rounded(px(14.0))
+        .border(px(1.5))
         .border_color(move || {
             if chosen.get() {
                 theme().primary
@@ -349,8 +348,90 @@ pub fn option_card(
             }
         })
         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
-        .child(caption(name))
-        .child(super::body(says))
+        .child(strong(name))
+        .child(super::muted(says))
+}
+
+/// One of several kinds of something, by its picture.
+pub fn look_card(
+    look: pos_domain::catalog::Look,
+    name: impl Fn() -> String + 'static,
+    chosen: Memo<bool>,
+    on_choose: impl Fn() + 'static,
+) -> impl IntoElement {
+    framed(chosen, on_choose)
+        // Four beside each other, or as many as a phone has room for.
+        .basis(relative(0.23))
+        .min_w(px(124.0))
+        .max_w(px(260.0))
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_3()
+        .child(super::picture(move || look, super::Slot::Large))
+        .child(strong(name).text_center().number_of_lines(2))
+}
+
+/// The frame of a choice that is seen: it takes its part of a row that wraps.
+fn framed(chosen: Memo<bool>, on_choose: impl Fn() + 'static) -> nsh_base::RadioElement {
+    radio()
+        .checked(chosen)
+        .on_change(move |_: &bool| on_choose())
+        .flex_grow(1.0)
+        .rounded(px(18.0))
+        .border(px(1.5))
+        .border_color(move || {
+            if chosen.get() {
+                theme().primary
+            } else {
+                theme().border
+            }
+        })
+        .bg(move || {
+            if chosen.get() {
+                tokens::selected()
+            } else {
+                theme().card
+            }
+        })
+        .hover(move |s| {
+            s.border_color(move || {
+                if chosen.get() {
+                    theme().primary
+                } else {
+                    theme().input
+                }
+            })
+        })
+        .focus_visible(|s| {
+            s.outline(px(2.0))
+                .outline_offset(px(2.0))
+                .outline_color(move || theme().ring)
+        })
+}
+
+/// The same with a picture of what is chosen, for what is easier seen than said.
+pub fn picture_card(
+    name: impl Fn() -> String + 'static,
+    says: impl IntoReactive<SharedString>,
+    chosen: Memo<bool>,
+    on_choose: impl Fn() + 'static,
+    looks: impl IntoElement,
+) -> impl IntoElement {
+    framed(chosen, on_choose)
+        .w(px(140.0))
+        .max_w(px(260.0))
+        .gap_2()
+        .p(px(10.0))
+        .child(looks)
+        .child(
+            view()
+                .px(px(4.0))
+                .pb(px(4.0))
+                .gap(px(2.0))
+                .child(strong(name))
+                .child(caption(says)),
+        )
 }
 
 /// A setting that is on or off, with its explanation. Pressing the words works too.
@@ -369,25 +450,25 @@ pub fn toggle_row(
         .items_center()
         .justify_between()
         .gap_4()
-        .min_h(tokens::row_height())
-        .rounded(px(6.0))
+        .min_h(tokens::row_height)
+        .rounded(px(10.0))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
         .track_style(|s| {
-            s.w(px(36.0))
+            s.w(px(48.0))
                 .flex_shrink(0.0)
-                .p(px(2.0))
+                .p(px(3.0))
                 .rounded_full()
                 .bg(move || theme().input)
                 .transition_colors()
                 .checked(|s| s.bg(move || theme().primary))
         })
         .thumb_style(|s| {
-            s.size(px(16.0))
+            s.size(px(22.0))
                 .rounded_full()
-                .bg(move || theme().background)
+                .bg(tokens::white)
                 .lift(Lift::Resting)
                 .transition_transform()
-                .checked(|s| s.translate_x(px(16.0)))
+                .checked(|s| s.translate_x(px(20.0)))
         })
         .child(view().flex_1().child(strong(label)).child(caption(help)))
 }

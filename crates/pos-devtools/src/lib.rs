@@ -12,6 +12,7 @@
 //! computer's keychain holds for that folder (ADR-023), so nothing here touches the keychain.
 
 pub mod export;
+mod month;
 
 use anyhow::{Context, Result, bail};
 use argon2::password_hash::{PasswordHasher, SaltString};
@@ -116,6 +117,12 @@ impl IdGenerator for SeqIds {
 /// A clock that moves one millisecond each time it is read.
 struct StepClock(AtomicI64);
 
+impl StepClock {
+    fn go_to(&self, millis: i64) {
+        self.0.store(millis, Ordering::SeqCst);
+    }
+}
+
 impl Clock for StepClock {
     fn now(&self) -> Timestamp {
         Timestamp::from_millis(self.0.fetch_add(1, Ordering::SeqCst))
@@ -186,6 +193,9 @@ pub enum Profile {
     /// 20 products for demos and manual testing: barcodes on every item, two tax rates, one
     /// product with size and colour variants, a manager and a cashier.
     Demo20,
+    /// [`Profile::Demo20`] after a month of selling, up to now: for reports and lists. Its times
+    /// are those of the day it is made on.
+    Month,
     /// A typical shop: 5,000 variants, one barcode each.
     Shop5k,
     /// The benchmark catalogue: 50,000 variants and 100,000 barcodes.
@@ -196,9 +206,10 @@ impl Profile {
     pub fn parse(s: &str) -> Result<Self> {
         Ok(match s {
             "demo20" => Self::Demo20,
+            "month" => Self::Month,
             "shop5k" => Self::Shop5k,
             "bench50k" => Self::Bench50k,
-            other => bail!("unknown profile {other:?}: demo20, shop5k or bench50k"),
+            other => bail!("unknown profile {other:?}: demo20, month, shop5k or bench50k"),
         })
     }
 }
@@ -215,6 +226,7 @@ pub struct Summary {
     pub products: usize,
     pub variants: usize,
     pub barcodes: usize,
+    pub sales: usize,
     pub elapsed: Duration,
 }
 
@@ -235,12 +247,18 @@ pub async fn seed(dir: &Path, profile: Profile, seed: u64) -> Result<Summary> {
     let store = SqliteStore::new(db.clone());
 
     // The seed shifts every ID and timestamp, so two seeds never share IDs.
-    let base = BASE_MS + i64::try_from(seed % 1_000_000_000).unwrap_or(0) * 1_000;
+    let start = if profile == Profile::Month {
+        month::first_day()?.as_millis()
+    } else {
+        BASE_MS
+    };
+    let base = start + i64::try_from(seed % 1_000_000_000).unwrap_or(0) * 1_000;
     let ids: Arc<dyn IdGenerator> = Arc::new(SeqIds {
         base_ms: u64::try_from(base).unwrap_or(0),
         n: AtomicU64::new(0),
     });
-    let clock: Arc<dyn Clock> = Arc::new(StepClock(AtomicI64::new(base)));
+    let steps = Arc::new(StepClock(AtomicI64::new(base)));
+    let clock: Arc<dyn Clock> = steps.clone();
     let hasher: Arc<dyn PinHasher> = Arc::new(SeededHasher {
         seed,
         n: AtomicU64::new(0),
@@ -258,6 +276,7 @@ pub async fn seed(dir: &Path, profile: Profile, seed: u64) -> Result<Summary> {
     let ws = setup
         .create_workspace(CreateWorkspace {
             business_name: "Kandy Corner Store (dev)".into(),
+            shop_kind: None,
             legal_name: None,
             address: serde_json::json!({"line1": "12 Peradeniya Road", "city": "Kandy"}),
             phone: None,
@@ -293,7 +312,7 @@ pub async fn seed(dir: &Path, profile: Profile, seed: u64) -> Result<Summary> {
     let staff = StaffService {
         store: Arc::new(store.clone()),
         staff: Arc::new(store.clone()),
-        hasher,
+        hasher: hasher.clone(),
     };
     for (name, role, pin) in &STAFF[1..] {
         staff
@@ -369,16 +388,25 @@ pub async fn seed(dir: &Path, profile: Profile, seed: u64) -> Result<Summary> {
         zero: zero_cat,
     };
     let products = match profile {
-        Profile::Demo20 => demo20(&taxes, &categories),
+        Profile::Demo20 | Profile::Month => demo20(&taxes, &categories),
         Profile::Shop5k => generated(seed, &taxes, &categories, 4_000, 200, 5, 1),
         Profile::Bench50k => generated(seed, &taxes, &categories, 0, 10_000, 5, 2),
     };
     let mut summary = Summary::default();
+    let mut goods = Vec::new();
     for p in products {
         summary.products += 1;
         summary.variants += p.variants.len();
         summary.barcodes += p.variants.iter().map(|v| v.barcodes.len()).sum::<usize>();
-        catalog.create(&owner, p).await.map_err(err("adding a product"))?;
+        let made = catalog.create(&owner, p).await.map_err(err("adding a product"))?;
+        if profile == Profile::Month {
+            goods.push(made);
+        }
+    }
+    if profile == Profile::Month {
+        let mut numbers = Rng::new(seed);
+        summary.sales =
+            month::trade(&store, &owner, STAFF[0].2, hasher, &steps, &goods, &mut numbers).await?;
     }
     db.close().await;
     summary.elapsed = started.elapsed();

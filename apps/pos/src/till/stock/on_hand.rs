@@ -76,7 +76,7 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                 ui::row()
                     .flex_wrap()
                     .gap_2()
-                    .px_5()
+                    .px(ui::edge)
                     .py_3()
                     .child(camera::beside(ui::search(
                         || t!("stock.filter_by_name_or_sku"),
@@ -101,6 +101,7 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                     vec![
                         ui::column(|| t!("common.item"), 200.0, named)
                             .grow()
+                            .leads()
                             .marked(|r| ui::Mark::Product(r.look)),
                         ui::column(
                             || "SKU".into(),
@@ -113,7 +114,14 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                             100.0,
                             |r: &StockRowDto| money::quantity(r.sellable),
                         )
-                        .figures(),
+                        .figures()
+                        .tone(|r| {
+                            if r.status == "negative" {
+                                Tone::Danger
+                            } else {
+                                Tone::Neutral
+                            }
+                        }),
                         ui::column(
                             || t!("common.damaged"),
                             90.0,
@@ -163,7 +171,7 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
             )
             .child(
                 view()
-                    .px_5()
+                    .px(ui::edge)
                     .py_2()
                     .child(ui::caption(|| t!("common.stock_on_hand_is_calculated_from"))),
             ),
@@ -179,6 +187,7 @@ fn state(r: &StockRowDto) -> (Tone, String) {
     match r.status.as_str() {
         "low" => (Tone::Warning, t!("common.low")),
         "negative" => (Tone::Danger, t!("common.negative")),
-        _ => (Tone::Neutral, t!("common.ok")),
+        _ if r.sellable.is_zero() => (Tone::Neutral, t!("common.ok")),
+        _ => (Tone::Good, t!("common.ok")),
     }
 }

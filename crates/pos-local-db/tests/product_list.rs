@@ -324,6 +324,8 @@ async fn the_shelf_pages_products_with_their_variants() {
     assert_eq!((quick.total, quick.quick), (4, 4));
     let tabs: Vec<&str> = quick.categories.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(tabs, ["Bakery", "Drinks"], "top level, with something to sell");
+    let counts: Vec<u32> = quick.categories.iter().map(|c| c.count).collect();
+    assert_eq!(counts, [1, 5], "with what is in the categories under them");
     assert_eq!(
         quick.products[2].variants.len(),
         2,
@@ -332,7 +334,7 @@ async fn the_shelf_pages_products_with_their_variants() {
 
     let all = catalog.shelf(owner, Shelf::All, 0, 48).await.unwrap();
     assert_eq!(names(&all), ["Bun", "Coffee", "Milk", "Smoothie", "Tea", "Water"]);
-    assert_eq!((all.total, all.quick), (6, 4));
+    assert_eq!((all.total, all.quick, all.all), (6, 4, 6));
 
     let on = Shelf::Category(drinks.category_id);
     let page1 = catalog.shelf(owner, on, 0, 3).await.unwrap();

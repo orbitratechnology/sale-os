@@ -117,7 +117,7 @@ fn quits(till: &mut TestTill) {
 fn lock(till: &mut TestTill) {
     till.keys(&["f12"]);
     till.app
-        .wait_for_gone("Drawer closed", Duration::from_secs(5))
+        .wait_for_gone("This sale", Duration::from_secs(5))
         .unwrap();
 }
 
@@ -127,7 +127,7 @@ fn unlock(till: &mut TestTill) {
     till.settle();
     till.typed(OWNER_PIN);
     till.keys(&["enter"]);
-    till.see("Drawer closed");
+    till.see("This sale");
     till.settle();
 }
 

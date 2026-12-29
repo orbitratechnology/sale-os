@@ -74,7 +74,7 @@ pub fn sales() -> impl IntoElement {
                 ui::row()
                     .flex_wrap()
                     .gap_2()
-                    .px_5()
+                    .px(ui::edge)
                     .py_3()
                     .role(AccessibilityRole::Search)
                     .label(|| SharedString::from(t!("sales.filter_sales")))
@@ -110,12 +110,13 @@ pub fn sales() -> impl IntoElement {
                     list,
                     vec![
                         ui::column(|| t!("sales.time"), 150.0, |r: &SaleRowDto| r.local_time.clone()),
-                        ui::column(|| t!("common.receipt"), 130.0, number).grow(),
+                        ui::column(|| t!("common.receipt"), 130.0, number).grow().leads(),
                         ui::column(
                             || t!("common.cashier"),
-                            120.0,
+                            180.0,
                             |r: &SaleRowDto| r.cashier_name.clone(),
                         )
+                        .person()
                         .only_when(move || !crowded()),
                         ui::column(
                             || t!("common.items"),
@@ -135,7 +136,8 @@ pub fn sales() -> impl IntoElement {
                             120.0,
                             |r: &SaleRowDto| money::amount(r.total, r.currency_exponent),
                         )
-                        .figures(),
+                        .figures()
+                        .leads(),
                         ui::column(
                             || t!("common.refunded"),
                             110.0,

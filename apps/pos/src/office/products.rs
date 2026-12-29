@@ -82,7 +82,7 @@ pub fn products() -> impl IntoElement {
             .child(
                 ui::row()
                     .gap_4()
-                    .px_5()
+                    .px(ui::edge)
                     .py_3()
                     .child(ui::search(|| t!("shell.search_products"), query))
                     .child(ui::muted(move || {
@@ -99,6 +99,7 @@ pub fn products() -> impl IntoElement {
                     vec![
                         ui::column(|| t!("common.product"), 240.0, |p: &Product| p.name.clone())
                             .grow()
+                            .leads()
                             .marked(|p| ui::Mark::Product(p.look())),
                         ui::column(|| "SKU".into(), 160.0, sku),
                         ui::column(

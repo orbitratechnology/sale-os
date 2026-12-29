@@ -93,7 +93,7 @@ pub fn audit() -> impl IntoElement {
                 ui::row()
                     .flex_wrap()
                     .gap_2()
-                    .px_5()
+                    .px(ui::edge)
                     .py_3()
                     .role(AccessibilityRole::Search)
                     .label(|| SharedString::from(t!("audit.filter_the_audit_log")))
@@ -123,12 +123,12 @@ pub fn audit() -> impl IntoElement {
                         ),
                         ui::column(
                             || t!("common.what"),
-                            210.0,
+                            270.0,
                             |r: &AuditRowDto| words::action(&r.action),
                         )
                         .marked(|r| marks::action(&r.action)),
-                        ui::column(|| t!("audit.who"), 190.0, who),
-                        ui::column(|| t!("common.on"), 150.0, on),
+                        ui::column(|| t!("audit.who"), 170.0, who).person(),
+                        ui::column(|| t!("common.on"), 130.0, on),
                         ui::column(
                             || t!("audit.details"),
                             220.0,

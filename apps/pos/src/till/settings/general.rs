@@ -2,6 +2,7 @@
 //! once; what is typed, when it is saved.
 
 use super::Desk;
+use crate::till::checkout::layout;
 use crate::till::errors::describe;
 use crate::till::money;
 use crate::till::records::{self, Loaded};
@@ -29,6 +30,33 @@ pub(super) fn group(names: &'static [&'static str]) -> impl IntoElement {
                 .flat_map(|name| settings.iter().filter(move |s| s.group == **name))
                 .map(|s| row(desk, all, s.clone())),
         )
+    })
+}
+
+/// What kind of shop it is. The runtime lists it with the others; here it is chosen by picture.
+pub(super) fn kind_of_shop() -> impl IntoElement {
+    let desk = Desk::new();
+    let all = records::load(
+        desk.till,
+        || (),
+        |s, ()| async move { app::settings_get(&s).await },
+    );
+    all.show(move |settings| {
+        let kind = settings.iter().find(|s| s.key == SHOP_KIND);
+        view().children(kind.cloned().map(|setting| {
+            let one = One {
+                desk,
+                all,
+                now: signal(setting),
+                problem: signal(None),
+            };
+            view()
+                .child(layout::shops(
+                    move || one.value().as_str().unwrap_or_default().to_owned(),
+                    move |kind| one.save(Value::from(kind), false),
+                ))
+                .child(complaint(one))
+        }))
     })
 }
 
@@ -88,7 +116,7 @@ fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
     };
     match kind {
         SettingKindDto::Bool => view()
-            .px_4()
+            .px_5()
             .py_2()
             .child(ui::toggle_row(
                 name,
@@ -136,6 +164,7 @@ fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
     }
 }
 
+const SHOP_KIND: &str = "business.kind";
 const LOCK: &str = "security.lock_timeout_secs";
 const LOCKS: [u64; 8] = [0, 60, 120, 300, 600, 900, 1800, 3600];
 
@@ -251,7 +280,7 @@ fn complaint(one: One) -> impl IntoElement {
     dynamic(move || {
         one.problem.get().map(|p| {
             view()
-                .px_4()
+                .px_5()
                 .pb_3()
                 .child(ui::toned(ui::Tone::Danger, p))
                 .into_element()
@@ -294,14 +323,14 @@ fn lines(
     };
     let spoken = name.clone();
     view()
-        .px_4()
+        .px_5()
         .py_3()
         .gap_2()
         .child(view().child(ui::strong(name)).child(ui::caption(about)))
         .child(
             ui::text_input(spoken, text)
                 .multiline(true)
-                .min_h(px(76.0))
+                .min_h(|| px(76.0))
                 .items_start(),
         )
         .child(when(

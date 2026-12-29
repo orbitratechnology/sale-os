@@ -270,7 +270,8 @@ fn details(b: Business) -> impl IntoElement {
     view()
         .gap_5()
         .child(
-            view()
+            ui::card()
+                .p_5()
                 .gap_4()
                 .child(line("name", b.name, Some("settings.printed_at_the_top_of_every")))
                 .child(line(
@@ -289,10 +290,15 @@ fn details(b: Business) -> impl IntoElement {
                     b.says("addressLines"),
                     ui::text_input(|| t!("settings.address"), b.address)
                         .multiline(true)
-                        .min_h(px(84.0)),
+                        .min_h(|| px(84.0)),
                 ))
-                .child(line("phone", b.phone, None))
-                .child(line("email", b.email, None))
+                .child(
+                    view()
+                        .gap_4()
+                        .style_when(|| !ui::phone(), |s| s.flex_row())
+                        .child(line("phone", b.phone, None).flex_grow(1.0).basis(px(0.0)))
+                        .child(line("email", b.email, None).flex_grow(1.0).basis(px(0.0))),
+                )
                 .child(line(
                     "registerName",
                     b.register,

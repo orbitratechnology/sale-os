@@ -209,8 +209,7 @@ pub fn terminal(
                                 .on_submit(move |_: &str| enter()),
                         ))
                         .child(
-                            ui::button(
-                                Kind::Pay,
+                            ui::main_button(
                                 move || {
                                     if busy.get() {
                                         t!("checkout.sending")
@@ -220,7 +219,6 @@ pub fn terminal(
                                 },
                                 start,
                             )
-                            .min_h(px(48.0))
                             .disabled(move || busy.get()),
                         )
                         .into_element()

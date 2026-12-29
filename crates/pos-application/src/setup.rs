@@ -28,6 +28,8 @@ pub struct NewTaxRate {
 
 pub struct CreateWorkspace {
     pub business_name: String,
+    /// One of [`crate::settings::SHOP_KIND`]'s values; `None`: not said.
+    pub shop_kind: Option<String>,
     pub legal_name: Option<String>,
     pub address: serde_json::Value,
     pub phone: Option<String>,
@@ -120,6 +122,10 @@ impl SetupService {
             .map_err(|e| SetupError::Currency(e.to_string()))?;
         if input.tax_rates.len() > MAX_TAX_RATES_AT_SETUP {
             return Err(SetupError::TooManyRates.into());
+        }
+        let shop_kind = input.shop_kind.map(serde_json::Value::String);
+        if let Some(kind) = &shop_kind {
+            crate::settings::validate(crate::settings::SHOP_KIND, kind)?;
         }
         let mut names = std::collections::HashSet::new();
         if input
@@ -263,6 +269,11 @@ impl SetupService {
         for (key, mut value) in crate::settings::defaults() {
             if key == "tax.registered" {
                 value = serde_json::Value::Bool(registered);
+            }
+            if key == crate::settings::SHOP_KIND
+                && let Some(kind) = &shop_kind
+            {
+                value = kind.clone();
             }
             let s = SettingRecord {
                 business_id: register.business_id,

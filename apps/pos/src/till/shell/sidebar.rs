@@ -1,150 +1,67 @@
-//! Moving between screens. Every entry shows its key, so the keys are learnt by using it.
+//! Moving between screens: a rail at the window's side, each place an icon over its name, large
+//! enough for a thumb. Its key is in the tip, so the keys can be learnt.
 
 use super::commands::{Command, Group};
 use crate::till::state::{role_name, till};
 use crate::ui::{self, icons};
 use nsh_base::{theme, title_bar};
 use nsh_core::prelude::*;
-use nsh_core::storage::Storage;
-use pos_domain::catalog::Tint;
-
-/// Under this width the sidebar is its icons alone, whatever was chosen: the till needs the room.
-const FOLDS_UNDER: f32 = 1000.0;
-/// Where this device keeps that the sidebar was folded.
-const FOLDED: &str = "sidebar-folded";
 
 /// `finding`: opens the palette.
 pub fn sidebar(finding: Signal<bool>) -> impl IntoElement {
-    let chosen = signal(Storage::get_item(FOLDED).is_some());
-    let narrow = computed(|| window().width.0 < FOLDS_UNDER);
-    let folded = computed(move || narrow.get() || chosen.get());
-    let fold = move || {
-        let fold = !chosen.get_untracked();
-        chosen.set(fold);
-        if !fold {
-            Storage::remove_item(FOLDED);
-        } else if let Err(e) = Storage::set_item(FOLDED, "yes") {
-            tracing::warn!("the sidebar's width was not kept: {e}");
-        }
-    };
-    let find = move || {
-        item(
-            folded,
-            icons::SEARCH,
-            Tint::Slate,
-            || t!("shell.commands"),
-            computed(|| false),
-            Some(super::find::KEY),
-            move || finding.set(true),
-        )
-    };
+    let store = till();
     view()
-        .w(move || if folded.get() { px(56.0) } else { px(200.0) })
+        .w(px(92.0))
         .flex_shrink(0.0)
         .bg(move || theme().card)
-        .border_r_1()
-        .border_color(move || theme().border)
-        .child(top(folded, narrow, fold))
+        // The system's window buttons take the corner on macOS.
+        .child(title_bar())
         .child(
-            ui::scroller().flex_1().child(
+            view().items_center().pt_3().pb_2().child(
+                ui::monogram(move || store.workspace().business_name)
+                    .tooltip(ui::tip(move || store.workspace().business_name)),
+            ),
+        )
+        .child(
+            ui::scroller().scrollbar(false).flex_1().child(
                 view()
                     .role(AccessibilityRole::Navigation)
                     .label(|| SharedString::from(t!("shell.go_to")))
                     .px_2()
-                    .pb_2()
-                    .gap_4()
-                    .child(find())
+                    .py_1()
+                    .gap_3()
                     .children(Group::ALL.map(|group| {
                         view()
                             .gap(px(2.0))
-                            .child(
-                                when(folded, || ui::rule().mb_2())
-                                    .otherwise(move || ui::caption(move || group.name()).px_2().pb_1()),
-                            )
-                            .children(group.commands().iter().map(|c| entry(folded, *c)))
+                            .children(group.commands().iter().map(|c| entry(*c)))
                     })),
             ),
         )
         .child(
             view()
-                .p_2()
+                .px_2()
+                .pt_1()
+                .pb_3()
                 .gap(px(2.0))
-                .border_t_1()
-                .border_color(move || theme().border)
-                .child(entry(folded, Command::Settings))
-                .child(when(folded, move || entry(folded, Command::Lock)).otherwise(who)),
+                .child(ui::rail_item(
+                    icons::SEARCH,
+                    || t!("shell.commands"),
+                    computed(|| false),
+                    Some(super::find::KEY),
+                    move || finding.set(true),
+                ))
+                .child(entry(Command::Settings))
+                .child(who()),
         )
 }
 
-/// The shop's name and the fold. Folded, the fold stands under the system's window buttons,
-/// which take the corner on macOS.
-fn top(folded: Memo<bool>, narrow: Memo<bool>, fold: impl Fn() + Copy + 'static) -> impl IntoElement {
-    let store = till();
-    let toggle = move || {
-        ui::tool_button(
-            icons::PANEL_LEFT,
-            move || {
-                if folded.get() {
-                    t!("shell.show_the_names")
-                } else {
-                    t!("shell.show_only_icons")
-                }
-            },
-            fold,
-        )
-    };
-    when(folded, move || {
-        view().child(title_bar()).child(
-            view()
-                .items_center()
-                .py_2()
-                .child(when(move || !narrow.get(), toggle)),
-        )
-    })
-    .otherwise(move || {
-        ui::bar(
-            ui::row()
-                .min_h(px(52.0))
-                .pl_4()
-                .pr_2()
-                .gap_1()
-                .child(
-                    ui::strong(move || store.workspace().business_name)
-                        .number_of_lines(1)
-                        .flex_1(),
-                )
-                .child(toggle()),
-        )
-    })
-}
-
-/// One line of the sidebar, or its icon alone.
-fn item(
-    folded: Memo<bool>,
-    src: ImageAsset,
-    tint: Tint,
-    name: impl Fn() -> String + Copy + 'static,
-    current: Memo<bool>,
-    key: Option<&'static str>,
-    act: impl Fn() + Copy + 'static,
-) -> impl IntoElement {
-    when(folded, move || {
-        view()
-            .items_center()
-            .child(ui::nav_icon(src, tint, name, current, key, act))
-    })
-    .otherwise(move || ui::nav_item(src, tint, name, current, key, act))
-}
-
-fn entry(folded: Memo<bool>, command: Command) -> impl IntoElement {
+fn entry(command: Command) -> impl IntoElement {
     let store = till();
     when(
         move || command.offered(store),
         move || {
-            item(
-                folded,
+            ui::rail_item(
                 command.icon(),
-                command.tint(),
                 move || command.name(),
                 computed(move || command.current(store)),
                 command.key(),
@@ -154,25 +71,40 @@ fn entry(folded: Memo<bool>, command: Command) -> impl IntoElement {
     )
 }
 
-/// Who is signed in, and the way out.
+/// Who is signed in. Pressing it locks the till.
 fn who() -> impl IntoElement {
     let store = till();
-    ui::row()
-        .pl_1()
-        .gap_2()
+    ui::frameless(move || Command::Lock.run(store))
+        .accessibility_label(|| Some(SharedString::from(t!("common.lock"))))
+        .tooltip(ui::tip(move || {
+            format!(
+                "{} · {} · {} F12",
+                store.user_name(),
+                role_name(store.role()),
+                t!("common.lock")
+            )
+        }))
+        .items_center()
+        .gap(px(3.0))
+        .pt_2()
         .child(ui::initials(move || store.user_name(), ui::Slot::Small))
         .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .child(ui::strong(move || store.user_name()).number_of_lines(1))
-                .child(ui::caption(move || role_name(store.role()))),
+            ui::row()
+                .gap_1()
+                .child(ui::quiet_icon(icons::LOCK).size(px(12.0)))
+                .child(
+                    // The one selling now, as a cashier takes over from another many times a day.
+                    ui::caption(move || first_name(&store.user_name()))
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .number_of_lines(1)
+                        .max_w(px(66.0)),
+                ),
         )
-        .child(ui::tool_button(
-            icons::LOCK,
-            || format!("{} · F12", t!("common.lock")),
-            move || Command::Lock.run(store),
-        ))
+}
+
+fn first_name(name: &str) -> String {
+    name.split_whitespace().next().unwrap_or_default().to_owned()
 }
 
 /// The phone's way around: what a cashier uses most, and the rest one press away.

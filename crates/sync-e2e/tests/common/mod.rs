@@ -138,6 +138,7 @@ pub async fn register_at(url: &str, owner_pin: &str) -> Register {
     }
     .create_workspace(CreateWorkspace {
         business_name: "Corner Shop".into(),
+        shop_kind: None,
         legal_name: None,
         address: serde_json::json!({}),
         phone: None,

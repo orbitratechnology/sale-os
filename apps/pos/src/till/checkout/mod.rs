@@ -5,6 +5,7 @@ mod asks;
 mod beep;
 pub mod cart;
 mod find;
+pub mod layout;
 mod lines;
 mod parked;
 mod pay;
@@ -20,59 +21,54 @@ use crate::till::shell::phone;
 use crate::till::state::{Screen, Till};
 use crate::ui::{self, Kind, Tone, icons};
 use cart::{Ask, Cart, Message, cart};
-use nsh_base::theme;
 use nsh_core::{LiveRegion, prelude::*};
 
 pub use asks::ask;
 pub use cart::Exchange;
 pub use find::full_name;
+pub use layout::shop_look;
 pub use lines::amount;
 
 /// Checkout, which stays under the other screens.
 pub fn checkout() -> impl IntoElement {
     let c = cart();
-    // Items on the left and the bill on the right; without the items, the lines get their room.
+    // Items on one side and the bill on the other; without the items, the lines get their room.
     let beside = computed(move || c.items_beside() && !phone());
     // Once it is taken the items are back, for the next customer.
     let taking = computed(move || c.paying() && !c.done());
+    let left = computed(move || c.layout().left);
     view()
         .flex_1()
         .min_h(px(0.0))
-        .child(when(move || c.till.sandbox(), practice::banner))
+        .flex_row()
+        .style_when(left, |s| s.flex_row_reverse())
         .child(
             view()
                 .flex_1()
-                .min_h(px(0.0))
-                .flex_row()
-                .child(
+                .min_w(px(0.0))
+                // On a phone, payment takes the whole screen.
+                .style_when(move || phone() && busy(c), |s| s.hidden())
+                .child(entry(beside))
+                .child(messages())
+                .child(when(beside, move || {
                     view()
                         .flex_1()
-                        .min_w(px(0.0))
-                        // On a phone, payment takes the whole screen.
-                        .style_when(move || phone() && busy(c), |s| s.hidden())
-                        .child(entry(beside))
-                        .child(messages())
-                        .child(when(beside, move || {
-                            view()
-                                .flex_1()
-                                .min_h(px(0.0))
-                                .px_4()
-                                // While money is taken, what is paid for stands there instead.
-                                .style_when(taking, |s| s.hidden())
-                                .child(shelf::shelf(|_| ()))
-                        }))
-                        .child(when(
-                            move || !beside.get() || taking.get(),
-                            || lines::lines(false),
-                        ))
-                        .child(when(phone, summary::bar)),
-                )
-                .child(
-                    when(move || !phone(), move || panel(beside))
-                        .otherwise(move || when(move || busy(c), move || view().flex_1().child(pay::pay()))),
-                ),
+                        .min_h(px(0.0))
+                        .px_4()
+                        // While money is taken, what is paid for stands there instead.
+                        .style_when(taking, |s| s.hidden())
+                        .child(shelf::shelf(|_| ()))
+                }))
+                .child(when(
+                    move || !beside.get() || taking.get(),
+                    || lines::lines(false),
+                ))
+                .child(when(phone, summary::bar)),
         )
-        .child(when(|| !phone(), status::status))
+        .child(
+            when(move || !phone(), panel)
+                .otherwise(move || when(move || busy(c), move || view().flex_1().child(pay::pay()))),
+        )
 }
 
 /// The panel is the payment's.
@@ -80,19 +76,32 @@ fn busy(c: Cart) -> bool {
     c.paying() || c.done()
 }
 
-/// The bill, or the payment in its place.
-fn panel(beside: Memo<bool>) -> impl IntoElement {
+/// How the till is, and under it the bill, or the payment in its place: a card at the window's
+/// side, with what is pressed most in its lower corner.
+fn panel() -> impl IntoElement {
     let c = cart();
+    let beside = computed(move || c.items_beside());
     view()
-        .w(move || px(if beside.get() { 400.0 } else { 360.0 }))
+        .w(move || px(if window().width.0 < 1100.0 { 372.0 } else { 408.0 }))
         .flex_shrink(0.0)
-        .border_l_1()
-        .border_color(move || theme().border)
-        .bg(move || theme().card)
+        .px_3()
+        .pb_3()
+        .child(ui::bar(
+            ui::row()
+                .min_h(px(68.0))
+                .gap_2()
+                .child(status::pill())
+                .child(when(move || c.till.sandbox(), practice::pill)),
+        ))
         .child(
-            when(move || busy(c), pay::pay).otherwise(move || {
-                when(beside, || summary::summary(true)).otherwise(|| summary::summary(false))
-            }),
+            ui::card()
+                .flex_1()
+                .min_h(px(0.0))
+                .rounded(px(24.0))
+                .overflow_hidden()
+                .child(when(move || busy(c), pay::pay).otherwise(move || {
+                    when(beside, || summary::summary(true)).otherwise(|| summary::summary(false))
+                })),
         )
 }
 
@@ -103,7 +112,8 @@ fn entry(beside: Memo<bool>) -> impl IntoElement {
         ui::row()
             .gap_2()
             .px_4()
-            .py_3()
+            .min_h(px(68.0))
+            .py_2()
             .role(AccessibilityRole::Group)
             .label(|| SharedString::from(t!("checkout.add_items")))
             .child(view().flex_1().min_w(px(0.0)).child(find::find()))
@@ -118,7 +128,20 @@ fn entry(beside: Memo<bool>) -> impl IntoElement {
                     }
                 },
                 "shift+f2",
+                move || beside.get(),
                 move || c.toggle_items(),
+            ))
+            .child(when(
+                move || !phone(),
+                move || {
+                    way(
+                        icons::SLIDERS,
+                        || t!("layout.checkout_layout"),
+                        "",
+                        || true,
+                        move || c.ask(Ask::Layout),
+                    )
+                },
             ))
             .child(when(
                 move || c.parked() > 0,
@@ -127,38 +150,43 @@ fn entry(beside: Memo<bool>) -> impl IntoElement {
                         icons::CIRCLE_PAUSE,
                         move || t!("checkout.parked_n", n = c.parked()),
                         "shift+f5",
+                        || false,
                         move || c.ask(Ask::Parked),
                     )
                 },
-            )),
+            ))
+            .child(when(move || phone() && c.till.sandbox(), practice::pill)),
     )
 }
 
-/// A button beside the search field; only its icon where the field needs the room.
+/// A button beside the search field; only its icon where the field needs the room, or where
+/// `brief` says so.
 fn way(
     src: ImageAsset,
     says: impl Fn() -> String + Copy + 'static,
     key: &'static str,
+    brief: impl Fn() -> bool + Copy + 'static,
     act: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
     let c = cart();
     let off = move || busy(c);
-    // Beside the items the field needs the room more than the words.
     when(
-        move || phone() || (c.items_beside() && window().width.0 < 1500.0),
+        move || phone() || brief() || window().width.0 < 1200.0,
         move || {
             ui::tool_button(src, says, act)
                 .disabled(off)
-                .w(ui::tall_height())
-                .min_h(ui::tall_height())
-                .border_1()
-                .border_color(move || theme().border)
+                .w(ui::tall_height)
+                .min_h(ui::tall_height)
+                .rounded(px(14.0))
+                .bg(ui::card_colour)
         },
     )
     .otherwise(move || {
         ui::icon_button(Kind::Secondary, src, says, act)
             .disabled(off)
-            .min_h(ui::tall_height())
+            .min_h(ui::tall_height)
+            .rounded(px(14.0))
+            .border_color(ui::card_colour)
             .children(ui::hint(key))
     })
 }
@@ -168,7 +196,6 @@ fn messages() -> impl IntoElement {
     let c = cart();
     view()
         .px_4()
-        .gap_2()
         .child(when(
             move || c.needs_drawer(),
             move || {
@@ -192,12 +219,12 @@ fn notice(tone: Tone, mark: ImageAsset, says: impl IntoReactive<SharedString>) -
     ui::row()
         .flex_wrap()
         .gap_2()
-        .pl_3()
+        .pl_4()
         .pr_2()
         .py_2()
-        .mb_2()
-        .min_h(px(48.0))
-        .rounded(px(8.0))
+        .mb_3()
+        .min_h(px(56.0))
+        .rounded(px(16.0))
         .bg(move || tone.soft())
         .role(if tone == Tone::Danger {
             AccessibilityRole::Alert

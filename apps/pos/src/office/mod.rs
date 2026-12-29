@@ -3,7 +3,6 @@
 //! of its own. It builds everywhere, so its tests run like all others.
 
 mod account;
-mod chart;
 mod products;
 mod registers;
 mod sales;

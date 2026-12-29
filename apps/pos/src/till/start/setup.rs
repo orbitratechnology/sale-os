@@ -4,6 +4,7 @@
 
 use super::centred;
 use super::sign_in::{is_pin, pin_field};
+use crate::till::checkout::layout;
 use crate::till::errors::describe;
 use crate::till::money::percent_to_ppm;
 use crate::till::state::till;
@@ -64,6 +65,8 @@ struct Rate {
 #[derive(Clone, Copy)]
 struct Draft {
     business: Signal<String>,
+    /// What kind of shop it is; the checkout is laid out for it.
+    kind: Signal<&'static str>,
     address: Signal<String>,
     phone: Signal<String>,
     email: Signal<String>,
@@ -93,6 +96,7 @@ impl Draft {
         let empty = || signal(String::new());
         Self {
             business: empty(),
+            kind: signal("other"),
             address: empty(),
             phone: empty(),
             email: empty(),
@@ -187,6 +191,7 @@ impl Draft {
             prices_include_tax: self.prices_include_tax.get(),
             location_name: "Main".into(),
             register_name: "Till 1".into(),
+            shop_kind: Some(self.kind.get().to_owned()),
             owner_name: trimmed(self.owner),
             owner_pin: self.pin.get(),
             tax_rates: self
@@ -312,7 +317,7 @@ pub fn Setup() -> impl IntoElement {
         centred(
             view()
                 .w(relative(1.0))
-                .max_w(px(560.0))
+                .max_w(px(640.0))
                 .gap_6()
                 .child(
                     view()
@@ -426,13 +431,22 @@ fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {
     match step {
         Step::Business => body
             .child(entry(|| t!("common.business_name"), draft.business, true))
+            .child(
+                view()
+                    .gap_2()
+                    .child(ui::strong(|| t!("setup.kind_of_shop")))
+                    .child(layout::shops(
+                        move || draft.kind.get().to_owned(),
+                        move |kind| draft.kind.set(kind),
+                    )),
+            )
             .child(ui::field(
                 || t!("setup.address_printed_on_receipts_one_line"),
                 ui::none,
                 ui::none,
                 ui::text_input(|| t!("setup.address_printed_on_receipts_one_line"), draft.address)
                     .multiline(true)
-                    .min_h(px(76.0)),
+                    .min_h(|| px(76.0)),
             ))
             .child(
                 side_by_side()

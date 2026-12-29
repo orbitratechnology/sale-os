@@ -118,18 +118,11 @@ fn words_can_be_read_on_what_they_stand_on() {
             pairs.push(("foreground".into(), on.into()));
             pairs.push(("muted-foreground".into(), on.into()));
         }
-        for ink in [
-            "positive",
-            "warning",
-            "destructive",
-            "primary",
-            "selected-foreground",
-        ] {
+        for ink in ["positive", "warning", "destructive", "selected-foreground"] {
             pairs.extend(["card", "background", "selected"].map(|on| (ink.into(), on.into())));
         }
         for (ink, on) in [
             ("primary-foreground", "primary"),
-            ("pay-foreground", "pay"),
             ("destructive-foreground", "destructive"),
             ("positive", "positive-soft"),
             ("warning", "warning-soft"),
@@ -145,10 +138,12 @@ fn words_can_be_read_on_what_they_stand_on() {
             let ratio = contrast(colour(&ink), colour(&on));
             assert!(ratio >= 4.5, "{look}: {ink} on {on} is {ratio:.2} to 1");
         }
-        // What marks the field that has the keyboard.
-        for on in ["background", "card"] {
-            let ratio = contrast(colour("ring"), colour(on));
-            assert!(ratio >= 3.0, "{look}: the focus ring on {on} is {ratio:.2} to 1");
+        // What marks the thing to press, and the one that has the keyboard.
+        for shape in ["primary", "ring"] {
+            for on in ["background", "card", "muted"] {
+                let ratio = contrast(colour(shape), colour(on));
+                assert!(ratio >= 3.0, "{look}: {shape} on {on} is {ratio:.2} to 1");
+            }
         }
     }
 }

@@ -5,18 +5,29 @@ use super::icons::{self, icon};
 use super::picture::{Slot, mark};
 use super::table::Mark;
 use super::tokens::{self, Lift, Lifts, Tone};
-use super::typography::{caption, figure, heading, muted, strong, title};
+use super::typography::{caption, figure, heading, muted, sized, strong, title};
 use nsh_base::{dialog, theme};
 use nsh_core::{LiveRegion, prelude::*};
 use pos_domain::catalog::Tint;
 
-/// Groups what belongs together. Never one inside another.
+/// Groups what belongs together, white on the grey page. Never one inside another: there it is an
+/// [`inset`].
 pub fn card() -> View {
+    view().rounded(px(20.0)).bg(move || theme().card)
+}
+
+/// A part of a card or a dialog, set apart by a soft grey.
+pub fn inset() -> View {
+    view().rounded(px(14.0)).bg(move || theme().muted)
+}
+
+/// Parts figures from their sum, as on a receipt.
+pub fn dashes() -> View {
     view()
-        .rounded(px(10.0))
-        .border_1()
-        .border_color(move || theme().border)
-        .bg(move || theme().card)
+        .h(px(0.0))
+        .border_t_1()
+        .border_dashed()
+        .border_color(move || theme().input)
 }
 
 /// A hairline.
@@ -42,14 +53,14 @@ pub fn spacer() -> View {
 pub fn badge(tone: Tone, label: impl IntoReactive<SharedString>) -> View {
     view()
         .self_center()
-        .rounded(px(6.0))
-        .px(px(6.0))
-        .py(px(1.0))
+        .rounded_full()
+        .px(px(10.0))
+        .py(px(3.0))
         .bg(move || tone.soft())
         .child(
             text(label)
                 .text_xs()
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(FontWeight::SEMIBOLD)
                 .whitespace_nowrap()
                 .text_color(move || tone.ink()),
         )
@@ -58,22 +69,26 @@ pub fn badge(tone: Tone, label: impl IntoReactive<SharedString>) -> View {
 /// A word about how something is: its sign, the word and the colour, never the colour alone.
 pub fn state(tone: Tone, says: impl IntoReactive<SharedString>) -> View {
     row()
-        .gap_1()
+        .gap(px(5.0))
+        .px(px(9.0))
+        .py(px(3.0))
+        .rounded_full()
+        .bg(move || tone.soft())
         .children(
             tone.sign()
                 .map(|sign| image(sign).size(px(14.0)).tint_color(move || tone.ink())),
         )
-        .child(super::typography::toned(tone, says).text_xs())
+        .child(sized(super::typography::toned(tone, says), 12.0))
 }
 
 /// A message that stays: what happened, and what to do.
 pub fn banner(tone: Tone, message: impl IntoReactive<SharedString>) -> View {
     let mark = tone.sign().unwrap_or(icons::INFO);
     row()
-        .gap_2()
-        .px_3()
-        .py_2()
-        .rounded(move || theme().radius)
+        .gap_3()
+        .px_4()
+        .py_3()
+        .rounded(px(14.0))
         .bg(move || tone.soft())
         .accessibility_live_region(move || {
             if tone == Tone::Danger {
@@ -83,12 +98,31 @@ pub fn banner(tone: Tone, message: impl IntoReactive<SharedString>) -> View {
             }
         })
         .child(icon(mark, move || tone.ink()))
+        .child(super::body(message).flex_1())
+}
+
+/// How a figure moved since before, in tenths of a percent: more is good.
+pub fn trend(tenths: i64, says: String, against: String) -> View {
+    let (tone, sign) = if tenths < 0 {
+        (Tone::Danger, icons::TRENDING_DOWN)
+    } else {
+        (Tone::Good, icons::TRENDING_UP)
+    };
+    row()
+        .flex_wrap()
+        .gap_2()
+        .pt_1()
         .child(
-            text(message)
-                .flex_1()
-                .text_sm()
-                .text_color(move || theme().foreground),
+            row()
+                .gap(px(5.0))
+                .px(px(9.0))
+                .py(px(3.0))
+                .rounded_full()
+                .bg(move || tone.soft())
+                .child(image(sign).size(px(14.0)).tint_color(move || tone.ink()))
+                .child(sized(super::typography::toned(tone, says), 12.0).font_weight(FontWeight::SEMIBOLD)),
         )
+        .child(caption(against))
 }
 
 /// A figure to see from afar: what it is, how much, and what else to know about it.
@@ -96,18 +130,19 @@ pub fn headline(of: Mark, name: String, value: String, detail: String) -> View {
     let spoken = format!("{name} {value}");
     card()
         .flex_1()
-        .min_w(px(180.0))
-        .p_4()
+        .min_w(px(200.0))
+        .p_5()
         .gap_1()
         .accessible(true)
         .label(SharedString::from(spoken))
         .child(
             row()
-                .gap_2()
+                .gap_3()
+                .pb_2()
                 .child(of.show(Slot::Small))
                 .child(muted(name).flex_1()),
         )
-        .child(figure(value).text_2xl().font_weight(FontWeight::SEMIBOLD))
+        .child(sized(figure(value), 28.0).font_weight(FontWeight::BOLD))
         .children((!detail.is_empty()).then(|| caption(detail)))
 }
 
@@ -123,9 +158,9 @@ pub fn empty(
         .justify_center()
         .gap_1()
         .p_8()
-        .child(mark(src, Tint::Slate, Slot::Large).mb_3())
-        .child(strong(what).text_center())
-        .child(muted(next).text_center())
+        .child(mark(src, Tint::Blue, Slot::Broad).rounded_full().mb_3())
+        .child(sized(strong(what), 16.0).text_center())
+        .child(muted(next).text_center().max_w(px(360.0)))
 }
 
 /// How far a long task is, in percent.
@@ -225,28 +260,27 @@ pub fn modal(
                 .flex_shrink(1.0)
                 .w(relative(0.94))
                 .max_w(match width {
-                    Width::Small => px(400.0),
-                    Width::Medium => px(560.0),
-                    Width::Large => px(840.0),
+                    Width::Small => px(440.0),
+                    Width::Medium => px(600.0),
+                    Width::Large => px(920.0),
                 })
-                .rounded(px(12.0))
-                .border_1()
-                .border_color(move || theme().border)
+                .rounded(px(24.0))
                 .bg(move || theme().popover)
                 .lift(Lift::Dialog)
                 .child(
                     row()
                         .justify_between()
-                        .pl_5()
-                        .pr_3()
-                        .pt_3()
+                        .gap_2()
+                        .pl_6()
+                        .pr_4()
+                        .pt_4()
                         .child(heading(name).flex_1())
                         .child(tool_button(icons::X, || t!("common.close"), cross)),
                 )
                 .child(
                     scroller()
                         .flex_shrink(1.0)
-                        .child(view().gap_4().px_5().pt_2().pb_5().child(content)),
+                        .child(view().gap_4().px_6().pt_2().pb_6().child(content)),
                 ),
         )
 }
@@ -270,10 +304,10 @@ pub fn whole_window(
         .pt_safe_area_plus(px(0.0))
         .child(
             row()
-                .gap_1()
-                .pl_4()
-                .pr_2()
-                .py_2()
+                .gap_2()
+                .pl_6()
+                .pr_4()
+                .py_3()
                 .child(heading(name).flex_1())
                 .child(tools)
                 .child(tool_button(icons::X, || t!("common.close"), on_close)),
@@ -297,7 +331,7 @@ pub fn page(
     actions: impl IntoElement,
     content: impl IntoElement,
 ) -> View {
-    frame(name, mark.show(Slot::Small), actions, content)
+    frame(name, mark.show(Slot::Medium), actions, content)
 }
 
 /// A screen under another one: with the way back before its title.
@@ -320,6 +354,23 @@ pub fn scroller() -> Scroll {
         .keyboard_taps(nsh_core::KeyboardTaps::Handled)
 }
 
+/// A few words beside a title, such as how many there are.
+pub fn label(says: impl IntoReactive<SharedString>) -> View {
+    view()
+        .flex_shrink(0.0)
+        .rounded_full()
+        .px(px(10.0))
+        .py(px(3.0))
+        .bg(tokens::selected)
+        .child(
+            text(says)
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .whitespace_nowrap()
+                .text_color(tokens::selected_ink),
+        )
+}
+
 /// What runs along the top of the window: it moves the window, and stays clear of the system's
 /// window buttons, which stand over it on Windows and macOS.
 pub fn bar(content: View) -> nsh_base::TitleBarElement {
@@ -338,16 +389,20 @@ fn frame(
         .child(bar(row()
             .flex_wrap()
             .content_center()
-            .gap_2()
-            .min_h(px(52.0))
-            .px_5()
-            .py_2()
+            .gap_3()
+            .min_h(px(72.0))
+            .px(edge)
+            .py_3()
             .child(before)
             // Actions that leave no room for the name go under it, on a phone.
             .child(title(name).flex_grow(1.0).number_of_lines(1))
             .child(view().flex_shrink(1.0).max_w(relative(1.0)).child(actions))))
-        .child(rule())
         .child(view().flex_1().min_h(px(0.0)).child(content))
+}
+
+/// How far a page's content stands from its edges.
+pub fn edge() -> Points {
+    px(if tokens::phone() { 16.0 } else { 24.0 })
 }
 
 /// Gives a view the keyboard once it is on screen. In a part that is shown later, an effect runs
@@ -358,6 +413,19 @@ pub fn focus_as_it_appears(what: ElementRef) {
         next_frame().await;
         what.focus();
     });
+}
+
+#[derive(Debug, Clone, PartialEq, Props)]
+pub struct AnewProps {
+    pub children: Prop<Children>,
+}
+
+/// What it holds is made anew when it takes the place of something else. NSH changes a view into
+/// the one of the same kind that follows it; a field that takes over another's place this way does
+/// not appear, so its `auto_focus` gives it nothing.
+#[component]
+pub fn Anew(props: AnewProps) -> impl IntoElement {
+    view().child(props.children)
 }
 
 /// Wide enough to show a record beside the list it is from.
@@ -385,12 +453,13 @@ pub fn split(
         )
         .child(dynamic(move || {
             pane().map(|pane| {
+                // A card beside the list, the whole place without one.
                 view()
-                    .flex_row()
-                    .style_when(roomy, |s| s.w(px(440.0)))
+                    .bg(move || theme().card)
+                    .overflow_hidden()
+                    .style_when(roomy, |s| s.w(px(460.0)).my_3().mr_3().rounded(px(24.0)))
                     .style_when(|| !roomy(), |s| s.flex_1())
-                    .child(when(roomy, upright_rule))
-                    .child(view().flex_1().min_w(px(0.0)).child(pane))
+                    .child(view().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(pane))
                     .into_element()
             })
         }))
@@ -409,19 +478,18 @@ pub fn pane(
         .min_h(px(0.0))
         .child(bar(row()
             .gap_2()
-            .min_h(px(52.0))
-            .pl_5()
-            .pr_3()
+            .min_h(px(64.0))
+            .pl_6()
+            .pr_4()
             .py_2()
             .children(on_back.map(|back| tool_button(icons::ARROW_LEFT, || t!("common.back"), back)))
-            .child(title(name).flex_1().number_of_lines(1))
+            .child(title(name).text_xl().flex_1().number_of_lines(1))
             .child(tool_button(icons::X, || t!("common.close"), on_close))))
-        .child(rule())
         .child(
             scroller()
                 .flex_1()
                 .min_h(px(0.0))
-                .child(view().gap_5().px_5().py_4().child(content)),
+                .child(view().gap_5().px_6().pt_1().pb_4().child(content)),
         )
         .child(actions)
 }
@@ -430,8 +498,8 @@ pub fn pane(
 pub fn pane_actions() -> View {
     view()
         .gap_2()
-        .px_5()
-        .py_3()
+        .px_6()
+        .py_4()
         .border_t_1()
         .border_color(move || theme().border)
 }
@@ -458,7 +526,7 @@ pub fn sum(name: impl IntoReactive<SharedString>, value: impl IntoReactive<Share
 
 /// A part of a page, under its name.
 pub fn part(name: impl IntoReactive<SharedString>, content: impl IntoElement) -> View {
-    view().gap_2().child(strong(name)).child(content)
+    view().gap_3().child(heading(name).text_base()).child(content)
 }
 
 /// Things under each other in one frame, with a line between them.
@@ -485,8 +553,9 @@ pub fn setting(
         .justify_between()
         .gap_x_4()
         .gap_y_2()
-        .px_4()
+        .px_5()
         .py_3()
+        .min_h(px(68.0))
         .child(
             view()
                 .flex_1()

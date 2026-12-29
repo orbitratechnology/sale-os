@@ -215,18 +215,19 @@ pub fn find() -> impl IntoElement {
                     has_popup: true,
                     ..AccessibilityState::default()
                 })
-                .min_h(ui::tall_height())
-                .pl(px(36.0)),
+                .min_h(ui::tall_height)
+                .rounded(px(14.0))
+                .pl(px(46.0)),
         )
         .child(
             view()
                 .absolute()
-                .left(px(11.0))
+                .left(px(16.0))
                 .top_0()
                 .bottom_0()
                 .justify_center()
                 .pointer_events(PointerEvents::None)
-                .child(ui::quiet_icon(icons::SEARCH)),
+                .child(ui::quiet_icon(icons::SEARCH).size(px(20.0))),
         )
         .child(when(open, move || results(s, anchor)))
 }
@@ -251,10 +252,8 @@ fn results(s: Search, anchor: ElementRef) -> impl IntoElement {
         .on_press_outside(move |_: &Point<Points>| s.close())
         .on_cancel(move || s.close())
         .w(move || px(560.0).min(window().width - px(32.0)))
-        .p_1()
-        .rounded(px(10.0))
-        .border_1()
-        .border_color(move || theme().border)
+        .p(px(6.0))
+        .rounded(px(18.0))
         .bg(move || theme().popover)
         .lift(ui::Lift::Floating)
         .role(AccessibilityRole::Listbox)
@@ -297,8 +296,8 @@ fn result(
         .gap_3()
         .px_2()
         .py_1()
-        .min_h(px(52.0))
-        .rounded(px(6.0))
+        .min_h(px(60.0))
+        .rounded(px(12.0))
         .hover(|s| s.bg(move || theme().accent))
         .style_when(on, |s| s.bg(ui::selected))
         .child(ui::picture(move || hit.with(|h| h.look), ui::Slot::Medium))

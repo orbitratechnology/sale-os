@@ -119,6 +119,22 @@ async fn the_same_seed_gives_the_same_ids_and_data_and_another_seed_does_not() {
 }
 
 #[tokio::test]
+async fn month_is_a_shop_with_a_past_that_adds_up() {
+    let dir = TempDir::new().unwrap();
+    let s = seed(dir.path(), Profile::Month, 1).await.unwrap();
+    let p = dir.path();
+    assert!(s.sales > 300, "{} sales", s.sales);
+    // Real sales, which the reports count, on every day of it.
+    assert_eq!(
+        scalar(p, "SELECT count(*) FROM sales WHERE mode = 'live'").await,
+        i64::try_from(s.sales).unwrap()
+    );
+    assert!(scalar(p, "SELECT count(DISTINCT business_date) FROM sales").await >= 29);
+    // Paid in more ways than one.
+    assert!(scalar(p, "SELECT count(DISTINCT tender_type) FROM tenders").await > 1);
+}
+
+#[tokio::test]
 async fn seeding_refuses_an_existing_database_and_reset_empties_it() {
     let dir = TempDir::new().unwrap();
     seed(dir.path(), Profile::Demo20, 1).await.unwrap();

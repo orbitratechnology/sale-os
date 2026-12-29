@@ -71,6 +71,9 @@ pub struct WorkspaceDto {
 #[serde(rename_all = "camelCase")]
 pub struct CreateWorkspaceInput {
     pub business_name: String,
+    /// What the shop sells, which lays out its checkout; `None`: not said.
+    #[serde(default)]
+    pub shop_kind: Option<String>,
     pub legal_name: Option<String>,
     /// Printed on receipts, one line each.
     pub address_lines: Vec<String>,
@@ -404,7 +407,7 @@ pub struct CatalogHitDto {
     pub scan_qty: Quantity,
     /// `"barcode"`, `"sku"` or `"search"`.
     pub matched_by: String,
-    /// Search results only (E09-T04): sellable stock on hand at this location, in
+    /// Where products are searched or picked (E09-T04): sellable stock on hand at this location, in
     /// thousandths, for stock-tracked items; `null` otherwise.
     pub on_hand: Option<Quantity>,
     pub look: Look,
@@ -2138,6 +2141,9 @@ impl SettingDto {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreferencesDto {
+    /// What the shop sells: `"other"`, `"cafe"`, `"restaurant"`, `"grocery"`, `"fashion"`,
+    /// `"beauty"`, `"hardware"` or `"services"`.
+    pub shop_kind: String,
     /// `"Enter"`, `"Tab"` or `"none"`.
     pub scanner_suffix: String,
     pub scanner_max_key_gap_ms: u32,

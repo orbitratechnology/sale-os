@@ -45,8 +45,28 @@ pub struct SettingDef {
     pub help: &'static str,
 }
 
+/// The setting that says what kind of shop this is.
+pub const SHOP_KIND: &str = "business.kind";
+
 /// Every business setting. Order is the settings screen's order.
 pub const REGISTRY: &[SettingDef] = &[
+    SettingDef {
+        key: SHOP_KIND,
+        kind: SettingKind::Choice(&[
+            "\"other\"",
+            "\"cafe\"",
+            "\"restaurant\"",
+            "\"grocery\"",
+            "\"fashion\"",
+            "\"beauty\"",
+            "\"hardware\"",
+            "\"services\"",
+        ]),
+        default: "\"other\"",
+        group: "Checkout",
+        label: "What the shop sells",
+        help: "How the checkout is laid out on every till that did not choose a layout of its own.",
+    },
     SettingDef {
         key: "inventory.allow_negative",
         kind: SettingKind::Bool,
@@ -311,6 +331,8 @@ pub struct SettingsService {
 /// What the till itself needs from the settings, for anyone signed in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preferences {
+    /// [`SHOP_KIND`].
+    pub shop_kind: String,
     pub scanner_suffix: String,
     pub scanner_max_key_gap_ms: u32,
     pub lock_timeout_secs: u32,
@@ -396,6 +418,7 @@ impl SettingsService {
                 .unwrap_or(Value::Null)
         };
         Ok(Preferences {
+            shop_kind: get(SHOP_KIND).as_str().unwrap_or("other").to_owned(),
             scanner_suffix: get("scanner.suffix").as_str().unwrap_or("Enter").to_owned(),
             scanner_max_key_gap_ms: get("scanner.max_key_gap_ms")
                 .as_u64()

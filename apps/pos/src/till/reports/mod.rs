@@ -4,6 +4,7 @@
 //! own screen; here it is one of the exports.
 
 mod cloud;
+mod overview;
 
 use super::errors::describe;
 use super::native::native;
@@ -29,6 +30,7 @@ const TOP: u32 = 20;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Report {
     #[default]
+    Overview,
     Sales,
     Payments,
     Top,
@@ -56,7 +58,7 @@ fn screen(apart: bool) -> impl IntoElement {
     let store = till();
     let before: Option<Asked> = store.recall();
     let before = before.unwrap_or(Asked {
-        report: Report::Sales,
+        report: Report::Overview,
         period: Period::today(),
         everywhere: false,
     });
@@ -149,11 +151,11 @@ fn body(filters: impl IntoElement, content: impl IntoElement) -> impl IntoElemen
     view()
         .flex_1()
         .min_h(px(0.0))
-        .child(view().px_5().py_3().child(filters))
+        .child(view().px(ui::edge).py_3().child(filters))
         .child(
             ui::scroller()
                 .flex_1()
-                .child(view().px_5().pb_5().gap_5().child(content)),
+                .child(view().px(ui::edge).pb_5().gap_5().child(content)),
         )
 }
 
@@ -165,6 +167,7 @@ fn here(
 ) -> impl IntoElement {
     let by = signal(TopByDto::Value);
     let parts: Vec<Named<Report>> = vec![
+        (Report::Overview, Box::new(|| t!("reports.overview"))),
         (Report::Sales, Box::new(|| t!("reports.daily_sales"))),
         (Report::Payments, Box::new(|| t!("reports.payments"))),
         (Report::Top, Box::new(|| t!("reports.top_products"))),
@@ -172,7 +175,16 @@ fn here(
     let filters = ui::row()
         .flex_wrap()
         .gap_2()
-        .child(ui::segmented(move || report.get(), parts, move |r| report.set(r)))
+        .child(
+            // A phone is not wide enough for all of them.
+            scroll()
+                .horizontal()
+                .scrollbar(false)
+                .flex_grow(0.0)
+                .flex_shrink(1.0)
+                .max_w(relative(1.0))
+                .child(ui::segmented(move || report.get(), parts, move |r| report.set(r))),
+        )
         .child(days)
         .child(when(
             move || report.get() == Report::Top,
@@ -207,6 +219,7 @@ fn here(
         dynamic(move || {
             let which = report.get();
             Some(untracked(|| match which {
+                Report::Overview => overview::overview(store, period),
                 Report::Sales => daily(load(
                     store,
                     move || range(period.get()),
@@ -554,7 +567,7 @@ fn exports(store: Till, report: Signal<Report>, period: Signal<Period>) -> impl 
             || false,
             move || {
                 save(match report.get_untracked() {
-                    Report::Sales => ExportDatasetDto::SalesSummary,
+                    Report::Overview | Report::Sales => ExportDatasetDto::SalesSummary,
                     Report::Payments => ExportDatasetDto::TenderMix,
                     Report::Top => ExportDatasetDto::TopProducts,
                 });

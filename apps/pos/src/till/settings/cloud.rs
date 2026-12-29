@@ -407,7 +407,7 @@ fn choices(c: Cloud) -> impl IntoElement {
         dynamic(move || {
             c.taken.get().then(|| {
                 view()
-                    .px_4()
+                    .px_5()
                     .py_3()
                     .gap_2()
                     .child(ui::body(|| t!("common.another_device_is_linked_to_this")))

@@ -139,6 +139,8 @@ pub struct ShelfPage {
     pub categories: Vec<ShelfCategory>,
     /// How many products are marked as quick items.
     pub quick: u32,
+    /// How many products there are to sell, on every shelf together.
+    pub all: u32,
     /// Products on this shelf, all pages.
     pub total: u32,
     pub products: Vec<ShelfProduct>,
@@ -149,6 +151,8 @@ pub struct ShelfCategory {
     pub category_id: pos_domain::CategoryId,
     pub name: String,
     pub look: pos_domain::catalog::Look,
+    /// How many products are in it and below it.
+    pub count: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

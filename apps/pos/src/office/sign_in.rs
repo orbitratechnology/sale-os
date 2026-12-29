@@ -120,8 +120,7 @@ impl Form {
     }
 
     fn button(self) -> impl IntoElement {
-        ui::button(
-            Kind::Primary,
+        ui::main_button(
             move || {
                 if self.new.get() {
                     t!("office.create_account")
@@ -150,14 +149,15 @@ pub fn sign_in() -> impl IntoElement {
                 view()
                     .items_center()
                     .gap_1()
+                    .child(ui::monogram(|| "Sale OS".to_owned()).mb_3())
                     .child(ui::title(|| "Sale OS".to_owned()).text_2xl())
                     .child(ui::muted(|| t!("office.what_it_is")).text_center()),
             )
             .child(
                 ui::card()
                     .w(relative(1.0))
-                    .max_w(px(380.0))
-                    .p_6()
+                    .max_w(px(420.0))
+                    .p(ui::edge)
                     .gap_4()
                     .child(ui::heading(move || {
                         if form.new.get() {

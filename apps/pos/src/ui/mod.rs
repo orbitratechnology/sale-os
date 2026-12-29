@@ -5,6 +5,7 @@ mod button;
 mod field;
 pub mod gallery;
 pub mod icons;
+mod keypad;
 mod looks;
 mod menu;
 mod motion;
@@ -15,32 +16,38 @@ mod surface;
 mod table;
 mod tiles;
 mod tokens;
+mod touch;
 mod typography;
 
 pub use button::{
-    Kind, button, choice_button, frameless, hint, icon_button, key, link, minor_button, nav_icon, nav_item,
-    stacked_button, tab_item, tab_row, tip, tool_button,
+    Kind, PRESSED, Round, button, choice_button, frameless, hint, icon_button, key, link, main_button,
+    minor_button, nav_item, rail_item, round_button, stacked_button, tab_item, tab_row, tip, tool_button,
+    way_button,
 };
 pub use field::{
-    Typing, choice, field, filter, none, number_text, option_card, search, segmented, text_box, text_input,
-    tick, toggle_row,
+    Typing, choice, field, filter, look_card, none, number_text, option_card, picture_card, search,
+    segmented, text_box, text_input, tick, toggle_row,
 };
 pub use icons::{glyph, icon, quiet_icon};
-pub use looks::{appearance, language, language_picker};
-pub use menu::{menu_action, menu_section, more_menu, named_menu};
+pub use keypad::{number_pad, pad_key};
+pub use looks::{appearance, control_sizes, language, language_picker};
+pub use menu::{menu_action, menu_section, more_menu, named_menu, pill, pill_button, pill_menu};
 pub use motion::{arrives, pulses, refuses};
 pub use palette::{Action, palette};
 pub use period::{Period, day, period};
-pub use picture::{Photos, Slot, initials, mark, picture, portrait};
+pub use picture::{Photos, Slot, initials, mark, monogram, picture, portrait, poster};
 pub use surface::{
-    Overlays, Width, badge, banner, bar, card, cover, dialog_actions, empty, fact, focus_as_it_appears,
-    headline, loading, modal, page, page_under, pane, pane_actions, part, progress, roomy, row, rule,
-    scroller, setting, spacer, split, stack, sum, upright_rule, whole_window,
+    Overlays, Width, anew, badge, banner, bar, card, cover, dashes, dialog_actions, edge, empty, fact,
+    focus_as_it_appears, headline, inset, label, loading, modal, page, page_under, pane, pane_actions, part,
+    progress, roomy, row, rule, scroller, setting, spacer, split, stack, state, sum, trend, upright_rule,
+    whole_window,
 };
 pub use table::{Brief, Column, Mark, Need, Rows, Table, column, lines, short_table, table};
-pub use tiles::{Choice, Press, Tile, chip, marked, tiles};
+pub use tiles::{Choice, Count, Faces, Press, Shape, Size, Tile, dot, marked, shelf_button, sketch, tiles};
 pub use tokens::{
-    Lift, Lifts, Pace, Tone, chip_height, control_height, eased, lifted, phone, row_height, scrim, selected,
-    selected_ink, snug_height, tall_height, tint_ink, tint_soft, touch, unborn,
+    Lift, Lifts, Pace, Tone, card_colour, chip_height, control_height, eased, lifted, low, on_primary,
+    page_colour, phone, primary, row_height, scrim, selected, selected_ink, snug_height, tall_height,
+    tint_ink, tint_soft, unborn,
 };
-pub use typography::{big, body, caption, figure, heading, muted, strong, title, toned};
+pub use touch::{Targets, pressed_with, set_targets, targets, touch};
+pub use typography::{big, body, caption, figure, heading, muted, sized, strong, title, toned};

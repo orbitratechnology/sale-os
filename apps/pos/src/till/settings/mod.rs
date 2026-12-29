@@ -8,6 +8,7 @@ mod cloud;
 mod device;
 mod devices;
 mod general;
+mod selling;
 mod staff;
 mod taxes;
 
@@ -16,7 +17,6 @@ use super::shell::phone;
 use super::state::{Till, till};
 use crate::till::shell::Command;
 use crate::ui::{self, Tone, icons};
-use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::catalog::Tint;
 use pos_runtime::{ApiError, AppServices};
@@ -28,6 +28,7 @@ pub enum Place {
     Business,
     Staff,
     Taxes,
+    Checkout,
     Products,
     Drawer,
     Receipts,
@@ -42,7 +43,13 @@ pub enum Place {
 
 /// The pages as they are listed: the shop, how it sells, this till.
 const SHOP: [Place; 3] = [Place::Business, Place::Staff, Place::Taxes];
-const SELLING: [Place; 4] = [Place::Products, Place::Drawer, Place::Receipts, Place::Security];
+const SELLING: [Place; 5] = [
+    Place::Checkout,
+    Place::Products,
+    Place::Drawer,
+    Place::Receipts,
+    Place::Security,
+];
 const TILL: [Place; 6] = [
     Place::Devices,
     Place::Scanner,
@@ -59,6 +66,7 @@ impl Place {
             Place::Business => "business",
             Place::Staff => "staff",
             Place::Taxes => "taxes",
+            Place::Checkout => "checkout",
             Place::Products => "products",
             Place::Drawer => "drawer",
             Place::Receipts => "receipts",
@@ -85,6 +93,7 @@ impl Place {
             Place::Business => t!("common.business"),
             Place::Staff => t!("common.staff"),
             Place::Taxes => t!("settings.taxes"),
+            Place::Checkout => t!("settings.checkout"),
             Place::Products => t!("settings.products_and_stock"),
             Place::Drawer => t!("common.cash_drawer"),
             Place::Receipts => t!("settings.receipts"),
@@ -103,6 +112,7 @@ impl Place {
             Place::Business => t!("settings.your_shops_details_printed_on_receipts"),
             Place::Staff => t!("settings.who_can_sign_in_to_this"),
             Place::Taxes => t!("settings.tax_rates_and_the_tax_categories"),
+            Place::Checkout => t!("settings.how_the_checkout_is_laid_out"),
             Place::Products => t!("settings.starting_values_and_what_happens_when"),
             Place::Drawer => t!("settings.when_the_cash_drawer_must_be"),
             Place::Receipts => t!("settings.paper_size_and_the_extra_lines"),
@@ -132,6 +142,7 @@ impl Place {
             Place::Business => icons::STORE,
             Place::Staff => icons::USERS,
             Place::Taxes => icons::PERCENT,
+            Place::Checkout => icons::SHOPPING_CART,
             Place::Products => icons::PACKAGE,
             Place::Drawer => icons::INBOX,
             Place::Receipts => icons::RECEIPT,
@@ -147,7 +158,11 @@ impl Place {
 
     /// Whether this person may change what is on it. The runtime decides again.
     pub fn offered(self, store: Till) -> bool {
-        store.owns() || matches!(self, Place::Devices | Place::Device | Place::About)
+        store.owns()
+            || matches!(
+                self,
+                Place::Checkout | Place::Devices | Place::Device | Place::About
+            )
     }
 }
 
@@ -305,10 +320,8 @@ pub fn settings(at: Option<&str>) -> impl IntoElement {
                         .flex_row()
                         .child(
                             ui::scroller()
-                                .w(px(224.0))
+                                .w(px(272.0))
                                 .flex_shrink(0.0)
-                                .border_r_1()
-                                .border_color(move || theme().border)
                                 .child(list(chosen, open)),
                         )
                         .child(view().flex_1().min_w(px(0.0)).child(body())),
@@ -325,7 +338,7 @@ fn list(chosen: Signal<Option<Place>>, open: Memo<Option<Place>>) -> impl IntoEl
             move || {
                 view()
                     .gap(px(2.0))
-                    .child(ui::caption(name).px_2().pb_1())
+                    .child(ui::caption(name).px_3().pb_1())
                     .children(places.iter().map(|p| {
                         let p = *p;
                         when(
@@ -333,7 +346,6 @@ fn list(chosen: Signal<Option<Place>>, open: Memo<Option<Place>>) -> impl IntoEl
                             move || {
                                 ui::nav_item(
                                     p.icon(),
-                                    p.tint(),
                                     move || p.name(),
                                     computed(move || open.get() == Some(p)),
                                     None,
@@ -348,12 +360,18 @@ fn list(chosen: Signal<Option<Place>>, open: Memo<Option<Place>>) -> impl IntoEl
     view()
         .role(AccessibilityRole::Navigation)
         .label(|| SharedString::from(t!("settings.settings_pages")))
-        .px_2()
-        .py_3()
-        .gap_4()
-        .child(group(|| t!("settings.the_shop"), &SHOP))
-        .child(group(|| t!("settings.selling"), &SELLING))
-        .child(group(|| t!("settings.this_till"), &TILL))
+        .pl(ui::edge)
+        .pb(ui::edge)
+        .style_when(phone, |s| s.pr(ui::edge))
+        .child(
+            ui::card()
+                .px_2()
+                .py_4()
+                .gap_5()
+                .child(group(|| t!("settings.the_shop"), &SHOP))
+                .child(group(|| t!("settings.selling"), &SELLING))
+                .child(group(|| t!("settings.this_till"), &TILL)),
+        )
 }
 
 /// One page: what it is for, then its parts.
@@ -363,6 +381,7 @@ fn sheet(place: Place, business: Option<business::Business>) -> View {
         (Place::Business, None) => view().into_element(),
         (Place::Staff, _) => staff::staff().into_element(),
         (Place::Taxes, _) => taxes::taxes().into_element(),
+        (Place::Checkout, _) => selling::selling().into_element(),
         (Place::Products, _) => general::group(&["Products", "Inventory"]).into_element(),
         (Place::Drawer, _) => general::group(&["Cash drawer"]).into_element(),
         (Place::Receipts, _) => general::group(&["Receipts"]).into_element(),
@@ -376,9 +395,9 @@ fn sheet(place: Place, business: Option<business::Business>) -> View {
     };
     view()
         .w_full()
-        .max_w(px(720.0))
-        .px_5()
-        .py_4()
+        .max_w(px(820.0))
+        .px(ui::edge)
+        .pb(ui::edge)
         .gap_5()
         .child(
             view()

@@ -16,7 +16,7 @@ pub fn registers() -> impl IntoElement {
         view(),
         ui::scroller()
             .flex_1()
-            .child(view().p_5().child(shown(all, move |devices| {
+            .child(view().px(ui::edge).py_5().child(shown(all, move |devices| {
                 let shop = untracked(|| office.open());
                 let here = || devices.iter().filter(|d| Some(d.business_id) == shop);
                 let mut linked: Vec<_> = here().filter(|d| d.linked()).cloned().collect();

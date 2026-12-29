@@ -1,8 +1,8 @@
 //! A menu that opens from a button: things done now and then.
 
 use super::icons::{self, quiet_icon};
-use super::tokens::{self, Lift, Pace, eased, lifted};
-use super::typography::{body, muted};
+use super::tokens::{self, Lift, Pace, Tone, eased, lifted};
+use super::typography::{body, caption, sized, strong};
 use nsh_base::{MenuElement, menu, menu_item, menu_separator, theme};
 use nsh_core::prelude::*;
 
@@ -14,11 +14,9 @@ pub(super) fn floating<S: Styled>(s: S) -> S {
 /// The box a menu's items are in.
 fn popup<S: Styled>(s: S) -> S {
     floating(
-        s.p_1()
-            .min_w(px(200.0))
-            .rounded(px(10.0))
-            .border_1()
-            .border_color(move || theme().border)
+        s.p(px(6.0))
+            .min_w(px(220.0))
+            .rounded(px(16.0))
             .bg(move || theme().popover),
     )
 }
@@ -37,7 +35,6 @@ fn frame(name: impl Fn() -> String + 'static, trigger: View) -> MenuElement {
                 .label(name)
                 .items_center()
                 .justify_center()
-                .rounded(move || theme().radius)
                 .hover(|s| s.bg(move || theme().accent))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring)),
         )
@@ -48,7 +45,8 @@ pub fn more_menu(name: impl Fn() -> String + 'static) -> MenuElement {
     frame(
         name,
         view()
-            .size(tokens::control_height())
+            .size(tokens::control_height)
+            .rounded(move || theme().radius)
             .child(quiet_icon(icons::ELLIPSIS)),
     )
 }
@@ -61,7 +59,8 @@ pub fn named_menu(src: ImageAsset, name: impl Fn() -> String + Clone + 'static) 
             .flex_row()
             .gap_2()
             .px_3()
-            .min_h(tokens::control_height())
+            .min_h(tokens::control_height)
+            .rounded(move || theme().radius)
             .border_1()
             .border_color(move || theme().input)
             .bg(move || theme().card)
@@ -69,6 +68,47 @@ pub fn named_menu(src: ImageAsset, name: impl Fn() -> String + Clone + 'static) 
             .child(body(name))
             .child(quiet_icon(icons::CHEVRON_DOWN)),
     )
+}
+
+/// A state in a word or two, for the top of the window.
+pub fn pill(tone: impl Fn() -> Tone + Copy + 'static, says: impl Fn() -> String + 'static) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px(px(14.0))
+        .min_h(tokens::snug_height)
+        .rounded_full()
+        .flex_shrink(1.0)
+        .min_w(px(0.0))
+        .bg(move || match tone() {
+            Tone::Good | Tone::Neutral => theme().card,
+            other => other.soft(),
+        })
+        .child(super::dot(tone))
+        .child(sized(strong(says), 13.5).number_of_lines(1).flex_shrink(1.0))
+}
+
+/// The same, which says more when it is pressed.
+pub fn pill_button(
+    tone: impl Fn() -> Tone + Copy + 'static,
+    says: impl Fn() -> String + Copy + 'static,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    super::button::frameless(on_press)
+        .accessibility_label(move || Some(SharedString::from(says())))
+        .rounded_full()
+        .flex_shrink(1.0)
+        .min_w(px(0.0))
+        .child(pill(tone, says))
+}
+
+/// The same with a menu.
+pub fn pill_menu(
+    tone: impl Fn() -> Tone + Copy + 'static,
+    says: impl Fn() -> String + Copy + 'static,
+) -> MenuElement {
+    frame(says, pill(tone, says).child(quiet_icon(icons::CHEVRON_DOWN)))
 }
 
 /// Behind a tile, which brings its own look: the menu opens under it.
@@ -90,8 +130,8 @@ pub(super) fn menu_choice(name: String, price: String, act: Box<dyn Fn()>) -> im
         .justify_between()
         .gap_4()
         .px_3()
-        .min_h(tokens::tall_height())
-        .rounded(px(6.0))
+        .min_h(tokens::tall_height)
+        .rounded(px(10.0))
         .focus(|s| s.bg(move || theme().accent))
         .child(super::typography::strong(name))
         .child(super::typography::figure(price))
@@ -108,10 +148,10 @@ pub fn menu_action(
         .on_select(act)
         .flex_row()
         .items_center()
-        .gap_2()
-        .px_2()
-        .min_h(tokens::control_height())
-        .rounded(px(6.0))
+        .gap_3()
+        .px_3()
+        .min_h(tokens::control_height)
+        .rounded(px(10.0))
         .focus(|s| s.bg(move || theme().accent))
         .disabled_style(|s| s.opacity(0.45))
         .child(quiet_icon(src))
@@ -122,5 +162,5 @@ pub fn menu_action(
 pub fn menu_section(name: impl Fn() -> String + 'static) -> View {
     view()
         .child(menu_separator().h(px(1.0)).my_1().bg(move || theme().border))
-        .child(muted(name).text_xs().px_2().py_1())
+        .child(caption(name).px_3().py_1())
 }

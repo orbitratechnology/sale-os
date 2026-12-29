@@ -31,10 +31,13 @@ pub fn conflicts() -> impl IntoElement {
             });
         },
         view(),
-        ui::scroller()
-            .flex_1()
-            .child(view().w_full().max_w(px(760.0)).px_5().py_4().child(all.show(
-                move |list: &Vec<ConflictDto>| {
+        ui::scroller().flex_1().child(
+            view()
+                .w_full()
+                .max_w(px(760.0))
+                .px(ui::edge)
+                .py_4()
+                .child(all.show(move |list: &Vec<ConflictDto>| {
                     if list.is_empty() {
                         return ui::empty(
                             icons::CLOUD,
@@ -46,8 +49,8 @@ pub fn conflicts() -> impl IntoElement {
                         .gap_4()
                         .child(ui::muted(|| t!("sync.changed_here_and_in_the_cloud")))
                         .children(list.iter().map(|c| conflict(store, all, c.clone())))
-                },
-            ))),
+                })),
+        ),
     )
 }
 

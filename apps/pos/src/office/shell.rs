@@ -61,35 +61,20 @@ pub fn shell() -> impl IntoElement {
         )
 }
 
+/// The same rail as a till's.
 fn sidebar() -> impl IntoElement {
     let office = office();
+    let name = move || office.business().map_or_else(|| "Sale OS".to_owned(), |b| b.name);
     view()
-        .w(px(220.0))
+        .w(px(92.0))
         .flex_shrink(0.0)
         .bg(move || theme().card)
-        .border_r_1()
-        .border_color(move || theme().border)
         .child(
             view()
-                .px_4()
+                .items_center()
                 .pt_4()
                 .pb_3()
-                .gap_3()
-                .child(
-                    view()
-                        .child(
-                            ui::strong(move || {
-                                match office.business() {
-                                    // With several, the picker below names it.
-                                    Some(b) if office.only_one() => b.name,
-                                    _ => "Sale OS".to_owned(),
-                                }
-                            })
-                            .number_of_lines(1),
-                        )
-                        .child(ui::caption(|| t!("office.back_office"))),
-                )
-                .child(office.picker()),
+                .child(ui::monogram(name).tooltip(ui::tip(name))),
         )
         .child(
             view()
@@ -97,11 +82,10 @@ fn sidebar() -> impl IntoElement {
                 .label(|| SharedString::from(t!("shell.go_to")))
                 .flex_1()
                 .px_2()
-                .gap(px(2.0))
+                .gap_1()
                 .children(Page::ALL.map(|p| {
-                    ui::nav_item(
+                    ui::rail_item(
                         icon(p),
-                        tint(p),
                         move || p.name(),
                         computed(move || office.page() == p),
                         None,
@@ -110,22 +94,37 @@ fn sidebar() -> impl IntoElement {
                 })),
         )
         .child(
-            view()
-                .p_2()
-                .gap_1()
-                .border_t_1()
-                .border_color(move || theme().border)
-                .child(ui::caption(move || office.email()).number_of_lines(1).px_2())
-                .child(
-                    ui::icon_button(
-                        Kind::Ghost,
-                        icons::LOG_OUT,
-                        || t!("office.sign_out"),
-                        move || office.sign_out(),
-                    )
-                    .justify_start(),
-                ),
+            view().px_2().pb_3().child(
+                ui::rail_item(
+                    icons::LOG_OUT,
+                    || t!("office.sign_out"),
+                    computed(|| false),
+                    None,
+                    move || office.sign_out(),
+                )
+                .tooltip(ui::tip(move || office.email())),
+            ),
         )
+}
+
+/// Which business it is about: a choice among several.
+fn whose() -> impl IntoElement {
+    let office = office();
+    view()
+        .child(when(
+            move || office.only_one() && !phone(),
+            move || {
+                ui::row()
+                    .gap_2()
+                    .pr_2()
+                    .child(ui::quiet_icon(icons::STORE))
+                    .child(
+                        ui::strong(move || office.business().map(|b| b.name).unwrap_or_default())
+                            .number_of_lines(1),
+                    )
+            },
+        ))
+        .child(office.picker())
 }
 
 /// A page about the business that is looked at. Without one in use it says why, and what to do.
@@ -139,11 +138,7 @@ pub fn page(which: Page, actions: impl IntoElement, content: impl IntoElement) -
     ui::page(
         ui::Mark::Icon(icon(which), tint(which)),
         move || which.name(),
-        ui::row()
-            .gap_2()
-            .flex_wrap()
-            .child(when(phone, move || office.picker()))
-            .child(actions),
+        ui::row().gap_2().flex_wrap().child(whose()).child(actions),
         view()
             .flex_1()
             .min_h(px(0.0))

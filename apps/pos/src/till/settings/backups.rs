@@ -389,7 +389,7 @@ fn line(safe: Safe, b: BackupDto) -> AnyElement {
     };
     ui::row()
         .gap_3()
-        .px_4()
+        .px_5()
         .py_2()
         .min_h(px(48.0))
         .child(view().flex_1().child(ui::strong(made)).child(ui::caption(detail)))

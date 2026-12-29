@@ -29,7 +29,12 @@ fn a_new_shop_is_set_up_with_the_keyboard_alone() {
     till.settle();
     till.keys(&["enter"]);
     till.see("Audit log");
-    till.see("Nuwan Stores");
+    // The rail says who sells.
+    till.see("Nuwan");
+    let shop = till
+        .run(pos_runtime::api::config::business_profile_get(&till.services))
+        .unwrap();
+    assert_eq!(shop.name, "Nuwan Stores");
 }
 
 #[test]

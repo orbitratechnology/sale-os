@@ -183,6 +183,8 @@ pub struct ShelfPageDto {
     pub categories: Vec<ShelfCategoryDto>,
     /// How many products are marked as quick items, whatever shelf this is.
     pub quick: u32,
+    /// How many products there are to sell, on every shelf together.
+    pub all: u32,
     /// Products on this shelf, all pages.
     pub total: u32,
     pub products: Vec<ShelfProductDto>,
@@ -194,6 +196,8 @@ pub struct ShelfCategoryDto {
     pub category_id: pos_domain::CategoryId,
     pub name: String,
     pub look: pos_domain::catalog::Look,
+    /// How many products are in it and below it.
+    pub count: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -220,12 +224,9 @@ pub async fn catalog_shelf(
         ShelfDto::All => Shelf::All,
         ShelfDto::Category { category_id } => Shelf::Category(category_id),
     };
-    let page = services
-        .app()?
-        .catalog
-        .shelf(&ctx, on, offset, limit)
-        .await
-        .map_err(err)?;
+    let app = services.app()?;
+    let page = app.catalog.shelf(&ctx, on, offset, limit).await.map_err(err)?;
+    let on_hand = on_hand(app, &ctx, page.products.iter().flat_map(|p| &p.variants)).await?;
     Ok(ShelfPageDto {
         categories: page
             .categories
@@ -234,9 +235,11 @@ pub async fn catalog_shelf(
                 category_id: c.category_id,
                 name: c.name,
                 look: c.look,
+                count: c.count,
             })
             .collect(),
         quick: page.quick,
+        all: page.all,
         total: page.total,
         products: page
             .products
@@ -245,7 +248,7 @@ pub async fn catalog_shelf(
                 product_id: p.product_id,
                 name: p.name,
                 look: p.look,
-                variants: p.variants.into_iter().map(Into::into).collect(),
+                variants: p.variants.into_iter().map(|h| counted(h, &on_hand)).collect(),
             })
             .collect(),
     })
@@ -260,26 +263,36 @@ pub async fn catalog_search(
     let ctx = services.context().await?;
     let app = services.app()?;
     let hits = app.catalog.search(&ctx, &query, limit).await.map_err(err)?;
+    let on_hand = on_hand(app, &ctx, &hits).await?;
+    Ok(hits.into_iter().map(|h| counted(h, &on_hand)).collect())
+}
+
+type OnHand = std::collections::BTreeMap<VariantId, pos_domain::Quantity>;
+
+/// The stock here of the hits whose stock is counted.
+async fn on_hand(
+    app: &crate::services::Services,
+    ctx: &pos_application::context::CommandContext,
+    hits: impl IntoIterator<Item = &pos_application::queries::CatalogHit>,
+) -> Result<OnHand, ApiError> {
     let tracked: Vec<VariantId> = hits
-        .iter()
+        .into_iter()
         .filter(|h| h.track_stock)
         .map(|h| h.variant_id)
         .collect();
-    let on_hand = app.carts.on_hand(&ctx, &tracked).await.map_err(err)?;
-    Ok(hits
-        .into_iter()
-        .map(|h| {
-            let stock = h.track_stock.then(|| {
-                on_hand
-                    .get(&h.variant_id)
-                    .copied()
-                    .unwrap_or(pos_domain::Quantity::ZERO)
-            });
-            let mut dto = CatalogHitDto::from(h);
-            dto.on_hand = stock;
-            dto
-        })
-        .collect())
+    app.carts.on_hand(ctx, &tracked).await.map_err(err)
+}
+
+fn counted(h: pos_application::queries::CatalogHit, on_hand: &OnHand) -> CatalogHitDto {
+    let stock = h.track_stock.then(|| {
+        on_hand
+            .get(&h.variant_id)
+            .copied()
+            .unwrap_or(pos_domain::Quantity::ZERO)
+    });
+    let mut dto = CatalogHitDto::from(h);
+    dto.on_hand = stock;
+    dto
 }
 
 /// Every barcode delivery and every typed code (E07-T02). `scanEventId` is minted by the UI

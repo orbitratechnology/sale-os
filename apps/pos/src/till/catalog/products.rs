@@ -106,7 +106,7 @@ pub fn products() -> impl IntoElement {
                 ui::row()
                     .flex_wrap()
                     .gap_2()
-                    .px_5()
+                    .px(ui::edge)
                     .py_3()
                     .child(camera::beside(ui::search(
                         || t!("catalog.filter_by_name_sku_or_barcode"),
@@ -160,6 +160,7 @@ pub fn products() -> impl IntoElement {
                     vec![
                         ui::column(|| t!("common.name"), 220.0, |p: &ProductRowDto| p.name.clone())
                             .grow()
+                            .leads()
                             .marked(|p| Mark::Product(p.look))
                             .on_mark(
                                 move |p| {
@@ -266,11 +267,14 @@ pub fn products() -> impl IntoElement {
 
 /// How many there are, under a list.
 fn footer(total: impl Fn() -> Option<usize> + 'static) -> impl IntoElement {
-    view().px_5().py_2().child(ui::caption(move || match total() {
-        None => String::new(),
-        Some(1) => t!("catalog.n_product", n = 1),
-        Some(n) => t!("catalog.n_products", n = n),
-    }))
+    view()
+        .px(ui::edge)
+        .py_2()
+        .child(ui::caption(move || match total() {
+            None => String::new(),
+            Some(1) => t!("catalog.n_product", n = 1),
+            Some(n) => t!("catalog.n_products", n = n),
+        }))
 }
 
 fn actions(store: Till, adding: Signal<bool>) -> impl IntoElement {

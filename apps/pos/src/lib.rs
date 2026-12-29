@@ -4,6 +4,7 @@
 // integer minor units in `pos-domain`, which keeps the workspace's ban).
 #![allow(clippy::disallowed_types)]
 
+mod chart;
 pub mod clock;
 pub mod look;
 mod marks;
@@ -41,6 +42,10 @@ pub fn App() -> impl IntoElement {
 /// `nsh` adds them from `nsh.json`; a plain `cargo run` and the tests get them here.
 pub fn dress(root: nsh_core::element::Root) -> nsh_core::element::Root {
     let root = root
+        .font(&include_bytes!("../assets/fonts/Figtree-Regular.ttf")[..])
+        .font(&include_bytes!("../assets/fonts/Figtree-Medium.ttf")[..])
+        .font(&include_bytes!("../assets/fonts/Figtree-SemiBold.ttf")[..])
+        .font(&include_bytes!("../assets/fonts/Figtree-Bold.ttf")[..])
         .font(&include_bytes!("../assets/fonts/NotoSansSinhala-Regular.ttf")[..])
         .font(&include_bytes!("../assets/fonts/NotoSansTamil-Regular.ttf")[..])
         .translations(text::translations());

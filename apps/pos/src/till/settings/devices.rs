@@ -403,7 +403,7 @@ fn line(bench: Bench, device: Option<DeviceDto>, live: Option<&Live>, kind: Kind
                 .content_center()
                 .gap_x_3()
                 .gap_y_2()
-                .px_4()
+                .px_5()
                 .py_3()
                 .child(ui::quiet_icon(kind.icon()))
                 .child(
@@ -477,7 +477,7 @@ fn line(bench: Bench, device: Option<DeviceDto>, live: Option<&Live>, kind: Kind
                 .result
                 .get()
                 .filter(|(k, ..)| *k == kind)
-                .map(|(_, tone, says)| view().px_4().pb_3().child(ui::banner(tone, says)).into_element())
+                .map(|(_, tone, says)| view().px_5().pb_3().child(ui::banner(tone, says)).into_element())
         }))
         .into_element()
 }

@@ -315,7 +315,7 @@ pub fn import() -> impl IntoElement {
             view()
                 .w_full()
                 .max_w(px(960.0))
-                .px_5()
+                .px(ui::edge)
                 .pt_4()
                 .pb_8()
                 .gap_4()
@@ -504,7 +504,7 @@ fn count(name: fn() -> String, n: impl Fn() -> u32 + 'static) -> impl IntoElemen
     view()
         .gap(px(2.0))
         .child(ui::caption(name))
-        .child(ui::figure(move || n().to_string()).text_xl())
+        .child(ui::sized(ui::figure(move || n().to_string()), 22.0).font_weight(FontWeight::BOLD))
 }
 
 fn check(i: Import, running: bool) -> impl IntoElement {

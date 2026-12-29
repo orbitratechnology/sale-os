@@ -1,10 +1,11 @@
 //! Rows of records: a table with columns where there is room for them, two-line rows on a phone.
 //! Only what is in view is made, whatever the number of rows.
 
-use super::icons::{self, icon, quiet_icon};
+use super::icons::{self, quiet_icon};
 use super::picture::{Slot, mark, picture};
 use super::surface::{banner, loading, row, state};
-use super::tokens::{self, Tone, touch};
+use super::tokens::{self, Tone};
+use super::touch::touch;
 use super::typography::{caption, figure, strong, toned};
 use nsh_base::data_table::DataTableAlign;
 use nsh_base::{
@@ -44,6 +45,8 @@ pub struct Column<T> {
     text: Say<T>,
     tone: Option<Mean<T>>,
     signed: bool,
+    leads: bool,
+    person: bool,
     mark: Option<Stand<T>>,
     /// What a press on the mark does, and its name.
     on_mark: Option<OnMark<T>>,
@@ -60,6 +63,8 @@ impl<T> Clone for Column<T> {
             text: self.text.clone(),
             tone: self.tone.clone(),
             signed: self.signed,
+            leads: self.leads,
+            person: self.person,
             mark: self.mark.clone(),
             on_mark: self.on_mark.clone(),
             width: self.width,
@@ -80,6 +85,8 @@ pub fn column<T>(
         text: Rc::new(text),
         tone: None,
         signed: false,
+        leads: false,
+        person: false,
         mark: None,
         on_mark: None,
         width,
@@ -116,6 +123,20 @@ impl<T> Column<T> {
     pub fn state(mut self, tone: impl Fn(&T) -> Tone + 'static) -> Self {
         self.signed = true;
         self.tone(tone)
+    }
+
+    /// What the eye looks for in a row: its name, or what it comes to.
+    #[must_use]
+    pub fn leads(mut self) -> Self {
+        self.leads = true;
+        self
+    }
+
+    /// The text is someone's name: their initials stand before it.
+    #[must_use]
+    pub fn person(mut self) -> Self {
+        self.person = true;
+        self
     }
 
     /// What stands before the text: a product's picture, or an icon.
@@ -360,9 +381,12 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
         let (rows, room) = (self.rows, self.room);
         let this = Rc::new(self);
         let (wide, tight) = (this.clone(), this.clone());
-        view()
+        super::surface::card()
             .flex_1()
             .min_h(px(0.0))
+            .mx(super::surface::edge)
+            .mb(super::surface::edge)
+            .overflow_hidden()
             .on_layout(move |at: &Bounds<Points>| room.set(Some(at.size.width)))
             .child(dynamic(move || {
                 rows.problem
@@ -401,7 +425,7 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
         let heads = columns.clone();
         let mut classes = DataTableClasses::default();
         classes.header = Some("border-b border-border".into());
-        classes.header_cell = Some("px-3 text-xs text-muted-foreground".into());
+        classes.header_cell = Some("px-3 text-xs font-semibold text-muted-foreground".into());
         classes.cell = Some("px-3 text-foreground tabular-nums".into());
         classes.row = Some("border-b border-border/60".into());
         classes.row_hover = Some("bg-accent".into());
@@ -429,8 +453,8 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
             })
             .data_start(move || count(rows.start.get()))
             .row_count(move || rows.total.get().map(count))
-            .row_height(if tokens::touch() { px(48.0) } else { px(40.0) })
-            .header_height(Some(px(34.0)))
+            .row_height(untracked(|| px(if touch() { 64.0 } else { 56.0 })))
+            .header_height(Some(px(44.0)))
             .column_selectable(false)
             .row_selectable(true)
             .movable_columns(false)
@@ -477,9 +501,9 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
                     .flex_row()
                     .items_center()
                     .gap_3()
-                    .px_5()
+                    .px_4()
                     .py_2()
-                    .min_h(px(60.0))
+                    .min_h(px(68.0))
                     .border_b_1()
                     .border_color(move || theme().border)
                     .active(|s| s.bg(tokens::selected))
@@ -492,7 +516,7 @@ impl<T: Clone + PartialEq + 'static> Table<T> {
                     .children(open.is_some().then(|| quiet_icon(icons::CHEVRON_RIGHT)))
             },
         )
-        .estimated_item_size(px(60.0))
+        .estimated_item_size(px(68.0))
         .on_viewable_items_change(move |items: &nsh_core::element::ViewableItems| {
             let seen = items.indices();
             rows.seen(*seen.start(), *seen.end() + 1);
@@ -521,8 +545,8 @@ fn pressed<T: Clone + PartialEq + 'static>(
         }
     })
     .accessibility_label(move || rows.at(at, |r| SharedString::from((name.1)(r))))
-    .min_w(tokens::snug_height())
-    .min_h(tokens::snug_height())
+    .min_w(tokens::snug_height)
+    .min_h(tokens::snug_height)
     .items_center()
     .justify_center()
     .child(shown)
@@ -593,7 +617,7 @@ pub fn short_table<T: 'static>(
                 view()
                     .child(
                         row()
-                            .min_h(px(34.0))
+                            .min_h(px(40.0))
                             .border_b_1()
                             .border_color(move || theme().border)
                             .children(heads.iter().map(|c| cell(c, None, caption((c.title)())))),
@@ -601,7 +625,7 @@ pub fn short_table<T: 'static>(
                     .children(items.iter().enumerate().map(|(i, r)| {
                         let sum = total && i == last;
                         row()
-                            .min_h(px(38.0))
+                            .min_h(px(52.0))
                             .style_when(i < last, |s| {
                                 s.border_b_1().border_color(move || theme().border.opacity(0.6))
                             })
@@ -623,7 +647,7 @@ pub fn short_table<T: 'static>(
                                 cell(
                                     c,
                                     stands,
-                                    if sum {
+                                    if sum || c.leads {
                                         words.font_weight(FontWeight::SEMIBOLD)
                                     } else {
                                         words
@@ -678,20 +702,22 @@ fn head<T: Clone + PartialEq + 'static>(rows: Rows<T>, i: usize, c: &Column<T>) 
     column.min_width = Some(px(56.0));
     column.grow = (c.grow > 0.0).then_some(c.grow);
     column.hidden = !(c.shown)();
-    column.resizable = Some(!touch());
+    column.resizable = Some(!untracked(touch));
     if c.end {
         column.align = DataTableAlign::End;
     }
     let (tone, stands, acts) = (c.tone.clone(), c.mark.clone(), c.on_mark.clone());
-    if tone.is_some() || stands.is_some() {
-        let (end, signed) = (c.end, c.signed);
+    let (end, signed, leads, person) = (c.end, c.signed, c.leads, c.person);
+    if tone.is_some() || stands.is_some() || leads || person {
         column.render_cell = Some(Renderer::new(move |cell: &DataTableCell| {
             let at = cell.row as usize;
             let meant = tone
                 .as_ref()
                 .and_then(|t| untracked(|| rows.at(at, |r| t(r))))
                 .unwrap_or_default();
-            let words = if meant == Tone::Neutral {
+            let words = if meant == Tone::Neutral && leads {
+                strong(cell.text.clone())
+            } else if meant == Tone::Neutral {
                 super::body(cell.text.clone())
             } else {
                 toned(meant, cell.text.clone())
@@ -700,21 +726,28 @@ fn head<T: Clone + PartialEq + 'static>(rows: Rows<T>, i: usize, c: &Column<T>) 
             // A photo that was just added shows although the row's words stay the same.
             let mark = computed(move || stands.as_ref().and_then(|m| rows.at(at, |r| m(r))));
             let acts = acts.clone();
+            let who = cell.text.clone();
             row()
                 .flex_1()
                 .gap_3()
                 .style_when(end, |s| s.justify_end())
+                .children(
+                    (person && !who.is_empty())
+                        .then(|| super::initials(move || who.to_string(), Slot::Small)),
+                )
                 .child(dynamic(move || {
                     mark.get()
                         .map(|m| untracked(|| pressed(rows, at, m, acts.clone())))
                 }))
-                .children(
-                    meant
-                        .sign()
-                        .filter(|_| signed)
-                        .map(|sign| icon(sign, move || meant.ink()).mr(px(-6.0))),
-                )
-                .child(words.number_of_lines(1).tabular_nums().flex_shrink(1.0))
+                .child(if signed && meant != Tone::Neutral {
+                    super::state(meant, cell.text.clone()).into_element()
+                } else {
+                    words
+                        .number_of_lines(1)
+                        .tabular_nums()
+                        .flex_shrink(1.0)
+                        .into_element()
+                })
         }));
     }
     column

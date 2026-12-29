@@ -345,7 +345,7 @@ pub fn editor(opening: Opening) -> impl IntoElement {
             .child(dynamic(move || {
                 e.failure.get().map(|f| {
                     view()
-                        .px_5()
+                        .px(ui::edge)
                         .pb_3()
                         .child(ui::banner(Tone::Danger, f))
                         .into_element()
@@ -359,7 +359,7 @@ pub fn editor(opening: Opening) -> impl IntoElement {
                             view()
                                 .w_full()
                                 .max_w(px(960.0))
-                                .px_5()
+                                .px(ui::edge)
                                 .pt_4()
                                 .pb_8()
                                 .gap_4()

@@ -128,7 +128,7 @@ pub fn approval(waiting: &Waiting) -> impl IntoElement {
                                     move || u.with(|u| u.display_name.clone()),
                                     move || who.set(Some(u.get_untracked())),
                                 )
-                                .min_h(px(48.0))
+                                .min_h(|| px(56.0))
                                 .child(ui::caption(move || u.with(|u| role_name(u.role))))
                             },
                         ))

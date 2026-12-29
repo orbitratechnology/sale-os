@@ -3,6 +3,7 @@
 
 use super::pin_pad::{LEAST, MOST};
 use super::{centred, pin_pad};
+use crate::till::checkout::shop_look;
 use crate::till::errors::describe;
 use crate::till::state::{role_name, till};
 use crate::ui::{self, Kind, Tone, icons};
@@ -92,61 +93,73 @@ fn PickAndPin() -> impl IntoElement {
         });
     };
 
-    view()
-        .items_center()
-        .gap_8()
-        .w(relative(1.0))
-        .child(shop_name())
-        .child(
-            when(
-                move || user.with(Option::is_none),
-                move || people(users, move |u| user.set(Some(u))),
-            )
-            .otherwise(move || {
-                let name =
-                    move || user.with(|u| u.as_ref().map(|u| u.display_name.clone()).unwrap_or_default());
-                let role = move || user.with(|u| u.as_ref().map(|u| role_name(u.role)).unwrap_or_default());
-                view()
-                    .items_center()
-                    .gap_5()
-                    .child(
-                        ui::row()
-                            .gap_2()
-                            .child(ui::initials(name, ui::Slot::Medium))
-                            .child(ui::heading(name))
-                            .child(ui::badge(Tone::Neutral, role)),
-                    )
-                    .child(pin_pad(
-                        move || t!("auth.pin_for_name", name = name()),
-                        pin,
-                        move || busy.get() || wait.get() > 0,
-                        submit,
-                    ))
-                    .child(
-                        // Room for two lines, so the pad does not move when a message comes.
-                        view()
-                            .min_h(ui::tall_height())
-                            .max_w(px(300.0))
-                            .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
-                            .child(
-                                ui::toned(Tone::Danger, move || {
-                                    let left = wait.get();
-                                    if left > 0 {
-                                        t!("auth.too_many_wrong_pins_try_again", s = left)
-                                    } else {
-                                        problem.get().unwrap_or_default()
-                                    }
-                                })
-                                .text_center(),
-                            ),
-                    )
-                    .child(when(
-                        move || users.with(|u| u.len() > 1),
-                        move || ui::button(Kind::Ghost, move || t!("auth.not_name", name = name()), other),
-                    ))
-            }),
+    let asks = view().items_center().justify_center().gap_6().child(
+        when(
+            move || user.with(Option::is_none),
+            move || people(users, move |u| user.set(Some(u))),
         )
-        .child(view().items_center().child(ui::language_picker()))
+        .otherwise(move || {
+            let name = move || user.with(|u| u.as_ref().map(|u| u.display_name.clone()).unwrap_or_default());
+            let role = move || user.with(|u| u.as_ref().map(|u| role_name(u.role)).unwrap_or_default());
+            view()
+                .items_center()
+                .gap_5()
+                .child(
+                    ui::row()
+                        .gap_3()
+                        .child(ui::initials(name, ui::Slot::Medium))
+                        .child(view().child(ui::heading(name)).child(ui::muted(role))),
+                )
+                .child(pin_pad(
+                    move || t!("auth.pin_for_name", name = name()),
+                    pin,
+                    move || busy.get() || wait.get() > 0,
+                    submit,
+                ))
+                .child(
+                    // Room for two lines, so the pad does not move when a message comes.
+                    view()
+                        .min_h(ui::tall_height())
+                        .max_w(px(300.0))
+                        .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
+                        .child(
+                            ui::toned(Tone::Danger, move || {
+                                let left = wait.get();
+                                if left > 0 {
+                                    t!("auth.too_many_wrong_pins_try_again", s = left)
+                                } else {
+                                    problem.get().unwrap_or_default()
+                                }
+                            })
+                            .text_center(),
+                        ),
+                )
+                .child(when(
+                    move || users.with(|u| u.len() > 1),
+                    move || ui::button(Kind::Ghost, move || t!("auth.not_name", name = name()), other),
+                ))
+        }),
+    );
+    ui::card()
+        .rounded(px(28.0))
+        .overflow_hidden()
+        .w(relative(1.0))
+        .max_w(move || px(if side_by_side() { 960.0 } else { 440.0 }))
+        .style_when(side_by_side, |s| s.flex_row())
+        .child(
+            shop_side()
+                .style_when(side_by_side, |s| s.flex_1().w(px(0.0)))
+                .style_when(move || !side_by_side(), |s| s.py(px(20.0))),
+        )
+        .child(
+            asks.p(px(28.0))
+                .style_when(side_by_side, |s| s.flex_1().w(px(0.0)).min_h(px(600.0))),
+        )
+}
+
+/// The shop beside who signs in, not above.
+fn side_by_side() -> bool {
+    nsh_core::element::window().width.0 >= 860.0
 }
 
 /// Loads who can sign in; the only person there is chosen already.
@@ -172,28 +185,57 @@ fn store_users(
     });
 }
 
-fn shop_name() -> impl IntoElement {
+/// Which shop and which till this is, with the time, on the shop's colour.
+fn shop_side() -> View {
     let store = till();
+    let now = signal(crate::clock::time_now());
+    set_interval(Duration::from_secs(5), move || now.set(crate::clock::time_now()));
     view()
         .items_center()
-        .gap_1()
+        .justify_center()
+        .gap_5()
+        .p(px(28.0))
+        .bg(ui::selected)
+        .child(when(side_by_side, move || {
+            ui::sized(ui::figure(move || now.get()), 60.0)
+                .font_weight(FontWeight::BOLD)
+                .text_color(ui::selected_ink)
+        }))
+        .child(when(side_by_side, move || {
+            let side = || if ui::low() { 150.0 } else { 220.0 };
+            ui::poster(move || shop_look(&store.preferences().shop_kind), side)
+                .w(move || px(side()))
+                .bg(ui::card_colour)
+                .rounded(px(110.0))
+        }))
         .child(
-            ui::title(move || store.workspace().business_name)
-                .text_2xl()
-                .text_center(),
+            view()
+                .items_center()
+                .gap_1()
+                .child(
+                    ui::sized(ui::title(move || store.workspace().business_name), 28.0)
+                        .font_weight(FontWeight::BOLD)
+                        .text_center(),
+                )
+                .child(which_till()),
         )
-        .child(
-            ui::row()
-                .gap_2()
-                .child(ui::muted(move || {
-                    let w = store.workspace();
-                    format!("{} · {}", w.register_name, w.register_code)
-                }))
-                .child(when(
-                    move || store.sandbox(),
-                    || ui::badge(Tone::Warning, || t!("common.sandbox")),
-                )),
-        )
+        .child(view().items_center().child(ui::language_picker()))
+}
+
+fn which_till() -> impl IntoElement {
+    let store = till();
+    view().items_center().child(
+        ui::row()
+            .gap_2()
+            .child(ui::muted(move || {
+                let w = store.workspace();
+                format!("{} · {}", w.register_name, w.register_code)
+            }))
+            .child(when(
+                move || store.sandbox(),
+                || ui::badge(Tone::Warning, || t!("common.sandbox")),
+            )),
+    )
 }
 
 /// Everyone who works here. The first has the keyboard, so Enter and the arrow keys are enough.
@@ -201,9 +243,9 @@ fn people(users: Signal<Vec<SignInUser>>, pick: impl Fn(SignInUser) + Clone + 's
     view()
         .w(relative(1.0))
         .max_w(px(420.0))
-        .gap_3()
+        .gap_4()
         .child(ui::heading(|| t!("auth.who_is_signing_in")).text_center())
-        .child(ui::card().overflow_hidden().child(each(
+        .child(view().gap_2().child(each(
             users,
             |u| u.user_id,
             move |u, at| {
@@ -220,14 +262,16 @@ fn people(users: Signal<Vec<SignInUser>>, pick: impl Fn(SignInUser) + Clone + 's
                     .items_center()
                     .gap_3()
                     .px_4()
-                    .min_h(px(60.0))
-                    .style_when(
-                        move || at.get() > 0,
-                        |s| s.border_t_1().border_color(move || theme().border),
-                    )
-                    .hover(|s| s.bg(move || theme().accent))
-                    .active(|s| s.opacity(0.7))
-                    .focus_visible(|s| s.bg(move || theme().accent))
+                    .min_h(px(72.0))
+                    .rounded(px(18.0))
+                    .bg(move || theme().muted)
+                    .hover(|s| s.bg(ui::selected))
+                    .active(|s| s.scale(ui::PRESSED))
+                    .focus_visible(|s| {
+                        s.bg(ui::selected)
+                            .outline(px(2.0))
+                            .outline_color(move || theme().ring)
+                    })
                     .child(ui::initials(
                         move || shown.with(|u| u.display_name.clone()),
                         ui::Slot::Medium,

@@ -113,10 +113,8 @@ fn dressed(picker: DatePickerElement, name: impl Fn() -> String + 'static) -> Da
         .next_accessibility_label(|| Some(SharedString::from(t!("ui.later"))))
         .offset(px(4.0))
         .popup_style(|s| {
-            s.p_3()
-                .rounded(move || theme().radius)
-                .border_1()
-                .border_color(move || theme().border)
+            s.p_4()
+                .rounded(px(20.0))
                 .bg(move || theme().popover)
                 .text_color(move || theme().popover_foreground)
                 .lift(Lift::Floating)
@@ -124,11 +122,11 @@ fn dressed(picker: DatePickerElement, name: impl Fn() -> String + 'static) -> Da
         .backdrop_style(|s| s.bg(tokens::scrim))
         .content_class("flex-row gap-3")
         .presets_class("gap-0.5 min-w-28")
-        .preset_class("rounded-md px-2 py-1.5 text-sm hover:bg-accent focus-visible:bg-accent")
+        .preset_class("rounded-[10px] px-3 py-2 text-sm hover:bg-accent focus-visible:bg-accent")
         .header_class("flex-row items-center justify-between pb-1")
         .row_class("flex-row justify-between")
         .item_class(
-            "group h-8 min-w-8 items-center justify-center rounded-md text-sm hover:bg-accent \
+            "group h-9 min-w-9 items-center justify-center rounded-[10px] text-sm hover:bg-accent \
              focus-visible:ring-2 focus-visible:ring-ring data-today:font-semibold \
              data-outside:text-muted-foreground selected:bg-primary \
              selected:text-primary-foreground data-range-middle:rounded-none \
@@ -141,15 +139,15 @@ fn dressed(picker: DatePickerElement, name: impl Fn() -> String + 'static) -> Da
 /// What opens a calendar.
 fn face(inside: impl IntoIterator<Item = AnyElement>) -> View {
     view()
-        .min_h(tokens::control_height())
+        .min_h(tokens::control_height)
         .flex_row()
         .items_center()
         .gap_2()
-        .px_3()
+        .px(px(14.0))
         .rounded(move || theme().radius)
         .border_1()
         .border_color(move || theme().input)
-        .bg(move || theme().background)
+        .bg(move || theme().card)
         .hover(|s| s.bg(move || theme().accent))
         .child(quiet_icon(icons::CALENDAR))
         .children(inside)

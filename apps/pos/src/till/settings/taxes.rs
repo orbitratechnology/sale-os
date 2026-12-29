@@ -208,7 +208,7 @@ fn line(
         .flex_row()
         .items_center()
         .gap_3()
-        .px_4()
+        .px_5()
         .py_2()
         .min_h(px(48.0))
         .rounded(px(10.0))

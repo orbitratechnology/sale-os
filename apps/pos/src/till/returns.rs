@@ -377,7 +377,7 @@ fn find(r: Returning) -> impl IntoElement {
             .child(
                 view()
                     .gap_2()
-                    .px_5()
+                    .px(ui::edge)
                     .py_3()
                     .child(
                         ui::row()
@@ -413,7 +413,8 @@ fn find(r: Returning) -> impl IntoElement {
                             140.0,
                             |s: &SaleRowDto| s.receipt_number.clone(),
                         )
-                        .grow(),
+                        .grow()
+                        .leads(),
                         ui::column(
                             || t!("common.items"),
                             80.0,
@@ -431,7 +432,8 @@ fn find(r: Returning) -> impl IntoElement {
                             130.0,
                             |s: &SaleRowDto| money::amount(s.total, s.currency_exponent),
                         )
-                        .figures(),
+                        .figures()
+                        .leads(),
                     ],
                     |s| Brief {
                         mark: Some(marks::tenders(&s.tenders)),
@@ -499,7 +501,7 @@ fn choose(r: Returning) -> impl IntoElement {
         })),
         ui::scroller().flex_1().child(
             view()
-                .px_5()
+                .px(ui::edge)
                 .py_4()
                 .gap_6()
                 .style_when(wide, |s| s.flex_row().items_start())
@@ -689,7 +691,7 @@ fn refund(r: Returning, exponent: u8) -> View {
                         .child(ui::strong(move || {
                             t!("returns.refund_currency", currency = currency)
                         }))
-                        .child(ui::figure(total).text_2xl().font_weight(FontWeight::SEMIBOLD)),
+                        .child(ui::sized(ui::figure(total), 24.0).font_weight(FontWeight::BOLD)),
                 ),
         )
         .child(when(
@@ -705,8 +707,7 @@ fn refund(r: Returning, exponent: u8) -> View {
             view()
                 .gap_2()
                 .child(
-                    ui::button(
-                        Kind::Pay,
+                    ui::main_button(
                         move || {
                             if planned.with(Option::is_some) {
                                 t!("returns.refund_amount", amount = total())
@@ -716,7 +717,6 @@ fn refund(r: Returning, exponent: u8) -> View {
                         },
                         move || r.refund(),
                     )
-                    .min_h(px(44.0))
                     .disabled(move || r.busy.get() || planned.with(Option::is_none)),
                 )
                 .child(
@@ -760,7 +760,7 @@ fn finished(r: Returning) -> impl IntoElement {
             ),
         ui::scroller().flex_1().child(
             view()
-                .px_5()
+                .px(ui::edge)
                 .py_4()
                 .gap_4()
                 .max_w(px(560.0))
@@ -770,7 +770,7 @@ fn finished(r: Returning) -> impl IntoElement {
                         .accessibility_live_region(|| LiveRegion::Assertive)
                         .label(SharedString::from(spoken))
                         .child(ui::muted(|| t!("common.refund")))
-                        .child(ui::big(move || amount.clone())),
+                        .child(ui::big(move || amount.clone(), 44.0)),
                 )
                 .child(ui::body(words::joined([
                     t!(

@@ -65,6 +65,7 @@ pub async fn shop_with(prepare: &str) -> Shop {
     let ws = setup
         .create_workspace(CreateWorkspace {
             business_name: "Shop".into(),
+            shop_kind: None,
             legal_name: None,
             address: serde_json::json!({}),
             phone: None,

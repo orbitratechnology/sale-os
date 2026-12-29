@@ -6,7 +6,6 @@ use nsh_core::desktop::WindowEvent;
 use nsh_core::platform::Os;
 use nsh_core::prelude::{Bounds, Edges, Points, Size, px};
 use nsh_core::{EventKind, EventPayload, ViewKind};
-use nsh_testing::MemoryStorage;
 use std::collections::HashMap;
 use std::time::Duration;
 use support::{At, TestTill};
@@ -188,30 +187,11 @@ fn the_palette_offers_a_cashier_only_what_is_theirs() {
 }
 
 #[test]
-fn the_sidebar_folds_to_its_icons_and_stays_so() {
-    let kept = MemoryStorage::new([]);
-    let storage = kept.clone();
-    let mut till = TestTill::stocked_with(At::Till, move |config| config.storage = Some(storage));
-    till.see("Products");
-    till.press("Show only the icons");
-    till.settle();
-    assert!(!till.app.shows("Products"));
-    assert!(kept.entries().contains_key("sidebar-folded"));
-    till.press("role:button[Products]");
-    till.see("role:header[Products]");
-
-    let mut till = TestTill::stocked_with(At::Till, move |config| config.storage = Some(kept));
-    till.see("Scan the first item");
-    assert!(!till.app.shows("Products"), "kept on this device");
-    till.press("Show the names");
-    till.see("Products");
-}
-
-#[test]
-fn a_narrow_window_has_only_the_icons() {
+fn the_rail_names_every_screen_in_a_narrow_window_too() {
     let mut till = with_buttons(Os::Linux, Edges::default(), 900.0);
-    assert!(!till.app.shows("Products"));
-    till.press("role:button[Products]");
+    for name in ["Till", "Returns", "Cash drawer", "Products", "Settings"] {
+        assert!(till.app.shows(name), "{name}: {:?}", till.texts());
+    }
+    till.press("Products");
     till.see("role:header[Products]");
-    assert!(!till.app.shows("Show the names"), "there is no room for them");
 }

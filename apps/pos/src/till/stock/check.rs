@@ -49,7 +49,7 @@ pub fn check(store: Till, tabs: impl IntoElement) -> impl IntoElement {
         tabs,
         ui::scroller().flex_1().child(
             view()
-                .px_5()
+                .px(ui::edge)
                 .py_4()
                 .gap_4()
                 .max_w(px(760.0))

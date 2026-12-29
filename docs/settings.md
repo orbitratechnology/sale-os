@@ -7,6 +7,12 @@ Every business setting, its type and default. Owners change them in Settings (E0
 each change is one transaction with an audit row (`settings.updated`) and a `setting.updated`
 outbox event, and is refused with `CONFLICT_VERSION` if someone changed it meanwhile.
 
+## Checkout
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `business.kind` | one of "other", "cafe", "restaurant", "grocery", "fashion", "beauty", "hardware", "services" | `"other"` | **What the shop sells.** How the checkout is laid out on every till that did not choose a layout of its own. |
+
 ## Inventory
 
 | Key | Type | Default | What it does |

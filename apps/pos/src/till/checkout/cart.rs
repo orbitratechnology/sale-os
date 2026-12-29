@@ -2,12 +2,12 @@
 //! can do with it. Totals are the runtime's; nothing is added up here.
 
 use super::beep;
+use super::layout::Layout;
 use crate::scan::detector::{Diagnostic, Scan};
 use crate::till::money;
 use crate::till::state::{Till, till};
 use crate::ui::{self, Tone};
 use nsh_core::prelude::*;
-use nsh_core::storage::Storage;
 use pos_domain::catalog::Unit;
 use pos_domain::{
     ApprovalId, CartId, CartLineId, ErrorCode, IdGenerator, Money, Quantity, SaleId, ScanEventId,
@@ -80,6 +80,9 @@ pub struct Exchange {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask {
     Quick,
+    Layout,
+    /// The scanner, the drawer, the printer and the cloud.
+    Status,
     /// A discount on a line, or on the whole sale. `ppm`: what was typed already.
     Discount {
         line: Option<CartLineId>,
@@ -103,9 +106,6 @@ pub enum Field {
     Quantity,
     Discount,
 }
-
-/// Where this device keeps that the items beside the bill are hidden.
-const ITEMS_HIDDEN: &str = "items-hidden";
 
 /// The window has room for the items, the bill and the sidebar.
 pub fn items_fit() -> bool {
@@ -147,8 +147,8 @@ pub struct Cart {
     parked: Signal<usize>,
     scale: Signal<bool>,
     drawer: Signal<Option<CashStateDto>>,
-    /// The items stand beside the bill, where there is room. This device keeps the choice.
-    items: Signal<bool>,
+    /// What was chosen for this device; nothing: what suits the shop.
+    layout: Signal<Option<Layout>>,
     /// Counts the times the catalogue may have changed.
     shelf: Signal<u32>,
     /// Counts the times someone asked for the search field.
@@ -204,7 +204,7 @@ impl Cart {
             parked: signal(0),
             scale: signal(false),
             drawer: signal(None),
-            items: signal(Storage::get_item(ITEMS_HIDDEN).is_none()),
+            layout: signal(Layout::kept()),
             shelf: signal(0),
             find: signal(0),
             found_text: signal(String::new()),
@@ -332,9 +332,27 @@ impl Cart {
         self.shelf.get()
     }
 
+    /// How the checkout is laid out here.
+    pub fn layout(self) -> Layout {
+        self.layout
+            .get()
+            .unwrap_or_else(|| Layout::of_shop(&self.till.preferences().shop_kind))
+    }
+
+    /// This device has a layout of its own.
+    pub fn own_layout(self) -> bool {
+        self.layout.with(Option::is_some)
+    }
+
+    /// Nothing: back to what suits the shop.
+    pub fn set_layout(self, layout: Option<Layout>) {
+        self.layout.set(layout);
+        Layout::keep(layout);
+    }
+
     /// The items stand beside the bill now.
     pub fn items_beside(self) -> bool {
-        self.items.get() && items_fit()
+        self.layout().items && items_fit()
     }
 
     /// Shift+F2: shows the items or hides them; in a narrow window it opens them.
@@ -343,13 +361,11 @@ impl Cart {
             self.ask(Ask::Quick);
             return;
         }
-        let show = !self.items.get_untracked();
-        self.items.set(show);
-        if show {
-            Storage::remove_item(ITEMS_HIDDEN);
-        } else if let Err(e) = Storage::set_item(ITEMS_HIDDEN, "yes") {
-            tracing::warn!("that the items are hidden was not kept: {e}");
-        }
+        let now = untracked(|| self.layout());
+        self.set_layout(Some(Layout {
+            items: !now.items,
+            ..now
+        }));
     }
 
     /// Changes each time the search field should take the keyboard.

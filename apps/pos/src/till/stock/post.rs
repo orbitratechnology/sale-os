@@ -287,7 +287,7 @@ pub fn post(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                 ui::scroller().flex_1().child(
                     view()
                         .gap_4()
-                        .px_5()
+                        .px(ui::edge)
                         .py_4()
                         .child(kinds(p))
                         .child(finder(p))
@@ -296,11 +296,11 @@ pub fn post(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                 ),
             )
             .child(when(wide, move || {
-                view()
-                    .w(px(340.0))
-                    .flex_row()
-                    .child(ui::upright_rule())
-                    .child(ui::scroller().flex_1().child(view().p_5().child(about(p))))
+                view().w(px(340.0)).flex_row().child(ui::upright_rule()).child(
+                    ui::scroller()
+                        .flex_1()
+                        .child(view().px(ui::edge).py_5().child(about(p))),
+                )
             })),
     )
 }

@@ -101,7 +101,7 @@ pub fn categories() -> impl IntoElement {
                             view()
                                 .role(AccessibilityRole::List)
                                 .label(|| SharedString::from(t!("catalog.category_tree")))
-                                .px_5()
+                                .px(ui::edge)
                                 .py_3()
                                 .w_full()
                                 .max_w(px(720.0))

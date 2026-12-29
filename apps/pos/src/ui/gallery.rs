@@ -29,11 +29,7 @@ fn specimens() -> impl IntoElement {
             .child(button(Kind::Secondary, "Cancel", || ()).disabled(disabled))
             .child(icon_button(Kind::Ghost, icons::PRINTER, "Print", || ()).disabled(disabled))
             .child(button(Kind::Danger, "Void sale", || ()).disabled(disabled))
-            .child(
-                icon_button(Kind::Pay, icons::BANKNOTE, "Pay", || ())
-                    .disabled(disabled)
-                    .child(hint("F9")),
-            )
+            .child(icon_button(Kind::Soft, icons::PENCIL, "Edit", || ()).disabled(disabled))
             .child(tool_button(icons::SETTINGS, || "Settings".into(), || ()).disabled(disabled))
     };
     scroller().flex_1().bg(move || theme().background).child(
@@ -58,6 +54,7 @@ fn specimens() -> impl IntoElement {
             ))
             .child(buttons(false))
             .child(buttons(true))
+            .child(presses())
             .child(
                 row()
                     .items_start()
@@ -181,11 +178,12 @@ fn specimens() -> impl IntoElement {
 /// What stands for things: products, kinds of things and people, in every size and colour.
 fn pictures() -> impl IntoElement {
     let shelf = signal(0_u8);
-    let part = |n: u8, src, tint, name: &'static str| {
-        chip(
-            src,
-            tint,
+    let part = |shape, n: u8, src, tint, name: &'static str| {
+        shelf_button(
+            shape,
+            Mark::Icon(src, tint),
             move || name.into(),
+            || Some(24),
             computed(move || shelf.get() == n),
             move || shelf.set(n),
         )
@@ -211,23 +209,63 @@ fn pictures() -> impl IntoElement {
                 )
                 .child(initials(|| "Kamala Perera".into(), Slot::Medium)),
         )
-        .child(
+        .children([Shape::Card, Shape::Pill, Shape::Row].map(|shape| {
             row()
                 .gap_2()
-                .child(part(0, icons::STAR, Tint::Amber, "Quick items"))
-                .child(part(1, icons::LAYOUT_GRID, Tint::Slate, "All")),
+                .child(part(shape, 0, icons::STAR, Tint::Amber, "Quick items"))
+                .child(part(shape, 1, icons::LAYOUT_GRID, Tint::Blue, "All"))
+        }))
+        .children(
+            [Faces::Gallery, Faces::Tiles, Faces::Compact, Faces::List].map(|faces| {
+                view().h(px(300.0)).child(tiles(
+                    || "Goods".into(),
+                    goods,
+                    (faces, super::Size::Medium),
+                    |name: &&str| Tile {
+                        look: Look::from_name(name),
+                        name: (*name).into(),
+                        detail: "TEA-200".into(),
+                        stock: "24 in stock".into(),
+                        price: "250.00".into(),
+                        count: name.starts_with("Bread").then(|| Count {
+                            says: "2".into(),
+                            steps: true,
+                        }),
+                    },
+                    |_| Press::Act {
+                        more: std::rc::Rc::new(|| ()),
+                        fewer: std::rc::Rc::new(|| ()),
+                    },
+                ))
+            }),
         )
-        .child(view().h(px(190.0)).child(tiles(
-            || "Goods".into(),
-            goods,
-            |name: &&str| Tile {
-                look: Look::from_name(name),
-                name: (*name).into(),
-                price: "250.00".into(),
-                count: name.starts_with("Bread").then(|| "2".into()),
-            },
-            |_| Press::Act(Box::new(|| ())),
-        )))
+}
+
+/// What is pressed most, and with a thumb.
+fn presses() -> impl IntoElement {
+    let on = signal(0_u8);
+    let digits = signal(String::new());
+    view()
+        .gap_4()
+        .child(main_button("Pay", || ()).child(hint("f9")))
+        .child(
+            row().gap_2().children(
+                [Round::Quiet, Round::Soft, Round::Filled, Round::Raised]
+                    .map(|look| round_button(look, icons::PLUS, || "One more".into(), || ())),
+            ),
+        )
+        .child(row().gap_2().children(
+            [(0_u8, icons::BANKNOTE, "Cash"), (1, icons::CREDIT_CARD, "Card")].map(|(n, src, name)| {
+                way_button(
+                    Mark::Icon(src, Tint::Green),
+                    name,
+                    move || name.into(),
+                    computed(move || on.get() == n),
+                    move || on.set(n),
+                )
+            }),
+        ))
+        .child(view().w(px(260.0)).child(number_pad(digits, || true, || 54.0)))
 }
 
 /// How high things stand, and the three movements that say what changed.
@@ -246,6 +284,7 @@ fn moving() -> impl IntoElement {
         .children(
             [
                 ("Resting", Lift::Resting),
+                ("Raised", Lift::Raised),
                 ("Floating", Lift::Floating),
                 ("Dialog", Lift::Dialog),
             ]
@@ -318,17 +357,9 @@ fn places() -> impl IntoElement {
                 .w(px(200.0))
                 .p_2()
                 .gap(px(2.0))
-                .child(nav_item(
-                    icons::SCAN_BARCODE,
-                    Tint::Blue,
-                    || "Till".into(),
-                    here,
-                    None,
-                    || (),
-                ))
+                .child(nav_item(icons::SCAN_BARCODE, || "Till".into(), here, None, || ()))
                 .child(nav_item(
                     icons::RECEIPT,
-                    Tint::Teal,
                     || "Sales".into(),
                     there,
                     Some("f8"),
@@ -337,18 +368,16 @@ fn places() -> impl IntoElement {
                 .child(
                     row()
                         .gap_1()
-                        .child(nav_icon(
+                        .child(rail_item(
                             icons::SCAN_BARCODE,
-                            Tint::Blue,
-                            || "Till, folded".into(),
+                            || "Till".into(),
                             here,
                             None,
                             || (),
                         ))
-                        .child(nav_icon(
+                        .child(rail_item(
                             icons::RECEIPT,
-                            Tint::Teal,
-                            || "Sales, folded".into(),
+                            || "Sales".into(),
                             there,
                             Some("f8"),
                             || (),

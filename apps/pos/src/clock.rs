@@ -26,6 +26,11 @@ fn now() -> DateTime<Utc> {
     DateTime::UNIX_EPOCH + elapsed
 }
 
+/// The time of day it is.
+pub fn time_now() -> String {
+    written(now(), "%H:%M")
+}
+
 fn day(at: DateTime<Utc>) -> NaiveDate {
     local(at, |at| at.date_naive(), |at| at.date_naive())
 }

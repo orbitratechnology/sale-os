@@ -2,6 +2,7 @@
 //! a colour: they pick a component, a text style or a [`Tone`].
 
 use super::icons;
+use super::touch::touch;
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::catalog::Tint;
@@ -17,16 +18,31 @@ fn token(name: &str) -> AdaptiveColor {
     t.color(name).unwrap_or(t.foreground)
 }
 
-pub fn pay() -> AdaptiveColor {
-    token("pay")
-}
-
-pub fn pay_foreground() -> AdaptiveColor {
-    token("pay-foreground")
-}
-
 pub fn destructive_foreground() -> AdaptiveColor {
     token("destructive-foreground")
+}
+
+/// A window that has little room from top to bottom: a small tablet or an old till.
+pub fn low() -> bool {
+    window().height.0 < 840.0
+}
+
+/// What everything lies on.
+pub fn page_colour() -> AdaptiveColor {
+    theme().background
+}
+
+pub fn card_colour() -> AdaptiveColor {
+    theme().card
+}
+
+/// The one colour that says "press this", and the shop's own on its customer's screen.
+pub fn primary() -> AdaptiveColor {
+    theme().primary
+}
+
+pub fn on_primary() -> AdaptiveColor {
+    theme().primary_foreground
 }
 
 /// The row that is chosen.
@@ -37,6 +53,16 @@ pub fn selected() -> AdaptiveColor {
 /// Words and icons on [`selected`] that say "this one".
 pub fn selected_ink() -> AdaptiveColor {
     token("selected-foreground")
+}
+
+/// The part of a switch that moves, or that is chosen.
+pub fn raised() -> AdaptiveColor {
+    token("raised")
+}
+
+/// On a filled colour, light and dark alike.
+pub(super) fn white() -> AdaptiveColor {
+    theme().primary_foreground
 }
 
 /// Behind a dialog.
@@ -114,12 +140,14 @@ pub fn tint_soft(tint: Tint) -> AdaptiveColor {
     })
 }
 
-/// How high something stands over what is behind it. What lies in the page has none: a border or
-/// a change of background parts it from its neighbours.
+/// How high something stands over what is behind it. What lies on the page has none: a card is
+/// white on grey, and that is enough.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lift {
-    /// Something to press that lies on the page: a product's tile, the bill.
+    /// The chosen part of a switch, a control over a picture.
     Resting,
+    /// Something to press that the pointer is on.
+    Raised,
     /// Over the page, from the control that opened it: a menu, the search results.
     Floating,
     /// Over everything: a dialog.
@@ -129,7 +157,8 @@ pub enum Lift {
 /// The soft shadow of `lift`.
 pub fn lifted<S: Styled>(s: S, lift: Lift) -> S {
     match lift {
-        Lift::Resting => s.shadow_xs(),
+        Lift::Resting => s.shadow_sm(),
+        Lift::Raised => s.shadow_md(),
         Lift::Floating => s.shadow_lg(),
         Lift::Dialog => s.shadow_2xl(),
     }
@@ -154,6 +183,8 @@ pub enum Pace {
     Fast,
     /// Something finds its place.
     Base,
+    /// The same across a large screen: the customer's.
+    Slow,
 }
 
 impl Pace {
@@ -166,6 +197,7 @@ impl Pace {
             Pace::Instant => 120.0,
             Pace::Fast => 180.0,
             Pace::Base => 240.0,
+            Pace::Slow => 360.0,
         }
     }
 }
@@ -183,42 +215,36 @@ pub fn unborn<S: Styled>(s: S) -> S {
     s.opacity(0.0).scale(0.97)
 }
 
-/// Fingers need larger targets than a mouse.
-pub fn touch() -> bool {
-    !is_desktop() || pretend_touch()
+/// `mouse` points for a pointer, `finger` where fingers press.
+fn sized(mouse: f32, finger: f32) -> Points {
+    px(if touch() { finger } else { mouse })
 }
 
-/// `SALE_OS_TOUCH=1 cargo run`: the touch sizes on a desktop, to look at them while working.
-fn pretend_touch() -> bool {
-    cfg!(debug_assertions) && std::env::var_os("SALE_OS_TOUCH").is_some()
-}
-
-/// A control people aim at all day: the search field and what stands beside it.
-pub fn tall_height() -> Points {
-    if touch() { control_height() } else { px(40.0) }
-}
-
-/// The least height of a control: 32 with a mouse, 44 (Apple) or 48 (Android) with a finger.
+/// The least height of a control: 40 with a mouse, 48 with a finger, 44 as Apple has it.
 pub fn control_height() -> Points {
-    match os() {
-        nsh_core::platform::Os::Ios => px(44.0),
-        nsh_core::platform::Os::Android => px(48.0),
-        _ if touch() => px(48.0),
-        _ => px(32.0),
+    if os() == nsh_core::platform::Os::Ios {
+        px(44.0)
+    } else {
+        sized(40.0, 48.0)
     }
+}
+
+/// A control people aim at all day: the search field, a category, *Pay*.
+pub fn tall_height() -> Points {
+    sized(48.0, 52.0)
 }
 
 /// One of several choices in a row that people press all day.
 pub fn chip_height() -> Points {
-    if touch() { control_height() } else { px(36.0) }
+    sized(44.0, 48.0)
 }
 
-/// A control inside a line of small text: low with a mouse, still wide enough for a finger.
+/// A control inside a line of text, or a plus and a minus.
 pub fn snug_height() -> Points {
-    if touch() { px(44.0) } else { px(28.0) }
+    sized(36.0, 44.0)
 }
 
 /// The least height of a list row.
 pub fn row_height() -> Points {
-    if touch() { px(52.0) } else { px(36.0) }
+    sized(48.0, 56.0)
 }

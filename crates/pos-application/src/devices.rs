@@ -613,6 +613,8 @@ impl DeviceService {
     pub async fn printer_view(&self, ctx: &CommandContext) -> Result<PrinterView, AppError> {
         ctx.actor()?;
         let handle = self.printer.current();
+        // Read first: a printer that starts to push meanwhile has a status that is older than that.
+        let push = handle.printer.pushes_status();
         let (status, problem) = match handle.printer.status().await {
             Ok(s) => (Some(s), None),
             Err(e) => (None, Some(e.to_string())),
@@ -624,7 +626,7 @@ impl DeviceService {
             status,
             problem,
             drawer: handle.drawer.is_some(),
-            push: handle.printer.pushes_status(),
+            push,
         })
     }
 

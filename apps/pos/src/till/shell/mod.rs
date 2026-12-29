@@ -52,6 +52,12 @@ pub fn shop(services: Services) -> View {
     view()
         .flex_1()
         .bg(move || theme().background)
+        // A computer whose screen is touched gets the sizes for fingers.
+        .on_touch(|e: &nsh_core::TouchEvent| {
+            if let Some(finger) = e.points.iter().find(|p| p.changed) {
+                ui::pressed_with(finger.pointer_type);
+            }
+        })
         // Clear of a phone's status bar and cutouts, and above its keyboard.
         .when(touch, |v| {
             v.pt_safe_area().pl_safe_area().pr_safe_area().pb_keyboard()

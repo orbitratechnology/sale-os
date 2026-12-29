@@ -40,10 +40,10 @@ pub fn pin_pad(
         move |c: char| {
             let off = off.clone();
             pin_key(move || c.to_string(), off, move || add(c))
-                .child(ui::body(c.to_string()).text_xl().font_weight(FontWeight::MEDIUM))
+                .child(ui::sized(ui::strong(c.to_string()), 24.0))
         }
     };
-    let row = || ui::row().gap_2();
+    let row = || ui::row().gap_3();
     let (off_back, off_enter, press) = (disabled.clone(), disabled, submit);
     view()
         .element_ref(&pad)
@@ -78,7 +78,7 @@ pub fn pin_pad(
         .child(dots(pin))
         .child(
             view()
-                .gap_2()
+                .gap_3()
                 .child(row().child(digit('1')).child(digit('2')).child(digit('3')))
                 .child(row().child(digit('4')).child(digit('5')).child(digit('6')))
                 .child(row().child(digit('7')).child(digit('8')).child(digit('9')))
@@ -111,14 +111,14 @@ fn pin_key(
         .on_press(on_press)
         .disabled(disabled)
         .accessibility_label(move || Some(SharedString::from(name())))
-        .w(px(76.0))
-        .h(px(56.0))
+        .w(px(92.0))
+        .h(px(64.0))
         .items_center()
         .justify_center()
-        .rounded(px(12.0))
+        .rounded(px(18.0))
         .bg(move || theme().muted)
         .hover(|s| s.opacity(0.85))
-        .active(|s| s.opacity(0.65))
+        .active(|s| s.scale(ui::PRESSED).opacity(0.65))
         .disabled_style(|s| s.opacity(0.4))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
 }
@@ -132,11 +132,15 @@ fn dots(pin: Signal<String>) -> impl IntoElement {
         .accessible(true)
         .children((0..MOST).map(move |i| {
             view()
-                .size(px(12.0))
+                .size(px(16.0))
                 .rounded_full()
-                .border_1()
-                .border_color(move || theme().muted_foreground)
-                .style_when(move || i < count.get(), |s| s.bg(move || theme().foreground))
+                .bg(move || {
+                    if i < count.get() {
+                        theme().primary
+                    } else {
+                        theme().input
+                    }
+                })
                 // Four places to start with: a longer PIN adds its own.
                 .style_when(move || i >= LEAST.max(count.get()), |s| s.hidden())
         }))

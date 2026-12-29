@@ -11,7 +11,7 @@ pub(super) fn device() -> impl IntoElement {
         .gap_5()
         .child(part(
             || t!("settings.look_and_language"),
-            stack([ui::appearance(), ui::language()]),
+            stack([ui::appearance(), ui::control_sizes(), ui::language()]),
         ))
         .child(when(|| os().is_desktop(), window_and_start))
         .child(notifications())
@@ -24,7 +24,7 @@ fn toggle(
     change: impl Fn(bool) + 'static,
 ) -> AnyElement {
     view()
-        .px_4()
+        .px_5()
         .py_2()
         .child(ui::toggle_row(name, help, on, change))
         .into_element()

@@ -6,12 +6,13 @@ mod support;
 use nsh_core::platform::{Languages, Locale, Os};
 use nsh_core::prelude::{Bounds, Points, Size, px};
 use nsh_core::{JsonValue, ViewKind};
+use pos_domain::Money;
 use pos_runtime::{Chosen, FolderFile, PhoneFolder, Place, api, usb};
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use support::{At, TestTill};
+use support::{At, OWNER_PIN, TestTill};
 
 const TEA: &str = "4791234567891";
 const OPENS: &str = "role:button[/camera|කැමරා|கேமரா/] >> nth=0";
@@ -221,6 +222,49 @@ fn every_screen_fits_the_device_in_every_language() {
                 till.see(&format!("role:header[{title}]"));
                 till.settle();
                 look(&till, name);
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
+}
+
+/// The words of a language, for finding a thing by its name.
+fn says(language: &str, group: &str, key: &str) -> String {
+    let file = format!("{}/locales/{}.json", env!("CARGO_MANIFEST_DIR"), &language[..2]);
+    let all: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    all[group][key].as_str().unwrap().to_owned()
+}
+
+/// Its charts and cards have something to show only once real sales were made.
+#[test]
+fn a_day_at_a_glance_fits_the_device_in_every_language() {
+    let mut problems = Vec::new();
+    for (width, height) in [(360.0, 740.0), (820.0, 1180.0), (1180.0, 820.0)] {
+        for language in ["en-LK", "si-LK", "ta-LK"] {
+            let mut till = device(width, height, language);
+            till.run(api::app::register_go_live(&till.services, OWNER_PIN.into()))
+                .unwrap();
+            till.run(api::cash::cash_session_open(&till.services, Money::from_minor(0)))
+                .unwrap();
+            till.settle();
+            till.open_camera();
+            till.show(&[("ean_13", TEA)]);
+            till.keys(&["escape"]);
+            till.settle();
+            till.keys(&["f9"]);
+            till.settle();
+            till.keys(&["enter"]);
+            till.see(&says(language, "checkout", "sale_completed"));
+            till.keys(&["escape"]);
+            till.settle();
+            if width < 760.0 {
+                till.press(&format!("role:button[{}]", says(language, "shell", "more")));
+            }
+            till.press(&format!("role:button[{}]", says(language, "common", "reports")));
+            till.see(&says(language, "reports", "payment_mix"));
+            till.settle();
+            for p in misplaced(&till, width, height).into_iter().chain(small(&till)) {
+                problems.push(format!("{width}×{height} {language}: {p}"));
             }
         }
     }

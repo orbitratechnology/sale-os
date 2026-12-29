@@ -3,7 +3,7 @@
 use super::cart::{Ask, Cart, cart};
 use super::lines;
 use crate::till::money;
-use crate::ui::{self, Kind, icons};
+use crate::ui::{self, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::pricing::TaxMode;
@@ -14,87 +14,150 @@ pub fn summary(lines: bool) -> impl IntoElement {
     let empty = computed(move || c.empty());
     view()
         .flex_1()
+        .min_h(px(0.0))
         .role(AccessibilityRole::Region)
         .label(|| SharedString::from(t!("checkout.totals_and_actions")))
-        .child(ui::bar(
-            ui::row()
-                .min_h(px(60.0))
-                .pl_5()
-                .pr_3()
-                .child(
-                    ui::heading(move || {
-                        let n = c.read(|c| c.item_count).unwrap_or_default();
-                        match money::quantity(n).as_str() {
-                            "0" => t!("checkout.this_sale"),
-                            "1" => t!("checkout.1_item"),
-                            n => t!("checkout.n_items", n = n),
-                        }
-                    })
-                    .flex_1(),
-                )
-                .child(more(c)),
-        ))
+        .child(head(c))
         .child(if lines {
             view()
                 .flex_1()
                 .min_h(px(0.0))
-                .child(ui::rule())
                 .child(lines::lines(true))
+                .into_element()
         } else {
-            view().flex_1()
+            ui::scroller()
+                .flex_1()
+                .child(view().px_4().pt_1().child(actions(c, empty)))
+                .into_element()
         })
-        .child(when(move || !empty.get(), ui::rule))
         .child(
             view()
-                .px_5()
-                .pt_3()
-                .pb_5()
+                .px_4()
+                .pt_2()
+                .pb_4()
                 .gap_3()
+                .child(totals(c, empty, lines))
                 .child(
-                    ui::scroller()
-                        .flex_grow(0.0)
-                        .max_h(px(112.0))
-                        .child(view().gap_1().child(rows(c))),
-                )
-                .child(
-                    // Beside each other where the words fit, else one under the other.
                     ui::row()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(
-                            ui::icon_button(
-                                Kind::Secondary,
-                                icons::BADGE_PERCENT,
-                                || t!("common.order_discount"),
-                                move || {
-                                    c.ask(Ask::Discount {
-                                        line: None,
-                                        ppm: None,
-                                    })
-                                },
-                            )
-                            .disabled(empty)
-                            .flex_grow(1.0),
-                        )
-                        .child(
-                            ui::icon_button(
-                                Kind::Secondary,
-                                icons::CIRCLE_PAUSE,
-                                || t!("checkout.park"),
-                                move || c.ask(Ask::Park),
-                            )
-                            .disabled(empty)
-                            .children(ui::hint("f5"))
-                            .flex_grow(1.0),
-                        ),
-                )
-                .child(due(c))
-                .child(pay_button(c, empty)),
+                        .gap_3()
+                        .children(lines.then(|| park(c, empty)))
+                        .child(pay_button(c, empty).flex_1()),
+                ),
         )
 }
 
-/// The largest thing on the screen, right over Pay. It changes at once, and pulses when it does.
-fn due(c: Cart) -> impl IntoElement {
+/// "This sale" with how many things are in it.
+fn head(c: Cart) -> impl IntoElement {
+    let count = computed(move || c.read(|c| c.item_count).unwrap_or_default());
+    ui::row()
+        .min_h(px(64.0))
+        .pl_5()
+        .pr_3()
+        .gap(px(10.0))
+        .child(
+            ui::heading(|| t!("checkout.this_sale"))
+                .text_xl()
+                .number_of_lines(1),
+        )
+        .child(when(
+            move || !count.get().is_zero(),
+            move || {
+                ui::label(move || match money::quantity(count.get()).as_str() {
+                    "1" => t!("checkout.1_item"),
+                    n => t!("checkout.n_items", n = n),
+                })
+            },
+        ))
+        .child(ui::spacer())
+        .child(more(c))
+}
+
+/// What can be done with the whole sale, large, where the lines are not in the way.
+fn actions(c: Cart, empty: Memo<bool>) -> impl IntoElement {
+    let one =
+        move |src: ImageAsset, name: fn() -> String, key: Option<&'static str>, off: bool, what: Ask| {
+            ui::stacked_button(src, name, move || c.ask(what.clone()))
+                .disabled(move || off && empty.get())
+                .min_h(|| px(80.0))
+                .children(key.and_then(ui::hint))
+        };
+    view()
+        .grid()
+        .grid_template_columns("repeat(2, minmax(0, 1fr))")
+        .gap(px(10.0))
+        .child(one(
+            icons::BADGE_PERCENT,
+            || t!("common.order_discount"),
+            None,
+            true,
+            Ask::Discount {
+                line: None,
+                ppm: None,
+            },
+        ))
+        .child(one(
+            icons::CIRCLE_PAUSE,
+            || t!("checkout.park"),
+            Some("f5"),
+            true,
+            Ask::Park,
+        ))
+        .child(one(
+            icons::HISTORY,
+            || t!("checkout.parked_carts"),
+            Some("shift+f5"),
+            false,
+            Ask::Parked,
+        ))
+        .child(one(
+            icons::LOCK_OPEN,
+            || t!("checkout.open_drawer_no_sale"),
+            None,
+            false,
+            Ask::NoSale,
+        ))
+}
+
+fn park(c: Cart, empty: Memo<bool>) -> impl IntoElement {
+    ui::tool_button(
+        icons::CIRCLE_PAUSE,
+        || t!("checkout.park_key", key = "F5"),
+        move || c.ask(Ask::Park),
+    )
+    .disabled(empty)
+    .size(|| px(60.0))
+    .flex_shrink(0.0)
+    .rounded(px(16.0))
+    .bg(move || theme().muted)
+}
+
+/// What the total is made of, and the total: the largest thing on the screen, right over Pay.
+fn totals(c: Cart, empty: Memo<bool>, lines: bool) -> impl IntoElement {
+    ui::inset()
+        .flex_shrink(0.0)
+        .rounded(px(18.0))
+        .px_4()
+        .py_3()
+        .gap(px(10.0))
+        .child(when(
+            move || !empty.get(),
+            move || {
+                view()
+                    .gap(px(10.0))
+                    .child(
+                        ui::scroller()
+                            .flex_grow(0.0)
+                            .max_h(px(112.0))
+                            .child(view().gap(px(6.0)).child(rows(c, lines))),
+                    )
+                    .child(ui::dashes())
+            },
+        ))
+        .child(due(c, if lines { 40.0 } else { 48.0 }))
+}
+
+/// It changes at once, and pulses when it does.
+fn due(c: Cart, size: f32) -> impl IntoElement {
     let store = c.till;
     let total = computed(move || total(c));
     let pulse = motion();
@@ -114,20 +177,25 @@ fn due(c: Cart) -> impl IntoElement {
             currency = store.workspace().currency_code
         )
     };
-    view()
+    ui::row()
+        .justify_between()
+        .gap_3()
         .accessible(true)
         .label(move || SharedString::from(format!("{} {}", name(), total.get())))
-        .child(ui::muted(name))
-        .child(view().bind_motion(&pulse).child(ui::big(move || total.get())))
+        .child(ui::strong(name).flex_shrink(1.0))
+        .child(
+            view()
+                .bind_motion(&pulse)
+                .child(ui::big(move || total.get(), size)),
+        )
 }
 
 fn total(c: Cart) -> String {
     c.read(|v| c.till.money(v.total)).unwrap_or_default()
 }
 
-fn pay_button(c: Cart, empty: Memo<bool>) -> impl IntoElement {
-    ui::button(
-        Kind::Pay,
+fn pay_button(c: Cart, empty: Memo<bool>) -> nsh_base::ButtonElement {
+    ui::main_button(
         move || {
             if c.exchange().is_some() {
                 t!("checkout.settle_exchange")
@@ -138,13 +206,13 @@ fn pay_button(c: Cart, empty: Memo<bool>) -> impl IntoElement {
         move || c.pay(),
     )
     .disabled(empty)
-    .min_h(px(56.0))
-    .gap_3()
     .children(ui::hint("f9"))
+    .child(ui::icon(icons::ARROW_RIGHT, move || theme().primary_foreground))
 }
 
-/// Subtotal, discounts and taxes: only what there is.
-fn rows(c: Cart) -> impl IntoElement {
+/// Subtotal, discounts and taxes: only what there is. With `offers`, the discount on the whole
+/// sale is always there, to be given.
+fn rows(c: Cart, offers: bool) -> impl IntoElement {
     let store = c.till;
     let list = move || -> Vec<(String, String)> {
         c.read(|v| {
@@ -158,7 +226,7 @@ fn rows(c: Cart) -> impl IntoElement {
                     format!("−{}", store.money(v.line_discount_total)),
                 ));
             }
-            if !v.order_discount_total.is_zero() {
+            if !offers && !v.order_discount_total.is_zero() {
                 rows.push((
                     t!("common.order_discount"),
                     format!("−{}", store.money(v.order_discount_total)),
@@ -176,17 +244,50 @@ fn rows(c: Cart) -> impl IntoElement {
         })
         .unwrap_or_default()
     };
-    each(
-        list,
-        |(name, _)| name.clone(),
-        |row, _| {
-            ui::row()
-                .justify_between()
-                .gap_3()
-                .child(ui::muted(move || row.get().0).flex_shrink(1.0))
-                .child(ui::figure(move || row.get().1).text_sm())
-        },
-    )
+    let given = computed(move || {
+        c.read(|v| v.order_discount_total)
+            .filter(|d| !d.is_zero())
+            .map(|d| format!("−{}", store.money(d)))
+    });
+    view()
+        .gap(px(6.0))
+        .child(each(
+            list,
+            |(name, _)| name.clone(),
+            |row, _| {
+                ui::row()
+                    .justify_between()
+                    .gap_3()
+                    .child(ui::muted(move || row.get().0).flex_shrink(1.0))
+                    .child(ui::figure(move || row.get().1).font_weight(FontWeight::SEMIBOLD))
+            },
+        ))
+        .children(offers.then(|| {
+            ui::frameless(move || {
+                c.ask(Ask::Discount {
+                    line: None,
+                    ppm: None,
+                });
+            })
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .min_h(|| px(if ui::touch() { 44.0 } else { 24.0 }))
+            .accessibility_label(|| Some(SharedString::from(t!("common.order_discount"))))
+            .child(ui::muted(|| t!("common.order_discount")).flex_shrink(1.0))
+            .child(
+                ui::strong(move || given.get().unwrap_or_else(|| t!("checkout.add_discount")))
+                    .tabular_nums()
+                    .text_color(move || {
+                        if given.with(Option::is_some) {
+                            Tone::Good.ink()
+                        } else {
+                            ui::selected_ink()
+                        }
+                    }),
+            )
+        }))
 }
 
 /// What is needed now and then.
@@ -224,19 +325,26 @@ fn more(c: Cart) -> impl IntoElement {
 pub fn bar() -> impl IntoElement {
     let c = cart();
     let empty = computed(move || c.empty());
-    ui::row()
-        .gap_3()
-        .px_4()
-        .py_2()
-        .border_t_1()
-        .border_color(move || theme().border)
+    let count = computed(move || c.read(|c| c.item_count).unwrap_or_default());
+    ui::card()
+        .rounded_b(px(0.0))
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .pl_4()
+        .pr_3()
+        .py_3()
         .child(
-            view().flex_1().child(ui::caption(|| t!("common.total"))).child(
-                ui::figure(move || total(c))
-                    .text_2xl()
-                    .font_weight(FontWeight::SEMIBOLD),
-            ),
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(ui::caption(move || match money::quantity(count.get()).as_str() {
+                    "0" => t!("common.total"),
+                    "1" => t!("checkout.1_item"),
+                    n => t!("checkout.n_items", n = n),
+                }))
+                .child(ui::big(move || total(c), 26.0)),
         )
         .child(more(c))
-        .child(view().min_w(px(132.0)).child(pay_button(c, empty)))
+        .child(view().min_w(px(148.0)).child(pay_button(c, empty)))
 }

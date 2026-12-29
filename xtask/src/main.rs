@@ -8,7 +8,7 @@
 //! - `crash-harness [--kills N] [--report FILE]`  kill-and-verify durability campaign (E02-T04)
 //! - `acceptance [--report DIR] [--only AT-01,..] [--kills N]`  the MVP acceptance suite (E19-T12)
 //! - `db-reset [--dir DIR] [--yes]`  delete the till database and create an empty one (E00-T04)
-//! - `seed --profile demo20|shop5k|bench50k [--seed N] [--dir DIR] [--yes]`  a new database with a
+//! - `seed --profile demo20|month|shop5k|bench50k [--seed N] [--dir DIR] [--yes]`  a new database with a
 //!   deterministic catalogue, written through the application services (E00-T04)
 //! - `window-smoke [SHOT.png]`  opens the till's real window on a virtual screen (Linux)
 //! - `export check|sqlite|rows EXPORT.zip [OUT.db|TABLE]`  read a full data export (E19-T04)
