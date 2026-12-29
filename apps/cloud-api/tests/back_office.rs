@@ -13,15 +13,56 @@
 mod common;
 
 use common::browser::Browser;
-use common::{PASSWORD, fact_appliers, state_with, tenant};
+use common::{
+    PASSWORD, Tenant, fact_appliers, product_event, product_payload, push, sale_event, state_with, tenant,
+};
+use pos_sync::EventEnvelope;
+use serde_json::json;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use uuid::Uuid;
+
+/// Some products, and a week of sales up to today, so that every page has something to show.
+fn a_week(t: &Tenant) -> Vec<EventEnvelope> {
+    let menu = [
+        ("Coffee", 320),
+        ("Croissant", 260),
+        ("Orange juice", 410),
+        ("Sandwich", 690),
+    ]
+    .map(|(name, price)| (name, price, Uuid::now_v7()));
+    let mut events = Vec::new();
+    let mut next = 1_u64;
+    for (name, price, variant) in menu {
+        let mut payload = product_payload(Uuid::now_v7(), variant, 0, name, None, None, false);
+        payload["variants"][0]["price"] = json!(price);
+        events.push(product_event(t, next, 0, payload));
+        next += 1;
+    }
+    let today = chrono::Utc::now().date_naive();
+    for ago in 0..7_u64 {
+        let day = today.checked_sub_days(chrono::Days::new(ago)).unwrap();
+        for (i, (_, price, variant)) in menu.iter().enumerate() {
+            let many = 3 + (ago as i64 * 5 + i as i64 * 3) % 7;
+            let (mut sale, ..) = sale_event(t, next, *variant, many * 1000, many * price, "live");
+            sale.payload["businessDate"] = json!(day.to_string());
+            let kind = ["cash", "card_external", "qr_external", "cash"][i];
+            sale.payload["tenders"][0]["kind"] = json!(kind);
+            events.push(sale);
+            next += 1;
+        }
+    }
+    events
+}
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the web package (nsh package --target web) and Chromium"]
 async fn the_owner_signs_in_and_moves_between_the_pages() {
     let s = state_with(fact_appliers());
     let shop = tenant(&s, "Smoke Café").await;
+    let (code, answer) = push(&s, &shop, &a_week(&shop)).await;
+    assert_eq!(code, 200, "{answer}");
+    assert!(!answer.to_string().contains("rejected"), "{answer}");
     let site = std::env::var_os("POS_WEB_DIR").map_or_else(
         || PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../pos/.nsh/out/Sale OS")),
         PathBuf::from,

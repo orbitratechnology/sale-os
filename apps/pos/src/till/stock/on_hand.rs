@@ -105,7 +105,7 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                             .marked(|r| ui::Mark::Product(r.look)),
                         ui::column(
                             || "SKU".into(),
-                            110.0,
+                            150.0,
                             |r: &StockRowDto| r.sku.clone().unwrap_or_default(),
                         )
                         .only_when(move || !crowded()),

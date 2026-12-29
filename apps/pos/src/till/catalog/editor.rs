@@ -508,7 +508,7 @@ fn face(e: Editor) -> impl IntoElement {
 
 fn details(e: Editor) -> impl IntoElement {
     ui::card()
-        .p_4()
+        .p_5()
         .gap_4()
         .child(face(e))
         .child(
@@ -633,7 +633,7 @@ fn categories(e: Editor) -> Vec<(String, String)> {
 fn variants(e: Editor) -> impl IntoElement {
     let many = computed(move || e.read(Draft::has_options));
     ui::card()
-        .p_4()
+        .p_5()
         .gap_4()
         .child(
             view()
@@ -855,7 +855,7 @@ fn options(e: Editor) -> impl IntoElement {
         });
     };
     ui::card()
-        .p_4()
+        .p_5()
         .gap_4()
         .child(
             view()

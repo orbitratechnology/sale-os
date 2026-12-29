@@ -24,6 +24,7 @@
 
 - **Catalogue profiles** (`xtask seed`):
   - `demo20` (AT-01)
+  - `month` (`demo20` after a month of sales: reports, charts, pictures of screens)
   - `shop5k` (UI perf)
   - `bench50k` (50k variants, 100k barcodes)
   - `history500k` (500k sale lines over 365 days, for reports)

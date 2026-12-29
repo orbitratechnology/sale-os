@@ -165,14 +165,15 @@ pub(super) fn staff() -> impl IntoElement {
 
 fn person(team: Team, p: StaffDto) -> AnyElement {
     let (name, role) = (p.display_name.clone(), p.role);
-    let about = name.clone();
+    let (about, who) = (name.clone(), name.clone());
     let which = stored(p.clone());
     let show = move |open: fn(StaffDto) -> Open| move || team.show(Some(open(which.with(|p| p.clone()))));
     ui::row()
         .gap_3()
         .px_5()
         .py_2()
-        .min_h(px(48.0))
+        .min_h(px(56.0))
+        .child(ui::initials(move || who.clone(), ui::Slot::Small))
         .child(
             view()
                 .flex_1()

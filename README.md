@@ -55,6 +55,7 @@ cargo xtask window-smoke             # the real window on a virtual screen (Linu
 
 # Something to sell (close the till first; --yes deletes what is there, backups are kept)
 cargo xtask seed --profile demo20 --yes   # a Sri Lankan demo shop; its PINs are printed
+cargo xtask seed --profile month --yes    # the same shop with a month of sales behind it
 cargo xtask seed --profile bench50k --yes # 50,000 products
 cargo xtask db-reset --yes                # nothing: the till opens its setup
 ```

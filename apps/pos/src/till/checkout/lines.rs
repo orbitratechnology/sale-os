@@ -29,6 +29,11 @@ pub fn lines(narrow: bool) -> impl IntoElement {
     let empty = computed(move || c.empty());
     let room = signal(if narrow || phone() { 0.0_f32 } else { COLUMNS });
     let stacked = computed(move || room.get() < COLUMNS);
+    // Most sales have none, and the names need the room.
+    let reduced = computed(move || {
+        c.editing().is_some_and(|(_, field)| field == Field::Discount)
+            || c.lines().iter().any(|l| l.line_discount.is_some())
+    });
     let measured = move |at: &Bounds<Points>| room.set(at.size.width.0);
     // A low window needs its height for the lines.
     let shows_newest = move || !narrow && !phone() && window().height.0 >= 700.0 && !(c.paying() || c.done());
@@ -55,7 +60,7 @@ pub fn lines(narrow: bool) -> impl IntoElement {
                     }
                     .flex_1()
                     .min_h(px(0.0))
-                    .child(when(move || !stacked.get(), header))
+                    .child(when(move || !stacked.get(), move || header(reduced)))
                     .child(
                         ui::scroller().flex_1().child(
                             view()
@@ -67,7 +72,7 @@ pub fn lines(narrow: bool) -> impl IntoElement {
                                 .child(each(
                                     move || c.lines(),
                                     |l| l.line_id,
-                                    move |line, _| row(c, computed(move || line.get()), stacked),
+                                    move |line, _| row(c, computed(move || line.get()), (stacked, reduced)),
                                 )),
                         ),
                     )
@@ -138,7 +143,10 @@ fn newest(c: Cart) -> impl IntoElement {
                         .flex_1()
                         .min_w(px(0.0))
                         .gap_1()
-                        .child(ui::title(move || read(&|l| full_name(&l.name, &l.label))).number_of_lines(2))
+                        .child(
+                            ui::title(move || read(&|l| ui::unbroken(&full_name(&l.name, &l.label))))
+                                .number_of_lines(2),
+                        )
                         .child(
                             ui::muted(move || {
                                 read(&|l| format!("{} × {}", amount(l), store.money(l.unit_price)))
@@ -183,7 +191,7 @@ fn newest(c: Cart) -> impl IntoElement {
     })
 }
 
-fn header() -> impl IntoElement {
+fn header(reduced: Memo<bool>) -> impl IntoElement {
     let cell = |w: f32, says: fn() -> String| ui::caption(says).w(px(w)).text_right();
     view().child(
         ui::row()
@@ -196,12 +204,12 @@ fn header() -> impl IntoElement {
             .child(ui::caption(|| t!("common.item")).flex_1().pl(px(60.0)))
             .child(ui::caption(|| t!("common.qty")).w(px(QUANTITY)).text_center())
             .child(cell(PRICE, || t!("common.price")))
-            .child(cell(DISCOUNT, || t!("common.discount")))
+            .child(when(reduced, move || cell(DISCOUNT, || t!("common.discount"))))
             .child(cell(TOTAL, || t!("common.total"))),
     )
 }
 
-fn row(c: Cart, line: Memo<CartLineDto>, narrow: Memo<bool>) -> impl IntoElement {
+fn row(c: Cart, line: Memo<CartLineDto>, (narrow, reduced): (Memo<bool>, Memo<bool>)) -> impl IntoElement {
     let id = untracked(|| line.with(|l| l.line_id));
     let on = computed(move || c.chosen() == Some(id));
     let flash = computed(move || c.flashes(id));
@@ -268,7 +276,7 @@ fn row(c: Cart, line: Memo<CartLineDto>, narrow: Memo<bool>) -> impl IntoElement
         )
         .child(
             when(narrow, move || stacked(c, line, on, id, editing))
-                .otherwise(move || columns(c, line, on, id, editing)),
+                .otherwise(move || columns(c, line, on, id, (editing, reduced))),
         )
 }
 
@@ -323,7 +331,13 @@ fn stacked(c: Cart, line: Memo<CartLineDto>, on: Memo<bool>, id: CartLineId, edi
 }
 
 /// Each figure under its heading.
-fn columns(c: Cart, line: Memo<CartLineDto>, on: Memo<bool>, id: CartLineId, editing: Editing) -> View {
+fn columns(
+    c: Cart,
+    line: Memo<CartLineDto>,
+    on: Memo<bool>,
+    id: CartLineId,
+    (editing, reduced): (Editing, Memo<bool>),
+) -> View {
     let (quantity, discount) = editing;
     let store = c.till;
     view()
@@ -356,12 +370,14 @@ fn columns(c: Cart, line: Memo<CartLineDto>, on: Memo<bool>, id: CartLineId, edi
                 .items_end()
                 .child(ui::figure(move || line.with(|l| store.money(l.unit_price)))),
         )
-        .child(view().w(px(DISCOUNT)).items_end().child(
-            when(discount, move || discount_input(c, line)).otherwise(move || {
-                ui::figure(move || line.with(|l| off(&l.line_discount, &store.money(l.discount))))
-                    .text_color(move || Tone::Good.ink())
-            }),
-        ))
+        .child(when(reduced, move || {
+            view().w(px(DISCOUNT)).items_end().child(
+                when(discount, move || discount_input(c, line)).otherwise(move || {
+                    ui::figure(move || line.with(|l| off(&l.line_discount, &store.money(l.discount))))
+                        .text_color(move || Tone::Good.ink())
+                }),
+            )
+        }))
         .child(
             ui::figure(move || line.with(|l| store.money(l.total)))
                 .w(px(TOTAL))
@@ -399,7 +415,7 @@ fn name(c: Cart, line: Memo<CartLineDto>, id: CartLineId) -> impl IntoElement {
             .flex_wrap()
             .gap_x(px(8.0))
             .child(
-                ui::strong(move || line.with(|l| full_name(&l.name, &l.label)))
+                ui::strong(move || line.with(|l| ui::unbroken(&full_name(&l.name, &l.label))))
                     .number_of_lines(2)
                     .flex_shrink(1.0),
             )

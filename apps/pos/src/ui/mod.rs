@@ -50,4 +50,4 @@ pub use tokens::{
     tint_ink, tint_soft, unborn,
 };
 pub use touch::{Targets, pressed_with, set_targets, targets, touch};
-pub use typography::{big, body, caption, figure, heading, muted, sized, strong, title, toned};
+pub use typography::{big, body, caption, figure, heading, muted, sized, strong, title, toned, unbroken};

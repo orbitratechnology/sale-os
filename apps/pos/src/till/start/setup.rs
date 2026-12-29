@@ -403,7 +403,7 @@ fn steps(step: Signal<Step>) -> impl IntoElement {
                     view()
                         .h(px(4.0))
                         .rounded_full()
-                        .bg(move || theme().muted)
+                        .bg(move || theme().border)
                         .style_when(
                             move || s.at() <= step.get().at(),
                             |s| s.bg(move || theme().primary),

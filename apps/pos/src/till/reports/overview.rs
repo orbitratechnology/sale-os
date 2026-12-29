@@ -127,7 +127,8 @@ fn figures(seen: &Seen, e: u8) -> View {
     // More than nothing is not a share of it.
     let moved = move |now: i64, before: i64| {
         let tenths = now.checked_sub(before)?.checked_mul(1000)?.checked_div(before)?;
-        (before > 0).then(|| {
+        // A day that has only begun is not a bad one.
+        (now > 0 && before > 0).then(|| {
             let against = if one_day {
                 t!("reports.than_the_day_before")
             } else {

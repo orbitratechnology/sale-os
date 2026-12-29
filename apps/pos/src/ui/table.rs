@@ -559,7 +559,10 @@ fn brief_text(of: Memo<Brief>) -> View {
         .min_w(px(0.0))
         .gap(px(2.0))
         .child(strong(move || of.with(|b| b.title.clone())).number_of_lines(1))
-        .child(caption(move || of.with(|b| b.detail.clone())).number_of_lines(1))
+        .child(when(
+            move || of.with(|b| !b.detail.is_empty()),
+            move || caption(move || of.with(|b| b.detail.clone())).number_of_lines(1),
+        ))
 }
 
 fn brief_value(of: Memo<Brief>) -> View {
@@ -572,8 +575,8 @@ fn brief_value(of: Memo<Brief>) -> View {
         }))
 }
 
-/// Few rows, all of them, inside a page that scrolls: columns where there is room, two lines on
-/// a phone. `last` is set apart as the total.
+/// Few rows, all of them, as a card in a page that scrolls: columns where there is room, two lines
+/// on a phone. `last` is set apart as the total.
 pub fn short_table<T: 'static>(
     name: impl Fn() -> String + 'static,
     items: Vec<T>,
@@ -600,10 +603,16 @@ pub fn short_table<T: 'static>(
     let room = signal(None::<Points>);
     let wanted = {
         let columns = columns.clone();
-        move || -> f32 { columns.iter().filter(|c| (c.shown)()).map(|c| c.width).sum() }
+        // With the card's own padding.
+        move || -> f32 {
+            let widths = columns.iter().filter(|c| (c.shown)()).map(|c| c.width);
+            widths.sum::<f32>() + 24.0
+        }
     };
     let narrow = computed(move || tokens::phone() || room.get().is_some_and(|r| r.0 < wanted()));
-    view()
+    super::surface::card()
+        .px_3()
+        .py_2()
         .role(AccessibilityRole::Group)
         .label(move || SharedString::from(name()))
         .on_layout(move |at: &Bounds<Points>| room.set(Some(at.size.width)))

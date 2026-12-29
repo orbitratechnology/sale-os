@@ -213,7 +213,9 @@ fn shop_side() -> View {
                 .items_center()
                 .gap_1()
                 .child(
-                    ui::sized(ui::title(move || store.workspace().business_name), 28.0)
+                    ui::title(move || store.workspace().business_name)
+                        .text_size(|| px(if side_by_side() { 28.0 } else { 22.0 }))
+                        .line_height(|| px(if side_by_side() { 38.0 } else { 30.0 }))
                         .font_weight(FontWeight::BOLD)
                         .text_center(),
                 )

@@ -172,7 +172,7 @@ pub fn products() -> impl IntoElement {
                             ),
                         ui::column(
                             || "SKU".into(),
-                            120.0,
+                            150.0,
                             |p: &ProductRowDto| p.sku.clone().unwrap_or_default(),
                         ),
                         ui::column(|| t!("common.price"), 150.0, move |p| price(store, p)).figures(),

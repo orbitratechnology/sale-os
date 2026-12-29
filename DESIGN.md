@@ -98,7 +98,7 @@ all three:
   the shop chooses; items next to it. What is seldom pressed is at the top or behind three dots.
 - Between two things to press there are at least 8.
 - The way around is a rail at the left: ten places, always in the same order, each with its name. A
-  phone has tabs at the bottom.
+  phone has tabs at the bottom. The web back office is built the same way.
 
 ## Space
 
@@ -116,8 +116,8 @@ all three:
 - The bill is a card of its own, with the total under it and *Pay* at its foot, always in the same
   place. While paying, the payment takes the place of the bill and the bill that of the items; after
   paying, *New sale* is where *Pay* was.
-- One press on an item adds it. How many are on the bill shows on the item itself, with a minus to
-  take one back.
+- One press on an item adds it. How many are on the bill shows on the item itself, where the plus was;
+  the minus that takes one back is in the opposite corner, so a second press never undoes the first.
 - A line on the bill has its picture, and plus and minus at all times.
 - Every step has a key ([docs/keyboard.md](docs/keyboard.md)), written on its button. A key never
   changes its meaning.

@@ -68,6 +68,18 @@ pub fn sized(says: Text, size: f32) -> Text {
         .line_height(move || px((size * 1.35).round()))
 }
 
+/// "Tea 200 g" does not break before its unit.
+pub fn unbroken(name: &str) -> String {
+    match name.rsplit_once(' ') {
+        Some((before, unit))
+            if unit.chars().count() <= 3 && before.ends_with(|c: char| c.is_ascii_digit()) =>
+        {
+            format!("{before}\u{a0}{unit}")
+        }
+        _ => name.to_owned(),
+    }
+}
+
 /// The largest figure on the screen; a long amount gets smaller rather than wrapping. `size` is
 /// that of a short one.
 pub fn big(amount: impl Fn() -> String + Clone + 'static, size: f32) -> Text {

@@ -148,7 +148,7 @@ pub fn shelf_button(
     match shape {
         Shape::Card => b
             .min_w(px(112.0))
-            .max_w(px(168.0))
+            .max_w(px(200.0))
             .p(px(10.0))
             .gap(px(8.0))
             .rounded(px(18.0))
@@ -260,7 +260,7 @@ fn name_height() -> Points {
 fn face(of: Memo<Tile>, made: Made, chooses: bool) -> View {
     let Made { faces, size, tall } = made;
     let look = move || of.with(|t| t.look);
-    let name = || strong(move || of.with(|t| t.name.clone()));
+    let name = || strong(move || of.with(|t| super::unbroken(&t.name)));
     let price = || {
         figure(move || of.with(|t| t.price.clone()))
             .flex_shrink(1.0)
@@ -520,8 +520,10 @@ fn tile(of: Memo<Tile>, made: Made, press: Press) -> AnyElement {
                 ))
             })
             .otherwise(move || {
-                over(view().absolute().pointer_events(PointerEvents::None))
-                    .children(plus.then(|| sign(if chooses { icons::CHEVRON_DOWN } else { icons::PLUS })))
+                over(view().absolute().pointer_events(PointerEvents::None)).children(plus.then(|| {
+                    let mark = if chooses { icons::CHEVRON_DOWN } else { icons::PLUS };
+                    view().items_end().child(sign(mark))
+                }))
             }),
         )
         .into_element()

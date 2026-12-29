@@ -7,6 +7,7 @@ use super::Desk;
 use crate::till::records::{self, Loaded};
 use crate::ui::{self, Kind as Look, Tone, Width, icons, stack};
 use nsh_core::prelude::*;
+use pos_domain::catalog::Tint;
 use pos_runtime::api::device;
 use pos_runtime::api::device::{
     DeviceDto, DeviceInputDto, DisplayStatusDto, PrinterStatusDto, ScaleStatusDto, ScannerStatusDto,
@@ -71,6 +72,16 @@ impl Kind {
             Kind::Display => icons::MONITOR,
             Kind::Scale => icons::SCALE,
             Kind::Terminal => icons::CREDIT_CARD,
+        }
+    }
+
+    fn tint(self) -> Tint {
+        match self {
+            Kind::Printer => Tint::Blue,
+            Kind::Serial | Kind::Usb => Tint::Teal,
+            Kind::Display => Tint::Violet,
+            Kind::Scale => Tint::Amber,
+            Kind::Terminal => Tint::Green,
         }
     }
 
@@ -405,7 +416,7 @@ fn line(bench: Bench, device: Option<DeviceDto>, live: Option<&Live>, kind: Kind
                 .gap_y_2()
                 .px_5()
                 .py_3()
-                .child(ui::quiet_icon(kind.icon()))
+                .child(ui::mark(kind.icon(), kind.tint(), ui::Slot::Small))
                 .child(
                     view()
                         .flex_1()

@@ -24,7 +24,8 @@ fn open(at: At) -> TestTill {
 fn a_scan_adds_and_the_next_one_counts_up() {
     let mut till = open(At::Till);
     till.scan(TEA);
-    till.see("Ceylon tea 100 g");
+    // The unit stays on the line of its number.
+    till.see("Ceylon tea 100\u{a0}g");
     till.see("1 item");
     till.scan(TEA);
     till.see("2 items");
@@ -481,7 +482,7 @@ fn a_scan_is_heard_after_any_press() {
             till.keys(&["escape"]);
         }
         till.scan("4791234567891");
-        till.see(if n == 0 { "1 item" } else { "Ceylon tea 100 g" });
+        till.see(if n == 0 { "1 item" } else { "Ceylon tea 100\u{a0}g" });
         till.until(&format!("the scan after {what}"), |till| {
             till.cart().lines[0].quantity.milli() == (n as i64 + 1) * 1000
         });

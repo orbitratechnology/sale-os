@@ -46,6 +46,8 @@ impl Kind {
 }
 
 /// The button's box, without content.
+/// Its height and corners follow the device and the theme, and so win over a plain value set later:
+/// another size is given as a closure.
 fn frame(kind: Kind, on_press: impl Fn() + 'static) -> ButtonElement {
     let b = nsh_base::button()
         .on_press(on_press)
@@ -117,7 +119,7 @@ pub fn main_button(label: impl IntoReactive<SharedString>, on_press: impl Fn() +
         .min_h(|| px(if touch() { 64.0 } else { 60.0 }))
         .px_5()
         .gap_3()
-        .rounded(px(16.0))
+        .rounded(|| px(16.0))
         .child(text(label).text_lg().font_weight(FontWeight::BOLD))
 }
 
@@ -132,8 +134,8 @@ pub fn choice_button(
         .gap_3()
         .p_2()
         .pr_3()
-        .min_h(px(60.0))
-        .rounded(px(14.0))
+        .min_h(|| px(60.0))
+        .rounded(|| px(14.0))
         .child(mark.show(super::Slot::Small))
         .child(super::strong(label).flex_1().number_of_lines(2))
 }
@@ -330,6 +332,7 @@ pub fn rail_item(
         .flex_col()
         .gap(px(3.0))
         .px_1()
+        .py(px(4.0))
         // All ten of them in the height of a small screen.
         .min_h(|| {
             px(if window().height.0 < 800.0 {
@@ -340,7 +343,7 @@ pub fn rail_item(
                 58.0
             })
         })
-        .rounded(px(14.0))
+        .rounded(|| px(14.0))
         .hover(move |s| {
             s.bg(move || {
                 if current.get() {
@@ -357,7 +360,7 @@ pub fn rail_item(
                 .text_size(px(11.0))
                 .line_height(px(14.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .number_of_lines(1)
+                .number_of_lines(2)
                 .text_center()
                 .text_color(ink),
         );
@@ -451,14 +454,17 @@ pub fn stacked_button(
         .flex_col()
         .gap(px(3.0))
         .px_1()
-        .min_h(px(54.0))
+        .min_h(|| px(56.0))
+        .rounded(|| px(14.0))
         .accessibility_label(move || Some(SharedString::from(label())))
         .child(icon(src, move || theme().foreground))
         .child(
             text(label)
                 .text_xs()
+                .line_height(px(14.0))
                 .font_weight(FontWeight::MEDIUM)
-                .number_of_lines(1)
+                .number_of_lines(2)
+                .text_center()
                 .text_color(move || theme().foreground),
         )
 }

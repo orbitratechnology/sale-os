@@ -403,11 +403,11 @@ fn the_back_button_steps_back_and_then_leaves() {
     till.show(&[("ean_13", TEA)]);
     back(&mut till);
     assert_eq!(till.views(), 0, "back closes the camera");
-    till.see("Ceylon tea 100 g");
+    till.see("Ceylon tea 100\u{a0}g");
     till.press("Pay");
     till.see("Cash received (LKR)");
     back(&mut till);
-    till.see("Ceylon tea 100 g");
+    till.see("Ceylon tea 100\u{a0}g");
     let leaves = |till: &TestTill| {
         let sent = till.app.screen().commands();
         sent.iter()

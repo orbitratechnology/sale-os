@@ -6,6 +6,7 @@ use crate::ui::{self, Brief, Kind, Width, icons};
 use crate::{clock, words};
 use nsh_core::prelude::*;
 use pos_cloud_client::{self as cloud, Device};
+use pos_domain::catalog::Tint;
 
 pub fn registers() -> impl IntoElement {
     let office = office();
@@ -35,7 +36,7 @@ pub fn registers() -> impl IntoElement {
                     } else {
                         ui::stack(linked.into_iter().map(|d| {
                             let asked = d.clone();
-                            ui::setting(
+                            let row = ui::setting(
                                 name(&d),
                                 about(&d),
                                 ui::button(
@@ -47,8 +48,12 @@ pub fn registers() -> impl IntoElement {
                                     let spoken = format!("{} {}", t!("office.disconnect"), name(&d));
                                     move || Some(SharedString::from(spoken.clone()))
                                 }),
-                            )
-                            .into_element()
+                            );
+                            ui::row()
+                                .pl_5()
+                                .child(ui::mark(icons::MONITOR, Tint::Blue, ui::Slot::Small))
+                                .child(row.flex_1())
+                                .into_element()
                         }))
                     })
                     .children((!gone.is_empty()).then(|| {
@@ -93,7 +98,7 @@ fn about(d: &Device) -> String {
 
 fn past(d: &Device) -> Brief {
     Brief {
-        mark: Some(ui::Mark::Icon(icons::STORE, pos_domain::catalog::Tint::Slate)),
+        mark: Some(ui::Mark::Icon(icons::STORE, Tint::Slate)),
         title: name(d),
         detail: system(d),
         value: String::new(),

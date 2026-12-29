@@ -128,21 +128,34 @@ pub fn trend(tenths: i64, says: String, against: String) -> View {
 /// A figure to see from afar: what it is, how much, and what else to know about it.
 pub fn headline(of: Mark, name: String, value: String, detail: String) -> View {
     let spoken = format!("{name} {value}");
+    let long = value.chars().count() > 9;
+    let size = move || match (tokens::phone(), long) {
+        (false, _) => 28.0,
+        (true, false) => 22.0,
+        (true, true) => 18.0,
+    };
     card()
         .flex_1()
-        .min_w(px(200.0))
-        .p_5()
+        // Two beside each other on a phone.
+        .min_w(|| px(if tokens::phone() { 140.0 } else { 200.0 }))
+        .p(|| px(if tokens::phone() { 14.0 } else { 20.0 }))
         .gap_1()
         .accessible(true)
         .label(SharedString::from(spoken))
         .child(
-            row()
-                .gap_3()
+            view()
+                .style_when(|| !tokens::phone(), |s| s.flex_row().items_center())
+                .gap(|| px(if tokens::phone() { 8.0 } else { 12.0 }))
                 .pb_2()
                 .child(of.show(Slot::Small))
-                .child(muted(name).flex_1()),
+                .child(muted(name).flex_shrink(1.0)),
         )
-        .child(sized(figure(value), 28.0).font_weight(FontWeight::BOLD))
+        .child(
+            figure(value)
+                .text_size(move || px(size()))
+                .line_height(move || px((size() * 1.35).round()))
+                .font_weight(FontWeight::BOLD),
+        )
         .children((!detail.is_empty()).then(|| caption(detail)))
 }
 
