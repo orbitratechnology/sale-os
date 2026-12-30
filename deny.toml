@@ -28,12 +28,6 @@ ignore = [
   # piece of work. Review by 2027-02-01.
   { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no known vulnerability; migration to jiff to be planned; review 2027-02-01" },
   { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained, no known vulnerability; migration to jiff to be planned; review 2027-02-01" },
-  # zbus < 6 stops listening after a message with an unknown header field. Linux only: keyring
-  # 3.6.3 (the latest stable; 5.0 is in alpha) reaches the Secret Service with zbus 4. Exposure:
-  # a program that already runs as the same person could make the till's keychain calls fail; it
-  # reads nothing. Current dbus-daemon versions filter such fields.
-  # Remove when a stable keyring uses a fixed zbus. Review by 2027-02-01.
-  { id = "RUSTSEC-2026-0724", reason = "no stable keyring uses a fixed zbus; same-user denial of keychain calls on Linux only; review 2027-02-01" },
 ]
 
 [licenses]

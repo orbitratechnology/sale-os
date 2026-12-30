@@ -21,8 +21,15 @@ tracing.workspace = true
 uuid.workspace = true
 
 # The operating system's keychain; `src/keychain.rs` is its only user.
-[target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "windows", target_os = "linux"))'.dependencies]
-keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
+[target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "windows"))'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native"] }
+
+# keyring 3 reaches the Secret Service with an old zbus (RUSTSEC-2026-0724, -0740, -0741). It looks
+# entries up by the same service and account, so what keyring 3 stored is found. Not `rt-tokio`:
+# on the till's own runtime its blocking calls never return.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring-core = "1"
+zbus-secret-service-keyring-store = { version = "2", default-features = false, features = ["rt-default", "crypto-rust"] }
 
 # Android: values in SharedPreferences, encrypted with a key that never leaves the Keystore.
 [target.'cfg(target_os = "android")'.dependencies]

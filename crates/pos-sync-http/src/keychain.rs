@@ -36,7 +36,7 @@ pub fn delete(service: &str, account: &str) -> Result<(), String> {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "linux")))]
 mod os {
     pub use keyring::Error;
 
@@ -45,14 +45,19 @@ mod os {
     }
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "linux"))]
 mod os {
+    #[cfg(target_os = "android")]
+    use android_native_keyring_store::Store;
     pub use keyring_core::Error;
+    #[cfg(target_os = "linux")]
+    use zbus_secret_service_keyring_store::Store;
 
     pub fn entry(service: &str, account: &str) -> Result<keyring_core::Entry, String> {
-        // The app's context is there once its activity started, before any database is opened.
+        // Android: the app's context is there once its activity started, before any database is
+        // opened. Linux: tried again each time, as the Secret Service may start after the till.
         if keyring_core::get_default_store().is_none() {
-            let store = android_native_keyring_store::Store::new().map_err(|e| e.to_string())?;
+            let store = Store::new().map_err(|e| e.to_string())?;
             keyring_core::set_default_store(store);
         }
         keyring_core::Entry::new(service, account).map_err(|e| e.to_string())
