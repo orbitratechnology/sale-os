@@ -87,6 +87,19 @@ pub trait DeviceDriver: Send + Sync {
     }
 }
 
+/// Host and port of a printer on the network, from its stored configuration.
+fn address(config: &Value) -> Option<(String, u16)> {
+    let c = config.get("connection")?;
+    (c.get("kind")? == "network").then_some(())?;
+    Some((
+        c.get("host")?.as_str()?.to_owned(),
+        c.get("port")
+            .and_then(Value::as_u64)
+            .and_then(|p| p.try_into().ok())
+            .unwrap_or(9100),
+    ))
+}
+
 /// The printer the print queue uses. Swapped when the configuration changes; falls back to
 /// the virtual printer (or none) when nothing usable is configured.
 pub struct SwitchablePrinter {
@@ -423,6 +436,70 @@ impl DeviceService {
         if is_main_scale(&record) {
             let config = scale.is_some().then(|| record.config.clone());
             self.scale.set_built_from(scale, config);
+        }
+        Ok(record)
+    }
+
+    /// Where the receipt printer is looked for on the network, for anyone at the till.
+    pub async fn printer_address(&self, ctx: &CommandContext) -> Result<Option<(String, u16)>, AppError> {
+        ctx.actor()?;
+        Ok(self.main_printer(ctx).await?.and_then(|d| address(&d.config)))
+    }
+
+    async fn main_printer(&self, ctx: &CommandContext) -> Result<Option<DeviceRecord>, AppError> {
+        Ok(self
+            .devices
+            .devices(ctx.register.register_id)
+            .await?
+            .into_iter()
+            .find(|d| d.kind == DeviceKind::ReceiptPrinter && d.role == "main"))
+    }
+
+    /// The printer is the same one at another address: routers give them away anew after a power
+    /// cut. Nothing else about it changes, so a cashier may do it with a manager's approval.
+    pub async fn move_printer(&self, ctx: &CommandContext, host: &str) -> Result<DeviceRecord, AppError> {
+        let approver =
+            ctx.authorize_with_approval(Permission::DeviceConfigure, ctx.register.register_id, None)?;
+        let old = self
+            .main_printer(ctx)
+            .await?
+            .filter(|d| address(&d.config).is_some())
+            .ok_or_else(|| {
+                AppError::Validation("this till has no network printer".into(), ErrorCode::NotFound)
+            })?;
+        let mut config = old.config.clone();
+        config["connection"]["host"] = serde_json::json!(host.trim());
+        let config = self.driver.validate(old.kind, &config)?;
+        let printer = self
+            .driver
+            .open_printer(&config)
+            .await
+            .map_err(|e| device_error(&e))?;
+        let record = DeviceRecord {
+            config,
+            version: old.version + 1,
+            updated_at: ctx.now(),
+            ..old
+        };
+        let mut entry = AuditEntry::new(ctx.ids.as_ref(), audit::DEVICE_SAVED, "device", record.device_id)
+            .with_metadata(serde_json::json!({
+                "kind": record.kind.as_str(),
+                "role": record.role,
+                "name": record.name,
+                "enabled": record.enabled,
+                "version": record.version,
+                "address": host.trim(),
+            }));
+        if let Some(approver) = approver {
+            entry = entry.with_approver(approver);
+        }
+        let set = WriteSet::builder(ctx.write_context())
+            .put_device(record.clone())
+            .audit(entry)
+            .build()?;
+        self.store.apply(set).await?;
+        if record.enabled {
+            self.printer.set(printer);
         }
         Ok(record)
     }

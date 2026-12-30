@@ -50,6 +50,14 @@ are asked every 15 seconds. Printers that answer no status questions at all show
 | "2 receipts are waiting to print" | Receipts that did not reach paper while the shop went on selling | They print by themselves once the printer is back, if they are newer than 15 minutes. Press the pill to print older ones, or to let them go. |
 | "Did it print?" (unknown) | The receipt may be partly printed | Look at the printer. Answer *Printed* or *Not printed* (*Not printed* prints a REPRINT copy). The till never prints twice by itself. |
 
+**The printer has another address.** Routers give addresses away anew after a power cut. Press the pill at the
+top → **Something doesn't work** → *The receipt doesn't print* → **Look for it on the network**. The till searches
+the network it is in, and the one the printer was in, on the printer's port. Choose the printer and it prints there
+from then on; a cashier needs a manager's PIN. Better still, give the printer a fixed address in the router.
+
+The same page has steps for a drawer that doesn't open, codes that don't scan, a scale and a card machine, in all
+three languages.
+
 ## Cash drawer
 
 Plug the drawer into the printer's kick port (RJ11/RJ12). It opens after cash sales; this can be turned off in

@@ -41,6 +41,8 @@ pub struct CreateReturn {
     pub reason: ReturnReason,
     pub note: Option<String>,
     pub refunds: Vec<TenderInput>,
+    /// The cash is there although the drawer should not hold that much: a manager says so.
+    pub beyond_drawer: bool,
 }
 
 /// A return that passed its checks and was planned, not yet written.
@@ -69,6 +71,19 @@ struct ReturnCompletedV1<'a> {
     location_id: pos_domain::LocationId,
     register_id: pos_domain::RegisterId,
     stock_movements: &'a [pos_domain::inventory::StockMovement],
+}
+
+/// The cash among these.
+pub(crate) fn cash_of(tenders: &[TenderInput]) -> Result<pos_domain::Money, AppError> {
+    pos_domain::Money::checked_sum(tenders.iter().filter(|t| t.kind.is_cash()).map(|t| t.amount))
+        .map_err(|e| AppError::Internal(e.to_string()))
+}
+
+pub(crate) fn not_in_drawer() -> AppError {
+    AppError::Validation(
+        "the drawer should not hold this much cash".into(),
+        ErrorCode::CashNotInDrawer,
+    )
 }
 
 fn not_found() -> AppError {
@@ -169,7 +184,7 @@ impl ReturnService {
             && refunds.iter().any(|r| r.kind.is_cash())
             && self.setup.cash_session_required().await?;
         let ids = ctx.ids.as_ref();
-        let timezone = self.pricing.pricing_settings().await?.timezone;
+        let timezone = self.pricing.timezone().await?;
         let business_date = pos_domain::time::business_date(
             ctx.now(),
             pos_domain::time::parse_time_zone(&timezone).map_err(|e| AppError::Internal(e.to_string()))?,
@@ -234,6 +249,7 @@ impl ReturnService {
             "originalSale": ret.original_sale,
             "totalMinor": ret.total.minor().to_string(),
             "reason": ret.reason.as_str(),
+            "beyondDrawer": input.beyond_drawer,
         });
         if let Some(sale) = exchange {
             metadata["exchangeSale"] = serde_json::json!(sale);
@@ -274,12 +290,44 @@ impl ReturnService {
         Ok((set, ret))
     }
 
+    /// Whether `cash` that leaves the drawer is more than it should hold. Nobody is told how much
+    /// is missing: counts are blind.
+    pub(crate) async fn drawer_lacks(
+        &self,
+        ctx: &CommandContext,
+        cash: pos_domain::Money,
+    ) -> Result<bool, AppError> {
+        if cash.minor() <= 0 {
+            return Ok(false);
+        }
+        let holds = self.returns.cash_in_drawer(ctx.register.register_id).await?;
+        Ok(holds.is_some_and(|holds| cash > holds))
+    }
+
+    /// A manager may go on all the same: they see that the cash is there. Whoever approved the
+    /// return is one, standing at the till.
+    pub(crate) fn beyond_drawer(ctx: &CommandContext, planned: &PlannedReturn) -> Result<(), AppError> {
+        if planned.approver.is_none() {
+            ctx.authorize_with_approval(Permission::RefundBeyondDrawer, planned.sale.sale_id, None)?;
+        }
+        Ok(())
+    }
+
     pub async fn create(
         &self,
         ctx: &CommandContext,
         input: CreateReturn,
     ) -> Result<CompletedReturn, AppError> {
+        // Before a manager is asked for anything, so that one approval covers both.
+        ctx.authorize(Permission::SalesView)?;
+        let lacks = self.drawer_lacks(ctx, cash_of(&input.refunds)?).await?;
+        if lacks && !input.beyond_drawer {
+            return Err(not_in_drawer());
+        }
         let planned = self.plan(ctx, &input).await?;
+        if lacks {
+            Self::beyond_drawer(ctx, &planned)?;
+        }
         let policy = self.pricing.pricing_settings().await?.policy();
         let rounding = refund_rounding(planned.plan.total, &input.refunds, &policy)?;
         let due = planned

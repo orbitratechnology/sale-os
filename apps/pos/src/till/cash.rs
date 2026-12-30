@@ -17,8 +17,9 @@ use nsh_core::LiveRegion;
 use nsh_core::prelude::*;
 use pos_domain::cash::MovementKind;
 use pos_domain::catalog::Tint;
+use pos_domain::settlement::TenderKind;
 use pos_domain::{ErrorCode, Money};
-use pos_runtime::dto::{CashSessionDto, CashStateDto, ClosedCashDto, SessionTotalsDto};
+use pos_runtime::dto::{CashSessionDto, CashStateDto, ClosedCashDto, ReadTotalDto, SessionTotalsDto};
 use pos_runtime::{ApiError, api};
 use std::rc::Rc;
 
@@ -28,8 +29,11 @@ struct Drawer {
     /// What is typed as the float or the count.
     amount: Signal<String>,
     note: Signal<String>,
+    /// What the card machine and the bank's app say, for each way to pay that was used. Empty: not
+    /// looked at.
+    read: Signal<Vec<(TenderKind, Signal<String>)>>,
     /// Asks before closing, about this count.
-    closing: Signal<Option<Money>>,
+    closing: Signal<Option<Count>>,
     parked: Signal<usize>,
     /// The way cash is about to move without a sale.
     moving: Signal<Option<MovementKind>>,
@@ -38,7 +42,38 @@ struct Drawer {
     busy: Signal<bool>,
 }
 
+/// What was counted and read, before it is final.
+#[derive(Debug, Clone, PartialEq)]
+struct Count {
+    cash: Money,
+    read: Vec<ReadTotalDto>,
+}
+
+/// Where the total of a way to pay is read.
+fn total_of(kind: TenderKind) -> String {
+    match kind {
+        TenderKind::Cash => t!("cash.counted"),
+        TenderKind::CardExternal => t!("cash.total_of_the_card_machine"),
+        TenderKind::QrExternal => t!("cash.qr_total_in_the_banks_app"),
+        TenderKind::BankTransferExternal => t!("cash.transfers_in_the_banks_app"),
+        TenderKind::OtherExternal => t!("cash.total_of_other_payments"),
+    }
+}
+
 impl Drawer {
+    /// What was typed for the other ways to pay; `None` where one of them is no amount.
+    fn read(self) -> Option<Vec<ReadTotalDto>> {
+        self.read.with_untracked(|all| {
+            all.iter()
+                .filter(|(_, typed)| typed.with_untracked(|t| !t.trim().is_empty()))
+                .map(|(kind, typed)| {
+                    let total = typed.with_untracked(|t| self.till.typed_money(t))?;
+                    Some(ReadTotalDto { kind: *kind, total })
+                })
+                .collect()
+        })
+    }
+
     fn typed(self) -> Option<Money> {
         let amount = self
             .amount
@@ -71,6 +106,7 @@ pub fn drawer() -> impl IntoElement {
         till: store,
         amount: signal(String::new()),
         note: signal(String::new()),
+        read: signal(Vec::new()),
         closing: signal(None),
         parked: signal(0),
         moving: signal(None),
@@ -108,7 +144,9 @@ pub fn drawer() -> impl IntoElement {
         });
     };
     let close = move || {
-        let Some(counted) = d.closing.get_untracked().filter(|_| !d.busy.get_untracked()) else {
+        let Some(Count { cash: counted, read }) =
+            d.closing.get_untracked().filter(|_| !d.busy.get_untracked())
+        else {
             return;
         };
         d.busy.set(true);
@@ -116,7 +154,7 @@ pub fn drawer() -> impl IntoElement {
         owner.run(|| {
             spawn(async move {
                 let answer = store
-                    .ask(|s| async move { api::cash::cash_session_close(&s, counted, note).await })
+                    .ask(move |s| async move { api::cash::cash_session_close(&s, counted, read, note).await })
                     .await;
                 d.settle(answer, |closed| d.closed.set(Some(Rc::new(closed))));
             });
@@ -253,18 +291,44 @@ fn running(d: Drawer, now: &CashStateDto, s: &CashSessionDto) -> View {
         if d.amount.with_untracked(|a| a.trim().is_empty()) {
             return;
         }
-        if let Some(counted) = d.typed() {
-            d.problem.set(None);
-            d.closing.set(Some(counted));
-        }
+        let Some(cash) = d.typed() else { return };
+        let Some(read) = d.read() else {
+            d.problem.set(Some(t!("cash.enter_an_amount_e_g_100")));
+            return;
+        };
+        d.problem.set(None);
+        d.closing.set(Some(Count { cash, read }));
     };
+    // The card machine first: it is the one that stands there.
+    let read: Vec<_> = [
+        TenderKind::CardExternal,
+        TenderKind::QrExternal,
+        TenderKind::BankTransferExternal,
+        TenderKind::OtherExternal,
+    ]
+    .into_iter()
+    .filter(|k| now.to_check.contains(k))
+    .map(|k| (k, signal(String::new())))
+    .collect();
+    d.read.set(read.clone());
+    let some = !read.is_empty();
+    let beside_it = read.clone();
     let wide = || window().width.0 >= 1000.0;
     let so_far = now
         .totals
         .as_ref()
         .zip(now.expected)
         .map(|(totals, expected)| standing(store, totals, expected));
-    let beside = view().gap_4().child(moves(d, now)).children(so_far);
+    // Where there is width for it, beside the count, so that the button stays in view.
+    let machines = when(
+        move || some && wide(),
+        move || ui::card().p_5().child(others(beside_it.clone(), ask)),
+    );
+    let beside = view()
+        .gap_4()
+        .child(machines)
+        .child(moves(d, now))
+        .children(so_far);
     view()
         .gap_4()
         .style_when(wide, |s| s.flex_row().items_start())
@@ -301,6 +365,7 @@ fn running(d: Drawer, now: &CashStateDto, s: &CashSessionDto) -> View {
                         .on_submit(ui::entered(move |_| ask())),
                 ))
                 .child(pad(d.amount))
+                .child(when(move || some && !wide(), move || others(read.clone(), ask)))
                 .child(ui::field(
                     || t!("common.note_optional"),
                     ui::none,
@@ -315,6 +380,37 @@ fn running(d: Drawer, now: &CashStateDto, s: &CashSessionDto) -> View {
                 ),
         )
         .child(beside.style_when(wide, |s| s.flex_1().min_w(px(0.0))))
+}
+
+/// The other ways to pay, to type what their machines say. "Cash" pressed for a card shows here on
+/// the same evening, and not at the end of the month.
+fn others(read: Vec<(TenderKind, Signal<String>)>, ask: impl Fn() + Copy + 'static) -> View {
+    view()
+        .gap_3()
+        .role(AccessibilityRole::Group)
+        .label(|| SharedString::from(t!("cash.card_and_qr")))
+        .child(
+            view()
+                .child(ui::heading(|| t!("cash.card_and_qr")))
+                .child(ui::caption(|| t!("cash.type_what_they_say_or_leave"))),
+        )
+        .child(
+            ui::row()
+                .flex_wrap()
+                .items_start()
+                .gap_3()
+                .children(read.into_iter().map(|(kind, typed)| {
+                    let name = move || total_of(kind);
+                    ui::field(
+                        name,
+                        ui::none,
+                        ui::none,
+                        ui::number_text(name, typed).on_submit(ui::entered(move |_| ask())),
+                    )
+                    .flex_1()
+                    .min_w(px(210.0))
+                })),
+        )
 }
 
 /// The ways cash moves without a sale: its picture, its name, and what it is for.
@@ -590,7 +686,16 @@ fn standing(store: Till, totals: &SessionTotalsDto, expected: Money) -> View {
 }
 
 fn confirm(d: Drawer, close: impl Fn() + Copy + 'static) -> impl IntoElement {
-    let amount = d.closing.get_untracked().unwrap_or_default();
+    let count = d.closing.get_untracked();
+    let amount = count.as_ref().map(|c| c.cash).unwrap_or_default();
+    let read = count.map(|c| c.read).unwrap_or_default();
+    // What nobody looked at is said before it is final.
+    let unread: Vec<String> = d.read.with_untracked(|all| {
+        all.iter()
+            .filter(|(kind, _)| !read.iter().any(|r| r.kind == *kind))
+            .map(|(kind, _)| words::tender(*kind))
+            .collect()
+    });
     let cancel = move || d.closing.set(None);
     let act = element_ref();
     ui::focus_as_it_appears(act);
@@ -604,6 +709,16 @@ fn confirm(d: Drawer, close: impl Fn() + Copy + 'static) -> impl IntoElement {
                 "cash.counted_amount_closing_is_final_the",
                 amount = d.till.money(amount)
             )))
+            .children((!read.is_empty()).then(|| {
+                view().children(
+                    read.into_iter()
+                        .map(|r| ui::fact(total_of(r.kind), d.till.money(r.total))),
+                )
+            }))
+            .children(
+                (!unread.is_empty())
+                    .then(|| ui::muted(t!("cash.not_checked_kinds", kinds = unread.join(", ")))),
+            )
             .child(parked(d))
             .child(ui::dialog_actions(
                 cancel,
@@ -660,6 +775,26 @@ fn finished(store: Till, c: &ClosedCashDto) -> View {
             }
             None => view().child(ui::muted(|| t!("cash.a_manager_will_check_the_count"))),
         })
+        .children((!c.checked.is_empty()).then(|| {
+            view()
+                .role(AccessibilityRole::Group)
+                .label(|| SharedString::from(t!("cash.card_and_qr")))
+                .children(c.checked.iter().map(|x| {
+                    let off = x.variance().unwrap_or_default();
+                    let (tone, says) = against(store, off);
+                    ui::row()
+                        .justify_between()
+                        .gap_3()
+                        .py(px(3.0))
+                        .child(
+                            view()
+                                .flex_1()
+                                .child(ui::strong(words::tender(x.kind)))
+                                .child(ui::toned(tone, says)),
+                        )
+                        .child(ui::figure(store.money(x.counted)))
+                }))
+        }))
         .child(
             ui::main_button(|| t!("common.back_to_till"), move || store.go(Screen::Till)).element_ref(&next),
         );
@@ -670,6 +805,24 @@ fn finished(store: Till, c: &ClosedCashDto) -> View {
         .self_center()
         .child(card)
         .children(untracked(|| store.manages()).then(|| z(Paper::Z(Some(c.session.cash_session_id)))))
+}
+
+/// How a machine's total compares with the till's.
+fn against(store: Till, difference: Money) -> (Tone, String) {
+    let amount = store.money(Money::from_minor(difference.minor().saturating_abs()));
+    if difference.is_zero() {
+        (Tone::Good, t!("cash.the_same_as_the_till"))
+    } else if difference.is_negative() {
+        (
+            Tone::Danger,
+            t!("cash.amount_less_than_the_till", amount = amount),
+        )
+    } else {
+        (
+            Tone::Warning,
+            t!("cash.amount_more_than_the_till", amount = amount),
+        )
+    }
 }
 
 fn variance(store: Till, difference: Money) -> (Tone, String) {

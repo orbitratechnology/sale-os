@@ -1,11 +1,11 @@
 //! The checkout's dialogs: each asks one thing and says what will happen.
 
 use super::cart::{Ask, Cart, cart};
-use super::{layout, parked, practice, shelf, status, weigh};
+use super::{layout, parked, practice, shelf, status, trouble, weigh};
 use crate::till::money;
 use crate::ui::{self, Kind, Tone, Width};
 use nsh_core::prelude::*;
-use pos_domain::{CartId, CartLineId};
+use pos_domain::{CartId, CartLineId, Quantity};
 use pos_runtime::api::sale::RecoveredCartDto;
 
 /// The dialog that is open.
@@ -24,6 +24,8 @@ fn dialog_for(c: Cart, what: Ask) -> AnyElement {
         Ask::Status => status::dialog().into_element(),
         Ask::Discount { line, ppm } => discount(c, line, ppm).into_element(),
         Ask::Price(line) => price(c, line).into_element(),
+        Ask::Many { line, quantity } => many(c, line, quantity).into_element(),
+        Ask::Trouble => trouble::dialog().into_element(),
         Ask::Weigh(what) => weigh::weigh(what).into_element(),
         Ask::NameParked(parked) => name_parked(c, parked).into_element(),
         Ask::Parked => parked::parked().into_element(),
@@ -174,6 +176,54 @@ fn discount(c: Cart, line: Option<CartLineId>, ppm: Option<u32>) -> impl IntoEle
                 ui::button(Kind::Primary, || t!("checkout.apply"), submit)
                     .disabled(move || needs_why.get() && why.with(|w| w.trim().is_empty())),
             )),
+    )
+}
+
+/// So many were typed that it may be a slip. Enter types it again: pressed out of habit, it must
+/// not wave a slip through.
+fn many(c: Cart, line: CartLineId, quantity: Quantity) -> impl IntoElement {
+    let name = c.line(line).map(|l| l.name).unwrap_or_default();
+    let amount = money::quantity(quantity);
+    let yes = amount.clone();
+    let again = move || {
+        c.close();
+        // Once the dialog has given the keyboard back: the field ends when it loses it.
+        c.till.start(async move {
+            next_frame().await;
+            next_frame().await;
+            c.edit_quantity(line);
+        });
+    };
+    let act = element_ref();
+    ui::focus_as_it_appears(act);
+    ui::modal(
+        || t!("checkout.is_that_right"),
+        Width::Small,
+        move || c.close(),
+        view()
+            .gap_4()
+            .child(ui::body(t!(
+                "checkout.qty_of_name_was_typed",
+                qty = amount,
+                name = name
+            )))
+            .child(
+                ui::row()
+                    .justify_end()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(ui::button(
+                        Kind::Secondary,
+                        t!("checkout.yes_amount", amount = yes),
+                        move || {
+                            c.close();
+                            c.set_quantity(line, quantity);
+                        },
+                    ))
+                    .child(
+                        ui::button(Kind::Primary, || t!("checkout.type_it_again"), again).element_ref(&act),
+                    ),
+            ),
     )
 }
 

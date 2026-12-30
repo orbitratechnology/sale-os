@@ -299,7 +299,7 @@ impl CheckoutService {
             prices_include_tax: view.settings.tax_mode == pos_domain::pricing::TaxMode::Inclusive,
             cashier: actor.user_id,
             occurred_at: ctx.now(),
-            business_date: self.carts.today(ctx, &view.settings)?,
+            business_date: self.carts.today(ctx, &view.settings.timezone)?,
             timezone: view.settings.timezone.clone(),
         };
         let ids = ctx.ids.as_ref();

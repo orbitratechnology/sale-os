@@ -215,6 +215,7 @@ impl Till {
                 lock_timeout_secs: 0,
                 error_sound: true,
                 payment_qr: None,
+                ask_above_quantity: 100,
             }),
             screen: signal(Screen::Till),
             getting_started: signal(false),

@@ -57,6 +57,10 @@ pub enum Permission {
     ReceiptReprint,
     ReturnCreate,
     ReturnApprove,
+    /// Pay back more cash than the drawer should hold. Cashiers need approval.
+    RefundBeyondDrawer,
+    /// Say that a payment of a finished sale was of another kind. Cashiers need approval.
+    PaymentCorrect,
     CatalogView,
     CatalogEdit,
     CatalogImport,
@@ -113,6 +117,8 @@ const MANAGER_EXTRA: &[Permission] = &[
     CartVoid,
     ReturnCreate,
     ReturnApprove,
+    RefundBeyondDrawer,
+    PaymentCorrect,
     CatalogEdit,
     CatalogImport,
     CatalogExport,
@@ -159,9 +165,13 @@ pub fn approvable(role: Role, permission: Permission) -> bool {
                 | WholesalePrices
                 | CartVoid
                 | ReturnCreate
+                | RefundBeyondDrawer
+                | PaymentCorrect
                 | BarcodeCreateFromScan
                 | DrawerOpen
                 | CashPaidInOut
+                // Only for a printer that is at another address (`DeviceService::move_printer`).
+                | DeviceConfigure
         )
 }
 
@@ -206,9 +216,12 @@ mod tests {
             WholesalePrices,
             CartVoid,
             ReturnCreate,
+            RefundBeyondDrawer,
+            PaymentCorrect,
             BarcodeCreateFromScan,
             DrawerOpen,
             CashPaidInOut,
+            DeviceConfigure,
         ] {
             assert!(approvable(Role::Cashier, p), "{p:?}");
         }

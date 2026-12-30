@@ -178,6 +178,7 @@ pub fn action(stored: &str) -> String {
         "cash_session.opened" => t!("audit.drawer_opened"),
         "cash_session.dropped" => t!("cash.cash_to_the_safe"),
         "cash_session.paid_in" => t!("cash.paid_in"),
+        "sale.payment_corrected" => t!("sales.payment_corrected"),
         "cash_session.paid_out" => t!("cash.paid_out"),
         "cash_session.closed" => t!("common.drawer_closed"),
         "report.exported" => t!("audit.exported"),

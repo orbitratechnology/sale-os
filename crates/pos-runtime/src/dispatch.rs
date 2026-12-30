@@ -80,7 +80,7 @@ commands! {
     cash_session_current();
     cash_session_open(float: pos_domain::Money);
     cash_move(kind: pos_domain::cash::MovementKind, amount: pos_domain::Money, reason: Option<String>, approval_token_id: Option<pos_domain::ApprovalId>);
-    cash_session_close(counted: pos_domain::Money, note: Option<String>);
+    cash_session_close(counted: pos_domain::Money, read: Vec<ReadTotalDto>, note: Option<String>);
     cash_session_z_get(session_id: Option<pos_domain::CashSessionId>, width_mm: Option<u32>);
     cash_session_z_print(session_id: Option<pos_domain::CashSessionId>);
     cash_session_z_export_pdf(session_id: Option<pos_domain::CashSessionId>, paper: PdfPaperDto);
@@ -104,6 +104,8 @@ commands! {
     device_remove(device_id: DeviceId);
     printer_status();
     printer_test();
+    printer_look_for();
+    printer_use_address(host: String, approval_token_id: Option<pos_domain::ApprovalId>);
     printer_profiles();
     devices_discover(subnet: Option<String>, port: Option<u16>);
     hid_scanners_list();
@@ -176,8 +178,8 @@ commands! {
     print_job_let_go(job_id: pos_domain::PrintJobId);
     return_find(receipt_number: String);
     return_preview(sale_id: pos_domain::SaleId, lines: Vec<ReturnLineInputDto>);
-    return_create(sale_id: pos_domain::SaleId, lines: Vec<ReturnLineInputDto>, reason: pos_domain::returns::ReturnReason, note: Option<String>, refunds: Vec<TenderInputDto>, approval_token_id: Option<ApprovalId>);
-    exchange_complete(sale_id: pos_domain::SaleId, lines: Vec<ReturnLineInputDto>, reason: pos_domain::returns::ReturnReason, note: Option<String>, refunds: Vec<TenderInputDto>, approval_token_id: Option<ApprovalId>, cart_id: pos_domain::CartId, revision: u32, tenders: Vec<TenderInputDto>);
+    return_create(sale_id: pos_domain::SaleId, lines: Vec<ReturnLineInputDto>, reason: pos_domain::returns::ReturnReason, note: Option<String>, refunds: Vec<TenderInputDto>, beyond_drawer: bool, approval_token_id: Option<ApprovalId>);
+    exchange_complete(sale_id: pos_domain::SaleId, lines: Vec<ReturnLineInputDto>, reason: pos_domain::returns::ReturnReason, note: Option<String>, refunds: Vec<TenderInputDto>, beyond_drawer: bool, approval_token_id: Option<ApprovalId>, cart_id: pos_domain::CartId, revision: u32, tenders: Vec<TenderInputDto>);
     tax_invoice_issue(sale_id: pos_domain::SaleId, purchaser_tin: String, purchaser_name: String, purchaser_address: Vec<String>);
     tax_invoice_get(sale_id: pos_domain::SaleId, width_mm: Option<u32>);
     tax_invoice_print(sale_id: pos_domain::SaleId);
@@ -187,6 +189,7 @@ commands! {
     receipt_export_pdf(sale_id: Option<pos_domain::SaleId>, return_id: Option<pos_domain::ReturnId>, paper: PdfPaperDto);
     sales_list(filter: SalesFilterDto, after: Option<String>, limit: Option<u32>);
     sales_get(sale_id: pos_domain::SaleId);
+    sale_correct_payment(sale_id: pos_domain::SaleId, tender_id: pos_domain::TenderId, kind: pos_domain::settlement::TenderKind, reference: Option<String>, approval_token_id: Option<pos_domain::ApprovalId>);
     inventory_post_document(draft: DocumentDraftDto);
     stock_verify();
     stock_rebuild();

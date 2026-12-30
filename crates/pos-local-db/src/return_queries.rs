@@ -5,7 +5,7 @@ use pos_application::queries::{QueryError, ReturnQueries};
 use pos_domain::catalog::Unit;
 use pos_domain::returns::{ReturnableLine, ReturnableSale};
 use pos_domain::sale::SaleMode;
-use pos_domain::{Currency, CurrencyCode, Money, Quantity, SaleId};
+use pos_domain::{Currency, CurrencyCode, Money, Quantity, RegisterId, SaleId};
 
 fn q(e: impl std::fmt::Display) -> QueryError {
     QueryError(e.to_string())
@@ -126,6 +126,24 @@ impl ReturnQueries for SqliteStore {
                 .await
                 .map_err(q)?;
         id.map(|i| i.parse().map_err(q)).transpose()
+    }
+
+    async fn cash_in_drawer(&self, register: RegisterId) -> Result<Option<Money>, QueryError> {
+        let mut c = self.db().readers().acquire().await.map_err(q)?;
+        let open: Option<(String, i64)> = sqlx::query_as(
+            "SELECT cash_session_id, opening_float_minor FROM cash_sessions
+             WHERE register_id = ? AND status = 'open'",
+        )
+        .bind(register.to_string())
+        .fetch_optional(&mut *c)
+        .await
+        .map_err(q)?;
+        let Some((id, float)) = open else { return Ok(None) };
+        let totals = crate::cash::session_totals(&mut c, &id).await.map_err(q)?;
+        totals
+            .expected_cash(Money::from_minor(float))
+            .map(Some)
+            .map_err(q)
     }
 
     async fn cashier_returns_need_approval(&self) -> Result<bool, QueryError> {

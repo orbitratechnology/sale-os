@@ -18,6 +18,7 @@ pub enum Fact {
     DrawerOpened,
     DrawerMoved,
     DrawerClosed,
+    PaymentCorrected,
     Audit,
 }
 
@@ -30,6 +31,7 @@ impl Fact {
             Fact::DrawerOpened => "drawer_opened",
             Fact::DrawerMoved => "drawer_moved",
             Fact::DrawerClosed => "drawer_closed",
+            Fact::PaymentCorrected => "payment_corrected",
             Fact::Audit => "audit",
         }
     }
@@ -306,4 +308,28 @@ pub fn add_to_tenders<K: Serialize>(
         ],
     )
     .map(|_| ())
+}
+
+/// Counts one payment of a day as another kind than it was recorded.
+pub fn correct_tender<K: Serialize>(
+    db: &dyn Sql,
+    business_date: &str,
+    (from, to): (&K, &K),
+    amount: i64,
+) -> Result<(), DbError> {
+    for (kind, count) in [(from, -1), (to, 1)] {
+        db.query(
+            "INSERT INTO tenders_by_day (business_date, kind, taken_count, taken_total, refunded_count, refunded_total)
+             VALUES (?, ?, ?, ?, 0, 0)
+             ON CONFLICT (business_date, kind) DO UPDATE SET
+               taken_count = taken_count + excluded.taken_count, taken_total = taken_total + excluded.taken_total",
+            vec![
+                business_date.into(),
+                tag(kind).into(),
+                count.into(),
+                (count * amount).into(),
+            ],
+        )?;
+    }
+    Ok(())
 }

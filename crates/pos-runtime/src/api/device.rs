@@ -725,6 +725,69 @@ pub async fn printer_profiles(services: &AppServices) -> Result<Vec<PrinterProfi
         .collect())
 }
 
+/// Looks for the receipt printer where it was: a router gives addresses away anew after a power
+/// cut. For anyone at the till; the port is the printer's own. Models are asked for only where
+/// several answer, as an office printer may print a few letters when asked.
+pub async fn printer_look_for(
+    services: &AppServices,
+) -> Result<Vec<pos_device_hw::discovery::NetworkResponder>, ApiError> {
+    let ctx = services.context().await?;
+    let app = services.app()?;
+    let Some((host, port)) = app.devices.printer_address(&ctx).await.map_err(err)? else {
+        return Err(ApiError::coded(
+            ErrorCode::NotFound,
+            "this till has no network printer",
+        ));
+    };
+    let mut nets: Vec<pos_device_hw::discovery::Subnet> = [host.parse().ok(), own_address()]
+        .into_iter()
+        .flatten()
+        .filter_map(|a: std::net::Ipv4Addr| pos_device_hw::discovery::Subnet::parse(&format!("{a}/24")).ok())
+        .collect();
+    nets.dedup();
+    let mut found = Vec::new();
+    for net in nets {
+        let at = format!("{}/{}", net.network, net.prefix);
+        let look = |identify| {
+            pos_device_hw::discovery::scan_subnet(&at, port, 64, Duration::from_millis(400), identify)
+        };
+        let here = look(false).await.unwrap_or_default();
+        found.extend(if here.len() > 1 {
+            look(true).await.unwrap_or(here)
+        } else {
+            here
+        });
+    }
+    Ok(found)
+}
+
+/// The address other machines in the shop see this one at. Nothing is sent.
+fn own_address() -> Option<std::net::Ipv4Addr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    // An address kept for documentation: only the way there matters.
+    socket.connect("192.0.2.1:9").ok()?;
+    match socket.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(a) if !a.is_loopback() && !a.is_unspecified() => Some(a),
+        _ => None,
+    }
+}
+
+/// The receipt printer is at another address now. A cashier needs a manager (APPROVAL_REQUIRED).
+pub async fn printer_use_address(
+    services: &AppServices,
+    host: String,
+    approval_token_id: Option<pos_domain::ApprovalId>,
+) -> Result<PrinterStatusDto, ApiError> {
+    card_guard::check("printer_use_address", &json!({"host": &host}))?;
+    let (ctx, token) = services.context_with_approval(approval_token_id).await?;
+    let app = services.app()?;
+    let moved = app.devices.move_printer(&ctx, &host).await.map_err(err);
+    services.settle(token, &moved);
+    moved?;
+    services.devices_changed().await;
+    printer_status(services).await
+}
+
 /// Finds printers and scanners: serial/USB ports with vendor hints, device files, printer
 /// queues, and, when `subnet` is given (a /24 or smaller), network printers on `port`.
 pub async fn devices_discover(

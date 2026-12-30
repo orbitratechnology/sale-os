@@ -36,5 +36,6 @@ Template: [0000-template.md](0000-template.md)
 | ADR-030 | [Staff cards sign in and approve](0030-staff-cards.md) | Accepted |
 | ADR-031 | [What a sale costs: two prices, deals, charges and whole cash](0031-what-a-sale-costs.md) | Accepted |
 | ADR-032 | [QR payments show the shop's own code with the amount in it](0032-qr-payments-with-the-amount.md) | Accepted |
+| ADR-033 | [A payment is corrected beside its sale](0033-a-payment-is-corrected-beside-its-sale.md) | Accepted |
 
 The numbers 012, 018 and 021 are retired: ADR-025 replaced what they decided.

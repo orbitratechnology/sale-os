@@ -68,6 +68,17 @@ async fn the_end_of_day_replays_into_the_cloud_books() {
     assert_eq!(q("SELECT sum(tax) FROM sales_by_day"), 504);
     assert_eq!(q("SELECT sum(returns_count) FROM sales_by_day"), 2);
     assert_eq!(q("SELECT sum(refunds_total) FROM sales_by_day"), 370);
+    // A payment corrected after its sale counts as what it was.
+    assert_eq!(
+        q("SELECT taken_count * 1000 + taken_total FROM tenders_by_day WHERE kind = 'qr_external'"),
+        1250
+    );
+    assert_eq!(
+        q(
+            "SELECT taken_count * 1000 + taken_total FROM tenders_by_day WHERE kind = 'bank_transfer_external'"
+        ),
+        0
+    );
     // The drawer: 0.36 short.
     assert_eq!(
         q("SELECT payload -> '$.session' ->> 'variance' FROM inbox WHERE event_type = 'cash_session.closed'"),
@@ -93,7 +104,7 @@ async fn the_end_of_day_replays_into_the_cloud_books() {
     // Gum was sold with none in stock: flagged, not refused.
     assert_eq!(q("SELECT count(*) FROM flags WHERE kind = 'negative_stock'"), 1);
     // Facts go to the other registers' feed: 12 sales, 2 returns, 3 documents, 5 drawer events.
-    assert_eq!(q("SELECT count(*) FROM feed WHERE change_kind = 'fact'"), 22);
+    assert_eq!(q("SELECT count(*) FROM feed WHERE change_kind = 'fact'"), 23);
 
     // Sending the day again changes nothing.
     let (_, again) = push(&s, &t, &day).await;

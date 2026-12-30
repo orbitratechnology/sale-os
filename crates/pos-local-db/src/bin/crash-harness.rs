@@ -42,6 +42,7 @@ use pos_application::context::{Actor, CommandContext};
 use pos_application::import::{ImportService, OnDuplicate};
 use pos_application::queries::{CatalogQueries, SetupQueries};
 use pos_application::returns::{CreateReturn, ReturnService};
+use pos_application::sales::SalesService;
 use pos_application::scan::ScanSource;
 use pos_application::setup::{CreateWorkspace, NewTaxRate, SetupService};
 use pos_application::stock::StockService;
@@ -239,6 +240,10 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
             setup: a.clone(),
             pricing: a.clone(),
         };
+        let sales = SalesService {
+            store: a.clone(),
+            sales: a.clone(),
+        };
         let imports = ImportService {
             store: a.clone(),
             imports: a.clone(),
@@ -335,6 +340,29 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
         let mut n: usize = std::process::id() as usize;
         loop {
             n += 1;
+            // A payment said to have been another way, while its drawer is open.
+            if n % 10 == 4 && !old {
+                let paid: Option<(String, String)> = sqlx::query_as(
+                    "SELECT p.sale_id, p.tender_id FROM payments p JOIN sales s ON s.sale_id = p.sale_id
+                     JOIN cash_sessions c ON c.cash_session_id = s.cash_session_id AND c.status = 'open'
+                     WHERE p.tender_type = 'cash' ORDER BY s.receipt_seq DESC LIMIT 1",
+                )
+                .fetch_optional(db.readers())
+                .await
+                .map_err(|e| s(&e))?;
+                if let Some((sale, tender)) = paid {
+                    sales
+                        .correct_payment(
+                            &ctx,
+                            sale.parse().map_err(|e| s(&e))?,
+                            tender.parse().map_err(|e| s(&e))?,
+                            TenderKind::CardExternal,
+                            Some("0042"),
+                        )
+                        .await
+                        .map_err(|e| s(&e))?;
+                }
+            }
             match n % 10 {
                 // A return of one unit of the latest sale's first stock line still returnable.
                 // The drawer: opened, cash to the safe, and now and then closed with a count.
@@ -345,7 +373,7 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
                             .await
                             .map_err(|e| s(&e))?;
                     } else if now.movements.len() >= 3 {
-                        cash.close(&ctx, Money::from_minor(9_000), None)
+                        cash.close(&ctx, Money::from_minor(9_000), &[], None)
                             .await
                             .map_err(|e| s(&e))?;
                     } else if !old {
@@ -382,6 +410,7 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
                         .create(
                             &ctx,
                             CreateReturn {
+                                beyond_drawer: true,
                                 sale_id: sale.sale_id,
                                 lines,
                                 reason: ReturnReason::ChangedMind,
@@ -638,13 +667,14 @@ fn run(args: &[String]) -> Result<(), String> {
     }
     let elapsed = started.elapsed();
     let summary = format!(
-        "{} kills, 0 violations; {} real sales committed ({} lines, {} acknowledged), {} returns, {} stock documents, \
+        "{} kills, 0 violations; {} real sales committed ({} lines, {} acknowledged), {} returns, {} payments corrected, {} stock documents, \
          {} imports of 1,200 products, {} events acknowledged by the cloud; {:.1}s; seed {seed}; {} {}",
         totals.kills,
         totals.sales,
         totals.lines,
         totals.acked,
         totals.done.returns,
+        totals.done.corrections,
         totals.done.documents,
         totals.done.imports,
         totals.done.acknowledged_events,
@@ -671,6 +701,7 @@ struct Verdict {
 #[derive(Default, Clone, Copy)]
 struct Done {
     returns: i64,
+    corrections: i64,
     documents: i64,
     imports: i64,
     acknowledged_events: i64,
@@ -733,9 +764,18 @@ const MUST_BE_ZERO: &[(&str, &str)] = &[
            AND json_extract(o.payload_json, '$.movement.id') = m.movement_id)",
     ),
     (
+        "corrected payment without its event",
+        "SELECT count(*) FROM payment_corrections c WHERE NOT EXISTS (SELECT 1 FROM outbox_events o WHERE o.event_type = 'sale.payment_corrected'
+           AND json_extract(o.payload_json, '$.correction.id') = c.correction_id)",
+    ),
+    (
+        "corrected payment without its audit row",
+        "SELECT count(*) FROM payment_corrections c WHERE NOT EXISTS (SELECT 1 FROM audit_events a WHERE a.action = 'sale.payment_corrected' AND a.entity_id = c.sale_id)",
+    ),
+    (
         "closed drawer whose expected cash is not what its records come to",
         "SELECT count(*) FROM cash_sessions c WHERE c.status = 'closed' AND c.expected_cash_minor != c.opening_float_minor
-           + (SELECT coalesce(sum(t.amount_minor), 0) FROM tenders t JOIN sales s ON s.sale_id = t.sale_id
+           + (SELECT coalesce(sum(t.amount_minor), 0) FROM payments t JOIN sales s ON s.sale_id = t.sale_id
                 WHERE s.cash_session_id = c.cash_session_id AND t.tender_type = 'cash')
            - (SELECT coalesce(sum(f.amount_minor), 0) FROM refunds f JOIN returns r ON r.return_id = f.return_id
                 WHERE r.cash_session_id = c.cash_session_id AND f.tender_type = 'cash')
@@ -972,6 +1012,10 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
             .fetch_one(r)
             .await
             .map_err(e)?,
+        corrections: sqlx::query_scalar("SELECT count(*) FROM payment_corrections")
+            .fetch_one(r)
+            .await
+            .map_err(e)?,
         documents: sqlx::query_scalar("SELECT count(*) FROM inventory_documents")
             .fetch_one(r)
             .await
@@ -997,11 +1041,14 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
 
 // ------------------------------------------------------------ migration ---
 
-/// Undoes migrations 0027 down to 0014 on a database at head, so the real runner has a
+/// Undoes migrations 0028 down to 0014 on a database at head, so the real runner has a
 /// populated database to upgrade (0014 includes a data migration: the search index rows; 0020
 /// and 0022 rebuild tables that hold rows). Kept next to
 /// those files' contents; if a later edit breaks it, building the template fails loudly.
 const DOWN_TO_0013: &str = "
+ALTER TABLE cash_sessions DROP COLUMN checked_json;
+DROP VIEW payments;
+DROP TABLE payment_corrections;
 ALTER TABLE returns DROP COLUMN rounding_minor;
 ALTER TABLE return_lines DROP COLUMN levy_minor;
 ALTER TABLE return_lines DROP COLUMN service_charge_minor;
@@ -1047,7 +1094,7 @@ ALTER TABLE sync_state DROP COLUMN link_progress;
 DROP TABLE search_index_rows;
 DROP INDEX ix_outbox_aggregate;
 ALTER TABLE sync_state DROP COLUMN bootstrap_page;
-DELETE FROM _sqlx_migrations WHERE version IN (14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27);
+DELETE FROM _sqlx_migrations WHERE version IN (14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28);
 ";
 
 /// Opens (and so upgrades) the database, says so, and waits to be killed.

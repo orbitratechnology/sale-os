@@ -86,7 +86,9 @@ async fn only_the_owner_with_their_pin_and_nothing_in_progress() {
     };
     cash.open(owner, Money::from_minor(1000)).await.unwrap();
     assert!(mode.go_live(owner, pin("1234")).await.is_err());
-    cash.close(owner, Money::from_minor(1000), None).await.unwrap();
+    cash.close(owner, Money::from_minor(1000), &[], None)
+        .await
+        .unwrap();
 
     // A wrong PIN counts towards the lockout like a sign-in, and changes nothing.
     match mode.go_live(owner, pin("9999")).await.unwrap_err().error_code() {

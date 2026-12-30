@@ -1898,6 +1898,7 @@ components:
             - STOCK_NEGATIVE_BLOCKED
             - RETURN_QTY_EXCEEDS
             - RETURN_REFUND_MISMATCH
+            - CASH_NOT_IN_DRAWER
             - CASH_SESSION_REQUIRED
             - CASH_SESSION_ALREADY_OPEN
             - PRINT_ADAPTER_UNAVAILABLE

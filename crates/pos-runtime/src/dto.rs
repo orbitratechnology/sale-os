@@ -637,6 +637,8 @@ pub struct CartLineDto {
     /// BAR-009: `"weight"` or `"price"` when the line came from a scale label (its quantity
     /// cannot be changed).
     pub scale_label: Option<String>,
+    /// It sells for less than it cost, by this much. For managers to see.
+    pub below_cost: Option<Money>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -747,6 +749,7 @@ impl CartViewDto {
                     total: p.own_total,
                     added_via: via(&l.added_via).into(),
                     only_in_stock: v.short_stock.get(&l.variant.variant_id).copied(),
+                    below_cost: pos_application::cart::below_cost(l, p),
                 })
             })
             .collect::<Result<Vec<_>, ApiError>>()?;
@@ -1277,6 +1280,8 @@ pub struct SaleDetailDto {
     pub lines: Vec<SaleDetailLineDto>,
     pub tenders: Vec<SaleTenderDto>,
     pub returns: Vec<SaleReturnDto>,
+    /// Its payments can still be corrected: the drawer they are in is not counted yet.
+    pub correctable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -1306,7 +1311,12 @@ pub struct SaleDetailLineDto {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaleTenderDto {
+    pub tender_id: pos_domain::TenderId,
+    /// What it counts as.
     pub kind: TenderKind,
+    /// What was recorded with the sale, where that was wrong, and who corrected it.
+    pub recorded_as: Option<TenderKind>,
+    pub corrected_by: Option<String>,
     pub amount: Money,
     pub received: Option<Money>,
     pub change: Money,
@@ -1328,8 +1338,9 @@ pub struct SaleReturnDto {
 }
 
 impl SaleDetailDto {
-    pub fn from_detail(d: &pos_application::records::SaleDetail) -> Self {
+    pub fn from_detail(d: &pos_application::records::SaleDetail, correctable: bool) -> Self {
         Self {
+            correctable,
             sale_id: d.sale_id,
             receipt_number: d.receipt_number.clone(),
             local_time: d.local_time.clone(),
@@ -1391,7 +1402,10 @@ impl SaleDetailDto {
                 .tenders
                 .iter()
                 .map(|t| SaleTenderDto {
+                    tender_id: t.tender_id,
                     kind: t.kind,
+                    recorded_as: t.was.as_ref().map(|(kind, _)| *kind).filter(|k| *k != t.kind),
+                    corrected_by: t.was.as_ref().map(|(_, who)| who.clone()),
                     amount: t.amount,
                     received: t.received,
                     change: t.change,
@@ -1529,6 +1543,9 @@ pub struct CashStateDto {
     pub expected: Option<Money>,
     /// Oldest first.
     pub movements: Vec<CashMovementDto>,
+    /// The ways to pay other than cash that were used since it was opened: what there is to check
+    /// against the card machine and the bank's app. No amounts: counts are blind.
+    pub to_check: Vec<TenderKind>,
 }
 
 impl CashStateDto {
@@ -1539,6 +1556,7 @@ impl CashStateDto {
             blind: s.blind,
             totals: s.totals.as_ref().map(SessionTotalsDto::from_totals),
             expected: s.expected,
+            to_check: s.to_check.clone(),
             movements: s
                 .movements
                 .iter()
@@ -1564,6 +1582,16 @@ pub struct ClosedCashDto {
     pub expected: Option<Money>,
     pub variance: Option<Money>,
     pub totals: Option<SessionTotalsDto>,
+    /// The card machine and the bank's app beside the till; empty for a blind count.
+    pub checked: Vec<pos_domain::cash::CheckedTotal>,
+}
+
+/// A total read off the card machine or in the bank's app.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadTotalDto {
+    pub kind: TenderKind,
+    pub total: Money,
 }
 
 impl ClosedCashDto {
@@ -1574,6 +1602,7 @@ impl ClosedCashDto {
             expected: c.expected,
             variance: c.variance,
             totals: c.totals.as_ref().map(SessionTotalsDto::from_totals),
+            checked: c.checked.clone(),
         }
     }
 }
@@ -2265,6 +2294,8 @@ pub struct PreferencesDto {
     pub error_sound: bool,
     /// The shop's payment QR code (`pos_domain::payment_qr`).
     pub payment_qr: Option<String>,
+    /// Ask when more than this many of an item are typed; 0: never.
+    pub ask_above_quantity: u32,
 }
 
 // ---------- categories and tax configuration (E06-T05) ----------
@@ -2736,6 +2767,8 @@ pub struct DealDto {
     pub first_day: Option<pos_domain::BusinessDate>,
     pub last_day: Option<pos_domain::BusinessDate>,
     pub active: bool,
+    /// Some way of using it sells for less than the goods cost.
+    pub below_cost: bool,
     pub version: u32,
 }
 
@@ -2778,9 +2811,11 @@ impl DealInputDto {
 impl DealDto {
     pub fn from_deal(
         d: &pos_domain::deals::Deal,
-        products: &BTreeMap<ProductId, (String, Look)>,
+        products: &BTreeMap<ProductId, pos_application::config::DealProduct>,
     ) -> Result<Self, ApiError> {
+        let worth = |id| products.get(&id).map(|p| p.worth).unwrap_or_default();
         Ok(Self {
+            below_cost: d.sells_below_cost(worth),
             deal_id: d.id,
             name: d.name.clone(),
             offer: d.offer,
@@ -2788,10 +2823,10 @@ impl DealDto {
                 .items
                 .iter()
                 .map(|i| {
-                    let (name, look) = products
-                        .get(&i.product_id)
-                        .cloned()
-                        .unwrap_or_else(|| (String::new(), Look::from_name("")));
+                    let (name, look) = products.get(&i.product_id).map_or_else(
+                        || (String::new(), Look::from_name("")),
+                        |p| (p.name.clone(), p.look),
+                    );
                     DealItemDto {
                         product_id: i.product_id,
                         quantity: i.quantity,

@@ -1,14 +1,13 @@
 //! Categories and tax configuration reads (E06-T05), archived rows included.
 
 use crate::SqliteStore;
-use pos_application::config::ConfigQueries;
+use pos_application::config::{ConfigQueries, DealProduct};
 use pos_application::queries::QueryError;
 use pos_application::records::{
     BusinessRecord, CategoryRecord, RegisterRecord, TaxCategoryRecord, TaxRateRecord,
 };
-use pos_domain::catalog::Look;
-use pos_domain::deals::Deal;
-use pos_domain::{ProductId, Timestamp};
+use pos_domain::deals::{Deal, Worth};
+use pos_domain::{Money, ProductId, Timestamp};
 use std::collections::BTreeMap;
 
 fn q(e: impl std::fmt::Display) -> QueryError {
@@ -211,24 +210,35 @@ impl ConfigQueries for SqliteStore {
             .collect()
     }
 
-    async fn product_names(
+    async fn products_in_deals(
         &self,
         products: &[ProductId],
-    ) -> Result<BTreeMap<ProductId, (String, Look)>, QueryError> {
+    ) -> Result<BTreeMap<ProductId, DealProduct>, QueryError> {
         let ids: Vec<String> = products.iter().map(ToString::to_string).collect();
-        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(concat!(
+        let rows: Vec<(String, String, Option<String>, Option<i64>, Option<i64>)> = sqlx::query_as(concat!(
             "SELECT p.product_id, p.name, ",
             crate::look::look_column!(),
-            " FROM products p WHERE p.product_id IN (SELECT value FROM json_each(?))",
+            ", (SELECT min(v.price_minor) FROM product_variants v WHERE v.product_id = p.product_id AND v.status = 'active'),
+               (SELECT max(v.cost_minor) FROM product_variants v WHERE v.product_id = p.product_id AND v.status = 'active')
+             FROM products p WHERE p.product_id IN (SELECT value FROM json_each(?))",
         ))
         .bind(serde_json::to_string(&ids).map_err(q)?)
         .fetch_all(self.db().readers())
         .await
         .map_err(q)?;
         rows.into_iter()
-            .map(|(id, name, look)| {
-                let look = crate::look::look(&name, look.as_deref())?;
-                Ok((id.parse().map_err(q)?, (name, look)))
+            .map(|(id, name, look, price, cost)| {
+                Ok((
+                    id.parse().map_err(q)?,
+                    DealProduct {
+                        look: crate::look::look(&name, look.as_deref())?,
+                        name,
+                        worth: Worth {
+                            price: price.map(Money::from_minor),
+                            cost: cost.map(Money::from_minor),
+                        },
+                    },
+                ))
             })
             .collect()
     }

@@ -64,7 +64,7 @@ impl SalesQueries for SqliteStore {
             "SELECT s.sale_id, s.receipt_number, s.occurred_at, s.timezone, s.business_date,
                coalesce(u.display_name, ''), s.mode, s.currency_exponent, s.total_minor,
                (SELECT coalesce(sum(l.quantity_milli), 0) FROM sale_lines l WHERE l.sale_id = s.sale_id),
-               (SELECT group_concat(tender_type, ',') FROM (SELECT t.tender_type FROM tenders t WHERE t.sale_id = s.sale_id ORDER BY t.seq)),
+               (SELECT group_concat(tender_type, ',') FROM (SELECT t.tender_type FROM payments t WHERE t.sale_id = s.sale_id ORDER BY t.seq)),
                (SELECT coalesce(sum(r.total_minor), 0) FROM returns r WHERE r.original_sale_id = s.sale_id)
              FROM sales s LEFT JOIN staff_users u ON u.user_id = s.cashier_user_id
              WHERE 1 = 1",
@@ -95,7 +95,7 @@ impl SalesQueries for SqliteStore {
         }
         if let Some(t) = filter.tender {
             sql.push_str(
-                " AND EXISTS (SELECT 1 FROM tenders t WHERE t.sale_id = s.sale_id AND t.tender_type = ?)",
+                " AND EXISTS (SELECT 1 FROM payments t WHERE t.sale_id = s.sale_id AND t.tender_type = ?)",
             );
             bind(&mut args, t.as_str().to_owned())?;
         }
@@ -153,8 +153,9 @@ impl SalesQueries for SqliteStore {
                a.display_name, s.mode, s.currency_code, s.currency_exponent, s.prices_include_tax,
                s.subtotal_minor, s.line_discount_total_minor, s.order_discount_total_minor, s.tax_total_minor,
                s.rounding_minor, s.total_minor, s.tendered_total_minor, s.change_minor, s.tax_breakdown_json,
-               s.service_ppm, s.service_charge_minor, s.levy_ppm, s.levy_minor, s.wholesale
+               s.service_ppm, s.service_charge_minor, s.levy_ppm, s.levy_minor, s.wholesale, d.status = 'open'
              FROM sales s
+             LEFT JOIN cash_sessions d ON d.cash_session_id = s.cash_session_id
              LEFT JOIN staff_users u ON u.user_id = s.cashier_user_id
              LEFT JOIN staff_users a ON a.user_id = s.approver_user_id
              WHERE s.sale_id = ?",
@@ -207,8 +208,12 @@ impl SalesQueries for SqliteStore {
         .collect::<Result<Vec<_>, QueryError>>()?;
 
         let tenders = sqlx::query(
-            "SELECT tender_type, amount_minor, received_minor, change_minor, status, confirmation_source, external_reference
-             FROM tenders WHERE sale_id = ? ORDER BY seq",
+            "SELECT p.tender_type, p.amount_minor, p.received_minor, p.change_minor, p.status, p.confirmation_source,
+               p.external_reference, p.tender_id, p.recorded_type,
+               (SELECT coalesce(u.display_name, '') FROM payment_corrections c
+                  LEFT JOIN staff_users u ON u.user_id = c.made_by
+                 WHERE c.tender_id = p.tender_id ORDER BY c.seq DESC LIMIT 1)
+             FROM payments p WHERE p.sale_id = ? ORDER BY p.seq",
         )
         .bind(sale.to_string())
         .fetch_all(r)
@@ -216,9 +221,15 @@ impl SalesQueries for SqliteStore {
         .map_err(q)?
         .iter()
         .map(|t| {
-            let kind: String = t.try_get(0).map_err(q)?;
+            let kind = |i: usize| -> Result<TenderKind, QueryError> {
+                let code: String = t.try_get(i).map_err(q)?;
+                TenderKind::from_code(&code).ok_or_else(|| QueryError(format!("unknown tender {code:?}")))
+            };
+            let corrected_by: Option<String> = t.try_get(9).map_err(q)?;
             Ok(SaleTenderRow {
-                kind: TenderKind::from_code(&kind).ok_or_else(|| QueryError(format!("unknown tender {kind:?}")))?,
+                tender_id: t.try_get::<String, _>(7).map_err(q)?.parse().map_err(q)?,
+                kind: kind(0)?,
+                was: corrected_by.map(|who| Ok::<_, QueryError>((kind(8)?, who))).transpose()?,
                 amount: Money::from_minor(t.try_get(1).map_err(q)?),
                 received: t.try_get::<Option<i64>, _>(2).map_err(q)?.map(Money::from_minor),
                 change: Money::from_minor(t.try_get(3).map_err(q)?),
@@ -301,6 +312,8 @@ impl SalesQueries for SqliteStore {
             lines,
             tenders,
             returns,
+            drawer_open: h.try_get(24).map_err(q)?,
+            timezone: zone,
         }))
     }
 }

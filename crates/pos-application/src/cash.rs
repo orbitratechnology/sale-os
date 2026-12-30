@@ -22,8 +22,10 @@ use crate::records::{CashSessionRecord, RegisterMode};
 use crate::write::{NumberSlot, WriteError, cash_session_aggregate};
 use crate::{LocalStore, OutboxDraft, WriteSet};
 use pos_domain::cash::{
-    CashMovement, ClosedSession, MovementKind, OpenedSession, SessionTotals, cash_amount, variance,
+    CashMovement, CheckedTotal, ClosedSession, MovementKind, OpenedSession, SessionTotals, cash_amount,
+    variance,
 };
+use pos_domain::settlement::TenderKind;
 use pos_domain::{CashMovementId, CashSessionId, ErrorCode, Money, Permission, ReceiptId, role_has};
 use std::sync::Arc;
 
@@ -50,6 +52,8 @@ pub struct CashState {
     /// where counts are blind.
     pub totals: Option<SessionTotals>,
     pub expected: Option<Money>,
+    /// The other ways to pay used so far, to check when the drawer is closed. Which, not how much.
+    pub to_check: Vec<TenderKind>,
     /// Cash moved without a sale so far, oldest first, with who did it.
     pub movements: Vec<(CashMovement, String)>,
 }
@@ -62,6 +66,8 @@ pub struct ClosedCash {
     pub expected: Option<Money>,
     pub variance: Option<Money>,
     pub totals: Option<SessionTotals>,
+    /// The other ways to pay that were checked; empty for a blind count.
+    pub checked: Vec<CheckedTotal>,
 }
 
 pub(crate) fn movement_action(kind: MovementKind) -> audit::AuditAction {
@@ -100,9 +106,20 @@ impl CashService {
             Some(s) => self.cash.cash_movements(s.id).await?,
             None => Vec::new(),
         };
-        let (totals, expected) = match &session {
-            Some(s) if !blind && sees_variance(ctx)? => {
-                let totals = self.cash.cash_session_totals(s.id).await?;
+        let totals = match &session {
+            Some(s) => Some(self.cash.cash_session_totals(s.id).await?),
+            None => None,
+        };
+        let mut to_check: Vec<TenderKind> = totals
+            .iter()
+            .flat_map(|t| t.tenders.iter().chain(&t.refunds))
+            .map(|t| t.kind)
+            .filter(|k| !k.is_cash())
+            .collect();
+        to_check.sort_by_key(|k| k.as_str());
+        to_check.dedup();
+        let (totals, expected) = match (&session, totals) {
+            (Some(s), Some(totals)) if !blind && sees_variance(ctx)? => {
                 let expected = totals
                     .expected_cash(s.opening_float)
                     .map_err(|e| AppError::Internal(e.to_string()))?;
@@ -116,6 +133,7 @@ impl CashService {
             blind,
             totals,
             expected,
+            to_check,
             movements,
         })
     }
@@ -193,7 +211,7 @@ impl CashService {
         {
             return Err(AppError::Write(WriteError::CashSessionAlreadyOpen));
         }
-        let timezone = self.pricing.pricing_settings().await?.timezone;
+        let timezone = self.pricing.timezone().await?;
         let tz =
             pos_domain::time::parse_time_zone(&timezone).map_err(|e| AppError::Internal(e.to_string()))?;
         let ids = ctx.ids.as_ref();
@@ -233,11 +251,13 @@ impl CashService {
             .ok_or_else(|| AppError::Internal("the opened session is not readable".into()))
     }
 
-    /// Closes the open session with the counted cash. Final.
+    /// Closes the open session with the counted cash, and what the card machine and the bank's
+    /// app say was taken (`read`). Final.
     pub async fn close(
         &self,
         ctx: &CommandContext,
         counted: Money,
+        read: &[(TenderKind, Money)],
         note: Option<String>,
     ) -> Result<ClosedCash, AppError> {
         ctx.authorize(Permission::CashSessionClose)?;
@@ -275,6 +295,9 @@ impl CashService {
                 counted,
                 expected,
                 variance: variance(counted, expected).map_err(|e| AppError::Internal(e.to_string()))?,
+                checked: totals
+                    .check(read)
+                    .map_err(|e| AppError::Validation(e.to_string(), ErrorCode::ValidationFailed))?,
                 totals,
                 note: note.clone(),
             };
@@ -288,7 +311,7 @@ impl CashService {
                     opened_by: session.opened_by_name.clone(),
                     closed_local: pos_domain::time::local_date_time(
                         ctx.now(),
-                        &self.pricing.pricing_settings().await?.timezone,
+                        &self.pricing.timezone().await?,
                     )
                     .unwrap_or_default(),
                     currency_exponent: session.currency_exponent,
@@ -323,6 +346,7 @@ impl CashService {
                             "countedMinor": counted.minor().to_string(),
                             "expectedMinor": closed.expected.minor().to_string(),
                             "varianceMinor": closed.variance.minor().to_string(),
+                            "checked": &closed.checked,
                         })),
                 )
                 .build()?;
@@ -344,6 +368,7 @@ impl CashService {
             expected: full.then_some(closed.expected),
             variance: full.then_some(closed.variance),
             totals: full.then_some(closed.totals),
+            checked: if full { closed.checked } else { Vec::new() },
         })
     }
 

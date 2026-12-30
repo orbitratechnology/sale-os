@@ -26,7 +26,7 @@ pub(crate) fn movement_kind(code: &str) -> Result<MovementKind, sqlx::Error> {
     MovementKind::from_code(code).ok_or_else(|| sqlx::Error::Decode(format!("cash movement {code:?}").into()))
 }
 
-/// The totals of everything recorded in session `id` so far.
+/// The totals of everything recorded in session `id` so far, each payment as what it was.
 pub(crate) async fn session_totals(c: &mut SqliteConnection, id: &str) -> Result<SessionTotals, sqlx::Error> {
     let (sales_count, sales_total, tax_total, discount_total, rounding_total): (i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT count(*), coalesce(sum(total_minor), 0), coalesce(sum(tax_total_minor), 0),
@@ -37,7 +37,7 @@ pub(crate) async fn session_totals(c: &mut SqliteConnection, id: &str) -> Result
     .fetch_one(&mut *c)
     .await?;
     let tenders: Vec<(String, i64, i64)> = sqlx::query_as(
-        "SELECT t.tender_type, count(*), sum(t.amount_minor) FROM tenders t JOIN sales s ON s.sale_id = t.sale_id
+        "SELECT t.tender_type, count(*), sum(t.amount_minor) FROM payments t JOIN sales s ON s.sale_id = t.sale_id
          WHERE s.cash_session_id = ? AND t.status = 'confirmed' GROUP BY t.tender_type",
     )
     .bind(id)

@@ -56,6 +56,14 @@ fn actions(cart: Cart, keys: Signal<bool>) -> Vec<Action> {
             run: Rc::new(move || c.run(store)),
         }
     }));
+    all.push(Action {
+        group: t!("settings.this_till"),
+        name: t!("trouble.something_does_not_work"),
+        also: "help printer drawer scanner scale card trouble".to_owned(),
+        icon: icons::LIFE_BUOY,
+        key: None,
+        run: Rc::new(move || cart.ask(Ask::Trouble)),
+    });
     all.extend(this_till(store));
     all.push(Action {
         group: t!("settings.this_till"),

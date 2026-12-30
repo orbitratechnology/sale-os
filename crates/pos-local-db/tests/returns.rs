@@ -128,6 +128,7 @@ fn line(t: &Shop, name: &str, units: i64, disposition: Disposition) -> ReturnLin
 
 fn request(t: &Shop, lines: Vec<ReturnLineRequest>, refund: i64) -> CreateReturn {
     CreateReturn {
+        beyond_drawer: false,
         sale_id: t.sale.sale_id,
         lines,
         reason: ReturnReason::ChangedMind,
@@ -406,6 +407,9 @@ impl ReturnQueries for Stale {
     async fn sale_by_receipt(&self, _: &str) -> Result<Option<SaleId>, QueryError> {
         Ok(Some(self.0.sale_id))
     }
+    async fn cash_in_drawer(&self, _: pos_domain::RegisterId) -> Result<Option<Money>, QueryError> {
+        Ok(None)
+    }
     async fn cashier_returns_need_approval(&self) -> Result<bool, QueryError> {
         Ok(true)
     }
@@ -548,6 +552,7 @@ fn exchange_of(
 ) -> pos_application::exchange::CreateExchange {
     pos_application::exchange::CreateExchange {
         ret: CreateReturn {
+            beyond_drawer: false,
             sale_id: t.sale.sale_id,
             lines,
             reason: ReturnReason::WrongItem,

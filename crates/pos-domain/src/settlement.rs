@@ -314,7 +314,11 @@ fn settle_all(
     })
 }
 
-pub(crate) fn clean_reference(r: Option<&str>) -> Result<Option<String>, SettlementError> {
+/// A reference as it is stored: trimmed, not too long, and never a card number.
+///
+/// # Errors
+/// It is one of those.
+pub fn clean_reference(r: Option<&str>) -> Result<Option<String>, SettlementError> {
     let Some(r) = r.map(str::trim).filter(|r| !r.is_empty()) else {
         return Ok(None);
     };

@@ -406,7 +406,10 @@ impl AppServices {
                     cash: a.clone(),
                     store: a.clone(),
                 },
-                sales: SalesService { sales: a.clone() },
+                sales: SalesService {
+                    store: a.clone(),
+                    sales: a.clone(),
+                },
                 reports: ReportService { reports: a.clone() },
                 audit: AuditService {
                     audit: a.clone(),

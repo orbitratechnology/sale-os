@@ -245,8 +245,8 @@ async fn the_end_of_day_master_data_lands_on_the_rows_the_link_created() {
     );
     assert_eq!(
         q("SELECT count(*) FROM master WHERE kind = 'setting'"),
-        26,
-        "every registered setting (26 since payments.qr_code)"
+        28,
+        "every registered setting (28 since cart.ask_above_quantity)"
     );
     assert_eq!(q("SELECT count(*) FROM master WHERE kind = 'staff_user'"), 1);
     assert_eq!(q("SELECT count(*) FROM master WHERE kind = 'tax_rate'"), 1);

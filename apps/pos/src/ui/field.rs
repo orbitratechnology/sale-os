@@ -22,6 +22,7 @@ pub fn field(
     control: impl IntoElement,
 ) -> View {
     let shown = error.clone();
+    let note = Rc::new(note);
     view().gap(px(6.0)).child(strong(label)).child(control).child(
         when(
             move || error().is_some(),
@@ -32,15 +33,11 @@ pub fn field(
             },
         )
         .otherwise(move || {
-            // No help, no gap.
-            dynamic(note_line(&note))
+            // No help, no gap. It follows what is typed, such as the change for the cash given.
+            let note = note.clone();
+            dynamic(move || note().map(caption))
         }),
     )
-}
-
-fn note_line(note: &(impl Fn() -> Option<String> + 'static)) -> impl Fn() -> Option<Text> + 'static {
-    let text = untracked(note);
-    move || text.clone().map(caption)
 }
 
 /// No help or error.
@@ -402,6 +399,8 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
     let mut row = tabs()
         .flex_row()
         .self_start()
+        // Long words share the width there is, on two lines if they must.
+        .max_w(relative(1.0))
         .p(px(4.0))
         .gap(px(2.0))
         .rounded(px(14.0))
@@ -425,7 +424,8 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
                 .on_press(move |_: &()| on_change(id))
                 .min_h(tokens::snug_height)
                 .justify_center()
-                .px_4()
+                .flex_shrink(1.0)
+                .px(|| px(if super::phone() { 10.0 } else { 16.0 }))
                 .rounded(px(10.0))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
                 .child(strong(label).text_center().text_color(move || {

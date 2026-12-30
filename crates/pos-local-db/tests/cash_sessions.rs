@@ -8,17 +8,19 @@ use pos_application::cash::CashService;
 use pos_application::catalog::CatalogService;
 use pos_application::checkout::{CheckoutService, CompleteSale, CompletedSale};
 use pos_application::context::{AppError, CommandContext};
+use pos_application::queries::SalesFilter;
 use pos_application::queries::{CashQueries, QueryError};
-use pos_application::records::CashSessionRecord;
+use pos_application::records::{CashSessionRecord, SaleDetail};
 use pos_application::returns::{CreateReturn, ReturnService};
+use pos_application::sales::SalesService;
 use pos_application::scan::ScanSource;
 use pos_domain::cash::{CashMovement, MovementKind, SessionTotals};
 use pos_domain::catalog::{ProductInput, ProductType, Unit, VariantInput};
 use pos_domain::returns::{Disposition, ReturnLineRequest, ReturnReason};
 use pos_domain::settlement::{TenderInput, TenderKind};
 use pos_domain::{
-    CashSessionId, ErrorCode, HasErrorCode, Money, Quantity, ReceiptId, RegisterId, Role, ScanEventId,
-    UuidV7Generator,
+    CashSessionId, ErrorCode, HasErrorCode, Money, Permission, Quantity, ReceiptId, RegisterId, Role,
+    ScanEventId, UuidV7Generator,
 };
 use pos_local_db::SqliteStore;
 use std::sync::Arc;
@@ -109,6 +111,7 @@ impl Till {
         r.create(
             &self.shop.owner,
             CreateReturn {
+                beyond_drawer: false,
                 sale_id: sale.sale_id,
                 lines: vec![ReturnLineRequest {
                     sale_line_id: line.sale_line_id,
@@ -281,6 +284,7 @@ async fn a_day_in_the_drawer() {
         .close(
             &cashier,
             Money::from_minor(11_550),
+            &[],
             Some(" counted twice ".into()),
         )
         .await
@@ -335,7 +339,7 @@ async fn a_day_in_the_drawer() {
         .unwrap_err();
     assert!(e.to_string().contains("final"), "{e}");
     assert_eq!(
-        cash.close(owner, Money::from_minor(0), None)
+        cash.close(owner, Money::from_minor(0), &[], None)
             .await
             .unwrap_err()
             .error_code(),
@@ -458,7 +462,7 @@ async fn a_close_never_records_totals_that_moved() {
         reads: AtomicUsize::new(0),
     });
     let e = racing
-        .close(owner, Money::from_minor(1250), None)
+        .close(owner, Money::from_minor(1250), &[], None)
         .await
         .unwrap_err();
     assert!(
@@ -483,7 +487,10 @@ async fn a_close_never_records_totals_that_moved() {
         stale: 1,
         reads: AtomicUsize::new(0),
     });
-    let closed = racing.close(owner, Money::from_minor(1250), None).await.unwrap();
+    let closed = racing
+        .close(owner, Money::from_minor(1250), &[], None)
+        .await
+        .unwrap();
     assert_eq!(
         (closed.expected.unwrap().minor(), closed.variance.unwrap().minor()),
         (1250, 0)
@@ -505,7 +512,7 @@ async fn a_failure_at_any_statement_leaves_the_session_open() {
     loop {
         match t
             .cash(t.shop.store.clone().with_fault_before_statement(statement))
-            .close(owner, Money::from_minor(1250), None)
+            .close(owner, Money::from_minor(1250), &[], None)
             .await
         {
             Ok(closed) => {
@@ -588,7 +595,7 @@ async fn cash_moves_without_a_sale() {
                 .is_err()
         );
     }
-    let closed = cash.close(owner, m(5_500), None).await.unwrap();
+    let closed = cash.close(owner, m(5_500), &[], None).await.unwrap();
     assert_eq!((closed.expected, closed.variance), (Some(m(5_500)), Some(m(0))));
     assert_eq!(
         t.count("SELECT count(*) FROM audit_events WHERE action IN ('cash_session.dropped', 'cash_session.paid_out')")
@@ -600,4 +607,246 @@ async fn cash_moves_without_a_sale() {
         .await
         .unwrap_err();
     assert_eq!(e.error_code(), ErrorCode::CashSessionRequired);
+}
+
+// ---------- payments recorded the wrong way, and closing against the machines ----------
+
+impl Till {
+    fn sales(&self) -> SalesService {
+        let s = self.shop.store.clone();
+        SalesService {
+            store: Arc::new(s.clone()),
+            sales: Arc::new(s),
+        }
+    }
+
+    /// The first payment of a sale, corrected.
+    async fn correct(
+        &self,
+        ctx: &CommandContext,
+        sale: &CompletedSale,
+        to: TenderKind,
+        reference: Option<&str>,
+    ) -> Result<SaleDetail, AppError> {
+        let paid = self
+            .sales()
+            .get(&self.shop.owner, sale.sale.id)
+            .await
+            .unwrap()
+            .tenders[0]
+            .tender_id;
+        self.sales()
+            .correct_payment(ctx, sale.sale.id, paid, to, reference)
+            .await
+    }
+}
+
+#[tokio::test]
+async fn cash_pressed_for_a_card_is_put_right_until_the_drawer_is_counted() {
+    let t = live_till().await;
+    let cash = t.cash(t.shop.store.clone());
+    let owner = &t.shop.owner;
+    cash.open(owner, Money::from_minor(10_000)).await.unwrap();
+    let sale = t
+        .sell(owner, &["BASKET"], vec![tender(TenderKind::Cash, 2_000)])
+        .await
+        .unwrap();
+    let total = sale.sale.total;
+    let holds = async || {
+        let id = cash.current(owner).await.unwrap().session.unwrap().id;
+        let totals = t.shop.store.cash_session_totals(id).await.unwrap();
+        totals.expected_cash(Money::from_minor(10_000)).unwrap().minor()
+    };
+    assert_eq!(holds().await, 10_000 + total.minor());
+
+    // A cashier needs a manager for it, and a reference is never a card number.
+    let e = t
+        .correct(
+            &t.shop.as_role(Role::Cashier),
+            &sale,
+            TenderKind::CardExternal,
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, AppError::ApprovalRequired(ref s) if s.permission == Permission::PaymentCorrect),
+        "{e:?}"
+    );
+    let e = t
+        .correct(
+            owner,
+            &sale,
+            TenderKind::CardExternal,
+            Some("4111 1111 1111 1111"),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.error_code(), ErrorCode::CardDataRejected);
+
+    let now = t
+        .correct(owner, &sale, TenderKind::CardExternal, Some("0042"))
+        .await
+        .unwrap();
+    let paid = &now.tenders[0];
+    assert_eq!(paid.kind, TenderKind::CardExternal);
+    assert_eq!(paid.was.as_ref().unwrap().0, TenderKind::Cash);
+    assert_eq!(paid.reference.as_deref(), Some("0042"));
+    // The drawer never had it; the sale and what was printed stay as they were.
+    assert_eq!(holds().await, 10_000);
+    assert_eq!(
+        t.count("SELECT count(*) FROM tenders WHERE tender_type = 'cash'")
+            .await,
+        1
+    );
+    assert_eq!(
+        t.count("SELECT count(*) FROM outbox_events WHERE event_type = 'sale.payment_corrected'")
+            .await,
+        1
+    );
+    // It is found as what it was.
+    let of = async |kind| {
+        let filter = SalesFilter {
+            tender: Some(kind),
+            ..SalesFilter::default()
+        };
+        t.sales()
+            .list(owner, &filter, None, None)
+            .await
+            .unwrap()
+            .rows
+            .len()
+    };
+    assert_eq!(
+        (of(TenderKind::CardExternal).await, of(TenderKind::Cash).await),
+        (1, 0)
+    );
+
+    // The same again changes nothing; back again is a second correction.
+    assert!(
+        t.correct(owner, &sale, TenderKind::CardExternal, None)
+            .await
+            .is_err()
+    );
+    t.correct(owner, &sale, TenderKind::Cash, None).await.unwrap();
+    assert_eq!(holds().await, 10_000 + total.minor());
+    let paid = &t.sales().get(owner, sale.sale.id).await.unwrap().tenders[0];
+    assert_eq!(
+        (paid.kind, paid.was.as_ref().unwrap().0),
+        (TenderKind::Cash, TenderKind::Cash)
+    );
+
+    // Counted is final.
+    cash.close(owner, Money::from_minor(10_000 + total.minor()), &[], None)
+        .await
+        .unwrap();
+    let e = t
+        .correct(owner, &sale, TenderKind::QrExternal, None)
+        .await
+        .unwrap_err();
+    assert_eq!(e.error_code(), ErrorCode::ValidationFailed);
+    for sql in [
+        "UPDATE payment_corrections SET amount_minor = 1",
+        "DELETE FROM payment_corrections",
+    ] {
+        assert!(
+            sqlx::query(sql)
+                .execute(t.shop.store.db().writer())
+                .await
+                .is_err()
+        );
+    }
+}
+
+#[tokio::test]
+async fn closing_compares_what_the_card_machine_says() {
+    let t = live_till().await;
+    let cash = t.cash(t.shop.store.clone());
+    let owner = &t.shop.owner;
+    cash.open(owner, Money::from_minor(10_000)).await.unwrap();
+    let total = Money::from_minor(1345);
+    t.sell(owner, &["BASKET"], vec![tender(TenderKind::CardExternal, 1345)])
+        .await
+        .unwrap();
+    // Which ways there are to check, for everybody; how much, for nobody.
+    let state = cash.current(&t.shop.as_role(Role::Cashier)).await.unwrap();
+    assert_eq!(state.to_check, [TenderKind::CardExternal]);
+    assert_eq!(state.totals, None);
+
+    let machine = Money::from_minor(total.minor() + 500);
+    let twice = [
+        (TenderKind::CardExternal, machine),
+        (TenderKind::CardExternal, total),
+    ];
+    let e = cash
+        .close(owner, Money::from_minor(10_000), &twice, None)
+        .await
+        .unwrap_err();
+    assert_eq!(e.error_code(), ErrorCode::ValidationFailed);
+    let closed = cash
+        .close(owner, Money::from_minor(10_000), &twice[..1], None)
+        .await
+        .unwrap();
+    assert_eq!(closed.variance, Some(Money::ZERO));
+    assert_eq!(closed.checked[0].variance().unwrap().minor(), 500);
+    let (_, z) = cash.z_receipt(owner, None).await.unwrap();
+    assert!(z.contains("\"checked\""), "{z}");
+    assert_eq!(
+        t.count("SELECT count(*) FROM cash_sessions WHERE json_array_length(checked_json) = 1")
+            .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn more_cash_than_the_drawer_holds_goes_back_only_with_a_manager() {
+    let t = live_till().await;
+    let cash = t.cash(t.shop.store.clone());
+    let owner = &t.shop.owner;
+    cash.open(owner, Money::from_minor(100)).await.unwrap();
+    // Paid by card, so the drawer has the float only.
+    let sale = t
+        .sell(owner, &["BASKET"], vec![tender(TenderKind::CardExternal, 1345)])
+        .await
+        .unwrap();
+    let back = |beyond_drawer, kind| CreateReturn {
+        beyond_drawer,
+        sale_id: sale.sale.id,
+        lines: vec![ReturnLineRequest {
+            sale_line_id: sale.sale.lines[0].id,
+            quantity: Quantity::from_milli(1000),
+            disposition: Disposition::Restock,
+        }],
+        reason: ReturnReason::ChangedMind,
+        note: None,
+        refunds: vec![tender(kind, 1345)],
+    };
+    let e = t
+        .returns()
+        .create(owner, back(false, TenderKind::Cash))
+        .await
+        .unwrap_err();
+    assert_eq!(e.error_code(), ErrorCode::CashNotInDrawer);
+    // Nobody is told how much is in there.
+    assert!(!e.to_string().chars().any(|c| c.is_ascii_digit()), "{e}");
+    // A cashier who makes returns alone still needs a manager for this.
+    sqlx::query(
+        "UPDATE business_settings SET value_json = 'false' WHERE key = 'returns.cashier_requires_approval'",
+    )
+    .execute(t.shop.store.db().writer())
+    .await
+    .unwrap();
+    let e = t
+        .returns()
+        .create(&t.shop.as_role(Role::Cashier), back(true, TenderKind::Cash))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(e, AppError::ApprovalRequired(ref s) if s.permission == Permission::RefundBeyondDrawer),
+        "{e:?}"
+    );
+    t.returns()
+        .create(owner, back(true, TenderKind::Cash))
+        .await
+        .unwrap();
 }

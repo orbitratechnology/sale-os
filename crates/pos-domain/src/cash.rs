@@ -6,7 +6,7 @@
 //! count and that is the variance.
 
 use crate::settlement::TenderKind;
-use crate::{CashMovementId, CashSessionId, Money, Timestamp, UserId};
+use crate::{CashMovementId, CashSessionId, Money, PaymentCorrectionId, SaleId, TenderId, Timestamp, UserId};
 use serde::{Deserialize, Serialize};
 
 /// Per tender kind: how many and how much.
@@ -96,6 +96,47 @@ impl CashMovement {
     }
 }
 
+/// A payment that was recorded as one kind and was another: "Cash" pressed for a card (POS-018).
+/// The sale stays as it was recorded. This stands beside it, and from then on the payment counts as
+/// what it was: in the drawer, the reports and the lists. Also the shared form
+/// (`sale.payment_corrected` v1).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaymentCorrection {
+    pub id: PaymentCorrectionId,
+    pub sale_id: SaleId,
+    pub tender_id: TenderId,
+    /// What it counted as until now.
+    pub from: TenderKind,
+    pub to: TenderKind,
+    /// The whole payment, always.
+    pub amount: Money,
+    /// From the slip of the machine that took it.
+    pub reference: Option<String>,
+    pub made_by: UserId,
+    pub approved_by: Option<UserId>,
+    pub made_at: Timestamp,
+}
+
+/// What the card machine or the bank's app says was taken, beside what the till has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckedTotal {
+    pub kind: TenderKind,
+    pub counted: Money,
+    pub expected: Money,
+}
+
+impl CheckedTotal {
+    /// counted − expected, as for cash.
+    ///
+    /// # Errors
+    /// Out of range.
+    pub fn variance(&self) -> Result<Money, CashError> {
+        variance(self.counted, self.expected)
+    }
+}
+
 /// What happened during a session, from the recorded sales and returns.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -129,6 +170,8 @@ pub enum CashError {
     NoReason,
     #[error("a reason is at most {LONGEST_REASON} characters")]
     ReasonTooLong,
+    #[error("cash is counted, and each other way to pay is checked once")]
+    CheckedTwice,
 }
 
 impl SessionTotals {
@@ -147,6 +190,36 @@ impl SessionTotals {
     /// Cash paid out as refunds.
     pub fn cash_out(&self) -> Result<Money, CashError> {
         Self::of(&self.refunds, TenderKind::Cash)
+    }
+
+    /// What was taken in this way, less what went back.
+    ///
+    /// # Errors
+    /// Out of range.
+    pub fn kept(&self, kind: TenderKind) -> Result<Money, CashError> {
+        Self::of(&self.tenders, kind)?
+            .checked_sub(Self::of(&self.refunds, kind)?)
+            .map_err(|_| CashError::Overflow)
+    }
+
+    /// The totals read off the card machine and the bank's app, beside the till's own.
+    ///
+    /// # Errors
+    /// Cash, or a way to pay named twice.
+    pub fn check(&self, read: &[(TenderKind, Money)]) -> Result<Vec<CheckedTotal>, CashError> {
+        read.iter()
+            .enumerate()
+            .map(|(i, &(kind, counted))| {
+                if kind.is_cash() || read[..i].iter().any(|(k, _)| *k == kind) {
+                    return Err(CashError::CheckedTwice);
+                }
+                Ok(CheckedTotal {
+                    kind,
+                    counted,
+                    expected: self.kept(kind)?,
+                })
+            })
+            .collect()
     }
 
     /// How much was moved in this way.
@@ -218,6 +291,9 @@ pub struct ClosedSession {
     pub variance: Money,
     pub totals: SessionTotals,
     pub note: Option<String>,
+    /// Ways to pay checked against the card machine and the bank's app. Left out where none was.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checked: Vec<CheckedTotal>,
 }
 
 #[cfg(test)]

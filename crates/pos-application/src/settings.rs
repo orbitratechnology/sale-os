@@ -74,6 +74,17 @@ pub const REGISTRY: &[SettingDef] = &[
         help: "How the checkout is laid out on every till that did not choose a layout of its own.",
     },
     SettingDef {
+        key: "cart.ask_above_quantity",
+        kind: SettingKind::Int {
+            min: 0,
+            max: 1_000_000,
+        },
+        default: "100",
+        group: "Checkout",
+        label: "Ask when more than this many are typed",
+        help: "The till asks whether a typed quantity above this is right, so that one zero too many is noticed. 0 never asks.",
+    },
+    SettingDef {
         key: "inventory.allow_negative",
         kind: SettingKind::Bool,
         default: "true",
@@ -146,6 +157,14 @@ pub const REGISTRY: &[SettingDef] = &[
         group: "Security",
         label: "Largest discount a cashier may give",
         help: "Above this, a cashier needs a manager's approval and a reason.",
+    },
+    SettingDef {
+        key: "discount.below_cost_needs_manager",
+        kind: SettingKind::Bool,
+        default: "true",
+        group: "Security",
+        label: "Selling below cost needs a manager",
+        help: "On: a cashier needs a manager for a discount that takes an item below what it cost. Off: only the limit above counts.",
     },
     SettingDef {
         key: "prices.wholesale_needs_manager",
@@ -411,6 +430,8 @@ pub struct Preferences {
     pub error_sound: bool,
     /// [`PAYMENT_QR`].
     pub payment_qr: Option<String>,
+    /// `cart.ask_above_quantity`; 0: never.
+    pub ask_above_quantity: u32,
 }
 
 impl SettingsService {
@@ -507,6 +528,10 @@ impl SettingsService {
                 .unwrap_or(300),
             error_sound: get("scanner.error_sound").as_bool().unwrap_or(true),
             payment_qr: get(PAYMENT_QR).as_str().map(str::to_owned),
+            ask_above_quantity: get("cart.ask_above_quantity")
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .unwrap_or(100),
         })
     }
 }

@@ -120,6 +120,7 @@ async fn exports_are_exact_quoted_and_audited() {
         .create(
             owner,
             CreateReturn {
+                beyond_drawer: false,
                 sale_id: sale.sale_id,
                 lines: vec![ReturnLineRequest {
                     sale_line_id: sale.lines[0].sale_line_id,
@@ -163,12 +164,12 @@ async fn exports_are_exact_quoted_and_audited() {
     let csv = text(&exports.build(owner, Dataset::Tenders, range).await.unwrap().bytes);
     assert!(
         csv.contains(
-            "R01-000001,2026-01-01,sandbox,1,card_external,3.00,,0.00,confirmed,operator,\"AUTH, 7\"\r\n"
+            "R01-000001,2026-01-01,sandbox,1,card_external,3.00,,0.00,confirmed,operator,\"AUTH, 7\",card_external\r\n"
         ),
         "{csv}"
     );
     assert!(
-        csv.contains("R01-000001,2026-01-01,sandbox,2,cash,2.00,5.00,3.00,confirmed,operator,\r\n"),
+        csv.contains("R01-000001,2026-01-01,sandbox,2,cash,2.00,5.00,3.00,confirmed,operator,,cash\r\n"),
         "{csv}"
     );
 

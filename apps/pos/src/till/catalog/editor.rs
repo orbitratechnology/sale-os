@@ -2,7 +2,7 @@
 //! adds the barcode to the chosen variant.
 
 use super::choices;
-use super::draft::{Axis, Draft, Place, Problem};
+use super::draft::{Axis, Draft, Place, Problem, Variant};
 use super::look;
 use crate::till::camera;
 use crate::till::checkout::cart::{Cart, cart, new_scan};
@@ -143,6 +143,16 @@ impl Editor {
     fn says(self, at: Place) -> Option<String> {
         self.problem
             .with(|p| p.as_ref().filter(|p| p.at == at).map(|p| p.says.clone()))
+    }
+
+    /// Said beside a price that is under what the variant costs. It may be meant: nothing stops it.
+    fn below_cost(self, i: usize, price: fn(&Variant) -> &String) -> Option<String> {
+        self.draft.with(|d| {
+            let v = d.as_ref()?.variants.get(i)?;
+            let price = self.till.typed_money(price(v))?;
+            let cost = self.till.typed_money(&v.cost)?;
+            (price < cost).then(|| t!("checkout.below_cost"))
+        })
     }
 
     fn changed(self) -> bool {
@@ -749,7 +759,7 @@ fn variant(e: Editor, many: Memo<bool>, i: usize) -> impl IntoElement {
                 .grid_template_columns("repeat(auto-fill, minmax(150px, 1fr))")
                 .child(ui::field(
                     move || t!("catalog.price_currency", currency = currency.clone()),
-                    ui::none,
+                    move || e.below_cost(i, |v| &v.price),
                     move || e.says(Place::Price(i)),
                     number(
                         e,
@@ -762,7 +772,7 @@ fn variant(e: Editor, many: Memo<bool>, i: usize) -> impl IntoElement {
                 .children((!e.fixed).then(|| {
                     ui::field(
                         move || t!("catalog.wholesale_price_currency", currency = wholesale.clone()),
-                        ui::none,
+                        move || e.below_cost(i, |v| &v.wholesale),
                         move || e.says(Place::Wholesale(i)),
                         number(
                             e,

@@ -1,0 +1,92 @@
+{
+  "$defs": {
+    "PaymentCorrectionV1": {
+      "additionalProperties": false,
+      "description": "A payment of a finished sale that was of another kind than recorded. The whole payment.",
+      "properties": {
+        "amount": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "approvedBy": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "$ref": "#/$defs/TenderKind"
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "madeAt": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "madeBy": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "reference": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "saleId": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "tenderId": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "to": {
+          "$ref": "#/$defs/TenderKind"
+        }
+      },
+      "required": [
+        "id",
+        "saleId",
+        "tenderId",
+        "from",
+        "to",
+        "amount",
+        "madeBy",
+        "madeAt"
+      ],
+      "type": "object"
+    },
+    "TenderKind": {
+      "enum": [
+        "cash",
+        "card_external",
+        "bank_transfer_external",
+        "qr_external",
+        "other_external"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "correction": {
+      "$ref": "#/$defs/PaymentCorrectionV1"
+    },
+    "registerId": {
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "registerId",
+    "correction"
+  ],
+  "title": "sale.payment_corrected v1",
+  "type": "object",
+  "x-schema-version": 1
+}

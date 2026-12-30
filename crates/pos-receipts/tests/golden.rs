@@ -448,10 +448,10 @@ fn sums_on_the_receipt_match_the_sale() {
     }
 }
 
-/// E15-T02: a Z summary. Float 100.00; 12 sales, cash net 80.00 + card 43.45; two returns
+/// E15-T02: a Z summary. Float 100.00; 12 sales, cash net 80.00 + card 38.45 + QR 5.00; two returns
 /// refunded 2.50 cash and 4.00 to a card; counted 177.00 against 177.50 expected.
 fn z_doc() -> ReceiptDocument {
-    use pos_domain::cash::{ClosedSession, SessionTotals, TenderTotal};
+    use pos_domain::cash::{CheckedTotal, ClosedSession, SessionTotals, TenderTotal};
     let g = ids();
     let tt = |kind, count, minor| TenderTotal {
         kind,
@@ -465,8 +465,9 @@ fn z_doc() -> ReceiptDocument {
         discount_total: Money::from_minor(300),
         rounding_total: Money::from_minor(2),
         tenders: vec![
-            tt(TenderKind::CardExternal, 4, 4_345),
+            tt(TenderKind::CardExternal, 3, 3_845),
             tt(TenderKind::Cash, 9, 8_000),
+            tt(TenderKind::QrExternal, 1, 500),
         ],
         returns_count: 2,
         refunds_total: Money::from_minor(650),
@@ -487,6 +488,12 @@ fn z_doc() -> ReceiptDocument {
         variance: pos_domain::cash::variance(counted, expected).unwrap(),
         totals,
         note: Some("50p coin found under the drawer after the count".into()),
+        // The card machine has one payment more; nobody looked at the bank's app.
+        checked: vec![CheckedTotal {
+            kind: TenderKind::CardExternal,
+            counted: Money::from_minor(3_695),
+            expected: Money::from_minor(3_445),
+        }],
     };
     let mut ctx = context();
     ctx.cashier_name = "Mia".into();

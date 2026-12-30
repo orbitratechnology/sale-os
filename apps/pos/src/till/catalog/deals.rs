@@ -149,6 +149,10 @@ fn line(d: Deals, deal: ReadSignal<DealDto>) -> impl IntoElement {
                     )
                     .children(untracked(|| deal.with(days)).map(ui::caption)),
             )
+            .child(when(
+                move || d.till.manages() && deal.with(|x| x.below_cost),
+                || ui::badge(Tone::Warning, || t!("checkout.below_cost")),
+            ))
             .child(dynamic(move || {
                 let (tone, says) = state();
                 Some(ui::badge(tone, says).into_element())

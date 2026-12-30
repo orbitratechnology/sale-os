@@ -41,6 +41,7 @@ fn key(code: ErrorCode) -> &'static str {
         ErrorCode::ReturnQtyExceeds => "shell.that_is_more_than_is_left",
         ErrorCode::CashSessionRequired => "shell.the_cash_drawer_is_not_open",
         ErrorCode::CashSessionAlreadyOpen => "shell.the_drawer_is_already_open_on",
+        ErrorCode::CashNotInDrawer => "shell.the_drawer_should_not_hold_this",
         ErrorCode::ReturnRefundMismatch => "shell.the_refund_must_add_up_to",
         ErrorCode::StoreBusy => "shell.the_till_is_busy_try_again",
         ErrorCode::StoreIo => "shell.sale_os_cannot_read_or_write",

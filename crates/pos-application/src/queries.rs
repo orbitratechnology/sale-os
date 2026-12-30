@@ -290,6 +290,8 @@ pub struct PricingSettings {
     pub charges: pos_domain::pricing::Charges,
     /// `cash.rounding_increment`; `None`: cash is not rounded.
     pub cash_rounding: Option<pos_domain::Money>,
+    /// `discount.below_cost_needs_manager`.
+    pub below_cost_needs_manager: bool,
     /// `prices.wholesale_needs_manager`.
     pub wholesale_needs_manager: bool,
     /// Every deal that is switched on, of any day.
@@ -342,7 +344,10 @@ pub trait CartQueries: Send + Sync {
         variant: pos_domain::VariantId,
         date: pos_domain::BusinessDate,
     ) -> Result<Option<pos_domain::cart::SellableVariant>, QueryError>;
+    /// What a bill is priced by, every deal included: where only the day is needed, ask for the
+    /// [`Self::timezone`].
     async fn pricing_settings(&self) -> Result<PricingSettings, QueryError>;
+    async fn timezone(&self) -> Result<String, QueryError>;
     /// `scanner.variable_measure_rules`: the shop's scale/price label rules, one per line.
     async fn scan_rules(&self) -> Result<Vec<String>, QueryError>;
 }
@@ -468,6 +473,11 @@ pub trait ReturnQueries: Send + Sync {
     async fn sale_by_receipt(&self, receipt_number: &str) -> Result<Option<pos_domain::SaleId>, QueryError>;
     /// `returns.cashier_requires_approval` (default true).
     async fn cashier_returns_need_approval(&self) -> Result<bool, QueryError>;
+    /// What the register's open drawer should hold; `None`: none is open.
+    async fn cash_in_drawer(
+        &self,
+        register: pos_domain::RegisterId,
+    ) -> Result<Option<pos_domain::Money>, QueryError>;
 }
 
 /// Sales history filters (E12-T03). Dates are business dates, inclusive.

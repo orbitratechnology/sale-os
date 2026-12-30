@@ -47,6 +47,8 @@ struct Returning {
     method: Signal<TenderKind>,
     reference: Signal<String>,
     problem: Signal<Option<String>>,
+    /// The problem is that the drawer should not hold this much cash.
+    lacking: Signal<bool>,
     busy: Signal<bool>,
     done: Signal<Option<CompletedReturnDto>>,
 }
@@ -65,6 +67,7 @@ impl Returning {
             method: signal(TenderKind::Cash),
             reference: signal(String::new()),
             problem: signal(None),
+            lacking: signal(false),
             busy: signal(false),
             done: signal(None),
         }
@@ -82,6 +85,7 @@ impl Returning {
             self.method.set(TenderKind::Cash);
             self.reference.set(String::new());
             self.problem.set(None);
+            self.lacking.set(false);
             self.done.set(None);
         });
     }
@@ -242,6 +246,11 @@ impl Returning {
     }
 
     fn refund(self) {
+        self.refund_from(false);
+    }
+
+    /// `beyond`: someone sees that the cash is there, although the drawer should not hold it.
+    fn refund_from(self, beyond: bool) {
         let ready = untracked(|| {
             Some((
                 self.sale.with(|s| s.as_ref().map(|s| s.sale_id))?,
@@ -255,6 +264,7 @@ impl Returning {
         batch(|| {
             self.busy.set(true);
             self.problem.set(None);
+            self.lacking.set(false);
         });
         let (reason, note, method, reference) = untracked(|| {
             (
@@ -272,7 +282,9 @@ impl Returning {
         self.till.approved(
             move |s, token| {
                 let (lines, note, refunds) = (lines.clone(), note.clone(), vec![refund.clone()]);
-                async move { api::sale::return_create(&s, sale, lines, reason, note, refunds, token).await }
+                async move {
+                    api::sale::return_create(&s, sale, lines, reason, note, refunds, beyond, token).await
+                }
             },
             move |answer| {
                 // The till may show something else by now; the return is recorded all the same.
@@ -284,7 +296,10 @@ impl Returning {
                     match answer {
                         Ok(done) => self.done.set(Some(done)),
                         Err(e) if e.code == ErrorCode::ApprovalRequired => {}
-                        Err(e) => self.problem.set(Some(describe(&e))),
+                        Err(e) => {
+                            self.lacking.set(e.code == ErrorCode::CashNotInDrawer);
+                            self.problem.set(Some(describe(&e)));
+                        }
                     }
                 });
             },
@@ -722,6 +737,17 @@ fn refund(r: Returning, exponent: u8) -> View {
             || ui::toned(Tone::Danger, || t!("returns.quantities_must_be_numbers_e_g")),
         ))
         .child(problem(r))
+        .child(when(
+            move || r.lacking.get() && r.method.get() == TenderKind::Cash,
+            move || {
+                ui::button(
+                    Kind::Secondary,
+                    || t!("returns.the_cash_is_there_refund"),
+                    move || r.refund_from(true),
+                )
+                .disabled(move || r.busy.get())
+            },
+        ))
         .child(
             view()
                 .gap_2()

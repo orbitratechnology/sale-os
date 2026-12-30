@@ -1043,7 +1043,9 @@ pub async fn return_preview(
 
 /// Makes the return (E12-T02): one transaction for the return, refunds, stock, refund
 /// receipt and audit. A cashier needs a manager's approval for this sale (APPROVAL_REQUIRED
-/// carries the scope) unless the shop turned that off.
+/// carries the scope) unless the shop turned that off. Cash the drawer should not hold is refused
+/// (CASH_NOT_IN_DRAWER) until a manager says with `beyondDrawer` that it is there.
+#[allow(clippy::too_many_arguments)]
 pub async fn return_create(
     services: &AppServices,
     sale_id: pos_domain::SaleId,
@@ -1051,6 +1053,7 @@ pub async fn return_create(
     reason: pos_domain::returns::ReturnReason,
     note: Option<String>,
     refunds: Vec<TenderInputDto>,
+    beyond_drawer: bool,
     approval_token_id: Option<ApprovalId>,
 ) -> Result<crate::dto::CompletedReturnDto, ApiError> {
     card_guard::check(
@@ -1077,6 +1080,7 @@ pub async fn return_create(
                 reason,
                 note,
                 refunds,
+                beyond_drawer,
             },
         )
         .await
@@ -1098,6 +1102,7 @@ pub async fn exchange_complete(
     reason: pos_domain::returns::ReturnReason,
     note: Option<String>,
     refunds: Vec<TenderInputDto>,
+    beyond_drawer: bool,
     approval_token_id: Option<ApprovalId>,
     cart_id: pos_domain::CartId,
     revision: u32,
@@ -1132,6 +1137,7 @@ pub async fn exchange_complete(
                 reason,
                 note,
                 refunds,
+                beyond_drawer,
             },
             cart_id,
             revision: u64::from(revision),
@@ -1324,7 +1330,31 @@ pub async fn sales_get(
 ) -> Result<crate::dto::SaleDetailDto, ApiError> {
     let ctx = services.context().await?;
     let d = services.app()?.sales.get(&ctx, sale_id).await.map_err(err)?;
-    Ok(crate::dto::SaleDetailDto::from_detail(&d))
+    let correctable = services.app()?.sales.correctable(&ctx, &d).map_err(err)?;
+    Ok(crate::dto::SaleDetailDto::from_detail(&d, correctable))
+}
+
+/// Counts a payment of a finished sale as what it was, such as a card recorded as cash (POS-018).
+/// A cashier needs a manager (APPROVAL_REQUIRED). Not once the drawer it is in was counted.
+pub async fn sale_correct_payment(
+    services: &AppServices,
+    sale_id: pos_domain::SaleId,
+    tender_id: pos_domain::TenderId,
+    kind: pos_domain::settlement::TenderKind,
+    reference: Option<String>,
+    approval_token_id: Option<ApprovalId>,
+) -> Result<crate::dto::SaleDetailDto, ApiError> {
+    card_guard::check("sale_correct_payment", &json!({"reference": &reference}))?;
+    let (ctx, token) = services.context_with_approval(approval_token_id).await?;
+    let app = services.app()?;
+    let res = app
+        .sales
+        .correct_payment(&ctx, sale_id, tender_id, kind, reference.as_deref())
+        .await
+        .map(|d| crate::dto::SaleDetailDto::from_detail(&d, true))
+        .map_err(err);
+    services.settle(token, &res);
+    res
 }
 
 // ---------- inventory documents (E11-T02/T03) ----------

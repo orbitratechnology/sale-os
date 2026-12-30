@@ -1266,6 +1266,61 @@ pub(crate) async fn run_ops(
                 .await
                 .map_err(map_sqlx)?;
             }
+            WriteOp::CorrectPayment { correction: c } => {
+                st.step()?;
+                // As it counts now, and that nothing but the till's own word stands behind it.
+                let now: Option<(String, i64, i64, Option<String>)> = sqlx::query_as(
+                    "SELECT p.tender_type, p.amount_minor,
+                       (SELECT count(*) FROM payment_corrections c WHERE c.tender_id = p.tender_id),
+                       s.cash_session_id
+                     FROM payments p JOIN sales s ON s.sale_id = p.sale_id
+                     WHERE p.tender_id = ? AND p.sale_id = ? AND s.register_id = ?
+                       AND p.status = 'confirmed' AND p.confirmation_source = 'operator'",
+                )
+                .bind(c.tender_id.to_string())
+                .bind(c.sale_id.to_string())
+                .bind(ctx.register_id.to_string())
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
+                let Some((kind, amount, corrections, session)) = now else {
+                    return Err(WriteError::PaymentNotAsRecorded);
+                };
+                if kind != c.from.as_str() || amount != c.amount.minor() {
+                    return Err(WriteError::PaymentNotAsRecorded);
+                }
+                st.step()?;
+                // A counted drawer is final: its totals are printed.
+                if session.is_some()
+                    && session
+                        != crate::cash::open_session(tx, &ctx.register_id.to_string())
+                            .await
+                            .map_err(map_sqlx)?
+                {
+                    return Err(WriteError::CashSessionNotOpen);
+                }
+                st.step()?;
+                sqlx::query(
+                    "INSERT INTO payment_corrections (correction_id, business_id, sale_id, tender_id, seq, from_type,
+                       to_type, amount_minor, external_reference, made_by, approved_by, made_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                )
+                .bind(c.id.to_string())
+                .bind(ctx.business_id.to_string())
+                .bind(c.sale_id.to_string())
+                .bind(c.tender_id.to_string())
+                .bind(corrections + 1)
+                .bind(c.from.as_str())
+                .bind(c.to.as_str())
+                .bind(c.amount.minor())
+                .bind(&c.reference)
+                .bind(c.made_by.to_string())
+                .bind(c.approved_by.map(|a| a.to_string()))
+                .bind(c.made_at.as_millis())
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
+            }
             WriteOp::CloseCashSession { closed } => {
                 st.step()?;
                 let id = closed.id.to_string();
@@ -1295,7 +1350,7 @@ pub(crate) async fn run_ops(
                 st.step()?;
                 sqlx::query(
                     "UPDATE cash_sessions SET status = 'closed', closed_by = ?, closed_at = ?, expected_cash_minor = ?,
-                       counted_cash_minor = ?, variance_minor = ?, totals_json = ?, note = ?
+                       counted_cash_minor = ?, variance_minor = ?, totals_json = ?, note = ?, checked_json = ?
                      WHERE cash_session_id = ?",
                 )
                 .bind(closed.closed_by.to_string())
@@ -1305,6 +1360,11 @@ pub(crate) async fn run_ops(
                 .bind(closed.variance.minor())
                 .bind(json(&closed.totals)?)
                 .bind(&closed.note)
+                .bind(
+                    (!closed.checked.is_empty())
+                        .then(|| json(&closed.checked))
+                        .transpose()?,
+                )
                 .bind(&id)
                 .execute(&mut *tx)
                 .await

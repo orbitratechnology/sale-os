@@ -376,10 +376,41 @@ fn render_z(out: &mut Vec<TextLine>, doc: &ReceiptDocument, z: &ZSection, width:
         _ => ("VARIANCE (SHORT)", m(z.variance)),
     };
     pair(label, &value, Style::Bold);
+    let ways = z.other_ways();
+    if !ways.is_empty() {
+        pair(&"-".repeat(width), "", Style::Normal);
+        pair("Card machine and bank app", "", Style::Normal);
+    }
+    for (kind, checked) in ways {
+        let name = format!("  {}", tender_label(kind));
+        match checked {
+            None => pair(&name, "not checked", Style::Normal),
+            Some(c) => {
+                pair(&name, &m(c.counted), Style::Normal);
+                let off = c.variance().unwrap_or_default();
+                if !off.is_zero() {
+                    let (says, value) = off_by(off, &m);
+                    pair(&format!("  {says}"), &value, Style::Bold);
+                }
+            }
+        }
+    }
     if let Some(n) = &z.note {
         for l in wrap(&format!("Note: {n}"), width) {
             pair(&l, "", Style::Normal);
         }
+    }
+}
+
+/// How a total differs from what the till has, in words.
+pub(crate) fn off_by(
+    off: pos_domain::Money,
+    m: &dyn Fn(pos_domain::Money) -> String,
+) -> (&'static str, String) {
+    if off.minor() > 0 {
+        ("  more than the till", format!("+{}", m(off)))
+    } else {
+        ("  less than the till", m(off))
     }
 }
 

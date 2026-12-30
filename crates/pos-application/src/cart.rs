@@ -123,8 +123,7 @@ impl CartService {
         ctx: &CommandContext,
         variant: VariantId,
     ) -> Result<SellableVariant, AppError> {
-        let settings = self.carts.pricing_settings().await?;
-        let date = self.today(ctx, &settings)?;
+        let date = self.today(ctx, &self.carts.timezone().await?)?;
         Ok(self
             .carts
             .sellable(variant, date)
@@ -136,12 +135,8 @@ impl CartService {
         self.lock.lock().await
     }
 
-    pub(crate) fn today(
-        &self,
-        ctx: &CommandContext,
-        settings: &PricingSettings,
-    ) -> Result<BusinessDate, AppError> {
-        let tz = parse_time_zone(&settings.timezone).map_err(|e| AppError::Internal(e.to_string()))?;
+    pub(crate) fn today(&self, ctx: &CommandContext, timezone: &str) -> Result<BusinessDate, AppError> {
+        let tz = parse_time_zone(timezone).map_err(|e| AppError::Internal(e.to_string()))?;
         business_date(ctx.now(), tz).map_err(|e| AppError::Internal(e.to_string()))
     }
 
@@ -246,8 +241,7 @@ impl CartService {
     }
 
     pub(crate) async fn load(&self, ctx: &CommandContext) -> Result<Loaded, AppError> {
-        let settings = self.carts.pricing_settings().await?;
-        let date = self.today(ctx, &settings)?;
+        let date = self.today(ctx, &self.carts.timezone().await?)?;
         let Some(stored) = self.carts.open_cart(ctx.register.register_id).await? else {
             return Ok(Loaded {
                 cart: Cart::new(ctx.ids.as_ref()),
@@ -320,7 +314,7 @@ impl CartService {
         repriced: Vec<CartLineId>,
     ) -> Result<CartView, AppError> {
         let settings = self.carts.pricing_settings().await?;
-        let policy = settings.policy_for(&cart, self.today(ctx, &settings)?);
+        let policy = settings.policy_for(&cart, self.today(ctx, &settings.timezone)?);
         let priced = price_cart(&cart.pricing_lines(), cart.order_discount.as_ref(), &policy)
             .map_err(|e| AppError::Validation(e.to_string(), pos_domain::HasErrorCode::error_code(&e)))?;
         let mut short_stock = std::collections::BTreeMap::new();
@@ -440,7 +434,7 @@ impl CartService {
             Some(_) => effective_ppm(new.line_discount, new.gross),
             None => 0,
         };
-        let approver = discount_approval(ctx, &after, rate, discount.as_ref())?;
+        let approver = discount_approval(ctx, (&before, &after), rate, discount.as_ref())?;
         if let Some(d) = cart
             .lines
             .iter_mut()
@@ -485,7 +479,7 @@ impl CartService {
             .checked_sub(p.line_discount_total)
             .map_err(|e| AppError::Internal(e.to_string()))?;
         let rate = effective_ppm(p.order_discount_total, base_amount);
-        let approver = discount_approval(ctx, &after, rate, discount.as_ref())?;
+        let approver = discount_approval(ctx, (&before, &after), rate, discount.as_ref())?;
         if let Some(d) = cart.order_discount.as_mut() {
             d.authorized_by = approver;
         }
@@ -711,7 +705,7 @@ impl CartService {
     pub async fn parked(&self, ctx: &CommandContext) -> Result<Vec<ParkedSummary>, AppError> {
         ctx.authorize(Permission::SaleComplete)?;
         let settings = self.carts.pricing_settings().await?;
-        let date = self.today(ctx, &settings)?;
+        let date = self.today(ctx, &settings.timezone)?;
         let mut out = Vec::new();
         for p in self.carts.parked_carts(ctx.register.register_id).await? {
             let (cart, _) = self.to_cart(p.cart, date).await?;
@@ -913,16 +907,48 @@ pub fn effective_ppm(discount: Money, base: Money) -> u32 {
     u32::try_from(ppm.min(1_000_000)).unwrap_or(1_000_000)
 }
 
+/// What a line sells for less than it cost: after its discounts and its share of the order's, as
+/// its price is written. `None`: it does not, or nobody entered what it cost.
+pub fn below_cost(line: &pos_domain::cart::CartLine, priced: &PricedLine) -> Option<Money> {
+    let cost = i128::from(line.variant.cost?.minor()) * i128::from(line.quantity.milli());
+    let sells = priced
+        .gross
+        .checked_sub(priced.line_discount)
+        .and_then(|m| m.checked_sub(priced.order_discount_alloc))
+        .ok()?;
+    let loss = cost / 1000 - i128::from(sells.minor());
+    (loss > 0).then(|| Money::from_minor(i64::try_from(loss).unwrap_or(i64::MAX)))
+}
+
+/// Whether a change makes the shop lose more on some item than it did before.
+fn loses_more(before: &CartView, after: &CartView) -> bool {
+    let loss = |view: &CartView, line: CartLineId| {
+        let priced = view.priced.lines.iter().find(|p| p.line_id == line)?;
+        let line = view.cart.lines.iter().find(|l| l.id == line)?;
+        below_cost(line, priced)
+    };
+    after
+        .cart
+        .lines
+        .iter()
+        .any(|l| loss(after, l.id) > loss(before, l.id))
+}
+
 /// E08-T02: above the cashier limit, a reason is required and the actor needs
-/// `DiscountAboveThreshold` (or an approval from someone who has it).
+/// `DiscountAboveThreshold` (or an approval from someone who has it). Below what an item cost, a
+/// manager too, whatever the limit.
 fn discount_approval(
     ctx: &CommandContext,
-    view: &CartView,
+    (before, view): (&CartView, &CartView),
     rate: u32,
     discount: Option<&Discount>,
 ) -> Result<Option<UserId>, AppError> {
     if rate <= view.settings.discount_limit_ppm {
-        return Ok(None);
+        return if discount.is_some() && view.settings.below_cost_needs_manager && loses_more(before, view) {
+            ctx.authorize_with_approval(Permission::DiscountAboveThreshold, view.cart.id, Some(rate))
+        } else {
+            Ok(None)
+        };
     }
     required_reason(
         discount.and_then(|d| d.reason.as_deref()).unwrap_or(""),

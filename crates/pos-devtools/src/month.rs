@@ -126,7 +126,7 @@ pub async fn trade(
             clock.go_to(until + HOUR / 4);
             let expected = in_the_drawer(&drawer, owner).await?;
             drawer
-                .close(owner, expected, None)
+                .close(owner, expected, &[], None)
                 .await
                 .map_err(failed("closing the drawer"))?;
         }

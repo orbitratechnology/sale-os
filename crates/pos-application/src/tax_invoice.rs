@@ -231,7 +231,7 @@ impl TaxInvoiceService {
             .checked_add(detail.tax_total)
             .map_err(|e| AppError::Internal(e.to_string()))?;
 
-        let timezone = self.pricing.pricing_settings().await?.timezone;
+        let timezone = self.pricing.timezone().await?;
         let tz =
             pos_domain::time::parse_time_zone(&timezone).map_err(|e| AppError::Internal(e.to_string()))?;
         let today = pos_domain::time::business_date(ctx.now(), tz)

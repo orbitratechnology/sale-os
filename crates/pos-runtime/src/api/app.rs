@@ -433,6 +433,7 @@ pub async fn app_preferences(services: &AppServices) -> Result<crate::dto::Prefe
         lock_timeout_secs: p.lock_timeout_secs,
         error_sound: p.error_sound,
         payment_qr: p.payment_qr,
+        ask_above_quantity: p.ask_above_quantity,
     })
 }
 

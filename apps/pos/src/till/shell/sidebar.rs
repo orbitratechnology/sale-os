@@ -2,6 +2,7 @@
 //! enough for a thumb. Its key is in the tip, so the keys can be learnt.
 
 use super::commands::{Command, Group};
+use crate::till::checkout::cart::{Ask, cart};
 use crate::till::state::{role_name, till};
 use crate::ui::{self, icons};
 use nsh_base::{theme, title_bar};
@@ -110,6 +111,7 @@ fn first_name(name: &str) -> String {
 /// The phone's way around: what a cashier uses most, and the rest one press away.
 pub fn tab_bar() -> impl IntoElement {
     let store = till();
+    let sale = cart();
     let more = signal(false);
     let first = [Command::Till, Command::Sales, Command::Stock];
     ui::tab_row()
@@ -132,23 +134,37 @@ pub fn tab_bar() -> impl IntoElement {
                 || t!("shell.go_to"),
                 ui::Width::Small,
                 move || more.set(false),
-                view().gap_1().children(
-                    Command::ALL
-                        .into_iter()
-                        .filter(|c| !first.contains(c) && untracked(|| c.offered(store)))
-                        .map(|c| {
-                            ui::icon_button(
-                                ui::Kind::Ghost,
-                                c.icon(),
-                                move || c.name(),
-                                move || {
-                                    more.set(false);
-                                    c.run(store);
-                                },
-                            )
-                            .justify_start()
-                        }),
-                ),
+                view()
+                    .gap_1()
+                    .children(
+                        Command::ALL
+                            .into_iter()
+                            .filter(|c| !first.contains(c) && untracked(|| c.offered(store)))
+                            .map(|c| {
+                                ui::icon_button(
+                                    ui::Kind::Ghost,
+                                    c.icon(),
+                                    move || c.name(),
+                                    move || {
+                                        more.set(false);
+                                        c.run(store);
+                                    },
+                                )
+                                .justify_start()
+                            }),
+                    )
+                    .child(
+                        ui::icon_button(
+                            ui::Kind::Ghost,
+                            icons::LIFE_BUOY,
+                            || t!("trouble.something_does_not_work"),
+                            move || {
+                                more.set(false);
+                                sale.ask(Ask::Trouble);
+                            },
+                        )
+                        .justify_start(),
+                    ),
             )
         }))
 }

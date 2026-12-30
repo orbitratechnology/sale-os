@@ -14,6 +14,7 @@ mod shelf;
 mod status;
 mod summary;
 mod terminal;
+mod trouble;
 mod weigh;
 
 use crate::till::camera;
@@ -29,6 +30,7 @@ pub use cart::Exchange;
 pub use find::full_name;
 pub use layout::shop_look;
 pub use lines::amount;
+pub use pay::short_way;
 pub use summary::charge_rows;
 
 /// Checkout, which stays under the other screens.

@@ -53,14 +53,19 @@ pub async fn cash_move(
 pub async fn cash_session_close(
     services: &AppServices,
     counted: Money,
+    read: Vec<crate::dto::ReadTotalDto>,
     note: Option<String>,
 ) -> Result<ClosedCashDto, ApiError> {
-    card_guard::check("cash_session_close", &json!({"counted": &counted, "note": &note}))?;
+    card_guard::check(
+        "cash_session_close",
+        &json!({"counted": &counted, "read": &read, "note": &note}),
+    )?;
+    let read: Vec<_> = read.into_iter().map(|r| (r.kind, r.total)).collect();
     let ctx = services.context().await?;
     let closed = services
         .app()?
         .cash
-        .close(&ctx, counted, note)
+        .close(&ctx, counted, &read, note)
         .await
         .map_err(err)?;
     Ok(ClosedCashDto::from_closed(&closed))

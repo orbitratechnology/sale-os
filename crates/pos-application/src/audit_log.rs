@@ -82,7 +82,7 @@ impl AuditService {
         {
             return Err(invalid("the start date is after the end date"));
         }
-        let tz = pos_domain::time::parse_time_zone(&self.pricing.pricing_settings().await?.timezone)
+        let tz = pos_domain::time::parse_time_zone(&self.pricing.timezone().await?)
             .map_err(|e| AppError::Internal(e.to_string()))?;
         let day = |d: BusinessDate| {
             pos_domain::time::day_start(d, tz).map_err(|e| AppError::Internal(e.to_string()))

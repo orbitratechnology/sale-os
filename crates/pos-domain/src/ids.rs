@@ -74,6 +74,7 @@ id_type!(
     PrintJobId,
     CashSessionId,
     CashMovementId,
+    PaymentCorrectionId,
     DealId,
     AuditId,
     EventId,

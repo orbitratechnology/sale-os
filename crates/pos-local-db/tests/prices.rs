@@ -310,6 +310,7 @@ async fn deals_apply_by_themselves_and_give_way_to_what_somebody_set() {
 
 fn one_back(sale: &CompletedSale, milli: i64, refunds: Vec<TenderInput>) -> CreateReturn {
     CreateReturn {
+        beyond_drawer: false,
         sale_id: sale.sale.id,
         lines: vec![ReturnLineRequest {
             sale_line_id: sale.sale.lines[0].id,

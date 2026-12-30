@@ -66,6 +66,7 @@ actions! {
     SALE_COMPLETED = "sale.completed",
     TENDER_RECORDED_EXTERNAL = "tender.recorded_external",
     TENDER_STATUS_CHANGED = "tender.status_changed",
+    PAYMENT_CORRECTED = "sale.payment_corrected",
     RETURN_COMPLETED = "return.completed",
     TAX_INVOICE_ISSUED = "tax_invoice.issued",
     REFUND_RECORDED = "refund.recorded",

@@ -1,8 +1,38 @@
 {
   "$defs": {
+    "CheckedTotalV1": {
+      "additionalProperties": false,
+      "description": "What a machine said was taken, beside what the till had.",
+      "properties": {
+        "counted": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "expected": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/TenderKind"
+        }
+      },
+      "required": [
+        "kind",
+        "counted",
+        "expected"
+      ],
+      "type": "object"
+    },
     "ClosedSessionV1": {
       "additionalProperties": false,
       "properties": {
+        "checked": {
+          "description": "Ways to pay checked against the card machine and the bank's app; left out where none was.",
+          "items": {
+            "$ref": "#/$defs/CheckedTotalV1"
+          },
+          "type": "array"
+        },
         "closedAt": {
           "format": "int64",
           "type": "integer"

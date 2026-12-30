@@ -13,7 +13,7 @@ use pos_cloud_db::business::register_location;
 use pos_cloud_db::facts::{self as db, DayDelta, Fact as Id, WentNegative};
 use pos_cloud_db::sync::{NewChange, Source, append_change};
 use pos_cloud_db::{Sql, now_ms};
-use pos_sync::events::{SaleMode, StockMovementV1, TenderStatus, TenderV1};
+use pos_sync::events::{Confirmation, SaleMode, StockMovementV1, TenderStatus, TenderV1};
 use pos_sync::{EventEnvelope, Payload, codes, verify};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -27,6 +27,7 @@ pub fn register(appliers: Appliers) -> Appliers {
         .with(Arc::new(Fact("sale.completed")))
         .with(Arc::new(Fact("return.completed")))
         .with(Arc::new(Fact("inventory.document_posted")))
+        .with(Arc::new(Fact("sale.payment_corrected")))
         .with(Arc::new(Fact("cash_session.opened")))
         .with(Arc::new(Fact("cash_session.movement")))
         .with(Arc::new(Fact("cash_session.closed")))
@@ -302,6 +303,37 @@ impl EventApplier for Fact {
                 }
                 arrived(Id::DrawerMoved, m.id)?;
                 applied(Some(feed(db, me, env, "cash_session")?))
+            }
+            Payload::SalePaymentCorrectedV1(c) => {
+                let correction = &c.correction;
+                check_place(db, me, env, c.register_id, None, correction.sale_id)?;
+                check_times(&[correction.made_at], &[])?;
+                // A register sends its events in order: the sale is here.
+                let Some(sale) = db::sale(db, correction.sale_id)? else {
+                    return Err(invalid("a payment of a sale that never happened"));
+                };
+                let paid = sale.tenders.iter().find(|t| t.id == correction.tender_id);
+                if sale.register_id != c.register_id
+                    || correction.from == correction.to
+                    || !paid.is_some_and(|t| {
+                        t.status == TenderStatus::Confirmed
+                            && t.confirmation == Confirmation::Operator
+                            && t.amount == correction.amount
+                    })
+                {
+                    return Err(invalid("a correction of a payment that is not like that"));
+                }
+                arrived(Id::PaymentCorrected, correction.id)?;
+                if sale.mode == SaleMode::Sandbox {
+                    return applied(None);
+                }
+                db::correct_tender(
+                    db,
+                    &sale.business_date,
+                    (&correction.from, &correction.to),
+                    correction.amount,
+                )?;
+                applied(Some(feed(db, me, env, "sale")?))
             }
             Payload::CashSessionClosedV1(c) => {
                 check_place(db, me, env, c.register_id, None, c.session.id)?;

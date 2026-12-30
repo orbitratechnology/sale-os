@@ -134,6 +134,28 @@ pub struct ZSection {
     pub counted: Money,
     pub variance: Money,
     pub note: Option<String>,
+    /// The card machine and the bank's app beside the till; absent in summaries from before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<Vec<pos_domain::cash::CheckedTotal>>,
+}
+
+impl ZSection {
+    /// Each way to pay other than cash that was used, with what its machine said, if anyone looked.
+    pub(crate) fn other_ways(&self) -> Vec<(TenderKind, Option<pos_domain::cash::CheckedTotal>)> {
+        let Some(checked) = &self.checked else {
+            return Vec::new();
+        };
+        let mut ways: Vec<TenderKind> = checked.iter().map(|c| c.kind).collect();
+        for t in self.totals.tenders.iter().chain(&self.totals.refunds) {
+            if !t.kind.is_cash() && !ways.contains(&t.kind) {
+                ways.push(t.kind);
+            }
+        }
+        ways.sort_by_key(|k| k.as_str());
+        ways.into_iter()
+            .map(|k| (k, checked.iter().find(|c| c.kind == k).copied()))
+            .collect()
+    }
 }
 
 /// Who opened and closed a session, in words, for its Z summary.
@@ -200,6 +222,7 @@ pub fn z_summary(
             counted: closed.counted,
             variance: closed.variance,
             note: closed.note.clone(),
+            checked: Some(closed.checked.clone()),
         }),
         wholesale: false,
     }

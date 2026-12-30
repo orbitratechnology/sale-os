@@ -207,6 +207,14 @@ impl CartQueries for SqliteStore {
             .unwrap_or_default())
     }
 
+    async fn timezone(&self) -> Result<String, QueryError> {
+        sqlx::query_scalar("SELECT timezone FROM businesses LIMIT 1")
+            .fetch_optional(self.db().readers())
+            .await
+            .map_err(q)?
+            .ok_or_else(|| QueryError("no business set up yet".into()))
+    }
+
     async fn pricing_settings(&self) -> Result<PricingSettings, QueryError> {
         let (inclusive, code, exponent, timezone): (bool, String, i64, String) = sqlx::query_as(
             "SELECT prices_include_tax, currency_code, currency_exponent, timezone FROM businesses LIMIT 1",
@@ -218,7 +226,8 @@ impl CartQueries for SqliteStore {
         let rows: Vec<(String, String)> = sqlx::query_as(
             "SELECT key, value_json FROM business_settings
              WHERE key IN ('discount.cashier_max_ppm', 'charges.service_ppm', 'charges.levy_ppm',
-                           'cash.rounding_increment', 'prices.wholesale_needs_manager')",
+                           'cash.rounding_increment', 'prices.wholesale_needs_manager',
+                           'discount.below_cost_needs_manager')",
         )
         .fetch_all(self.db().readers())
         .await
@@ -248,6 +257,7 @@ impl CartQueries for SqliteStore {
             discount_limit_ppm,
             charges,
             cash_rounding,
+            below_cost_needs_manager: setting("discount.below_cost_needs_manager") != Some("false"),
             wholesale_needs_manager: setting("prices.wholesale_needs_manager") != Some("false"),
             deals,
             tax_mode: if inclusive {

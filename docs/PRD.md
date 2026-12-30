@@ -222,6 +222,9 @@ Product identification must be separate from product description and price. A ba
 | POS-015 | P1 | A scan is heard whatever has the keyboard at the checkout: it never becomes a quantity, presses a button or gets lost (ADR-029). |
 | POS-016 | P1 | Payments recorded for a sale that is not finished survive a step back, a lock and a power cut. Completing the same cart twice makes one sale. |
 | POS-017 | P1 | A receipt that could not print waits for the printer and is not forgotten at the next sale. |
+| POS-018 | P1 | Say that a payment of a finished sale was of another kind, while its drawer is open. The sale is not rewritten (ADR-033). |
+| POS-019 | P1 | Ask before taking much more cash than the sale needs, or a quantity above a limit the shop sets. The key pressed out of habit does not confirm it. |
+| POS-020 | P1 | A discount below cost, and a cash refund larger than the drawer should hold, need a manager. |
 | POS-013 | P1 | Support quotations and convert a quotation to a sale. |
 | POS-014 | P2 | Support customer account credit, layaway, gift cards, and store credit. |
 
@@ -729,6 +732,7 @@ The sequence in §12.6 names one device of each kind. A retail POS is only usefu
 | DEV-007 | P1 | Cash drawer kick through the printer (pin 2 or pin 5), automatically on cash sales (setting) and on demand as an audited "no sale". |
 | DEV-008 | P1 | Device discovery: serial/USB ports labelled by vendor, printer queues, device files, and a bounded scan of the local /24 network for port 9100. |
 | DEV-009 | P1 | Device configuration is per till, local, validated field by field, audited, and takes effect without a restart. |
+| DEV-010 | P1 | When a device does not work, steps anybody can take, in their language, a test, and how to go on selling. A network printer whose address changed is looked for and used again. |
 | BAR-010 | P1 | Scan decoding to ordered lookup keys: AIM symbology identifiers, UPC-E ↔ UPC-A, EAN/UPC add-ons, ISBN-10/ISSN, Code 39 start/stop and check characters, Codabar start/stop, GS1 element strings (GS1-128, DataBar, DataMatrix, QR; GS-separated or parenthesised) and GS1 Digital Link URLs. Covers every common 1D/2D retail and legacy symbology a scanner can transmit (EAN/UPC, Code 39, Code 93, Code 11, Codabar, ITF, MSI, Code 128, GS1 DataBar, QR, DataMatrix, PDF417, Aztec). |
 | BAR-011 | P1 | Variable-measure (price- or weight-embedded) barcodes from configurable per-shop rules, adding the weighed quantity or the label price to the cart. |
 | BAR-012 | P1 | Keyboard-wedge robustness: FNC1/GS preserved, short codes accepted with a suffix, slow (wireless/older) scanners recognised by their regular timing, and keyboard-layout mismatches remapped and explained. |

@@ -310,6 +310,9 @@ CREATE INDEX ix_products_category ON products(category_id) WHERE status = 'activ
 -- 0027 (ADR-031): products gain `other_name`, variants `wholesale_price_minor`; `deals` holds the
 -- offers. carts gain `wholesale` and `no_service_charge`; sales, sale_lines, returns and return_lines
 -- keep the service charge, the levy, the deal's name and the rounding as they were on the bill.
+-- 0028 (ADR-033): payment_corrections (correction_id, sale_id, tender_id, seq, from_type, to_type,
+-- amount_minor, external_reference, made_by, approved_by, made_at), append-only; the view `payments` is
+-- `tenders` as each counts today. cash_sessions gain `checked_json`: the card machine beside the till.
 
 CREATE TABLE product_variants (
   variant_id                 TEXT PRIMARY KEY,

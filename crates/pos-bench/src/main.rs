@@ -413,7 +413,10 @@ async fn measure(b: &Bench, samples: usize) -> Result<Vec<Measure>> {
         receipts: a.clone(),
     };
     let reports = ReportService { reports: a.clone() };
-    let sales = SalesService { sales: a.clone() };
+    let sales = SalesService {
+        store: a.clone(),
+        sales: a.clone(),
+    };
     let ctx = &b.owner;
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     let mut out = Vec::new();

@@ -43,6 +43,8 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | InventoryAdjust | ✓ | ✓ | – | |
 | CashSessionClose, CashSessionViewVariance | ✓ | ✓ | close only (blind count) | With `cash.blind_count` (default true) nobody sees the expected cash of an open drawer |
 | CashDrop | ✓ | ✓ | ✓ | Cash to the safe during a session |
+| RefundBeyondDrawer | ✓ | ✓ | approval | A cash refund larger than the drawer should hold. Whoever approved the return has approved this |
+| PaymentCorrect | ✓ | ✓ | approval | Say that a payment of a finished sale was of another kind, while its drawer is open |
 | CashPaidInOut | ✓ | ✓ | approval | Cash put in or paid out without a sale, with a reason |
 | ReportsView, ReportsExport | ✓ | ✓ | – | |
 | AuditView, SettingsEdit, StaffManage, DeviceLink, SyncManage | ✓ | – | – | |
@@ -182,6 +184,7 @@ the action available (PRD §5.1).
 | `STOCK_NEGATIVE_BLOCKED` | Policy is Block (`details.variants`) | |
 | `RETURN_QTY_EXCEEDS` | `details.available` | |
 | `RETURN_REFUND_MISMATCH` | | |
+| `CASH_NOT_IN_DRAWER` | | |
 | `CASH_SESSION_REQUIRED` | Sale attempted without an open session (if the setting is on) | Open a session |
 | `CASH_SESSION_ALREADY_OPEN` | | |
 | `PRINT_ADAPTER_UNAVAILABLE` | | Offer PDF instead |
@@ -328,6 +331,7 @@ e.g. `ORIGINAL_SALE_PENDING`) is added beside the five listed below.
 | `return.completed` v1 | Return header, lines, refunds, stock movements, original sale ID |
 | `inventory.document_posted` v1 | Document header and movements |
 | `cash_session.opened` v1 / `cash_session.closed` v1 | Session fields |
+| `sale.payment_corrected` v1 | A payment of a finished sale that was of another kind: from, to, the whole amount, reference, who, approver. Aggregate: its sale |
 | `cash_session.movement` v1 | Cash to the safe, in or out: kind, amount, reason, who, approver. Aggregate: its session |
 | `audit.recorded` v1 | Standalone audit entries that are not embedded in another fact (login failures, lockouts, approvals, reprints, voids, exports) |
 
@@ -357,7 +361,7 @@ return.completed, refund.recorded, tax_invoice.issued,
 inventory.opening_posted, inventory.receipt_posted, inventory.adjustment_posted, inventory.write_off_posted, inventory.negative_flagged, inventory.projection_rebuilt,
 receipt.reprinted, receipt.exported_pdf, print.unknown_resolved,
 device.saved, device.removed, device.test_printed, device.test_displayed, device.test_weighed, cash_drawer.opened,
-cash_session.opened, cash_session.closed, cash_session.dropped, cash_session.paid_in, cash_session.paid_out,
+sale.payment_corrected, cash_session.opened, cash_session.closed, cash_session.dropped, cash_session.paid_in, cash_session.paid_out,
 report.exported, data.exported, backup.created, backup.restored, backup.event_restored, security.recovery_key_viewed,
 sync.linked, sync.device_revoked, sync.conflict_resolved, sync.event_rejected
 ```

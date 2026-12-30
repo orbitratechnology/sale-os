@@ -75,7 +75,10 @@ async fn till() -> Till {
             stock: Arc::new(s.clone()),
             receipts: Arc::new(s.clone()),
         },
-        sales: SalesService { sales: Arc::new(s) },
+        sales: SalesService {
+            store: Arc::new(s.clone()),
+            sales: Arc::new(s),
+        },
         carts,
         shop,
     }
@@ -240,6 +243,7 @@ async fn the_list_is_newest_first_filtered_and_paged_and_the_detail_shows_everyt
         .create(
             owner,
             CreateReturn {
+                beyond_drawer: false,
                 sale_id: sale.sale_id,
                 lines: vec![ReturnLineRequest {
                     sale_line_id: cake.sale_line_id,
@@ -352,7 +356,7 @@ async fn history_500k(t: &Till) {
     sqlx::query(
         "INSERT INTO tenders (tender_id, sale_id, business_id, seq, tender_type, amount_minor, status,
            confirmation_source, recorded_by, occurred_at)
-         SELECT 't' || sale_id, sale_id, business_id, 1,
+         SELECT 'f' || substr(sale_id, 2), sale_id, business_id, 1,
            CASE WHEN receipt_seq % 50 = 0 THEN 'qr_external' WHEN receipt_seq % 3 = 0 THEN 'card_external' ELSE 'cash' END,
            total_minor, 'confirmed', 'operator', cashier_user_id, occurred_at
          FROM sales WHERE receipt_seq > 1000",

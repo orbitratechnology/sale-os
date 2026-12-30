@@ -90,6 +90,13 @@ pub enum Ask {
         ppm: Option<u32>,
     },
     Price(CartLineId),
+    /// So many of one thing that somebody should look again.
+    Many {
+        line: CartLineId,
+        quantity: Quantity,
+    },
+    /// What to do when a device does not work.
+    Trouble,
     Weigh(Weigh),
     /// A name for the sale that was just parked.
     NameParked(CartId),
@@ -1039,6 +1046,7 @@ impl Cart {
                 Some(quantity) if quantity > MOST_ON_A_LINE => {
                     self.inform(t!("checkout.that_is_too_many_check"));
                 }
+                Some(quantity) if self.many(quantity) => self.ask(Ask::Many { line: id, quantity }),
                 Some(quantity) => self.set_quantity(id, quantity),
                 None => self.inform(t!("checkout.enter_a_quantity_above_zero_to")),
             },
@@ -1057,6 +1065,12 @@ impl Cart {
                 }
             }
         }
+    }
+
+    /// More than the shop wants asked about.
+    fn many(self, quantity: Quantity) -> bool {
+        let above = i64::from(untracked(|| self.till.preferences().ask_above_quantity));
+        above > 0 && quantity.milli() > above * 1000
     }
 
     pub fn set_quantity(self, line: CartLineId, quantity: Quantity) {

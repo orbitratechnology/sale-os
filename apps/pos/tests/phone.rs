@@ -115,6 +115,12 @@ fn misplaced(till: &TestTill, width: f32, height: f32) -> Vec<String> {
     let mut wrong = Vec::new();
     for n in &nodes {
         let (clip, sideways) = clips.get(&n.parent).copied().unwrap_or((all, false));
+        // A dialog stands over everything, wherever it was opened from.
+        let (clip, sideways) = if n.kind == ViewKind::Modal {
+            (all, false)
+        } else {
+            (clip, sideways)
+        };
         let clips_here = n.clips || n.scroll.is_some();
         let mine = if clips_here { within(n.bounds, clip) } else { clip };
         let sideways = sideways || n.scroll.as_ref().is_some_and(|s| s.horizontal);
@@ -247,6 +253,111 @@ fn every_screen_fits_the_device_in_every_language() {
                 till.see(&format!("role:header[{title}]"));
                 till.settle();
                 look(&till, name);
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
+}
+
+/// The dialogs that open when something went wrong, or may have.
+#[test]
+fn what_is_asked_after_a_slip_fits_in_every_language() {
+    let mut problems = Vec::new();
+    for (width, height) in [(360.0, 740.0), (820.0, 1180.0), (1180.0, 820.0)] {
+        for language in ["en-LK", "si-LK", "ta-LK"] {
+            let mut till = device(width, height, language);
+            let mut look = |till: &TestTill, what: &str| {
+                for p in misplaced(till, width, height).into_iter().chain(small(till)) {
+                    problems.push(format!("{width}×{height} {language} {what}: {p}"));
+                }
+            };
+            till.run(api::cash::cash_session_open(
+                &till.services,
+                Money::from_minor(100_000),
+            ))
+            .unwrap();
+            till.settle();
+            till.open_camera();
+            till.show(&[("ean_13", TEA)]);
+            till.keys(&["escape"]);
+            till.settle();
+            till.keys(&["f3"]);
+            till.settle();
+            till.typed("1000");
+            till.keys(&["enter"]);
+            till.see(&says(language, "checkout", "is_that_right"));
+            till.settle();
+            look(&till, "a great many");
+            till.keys(&["escape"]);
+            till.settle();
+            till.keys(&["f9"]);
+            till.settle();
+            let cash = says(language, "checkout", "cash_received_currency").replace("%{currency}", "LKR");
+            till.app.type_text(&format!("label:{cash}"), "20000").unwrap();
+            till.keys(&["enter"]);
+            till.see(&says(language, "checkout", "is_that_right"));
+            till.settle();
+            look(&till, "odd cash");
+            till.keys(&["escape"]);
+            till.settle();
+            // By card, so that the drawer has something to check.
+            till.keys(&["f3"]);
+            till.settle();
+            till.press(&says(language, "checkout", "complete_sale"));
+            till.see(&says(language, "checkout", "sale_completed"));
+            till.settle();
+            till.keys(&["escape", "f8"]);
+            till.see("text:/^R01-000001/");
+            till.settle();
+            till.press("text:/^R01-000001/");
+            till.see(&says(language, "sales", "change_how_it_was_paid"));
+            till.settle();
+            look(&till, "a sale");
+            till.press(&says(language, "sales", "change_how_it_was_paid"));
+            till.settle();
+            till.press(&format!("role:button[{}]", says(language, "checkout", "qr")));
+            till.settle();
+            look(&till, "another way to pay");
+            till.keys(&["escape", "escape", "escape", "f10"]);
+            till.see(&says(language, "cash", "total_of_the_card_machine"));
+            till.settle();
+            look(&till, "closing the drawer");
+        }
+    }
+    assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
+}
+
+/// What to do when a device does not work is read in a hurry, on whatever is at hand.
+#[test]
+fn help_with_a_device_fits_in_every_language() {
+    let mut problems = Vec::new();
+    for (width, height) in [(360.0, 740.0), (820.0, 1180.0), (1180.0, 820.0)] {
+        for language in ["en-LK", "si-LK", "ta-LK"] {
+            let mut till = device(width, height, language);
+            till.settle();
+            // A phone has it under More, the others behind the pill.
+            if width < 760.0 {
+                till.press(&format!("role:button[{}]", says(language, "shell", "more")));
+            } else {
+                till.press(&says(language, "checkout", "scanner_ready"));
+            }
+            till.settle();
+            till.press(&says(language, "trouble", "something_does_not_work"));
+            till.settle();
+            for what in [
+                "the_receipt_does_not_print",
+                "the_drawer_does_not_open",
+                "a_code_does_not_scan",
+                "the_scale_does_not_weigh",
+                "the_card_machine_does_not_take",
+            ] {
+                till.press(&says(language, "trouble", what));
+                till.settle();
+                for p in misplaced(&till, width, height).into_iter().chain(small(&till)) {
+                    problems.push(format!("{width}×{height} {language} {what}: {p}"));
+                }
+                till.press(&says(language, "trouble", "something_else"));
+                till.settle();
             }
         }
     }

@@ -100,7 +100,7 @@ impl ReportQueries for SqliteStore {
         let r = self.db().readers();
         let taken: Vec<(String, String, i64, i64)> = sqlx::query_as(
             "SELECT t.tender_type, t.confirmation_source, count(*), sum(t.amount_minor)
-             FROM tenders t JOIN sales s ON s.sale_id = t.sale_id
+             FROM payments t JOIN sales s ON s.sale_id = t.sale_id
              WHERE s.mode = 'live' AND s.business_date BETWEEN ? AND ? AND t.status = 'confirmed'
              GROUP BY t.tender_type, t.confirmation_source",
         )

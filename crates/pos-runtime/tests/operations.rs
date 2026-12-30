@@ -398,7 +398,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             "return_create",
             Perm(ReturnCreate),
             json!({"saleId": UNKNOWN_ID, "lines": [{"saleLineId": UNKNOWN_ID, "quantity": 1000, "disposition": "restock"}],
-                   "reason": "changed_mind", "note": null, "refunds": [{"kind": "cash", "amount": 100, "reference": null}], "approvalTokenId": null}),
+                   "reason": "changed_mind", "note": null, "refunds": [{"kind": "cash", "amount": 100, "reference": null}], "beyondDrawer": false, "approvalTokenId": null}),
         ),
         // D-02 tax invoices: issuing is part of selling; reading, printing and saving need
         // sales access.
@@ -428,7 +428,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             "exchange_complete",
             Perm(ReturnCreate),
             json!({"saleId": UNKNOWN_ID, "lines": [{"saleLineId": UNKNOWN_ID, "quantity": 1000, "disposition": "restock"}],
-                   "reason": "wrong_item", "note": null, "refunds": [], "approvalTokenId": null,
+                   "reason": "wrong_item", "note": null, "refunds": [], "beyondDrawer": false, "approvalTokenId": null,
                    "cartId": UNKNOWN_ID, "revision": 1, "tenders": []}),
         ),
         (
@@ -452,6 +452,13 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             json!({"filter": {"from": null, "to": null, "receipt": null, "cashierUserId": null, "tender": null}, "after": null, "limit": null}),
         ),
         ("sales_get", Perm(SalesView), json!({"saleId": UNKNOWN_ID})),
+        // The sale is looked for first: a cashier is asked for a manager only where there is one.
+        (
+            "sale_correct_payment",
+            Perm(SalesView),
+            json!({"saleId": UNKNOWN_ID, "tenderId": UNKNOWN_ID, "kind": "card_external", "reference": null,
+                   "approvalTokenId": null}),
+        ),
         // An adjustment would need InventoryAdjust instead; the matrix gives both to the same roles.
         (
             "inventory_post_document",
@@ -556,7 +563,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         (
             "cash_session_close",
             Perm(CashSessionClose),
-            json!({"counted": 0, "note": null}),
+            json!({"counted": 0, "read": [], "note": null}),
         ),
         (
             "cash_session_z_get",
@@ -589,6 +596,12 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         ),
         ("printer_status", Session, json!({})),
         ("printer_test", Perm(DeviceConfigure), json!({})),
+        // A cashier gets APPROVAL_REQUIRED, a manager hears that there is no network printer.
+        (
+            "printer_use_address",
+            Perm(DeviceConfigure),
+            json!({"host": "192.0.2.7", "approvalTokenId": null}),
+        ),
         ("printer_profiles", Perm(DeviceConfigure), json!({})),
         (
             "devices_discover",
@@ -606,6 +619,8 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         // Scanners: listing USB HID-POS scanners is set-up; their status is for everyone.
         ("hid_scanners_list", Perm(DeviceConfigure), json!({})),
         ("scanner_status", Session, json!({})),
+        // No network printer is set up: NOT_FOUND.
+        ("printer_look_for", Session, json!({})),
         // Scale: none set up, so the test gets DEVICE_UNAVAILABLE.
         ("scale_status", Session, json!({})),
         ("scale_test", Perm(DeviceConfigure), json!({})),
@@ -1060,7 +1075,7 @@ fn a_cash_sale_end_to_end() {
             &w,
             "return_create",
             json!({"saleId": sale["saleId"], "lines": lines, "reason": "defective", "note": null,
-                   "refunds": [{"kind": "cash", "amount": refund, "reference": null}], "approvalTokenId": null}),
+                   "refunds": [{"kind": "cash", "amount": refund, "reference": null}], "beyondDrawer": false, "approvalTokenId": null}),
         )
     };
     let wrong = make(90).unwrap_err();
@@ -1259,7 +1274,7 @@ fn a_receipt_pdf_end_to_end() {
         &w,
         "return_create",
         json!({"saleId": sale["saleId"], "lines": lines, "reason": "defective", "note": null,
-               "refunds": [{"kind": "cash", "amount": 100, "reference": null}], "approvalTokenId": null}),
+               "refunds": [{"kind": "cash", "amount": 100, "reference": null}], "beyondDrawer": false, "approvalTokenId": null}),
     )
     .unwrap();
     let saved = pdf(json!({"saleId": null, "returnId": done["returnId"], "paper": "receipt"})).unwrap();
@@ -1390,7 +1405,7 @@ fn a_z_summary_pdf_end_to_end() {
     let closed = invoke(
         &w,
         "cash_session_close",
-        json!({"counted": 4990, "note": "short a coin"}),
+        json!({"counted": 4990, "read": [], "note": "short a coin"}),
     )
     .unwrap();
     let session = closed["session"]["cashSessionId"].clone();
@@ -1542,7 +1557,7 @@ fn a_cash_session_end_to_end() {
     let closed = invoke(
         &w,
         "cash_session_close",
-        json!({"counted": 5090, "note": "short a coin"}),
+        json!({"counted": 5090, "read": [], "note": "short a coin"}),
     )
     .unwrap();
     assert_eq!(
@@ -1561,7 +1576,12 @@ fn a_cash_session_end_to_end() {
     assert_eq!(printed["status"], "completed");
     let services = w.clone();
     assert!(services.data_dir.join("virtual-printer/R01-Z-0001.bin").exists());
-    let gone = invoke(&w, "cash_session_close", json!({"counted": 0, "note": null})).unwrap_err();
+    let gone = invoke(
+        &w,
+        "cash_session_close",
+        json!({"counted": 0, "read": [], "note": null}),
+    )
+    .unwrap_err();
     assert_eq!(gone["code"], "CASH_SESSION_REQUIRED");
 
     // Going live: the owner's PIN; then the till is live and sales need an open drawer.
@@ -2564,6 +2584,35 @@ fn a_network_printer_saved_end_to_end_prints_the_next_receipt_and_kicks_the_draw
         .find(|j| j.windows(4).any(|w| w == b"Caf\x82" || w == b"Caf\xe9"))
         .expect("receipt with é");
     assert!(!receipt_job.windows(4).any(|w| w == b"Caf?"));
+    // The router gave the printer another address: the till finds it and goes on there.
+    let away =
+        json!({"connection": {"kind": "network", "host": "127.0.0.9", "port": port}, "profileId": "TM-T88V"});
+    invoke(
+        &w,
+        "device_save",
+        json!({"input": {"deviceId": saved["deviceId"], "kind": "receipt_printer", "role": null, "name": "Front",
+            "config": away, "enabled": true, "baseVersion": 1}}),
+    )
+    .unwrap();
+    let job = invoke(&w, "receipt_print", json!({"saleId": done["saleId"]})).unwrap();
+    assert_ne!(job["status"], "completed");
+    let found = invoke(&w, "printer_look_for", json!({})).unwrap();
+    let hosts: Vec<_> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["host"].clone())
+        .collect();
+    assert_eq!(hosts, ["127.0.0.1"]);
+    let status = invoke(
+        &w,
+        "printer_use_address",
+        json!({"host": hosts[0], "approvalTokenId": null}),
+    )
+    .unwrap();
+    assert_eq!(status["target"], format!("127.0.0.1:{port}"));
+    let job = invoke(&w, "receipt_print", json!({"saleId": done["saleId"]})).unwrap();
+    assert_eq!(job["status"], "completed", "{job}");
     // Removing it goes back to the virtual printer.
     invoke(&w, "device_remove", json!({"deviceId": saved["deviceId"]})).unwrap();
     assert_eq!(

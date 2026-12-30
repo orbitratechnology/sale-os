@@ -177,6 +177,9 @@ fn what(scope: &ApprovalScope) -> String {
         (Permission::WholesalePrices, None) => t!("auth.wholesale_prices_for_this_sale"),
         (Permission::CartVoid, None) => t!("auth.voiding_this_sale"),
         (Permission::ReturnCreate, None) => t!("auth.a_return"),
+        (Permission::PaymentCorrect, None) => t!("auth.changing_how_a_sale_was_paid"),
+        (Permission::RefundBeyondDrawer, None) => t!("auth.more_cash_back_than_the_drawer"),
+        (Permission::DeviceConfigure, None) => t!("auth.the_printers_new_address"),
         (Permission::CashPaidInOut, None) => t!("auth.cash_in_or_out_without_a"),
         _ => t!("auth.this_action"),
     }

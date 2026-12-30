@@ -168,6 +168,7 @@ impl Till {
         r.create(
             &self.shop.owner,
             CreateReturn {
+                beyond_drawer: false,
                 sale_id: sale.sale_id,
                 lines: vec![plan_line],
                 reason: ReturnReason::ChangedMind,

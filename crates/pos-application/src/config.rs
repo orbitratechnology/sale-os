@@ -13,10 +13,18 @@ use pos_domain::catalog::config::{
     BusinessProfile, CategoryNode, ConfigError, RatePeriod, check_category_parent, check_rate_archivable,
     check_rate_period, clean_name, clean_profile,
 };
-use pos_domain::deals::{Deal, DealError, DealInput};
+use pos_domain::deals::{Deal, DealError, DealInput, Worth};
 use pos_domain::time::BusinessDate;
 use pos_domain::{CategoryId, DealId, ErrorCode, Permission, RatePpm, TaxCategoryId, TaxRateId};
 use std::sync::Arc;
+
+/// A product as a deal's page shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DealProduct {
+    pub name: String,
+    pub look: pos_domain::catalog::Look,
+    pub worth: Worth,
+}
 
 #[async_trait::async_trait]
 pub trait ConfigQueries: Send + Sync {
@@ -24,14 +32,11 @@ pub trait ConfigQueries: Send + Sync {
     async fn all_tax_rates(&self) -> Result<Vec<TaxRateRecord>, QueryError>;
     /// Those switched on first, then by name.
     async fn all_deals(&self) -> Result<Vec<Deal>, QueryError>;
-    /// The names and the pictures of products; one that is not here is left out.
-    async fn product_names(
+    /// What a deal's page says of its products; one that is not here is left out.
+    async fn products_in_deals(
         &self,
         products: &[pos_domain::ProductId],
-    ) -> Result<
-        std::collections::BTreeMap<pos_domain::ProductId, (String, pos_domain::catalog::Look)>,
-        QueryError,
-    >;
+    ) -> Result<std::collections::BTreeMap<pos_domain::ProductId, DealProduct>, QueryError>;
     async fn all_tax_categories(&self) -> Result<Vec<TaxCategoryRecord>, QueryError>;
     /// The business this installation belongs to, `None` before setup.
     async fn business(&self) -> Result<Option<BusinessRecord>, QueryError>;
@@ -355,15 +360,12 @@ impl ConfigService {
         Ok(self.config.all_deals().await?)
     }
 
-    /// What the products of these deals are called and look like.
+    /// The products of these deals: what they are called and look like, sell for and cost.
     pub async fn deal_products(
         &self,
         ctx: &CommandContext,
         deals: &[Deal],
-    ) -> Result<
-        std::collections::BTreeMap<pos_domain::ProductId, (String, pos_domain::catalog::Look)>,
-        AppError,
-    > {
+    ) -> Result<std::collections::BTreeMap<pos_domain::ProductId, DealProduct>, AppError> {
         ctx.authorize(Permission::CatalogView)?;
         let mut products: Vec<_> = deals
             .iter()
@@ -371,7 +373,7 @@ impl ConfigService {
             .collect();
         products.sort_unstable();
         products.dedup();
-        Ok(self.config.product_names(&products).await?)
+        Ok(self.config.products_in_deals(&products).await?)
     }
 
     /// Creates (`id: None`) or changes a deal; `base_version` must be current for a change.

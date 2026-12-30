@@ -101,12 +101,12 @@ impl ExportQueries for SqliteStore {
             Dataset::Tenders => (
                 vec![
                     "receipt_number", "business_date", "mode", "seq", "tender", "amount_applied", "received", "change",
-                    "status", "confirmed_by", "reference",
+                    "status", "confirmed_by", "reference", "recorded_as",
                 ],
-                vec![Text, Text, Text, Int, Text, Money, OptMoney, Money, Text, Text, OptText],
+                vec![Text, Text, Text, Int, Text, Money, OptMoney, Money, Text, Text, OptText, Text],
                 "SELECT s.receipt_number, s.business_date, s.mode, t.seq, t.tender_type, t.amount_minor, t.received_minor,
-                   t.change_minor, t.status, t.confirmation_source, t.external_reference
-                 FROM sales s JOIN tenders t ON t.sale_id = s.sale_id
+                   t.change_minor, t.status, t.confirmation_source, t.external_reference, t.recorded_type
+                 FROM sales s JOIN payments t ON t.sale_id = s.sale_id
                  WHERE s.business_date BETWEEN ?1 AND ?2 ORDER BY s.business_date, s.receipt_seq, t.seq",
             ),
             Dataset::Returns => (

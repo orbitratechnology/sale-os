@@ -191,6 +191,10 @@ pub enum WriteOp {
     },
     /// Records cash moved without a sale. Fails with `CashSessionNotOpen` unless its session is
     /// this register's open one.
+    /// Counts a payment of a finished sale as what it was.
+    CorrectPayment {
+        correction: pos_domain::cash::PaymentCorrection,
+    },
     RecordCashMovement {
         movement: pos_domain::cash::CashMovement,
     },
@@ -388,6 +392,9 @@ impl WriteOp {
             },
             WriteOp::CloseCashSession { closed } => SyncKind::Fact {
                 aggregate: cash_session_aggregate(closed.id),
+            },
+            WriteOp::CorrectPayment { correction } => SyncKind::Fact {
+                aggregate: sale_aggregate(correction.sale_id),
             },
             WriteOp::RecordCashMovement { movement } => SyncKind::Fact {
                 aggregate: cash_session_aggregate(movement.session_id),
@@ -853,6 +860,10 @@ impl WriteSetBuilder {
         self.ops.push(WriteOp::CloseCashSession { closed });
         self
     }
+    pub fn correct_payment(mut self, correction: pos_domain::cash::PaymentCorrection) -> Self {
+        self.ops.push(WriteOp::CorrectPayment { correction });
+        self
+    }
     pub fn record_cash_movement(mut self, movement: pos_domain::cash::CashMovement) -> Self {
         self.ops.push(WriteOp::RecordCashMovement { movement });
         self
@@ -1186,6 +1197,7 @@ impl WriteSetBuilder {
             | WriteOp::OpenCashSession { .. }
             | WriteOp::CloseCashSession { .. }
             | WriteOp::RecordCashMovement { .. }
+            | WriteOp::CorrectPayment { .. }
             | WriteOp::InsertInventoryDocument { .. }
             | WriteOp::RebuildStockBalances
             | WriteOp::SetRegisterMode { .. }
@@ -1275,6 +1287,9 @@ pub enum WriteError {
     CashSessionAlreadyOpen,
     #[error("the cash session is not open on this register")]
     CashSessionNotOpen,
+    /// It was corrected meanwhile, or it cannot be: a terminal took it.
+    #[error("that payment is not recorded like that any more")]
+    PaymentNotAsRecorded,
     /// A sale or return joined the session after its totals were read; read them again.
     #[error("the cash session changed while it was being closed")]
     CashSessionChanged,
@@ -1309,9 +1324,10 @@ impl HasErrorCode for WriteError {
                 ErrorCode::CashSessionRequired
             }
             WriteError::CashSessionAlreadyOpen => ErrorCode::CashSessionAlreadyOpen,
-            WriteError::CashSessionChanged | WriteError::ModeChanged | WriteError::PaymentAttemptChanged => {
-                ErrorCode::ConflictVersion
-            }
+            WriteError::CashSessionChanged
+            | WriteError::PaymentNotAsRecorded
+            | WriteError::ModeChanged
+            | WriteError::PaymentAttemptChanged => ErrorCode::ConflictVersion,
             WriteError::PaymentAttemptUnusable | WriteError::PaymentUnresolved => ErrorCode::ValidationFailed,
         }
     }

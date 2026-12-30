@@ -430,6 +430,10 @@ fn name(c: Cart, line: Memo<CartLineDto>, id: CartLineId) -> impl IntoElement {
                 Some(ui::badge(Tone::Good, says).into_element())
             }))
             .child(when(
+                move || c.till.manages() && line.with(|l| l.below_cost.is_some()),
+                || ui::badge(Tone::Warning, || t!("checkout.below_cost")),
+            ))
+            .child(when(
                 move || line.with(|l| l.price_overridden),
                 || ui::badge(Tone::Neutral, || t!("checkout.own_price")),
             ))

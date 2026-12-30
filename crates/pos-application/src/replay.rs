@@ -20,7 +20,7 @@ use crate::write::{
     Counter, NumberSlot, OutboxDraft, Replay, WriteContext, WriteSet, cash_session_aggregate,
     inventory_document_aggregate, return_aggregate, sale_aggregate,
 };
-use pos_domain::cash::{CashMovement, ClosedSession, OpenedSession};
+use pos_domain::cash::{CashMovement, ClosedSession, OpenedSession, PaymentCorrection};
 use pos_domain::inventory::StockMovement;
 use pos_domain::returns::ReturnSnapshot;
 use pos_domain::sale::{SaleMode, SaleSnapshot};
@@ -47,7 +47,10 @@ pub struct ReplayService {
 
 const NUMBER: NumberSlot = NumberSlot("replayed");
 
-use payloads::{ClosedPayload, DocumentPayload, MovementPayload, OpenedPayload, ReturnPayload, SalePayload};
+use payloads::{
+    ClosedPayload, CorrectionPayload, DocumentPayload, MovementPayload, OpenedPayload, ReturnPayload,
+    SalePayload,
+};
 
 /// The payloads as pushed (each event's snapshot with its number and stock movements).
 mod payloads {
@@ -91,6 +94,11 @@ mod payloads {
     #[derive(Deserialize)]
     pub(super) struct MovementPayload {
         pub(super) movement: CashMovement,
+    }
+
+    #[derive(Deserialize)]
+    pub(super) struct CorrectionPayload {
+        pub(super) correction: PaymentCorrection,
     }
 
     #[derive(Deserialize)]
@@ -315,6 +323,20 @@ impl ReplayService {
             .build()?)
     }
 
+    async fn corrected(&self, e: &ReplayedEvent) -> Result<WriteSet, AppError> {
+        let p: CorrectionPayload = parse(e)?;
+        let c = p.correction;
+        let ctx = self.context(Some(c.made_by), c.made_at).await?;
+        let aggregate = sale_aggregate(c.sale_id);
+        let audit = self.restored(audit::PAYMENT_CORRECTED, "sale", c.sale_id, e);
+        Ok(WriteSet::builder(ctx)
+            .correct_payment(c)
+            .outbox(self.draft(e, aggregate)?)
+            .audit(audit)
+            .replaying(Self::replay_of(e, Vec::new())?)
+            .build()?)
+    }
+
     async fn closed(&self, e: &ReplayedEvent) -> Result<WriteSet, AppError> {
         let p: ClosedPayload = parse(e)?;
         let s = p.session;
@@ -367,6 +389,7 @@ impl Replayer for ReplayService {
             "cash_session.opened" => self.opened(e).await?,
             "cash_session.movement" => self.moved(e).await?,
             "cash_session.closed" => self.closed(e).await?,
+            "sale.payment_corrected" => self.corrected(e).await?,
             _ => self.event_only(e).await?,
         };
         self.store.apply(set).await?;

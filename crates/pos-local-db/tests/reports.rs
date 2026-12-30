@@ -142,6 +142,7 @@ async fn business_days_are_local_and_practice_sales_never_count() {
     // The report reconciles with the sales list for the same range (live sales only there
     // too once the practice sale is set aside).
     let list = SalesService {
+        store: Arc::new(shop.store.clone()),
         sales: Arc::new(shop.store.clone()),
     }
     .list(

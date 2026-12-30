@@ -35,6 +35,7 @@ use pos_application::context::CommandContext;
 use pos_application::printing::PrintService;
 use pos_application::records::PrintStatus;
 use pos_application::returns::{CreateReturn, ReturnService};
+use pos_application::sales::SalesService;
 use pos_application::stock::StockService;
 use pos_device_virtual::printer::{Scenario, VirtualPrinter};
 use pos_domain::cart::AddVia;
@@ -142,6 +143,7 @@ impl Day {
         r.create(
             self.owner(),
             CreateReturn {
+                beyond_drawer: false,
                 sale_id: sale.sale_id,
                 lines: vec![ReturnLineRequest {
                     sale_line_id: line.sale_line_id,
@@ -446,6 +448,27 @@ async fn the_stage_2_end_of_day_reconciles() {
     let reprint_text = std::fs::read_to_string(printer.out_dir().join("R01-000012-reprint.txt")).unwrap();
     assert!(reprint_text.contains("REPRINT"));
 
+    // What was recorded as a bank transfer was a QR payment.
+    let sales = SalesService {
+        store: Arc::new(s.clone()),
+        sales: Arc::new(s.clone()),
+    };
+    let (sale, tender): (String, String) =
+        sqlx::query_as("SELECT sale_id, tender_id FROM tenders WHERE tender_type = 'bank_transfer_external'")
+            .fetch_one(s.db().readers())
+            .await
+            .unwrap();
+    sales
+        .correct_payment(
+            day.owner(),
+            sale.parse().unwrap(),
+            tender.parse().unwrap(),
+            TenderKind::QrExternal,
+            Some("QR 7F3A2C"),
+        )
+        .await
+        .unwrap();
+
     // Cash that moves without a sale.
     for (kind, minor, why) in [
         (MovementKind::Drop, 5_000, None),
@@ -462,9 +485,14 @@ async fn the_stage_2_end_of_day_reconciles() {
     assert!(state.blind && state.expected.is_none());
     assert_eq!(state.movements.len(), 3);
 
-    // 7. Close with 74.50 counted.
+    // 7. Close with 74.50 counted, and the card machine saying what the till says.
     let closed = cash
-        .close(day.owner(), Money::from_minor(7_450), None)
+        .close(
+            day.owner(),
+            Money::from_minor(7_450),
+            &[(TenderKind::CardExternal, Money::from_minor(660))],
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -485,9 +513,9 @@ async fn the_stage_2_end_of_day_reconciles() {
     assert_eq!(
         mix,
         [
-            ("bank_transfer_external", 1, 250),
             ("card_external", 3, 780),
-            ("cash", 9, 1986)
+            ("cash", 9, 1986),
+            ("qr_external", 1, 250)
         ]
     );
     assert_eq!((t.returns_count, t.refunds_total.minor()), (2, 370));
@@ -511,6 +539,8 @@ async fn the_stage_2_end_of_day_reconciles() {
         "74.50",
         "VARIANCE (SHORT)",
         "-0.36",
+        "Card machine and bank app",
+        "not checked",
     ] {
         assert!(z_text.contains(expected), "{expected} missing from\n{z_text}");
     }
@@ -564,9 +594,9 @@ async fn the_stage_2_end_of_day_reconciles() {
     assert_eq!(
         mix,
         [
-            ("bank_transfer_external", "operator", 1, 250, 0, 0, 250),
             ("card_external", "operator", 3, 780, 1, 120, 660),
             ("cash", "operator", 9, 1986, 1, 250, 1736),
+            ("qr_external", "operator", 1, 250, 0, 0, 250),
         ]
     );
     let top = |by| {
@@ -611,7 +641,7 @@ async fn the_stage_2_end_of_day_reconciles() {
     // The outbox: exactly the day's events, numbered without gaps.
     let by_type: Vec<(String, i64)> = sqlx::query_as(
         "SELECT event_type, count(*) FROM outbox_events WHERE event_type IN
-           ('sale.completed', 'return.completed', 'inventory.document_posted', 'cash_session.opened',
+           ('sale.completed', 'sale.payment_corrected', 'return.completed', 'inventory.document_posted', 'cash_session.opened',
             'cash_session.movement', 'cash_session.closed')
          GROUP BY event_type ORDER BY event_type",
     )
@@ -627,11 +657,12 @@ async fn the_stage_2_end_of_day_reconciles() {
             ("inventory.document_posted".to_owned(), 3),
             ("return.completed".to_owned(), 2),
             ("sale.completed".to_owned(), 12),
+            ("sale.payment_corrected".to_owned(), 1),
         ]
     );
     assert_eq!(
         day.scalar("SELECT count(*) FROM outbox_events").await - outbox_before,
-        22
+        23
     );
     let (count, min, max): (i64, i64, i64) =
         sqlx::query_as("SELECT count(*), min(local_sequence), max(local_sequence) FROM outbox_events")
@@ -647,6 +678,7 @@ async fn the_stage_2_end_of_day_reconciles() {
     eprintln!("syncable tables written: {written:?}");
     for t in [
         "sale.completed",
+        "sale.payment_corrected",
         "return.completed",
         "inventory.document_posted",
         "cash_session.opened",

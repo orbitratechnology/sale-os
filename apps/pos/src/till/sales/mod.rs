@@ -1,5 +1,6 @@
 //! Sales history (E12-T03): newest first, found by receipt, day, person or payment.
 
+mod correct;
 pub mod sale;
 mod tax_invoice;
 

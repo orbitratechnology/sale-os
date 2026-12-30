@@ -22,7 +22,7 @@
 use crate::WriteSet;
 use crate::checkout::{CheckoutService, CompletedSale};
 use crate::context::{AppError, CommandContext};
-use crate::returns::{CompletedReturn, CreateReturn, ReturnService};
+use crate::returns::{CompletedReturn, CreateReturn, ReturnService, cash_of, not_in_drawer};
 use pos_domain::returns::{refund_rounding, settle_refunds};
 use pos_domain::settlement::{TenderInput, TenderKind, settle_with_credit};
 use pos_domain::{CartId, ErrorCode, Money};
@@ -110,6 +110,19 @@ pub async fn complete(
     refund_inputs.extend(input.ret.refunds.iter().cloned());
     let due = returned.checked_add(rounding).map_err(too_large)?;
     let refunds = (settle_refunds(due, &refund_inputs)?, rounding);
+
+    // What leaves the drawer: the returned value that is spent never moves.
+    let leaves = cash_of(&input.ret.refunds)?
+        .checked_add(settlement.change)
+        .map_err(too_large)?
+        .checked_sub(cash_of(&input.tenders)?)
+        .map_err(too_large)?;
+    if returns.drawer_lacks(ctx, leaves).await? {
+        if !input.ret.beyond_drawer {
+            return Err(not_in_drawer());
+        }
+        ReturnService::beyond_drawer(ctx, &planned)?;
+    }
 
     // Each record names the other in its audit row.
     let return_id = planned.id;

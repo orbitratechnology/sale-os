@@ -1122,6 +1122,22 @@ fn a4_z(doc: &ReceiptDocument, z: &ZSection) -> Layout {
         ZRow::new(variance_label, None, variance).bold(),
     ]);
     table(&mut p, "Cash in the drawer", false, &cash);
+    let mut others = Vec::new();
+    for (kind, checked) in z.other_ways() {
+        let Some(c) = checked else {
+            others.push(ZRow::new(tender_label(kind), None, "not checked".into()));
+            continue;
+        };
+        others.push(ZRow::new(tender_label(kind), None, m(c.counted)));
+        let off = c.variance().unwrap_or_default();
+        if !off.is_zero() {
+            let (says, value) = crate::text::off_by(off, &m);
+            others.push(ZRow::new(says, None, value).bold());
+        }
+    }
+    if !others.is_empty() {
+        table(&mut p, "Card machine and bank app", false, &others);
+    }
 
     if let Some(note) = &z.note {
         let rows = wrap_width(note, FontId::Sans, BODY, right - left);

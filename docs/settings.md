@@ -12,6 +12,7 @@ outbox event, and is refused with `CONFLICT_VERSION` if someone changed it meanw
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `business.kind` | one of "other", "cafe", "restaurant", "grocery", "fashion", "beauty", "hardware", "services" | `"other"` | **What the shop sells.** How the checkout is laid out on every till that did not choose a layout of its own. |
+| `cart.ask_above_quantity` | whole number 0–1000000 | `100` | **Ask when more than this many are typed.** The till asks whether a typed quantity above this is right, so that one zero too many is noticed. 0 never asks. |
 
 ## Inventory
 
@@ -46,6 +47,7 @@ outbox event, and is refused with `CONFLICT_VERSION` if someone changed it meanw
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `discount.cashier_max_ppm` | rate (ppm) | `100000` | **Largest discount a cashier may give.** Above this, a cashier needs a manager's approval and a reason. |
+| `discount.below_cost_needs_manager` | true / false | `true` | **Selling below cost needs a manager.** On: a cashier needs a manager for a discount that takes an item below what it cost. Off: only the limit above counts. |
 | `prices.wholesale_needs_manager` | true / false | `true` | **Wholesale prices need a manager.** On: a cashier needs a manager's approval to sell at wholesale prices. Off: cashiers choose it on their own. |
 | `returns.cashier_requires_approval` | true / false | `true` | **Cashier returns need a manager.** On: a cashier's return asks for a manager's PIN. Off: cashiers make returns on their own. |
 | `payments.cashier_external_tender` | true / false | `true` | **Cashiers may record card and other external payments.** Off: only managers and owners can record a card, transfer or QR payment; cashiers take cash. |

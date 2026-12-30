@@ -158,8 +158,8 @@ pub fn dialog() -> impl IntoElement {
             .child(ui::icon_button(
                 Kind::Secondary,
                 icons::LIFE_BUOY,
-                || t!("checkout.save_diagnostics"),
-                move || store.save_diagnostics(),
+                || t!("trouble.something_does_not_work"),
+                move || c.ask(Ask::Trouble),
             )),
     )
 }

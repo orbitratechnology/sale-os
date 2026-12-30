@@ -49,6 +49,17 @@ tenders only. Each type is split by who confirmed it: **recorded by the operator
 (none until payment integrations exist). Refunds per type are listed separately for returns
 in the range, and **net** = taken − refunded.
 
+A payment that was corrected (ADR-033) counts as what it was, on the day of its sale: once "Cash" is
+corrected to "Card", every figure here has it under card.
+
+## Closing the drawer
+
+| Measure | Definition |
+|---|---|
+| Expected cash | Float + cash kept from sales − cash refunds + paid in − paid out − taken to the safe |
+| Variance | Counted − expected |
+| Card machine, bank app | What was typed at closing for a way to pay, against Σ payments − Σ refunds of that kind in the session. "Not checked" where nothing was typed |
+
 ## Top products
 
 Per variant, for the range: quantity sold = Σ `sale_lines.quantity_milli` of sales in the

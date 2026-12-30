@@ -31,6 +31,8 @@ pub enum ErrorCode {
     StockNegativeBlocked,
     ReturnQtyExceeds,
     ReturnRefundMismatch,
+    /// More cash is asked for than the drawer should hold.
+    CashNotInDrawer,
     CashSessionRequired,
     CashSessionAlreadyOpen,
     PrintAdapterUnavailable,
@@ -95,6 +97,7 @@ impl ErrorCode {
             StockNegativeBlocked => "STOCK_NEGATIVE_BLOCKED",
             ReturnQtyExceeds => "RETURN_QTY_EXCEEDS",
             ReturnRefundMismatch => "RETURN_REFUND_MISMATCH",
+            CashNotInDrawer => "CASH_NOT_IN_DRAWER",
             CashSessionRequired => "CASH_SESSION_REQUIRED",
             CashSessionAlreadyOpen => "CASH_SESSION_ALREADY_OPEN",
             PrintAdapterUnavailable => "PRINT_ADAPTER_UNAVAILABLE",
@@ -230,6 +233,10 @@ impl ErrorCode {
             ReturnQtyExceeds => (
                 "More is being returned than remains unreturned (`details.available`).",
                 "Show the available quantity.",
+            ),
+            CashNotInDrawer => (
+                "More cash is paid back than the drawer should hold. Nothing was recorded.",
+                "Offer another way to refund, cash put in first, or going on with a manager. Never say how much is missing.",
             ),
             ReturnRefundMismatch => (
                 "Refund tenders do not add up to the return total.",
@@ -428,7 +435,7 @@ mod tests {
             let d = code.doc();
             assert!(!d.meaning.is_empty() && !d.ui_action.is_empty(), "{code}");
         }
-        assert_eq!(seen.len(), 52);
+        assert_eq!(seen.len(), 53);
     }
 
     #[test]

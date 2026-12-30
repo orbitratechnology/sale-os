@@ -157,6 +157,40 @@ impl Deal {
     }
 }
 
+/// What a product in a deal sells for and costs, as far as anybody entered it: the least any of its
+/// variants sells for, and the most one costs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Worth {
+    pub price: Option<Money>,
+    pub cost: Option<Money>,
+}
+
+impl Deal {
+    /// Whether some way of using it sells for less than the goods cost.
+    pub fn sells_below_cost(&self, worth: impl Fn(ProductId) -> Worth) -> bool {
+        let times = |m: Option<Money>, n: u32| m.map_or(0, |m| i128::from(m.minor()) * i128::from(n));
+        let price = |m: Money| i128::from(m.minor());
+        match self.offer {
+            Offer::ForPrice { quantity, price: p } => self
+                .items
+                .iter()
+                .any(|i| times(worth(i.product_id).cost, quantity) > price(p)),
+            Offer::BuyGet { buy, free } => self.items.iter().any(|i| {
+                let w = worth(i.product_id);
+                w.price.is_some() && times(w.cost, buy.saturating_add(free)) > times(w.price, buy)
+            }),
+            Offer::Set { price: p } => {
+                let costs: i128 = self
+                    .items
+                    .iter()
+                    .map(|i| times(worth(i.product_id).cost, i.quantity))
+                    .sum();
+                costs > price(p)
+            }
+        }
+    }
+}
+
 /// What deals take off a line, and what they are called.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineDeal {
@@ -474,6 +508,41 @@ mod tests {
             .iter()
             .map(|d| d.as_ref().map_or(0, |d| d.amount.minor()))
             .collect()
+    }
+
+    #[test]
+    fn a_deal_that_loses_money_is_known() {
+        let (tea, mug, unknown) = (product(), product(), product());
+        let worth = |p: ProductId| {
+            let m = |minor| Some(Money::from_minor(minor));
+            match p {
+                p if p == tea => Worth {
+                    price: m(100),
+                    cost: m(60),
+                },
+                p if p == mug => Worth {
+                    price: m(500),
+                    cost: m(300),
+                },
+                _ => Worth::default(),
+            }
+        };
+        let loses = |offer, items: &[(ProductId, u32)]| deal("x", offer, items).sells_below_cost(worth);
+        assert!(!loses(for_price(3, 180), &[(tea, 1)]));
+        assert!(loses(for_price(3, 179), &[(tea, 1)]));
+        // One of its products is enough.
+        assert!(loses(for_price(2, 200), &[(tea, 1), (mug, 1)]));
+        let free = |buy, free| Offer::BuyGet { buy, free };
+        assert!(!loses(free(2, 1), &[(tea, 1)]));
+        assert!(loses(free(1, 1), &[(tea, 1)]));
+        let set = |minor| Offer::Set {
+            price: Money::from_minor(minor),
+        };
+        assert!(!loses(set(420), &[(tea, 2), (mug, 1)]));
+        assert!(loses(set(419), &[(tea, 2), (mug, 1)]));
+        // Nobody entered what it costs.
+        assert!(!loses(for_price(3, 1), &[(unknown, 1)]));
+        assert!(!loses(free(1, 1), &[(unknown, 1)]));
     }
 
     #[test]

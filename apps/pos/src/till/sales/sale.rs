@@ -1,7 +1,7 @@
 //! One completed sale as it was recorded: items, discounts, tax, payments with who confirmed
 //! them, returns made since, its receipt and its tax invoice.
 
-use super::tax_invoice;
+use super::{correct, tax_invoice};
 use crate::till::checkout::charge_rows;
 use crate::till::receipts::{self, Paper};
 use crate::till::record::{Record, Trail};
@@ -31,6 +31,7 @@ pub fn pane(store: Till, trail: Trail, id: SaleId) -> AnyElement {
         |s, id| async move { api::sale::sales_get(&s, id).await },
     );
     let tab = signal(Tab::Details);
+    let correcting = signal(false);
     ui::pane(
         move || {
             let number = sale.get().map(|s| s.receipt_number.clone());
@@ -40,6 +41,7 @@ pub fn pane(store: Till, trail: Trail, id: SaleId) -> AnyElement {
         move || trail.close(),
         sale.show(move |s| {
             let s = s.clone();
+            let paid = s.clone();
             let vat = !s.tax_total.is_zero();
             view()
                 .gap_4()
@@ -57,7 +59,7 @@ pub fn pane(store: Till, trail: Trail, id: SaleId) -> AnyElement {
                 ))
                 .child(dynamic(move || {
                     Some(match tab.get() {
-                        Tab::Details => untracked(|| details(store, trail, &s)).into_element(),
+                        Tab::Details => untracked(|| details(store, trail, &s, correcting)).into_element(),
                         Tab::Receipt => view()
                             .gap_4()
                             .child(receipts::controls(Paper::Sale(id), false))
@@ -66,6 +68,17 @@ pub fn pane(store: Till, trail: Trail, id: SaleId) -> AnyElement {
                         Tab::TaxInvoice => untracked(|| tax_invoice::panel(store, id, vat)).into_element(),
                     })
                 }))
+                .child(when(
+                    move || correcting.get(),
+                    move || {
+                        correct::correct(store, &paid, move |done| {
+                            correcting.set(false);
+                            if done {
+                                sale.again();
+                            }
+                        })
+                    },
+                ))
         }),
         dynamic(move || {
             let sale = sale.get()?;
@@ -90,7 +103,7 @@ pub fn pane(store: Till, trail: Trail, id: SaleId) -> AnyElement {
     .into_element()
 }
 
-fn details(store: Till, trail: Trail, s: &SaleDetailDto) -> View {
+fn details(store: Till, trail: Trail, s: &SaleDetailDto, correcting: Signal<bool>) -> View {
     let exponent = s.currency_exponent;
     let money = move |m: Money| money::amount(m, exponent);
     let items = s
@@ -154,6 +167,7 @@ fn details(store: Till, trail: Trail, s: &SaleDetailDto) -> View {
         money(s.total),
     ));
     let paid = s.tenders.iter().map(|t| paid(t, &money)).collect();
+    let correctable = s.correctable && s.tenders.iter().any(correct::can_be);
     view()
         .gap_4()
         .child(
@@ -184,7 +198,11 @@ fn details(store: Till, trail: Trail, s: &SaleDetailDto) -> View {
         .child(
             view()
                 .child(ui::heading(|| t!("common.payment")))
-                .child(ui::lines(|| t!("common.tenders"), paid)),
+                .child(ui::lines(|| t!("common.tenders"), paid))
+                .children(
+                    correctable
+                        .then(|| ui::link(t!("sales.change_how_it_was_paid"), move || correcting.set(true))),
+                ),
         )
         .children((!s.returns.is_empty()).then(|| {
             view()
@@ -208,11 +226,19 @@ fn paid(t: &SaleTenderDto, money: &impl Fn(Money) -> String) -> Brief {
             t!("common.externally_confirmed_by_operator")
         }
     });
+    let corrected = t.corrected_by.as_ref().map(|who| match t.recorded_as {
+        Some(kind) => t!(
+            "sales.recorded_as_kind_corrected_by_name",
+            kind = words::tender(kind),
+            name = who
+        ),
+        None => t!("sales.corrected_by_name", name = who),
+    });
     let reference = t.reference.as_ref().map(|r| format!("{} {r}", t!("common.ref")));
     Brief {
         mark: Some(marks::tender(t.kind)),
         title: words::tender(t.kind),
-        detail: words::joined([received, change, by, reference].into_iter().flatten()),
+        detail: words::joined([received, change, by, reference, corrected].into_iter().flatten()),
         value: money(t.amount),
         state: (t.status != "confirmed").then(|| (Tone::Warning, t.status.clone())),
     }

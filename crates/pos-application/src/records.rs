@@ -447,6 +447,9 @@ pub struct SaleDetail {
     pub lines: Vec<SaleDetailLine>,
     pub tenders: Vec<SaleTenderRow>,
     pub returns: Vec<SaleReturnRow>,
+    /// Whether the drawer it was sold from is still open; `None`: sold without one.
+    pub drawer_open: Option<bool>,
+    pub timezone: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -486,7 +489,11 @@ pub struct SaleDetailLine {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SaleTenderRow {
+    pub tender_id: pos_domain::TenderId,
+    /// What it counts as: what was recorded, or what it was corrected to since.
     pub kind: pos_domain::settlement::TenderKind,
+    /// What was recorded with the sale, where that was wrong, and who said so.
+    pub was: Option<(pos_domain::settlement::TenderKind, String)>,
     pub amount: pos_domain::Money,
     pub received: Option<pos_domain::Money>,
     pub change: pos_domain::Money,

@@ -110,8 +110,7 @@ impl StockService {
     pub async fn post(&self, ctx: &CommandContext, draft: DocumentDraft) -> Result<PostedDocument, AppError> {
         ctx.authorize(permission_for(draft.doc_type))?;
         let actor = ctx.actor()?.clone();
-        let settings = self.carts.pricing_settings().await?;
-        let tz = pos_domain::time::parse_time_zone(&settings.timezone)
+        let tz = pos_domain::time::parse_time_zone(&self.carts.timezone().await?)
             .map_err(|e| AppError::Internal(e.to_string()))?;
         let today =
             pos_domain::time::business_date(ctx.now(), tz).map_err(|e| AppError::Internal(e.to_string()))?;

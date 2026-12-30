@@ -17,8 +17,9 @@ Sales (12)                123.45
   Cash rounding             0.02
 Returns (2)                -6.50
 Payments taken
-  Card (external) (4)      43.45
+  Card (external) (3)      38.45
   Cash (9)                 80.00
+  QR payment (1)            5.00
 Refunds paid
   Card (external) (1)      -4.00
   Cash (1)                 -2.50
@@ -29,6 +30,11 @@ Opening float             100.00
 EXPECTED CASH             177.50
 COUNTED CASH              177.00
 VARIANCE (SHORT)           -0.50
+--------------------------------
+Card machine and bank app
+  Card (external)          36.95
+    more than the till     +2.50
+  QR payment         not checked
 Note: 50p coin found under the
 drawer after the count
 --------------------------------

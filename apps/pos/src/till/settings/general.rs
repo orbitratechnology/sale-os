@@ -440,6 +440,14 @@ fn says(key: &str) -> Option<(&'static str, &'static str)> {
         "charges.service_ppm" => ("server.service_charge", "server.added_to_every_sale_after_the"),
         "charges.levy_ppm" => ("server.levy_on_turnover_sscl", "server.a_line_of_its_own_before"),
         "cash.rounding_increment" => ("server.round_cash_payments_to", "server.only_what_is_paid_all_in"),
+        "discount.below_cost_needs_manager" => (
+            "server.selling_below_cost_needs_a_manager",
+            "server.for_a_discount_below_what_it_cost",
+        ),
+        "cart.ask_above_quantity" => (
+            "server.ask_when_more_than_this_are_typed",
+            "server.so_that_a_zero_too_many_is",
+        ),
         "prices.wholesale_needs_manager" => (
             "server.wholesale_prices_need_a_manager",
             "server.off_cashiers_can_switch_a_sale",

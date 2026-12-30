@@ -11,7 +11,7 @@ use crate::till::qr::qr;
 use crate::till::receipts::{self, Paper};
 use crate::till::state::Till;
 use crate::till::sync_text;
-use crate::ui::{self, Kind, Tone, icons};
+use crate::ui::{self, Kind, Tone, Width, icons};
 use nsh_base::theme;
 use nsh_core::{LiveRegion, prelude::*};
 use pos_domain::catalog::Tint;
@@ -89,6 +89,14 @@ fn quick_cash(due: i64, exponent: u8) -> Vec<i64> {
     round
 }
 
+/// Whether `given` has at least one note more than anybody would hand over for `due`: without its
+/// largest note it would still be enough. Mostly a zero too many was typed.
+fn note_too_many(given: i64, due: i64, exponent: u8) -> bool {
+    let unit = 10_i64.pow(u32::from(exponent));
+    let largest = NOTES.iter().rev().map(|n| n * unit).find(|n| *n <= given);
+    due > 0 && largest.is_some_and(|note| given - note >= due)
+}
+
 #[derive(Clone, Copy)]
 struct Pay {
     cart: Cart,
@@ -113,6 +121,10 @@ struct Pay {
     cash: Signal<String>,
     cash_field: ElementRef,
     problem: Signal<Option<String>>,
+    /// Cash that is more than anybody hands over: is that right?
+    odd: Signal<Option<i64>>,
+    /// An exchange pays back more cash than the drawer should hold.
+    lacking: Signal<bool>,
     busy: Signal<bool>,
     done: Signal<Option<Done>>,
 }
@@ -268,6 +280,8 @@ impl Pay {
             self.till.typed_money(&typed).map(Money::minor)
         };
         match minor.filter(|m| *m > 0) {
+            // A likely slip is asked about before the sale is over.
+            Some(minor) if note_too_many(minor, due, self.exponent) => self.odd.set(Some(minor)),
             Some(minor) => self.take_cash(minor),
             None => self.problem.set(Some(t!("checkout.enter_the_cash_received_e_g"))),
         }
@@ -340,6 +354,12 @@ impl Pay {
     }
 
     fn complete(self) {
+        self.complete_from(false);
+    }
+
+    /// `beyond`: someone sees that the cash an exchange pays back is there, although the drawer
+    /// should not hold it.
+    fn complete_from(self, beyond: bool) {
         if self.busy.get_untracked() {
             return;
         }
@@ -358,6 +378,7 @@ impl Pay {
         batch(|| {
             self.busy.set(true);
             self.problem.set(None);
+            self.lacking.set(false);
         });
         let Some(back) = self.exchange.with(|e| e.clone()) else {
             let till = self.till;
@@ -391,6 +412,7 @@ impl Pay {
                         back.reason,
                         back.note,
                         Vec::new(),
+                        beyond,
                         token,
                         cart_id,
                         revision,
@@ -431,6 +453,7 @@ impl Pay {
                     self.cart.reload();
                 }
                 if e.code != ErrorCode::ApprovalRequired {
+                    self.lacking.try_set(e.code == ErrorCode::CashNotInDrawer);
                     self.problem.try_set(Some(describe(&e)));
                 }
             }
@@ -545,6 +568,8 @@ pub fn pay() -> impl IntoElement {
         cash: signal(String::new()),
         cash_field: element_ref(),
         problem: signal(None),
+        odd: signal(None),
+        lacking: signal(false),
         busy: signal(false),
         done: signal(None),
     };
@@ -630,6 +655,17 @@ fn taking(p: Pay) -> impl IntoElement {
                             .get()
                             .map(|says| ui::banner(Tone::Danger, says).into_element())
                     }))
+                    .child(when(
+                        move || p.lacking.get(),
+                        move || {
+                            ui::button(
+                                Kind::Secondary,
+                                || t!("returns.the_cash_is_there_refund"),
+                                move || p.complete_from(true),
+                            )
+                            .disabled(move || p.busy.get())
+                        },
+                    ))
                     .child(when(move || external.get() || p.due() > 0, move || ways(p)))
                     .child(dynamic(move || {
                         let method = p.method.get();
@@ -649,11 +685,59 @@ fn taking(p: Pay) -> impl IntoElement {
                     })),
             ),
         )
+        .child(dynamic(move || {
+            p.odd
+                .get()
+                .map(|given| untracked(|| odd_cash(p, given)).into_element())
+        }))
         // Where Pay was: pressing the same place twice takes the exact amount in cash.
         .child(when(
             move || !external.get(),
             move || view().px_4().pt_2().pb_4().child(finishes(p)),
         ))
+}
+
+/// More was typed than anybody hands over. Enter goes back to the number: pressed out of habit, it
+/// must not wave a slip through.
+fn odd_cash(p: Pay, given: i64) -> impl IntoElement {
+    let back = move || {
+        p.odd.set(None);
+        p.cash_field.focus();
+    };
+    let act = element_ref();
+    ui::focus_as_it_appears(act);
+    let (amount, change) = (p.money(given), p.money(given - p.due()));
+    let yes = amount.clone();
+    ui::modal(
+        || t!("checkout.is_that_right"),
+        Width::Small,
+        back,
+        view()
+            .gap_4()
+            .child(ui::body(t!(
+                "checkout.amount_was_typed_that_gives_change",
+                amount = amount,
+                due = p.money(p.due()),
+                change = change
+            )))
+            .child(
+                ui::row()
+                    .justify_end()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(ui::button(
+                        Kind::Secondary,
+                        t!("checkout.yes_amount", amount = yes),
+                        move || {
+                            p.odd.set(None);
+                            p.take_cash(given);
+                        },
+                    ))
+                    .child(
+                        ui::button(Kind::Primary, || t!("checkout.type_it_again"), back).element_ref(&act),
+                    ),
+            ),
+    )
 }
 
 /// On a phone the panel is the whole screen, and keeps clear of what the phone has on top.
@@ -809,41 +893,64 @@ fn finishes(p: Pay) -> impl IntoElement {
 }
 
 /// Every way to pay, side by side. Cash is there first, because it is the most common.
+/// A way to pay in one word, for a small button.
+pub fn short_way(kind: TenderKind) -> String {
+    match kind {
+        TenderKind::Cash => t!("common.cash"),
+        TenderKind::CardExternal => t!("checkout.card"),
+        TenderKind::BankTransferExternal => t!("checkout.transfer"),
+        TenderKind::QrExternal => t!("checkout.qr"),
+        TenderKind::OtherExternal => t!("common.other"),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Short {
+    Way(TenderKind),
+    Terminal,
+}
+
+impl Short {
+    fn says(self) -> String {
+        match self {
+            Self::Way(kind) => short_way(kind),
+            Self::Terminal => t!("checkout.terminal"),
+        }
+    }
+}
+
 fn ways(p: Pay) -> impl IntoElement {
-    let way =
-        move |mark: ui::Mark, short: fn() -> String, name: Box<dyn Fn() -> String>, to: Option<Method>| {
-            let on = computed(move || p.method.get() == to);
-            // The card's own key is the terminal's where there is one.
-            let key = move || match to {
-                None => "f2",
-                Some(Method::Terminal) => "f3",
-                Some(Method::External(TenderKind::CardExternal)) => {
-                    if p.has_terminal.get() && !p.settles_exchange() {
-                        "shift+f3"
-                    } else {
-                        "f3"
-                    }
+    let way = move |mark: ui::Mark, short: Short, name: Box<dyn Fn() -> String>, to: Option<Method>| {
+        let on = computed(move || p.method.get() == to);
+        // The card's own key is the terminal's where there is one.
+        let key = move || match to {
+            None => "f2",
+            Some(Method::Terminal) => "f3",
+            Some(Method::External(TenderKind::CardExternal)) => {
+                if p.has_terminal.get() && !p.settles_exchange() {
+                    "shift+f3"
+                } else {
+                    "f3"
                 }
-                Some(Method::External(TenderKind::BankTransferExternal)) => "f4",
-                Some(Method::External(TenderKind::QrExternal)) => "f5",
-                Some(Method::External(_)) => "shift+f5",
-            };
-            ui::way_button(mark, short, name, key, on, move || {
+            }
+            Some(Method::External(TenderKind::BankTransferExternal)) => "f4",
+            Some(Method::External(TenderKind::QrExternal)) => "f5",
+            Some(Method::External(_)) => "shift+f5",
+        };
+        ui::way_button(
+            mark,
+            move || short.says(),
+            name,
+            key,
+            on,
+            move || {
                 batch(|| {
                     p.problem.set(None);
                     p.method.set(to);
                 });
-            })
-            .disabled(move || p.busy.get())
-        };
-    let short = |k: TenderKind| -> fn() -> String {
-        match k {
-            TenderKind::Cash => || t!("common.cash"),
-            TenderKind::CardExternal => || t!("checkout.card"),
-            TenderKind::BankTransferExternal => || t!("checkout.transfer"),
-            TenderKind::QrExternal => || t!("checkout.qr"),
-            TenderKind::OtherExternal => || t!("common.other"),
-        }
+            },
+        )
+        .disabled(move || p.busy.get())
     };
     ui::row()
         .gap(px(6.0))
@@ -851,7 +958,7 @@ fn ways(p: Pay) -> impl IntoElement {
         .label(|| SharedString::from(t!("checkout.other_payment_methods")))
         .child(way(
             marks::tender(TenderKind::Cash),
-            short(TenderKind::Cash),
+            Short::Way(TenderKind::Cash),
             Box::new(|| method_name(TenderKind::Cash)),
             None,
         ))
@@ -860,7 +967,7 @@ fn ways(p: Pay) -> impl IntoElement {
             move || {
                 way(
                     ui::Mark::Icon(icons::SMARTPHONE, Tint::Blue),
-                    || t!("checkout.terminal"),
+                    Short::Terminal,
                     Box::new(|| t!("checkout.card_terminal")),
                     Some(Method::Terminal),
                 )
@@ -876,7 +983,7 @@ fn ways(p: Pay) -> impl IntoElement {
             .map(|k| {
                 way(
                     marks::tender(k),
-                    short(k),
+                    Short::Way(k),
                     Box::new(move || method_name(k)),
                     Some(Method::External(k)),
                 )
@@ -917,24 +1024,36 @@ fn cash(p: Pay) -> impl IntoElement {
         .gap_3()
         .child(ui::field(
             label,
-            move || {
-                change().or_else(|| {
-                    (!pad.get()).then(|| t!("checkout.type_the_amount_the_customer_gave", key = "Enter"))
-                })
-            },
+            move || (!pad.get()).then(|| t!("checkout.type_the_amount_the_customer_gave", key = "Enter")),
             ui::none,
-            ui::told_box(label, true, move || p.cash.get(), move |next| p.cash.set(next))
-                .keyboard_type(KeyboardType::Decimal)
-                .element_ref(&p.cash_field)
-                .auto_focus(TYPES_CASH)
-                .on_submit(ui::entered(move |_| p.add_cash()))
-                .disabled(move || p.busy.get())
-                .min_h(|| px(56.0))
-                .rounded(px(16.0))
-                .text_right()
-                .text_size(|| px(24.0))
-                .font_weight(FontWeight::BOLD)
-                .tabular_nums(),
+            view()
+                .child(
+                    ui::told_box(label, true, move || p.cash.get(), move |next| p.cash.set(next))
+                        .keyboard_type(KeyboardType::Decimal)
+                        .element_ref(&p.cash_field)
+                        .auto_focus(TYPES_CASH)
+                        .on_submit(ui::entered(move |_| p.add_cash()))
+                        .disabled(move || p.busy.get())
+                        .min_h(|| px(56.0))
+                        .rounded(px(16.0))
+                        .text_right()
+                        .text_size(|| px(24.0))
+                        .font_weight(FontWeight::BOLD)
+                        .tabular_nums(),
+                )
+                // In the field, where nothing below has to move for it.
+                .child(
+                    ui::row()
+                        .absolute()
+                        .top(px(0.0))
+                        .bottom(px(0.0))
+                        .left(px(16.0))
+                        .items_center()
+                        .pointer_events(nsh_core::PointerEvents::None)
+                        .child(dynamic(move || {
+                            change().map(|says| ui::toned(Tone::Good, says).into_element())
+                        })),
+                ),
         ))
         .child(
             when(pad, move || {
@@ -1234,7 +1353,36 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::quick_cash;
+    use super::{note_too_many, quick_cash};
+
+    #[test]
+    fn a_zero_too_many_is_noticed_and_notes_people_use_are_not() {
+        let odd = |given: i64, due: i64| note_too_many(given * 100, due * 100, 2);
+        for (given, due) in [
+            (20_000, 1_850),
+            (10_000, 950),
+            (1_500, 95),
+            (200, 12),
+            (15_000, 1_850),
+        ] {
+            assert!(odd(given, due), "{given} for {due}");
+        }
+        // One note that covers it, notes that add up, and coins on top for round change.
+        for (given, due) in [
+            (5_000, 1_850),
+            (2_000, 1_850),
+            (5_000, 20),
+            (1_000, 950),
+            (2_350, 1_850),
+            (5_100, 3_050),
+            (600, 400),
+            (10_000, 9_200),
+            (1_850, 1_850),
+        ] {
+            assert!(!odd(given, due), "{given} for {due}");
+        }
+        assert!(!odd(500, 0));
+    }
 
     #[test]
     fn quick_amounts_are_what_people_hand_over() {

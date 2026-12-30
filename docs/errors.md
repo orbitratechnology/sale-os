@@ -33,6 +33,7 @@ to the action below.
 | `STOCK_NEGATIVE_BLOCKED` |  | The negative-stock policy blocks this sale (`details.variants`). | Show the affected items; the cart is kept. |
 | `RETURN_QTY_EXCEEDS` |  | More is being returned than remains unreturned (`details.available`). | Show the available quantity. |
 | `RETURN_REFUND_MISMATCH` |  | Refund tenders do not add up to the return total. | Show the expected refund. |
+| `CASH_NOT_IN_DRAWER` |  | More cash is paid back than the drawer should hold. Nothing was recorded. | Offer another way to refund, cash put in first, or going on with a manager. Never say how much is missing. |
 | `CASH_SESSION_REQUIRED` |  | A sale needs an open cash session. | Offer to open a session. |
 | `CASH_SESSION_ALREADY_OPEN` |  | This register already has an open cash session. | Show the open session. |
 | `PRINT_ADAPTER_UNAVAILABLE` |  | No printer adapter is available. | Offer PDF export instead. |
