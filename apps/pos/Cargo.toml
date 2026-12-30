@@ -37,6 +37,7 @@ tracing.workspace = true
 nsh-extra = { workspace = true, features = ["camera"] }
 image.workspace = true
 base64.workspace = true
+qrcodegen.workspace = true
 url = "2"
 # Barcodes from the camera's live view, on phones and tablets. A community module: read in full at
 # this version, and pinned to it (ADR-027).
@@ -77,6 +78,8 @@ pos-local-db.workspace = true
 pos-sync.workspace = true
 pos-sync-http.workspace = true
 tempfile.workspace = true
+# Reads back the QR codes that are drawn; what the camera reads with.
+rxing = { version = "0.9.4", default-features = false, features = ["decoders", "qrcode", "encoding_rs"] }
 
 [lints]
 workspace = true

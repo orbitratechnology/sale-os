@@ -14,6 +14,7 @@
 | Till ↔ cloud | The till's core + real `cloud-api` + `FaultyTransport` | `crates/sync-e2e/tests` | Nightly; smoke on PR | AT-06 and AT-07, replay and convergence under faults |
 | Screens | NSH's headless engine: real screens and layout, a real database, no window | `apps/pos/tests`, `apps/pos/src/**` | Every PR, on Windows, macOS and Linux | Cashier and owner flows by keyboard, scanner, mouse and touch; phone and tablet; the three languages without overflow; names for screen readers |
 | Screens' work | The engine's work counts | `apps/pos/tests/work.rs` | Every PR | A scan costs the same in a long cart; a long catalogue makes only the rows in view |
+| Footprint | The release build under Xvfb, a day of 500 sales by scanner and keys | `cargo xtask footprint` | Weekly | Start, memory, no growth, idle processor ([docs/perf](../perf/README.md)) |
 | Window | The packaged engine under Xvfb | `cargo xtask window-smoke` | Every PR | The till opens its window and stays up |
 | Back office | Its web package in Chromium against `cloud-api` | `apps/cloud-api/tests/back_office.rs` | Every PR | Sign-in, every page, back; no console error and no content-policy violation |
 | Crash and durability | `xtask crash-harness`, VM power-off campaign | `xtask/`, `docs/perf` | Nightly (100 kills), Stage 4 campaign | No partial commits, no lost acknowledged sales |

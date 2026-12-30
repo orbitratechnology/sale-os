@@ -3,17 +3,20 @@
 What there is, how it is known to work, and what is open. Plans and acceptance criteria are in the
 [stages](README.md#how-the-documents-fit-together); the history is in git.
 
-*Checked on 2026-12-28.*
+*Checked on 2026-12-30.*
 
 ## What there is
 
 | Part | Tasks | Evidence |
 |---|---|---|
-| **Rules**: money, quantities, tax, discounts, rounding, returns, permissions, error codes | E03, E08, E05-T03 | `crates/pos-domain`: property tests; 58 priced scenarios, worked out a second time in exact fractions (`pricing_reference.rs`) |
+| **Rules**: money, quantities, tax, discounts, rounding, returns, permissions, error codes | E03, E08, E05-T03 | `crates/pos-domain`: property tests; 70 priced scenarios, worked out a second time in exact fractions (`pricing_reference.rs`) |
 | **The till's data**: encrypted SQLite, one write path, migrations, backups, restore, data export | E02, E19-T02 to T04 | `crates/pos-local-db/tests`: a fault at every statement, a full disk, upgrades; [crash runs](../perf/crash-harness.md); the export read back (`crates/pos-devtools/tests/export.rs`) |
 | **Operations**: one function each, for a role and with approvals; no card number gets in | E05, E01-T02 | `crates/pos-runtime/tests/operations.rs`: every operation as every role |
 | **Setup, staff, products**: first start, PIN sign-in, catalogue, CSV import, search | E04 to E06 | `apps/pos/tests/start.rs`, `catalog.rs`, `settings.rs` |
 | **Selling**: scan, cart, discounts, parked carts, cash and external tender, a card terminal in the sandbox | E07 to E10, E21, E22 | `checkout.rs`, `scan.rs`, `safeguards.rs` beside them |
+| **Prices**: wholesale, deals, service charge, SSCL, whole amounts in cash, second names | [ADR-031](../adr/0031-what-a-sale-costs.md) | `prices.rs` in `crates/pos-local-db/tests` and `apps/pos/tests`; the best use of deals against an exhaustive search |
+| **QR payments with the amount** in the shop's own code | [ADR-032](../adr/0032-qr-payments-with-the-amount.md) | `payment_qr.rs` against the example of the EMVCo specification; the drawn code read back by the scanner library |
+| **Cash and approvals**: drops, paid in and out, blind count, staff cards | E13, [ADR-030](../adr/0030-staff-cards.md) | `cash_sessions.rs`, `staff_auth.rs`, `records.rs`; the crash runs cover drops and recorded payments |
 | **After the sale**: receipts, returns, stock, cash sessions, reports, audit, Sri Lankan tax invoices | E11 to E15 | `records.rs`; `crates/pos-receipts/tests`: bytes, PDF, previews |
 | **Devices**: network, serial, USB and system printers, drawers, serial and USB HID scanners, scales, pole displays | E20, E21 | `crates/pos-device-hw/tests`, against emulators; [the list of devices](../hardware/README.md) |
 | **Native**: menus, tray, notifications, a customer's screen, reports in their own window, one copy at a time, a backup before closing | E01, [ADR-025](../adr/0025-native-shell-everywhere.md) | `native.rs`, `window.rs`; the window on a virtual screen (`cargo xtask window-smoke`) |
@@ -22,7 +25,7 @@ What there is, how it is known to work, and what is open. Plans and acceptance c
 | **A till's backups in the cloud**: one a day, encrypted, in pieces; restored on the same till or a new device | [ADR-028](../adr/0028-the-cloud-on-cloudflare.md#the-tills-backups) | `cloud_backups.rs` in `crates/sync-e2e/tests`: two whole tills and a cut-off line, also against staging; `start.rs` on the real screens |
 | **The owner's back office** on the web | [ADR-026](../adr/0026-the-web-is-the-owners-back-office.md) | `office.rs`; every page in Chromium (`apps/cloud-api/tests/back_office.rs`) |
 | **Languages**: English, Sinhala, Tamil | D-02 | `words.rs`: every text in every language, no overflow. Accepted by the owner on 2026-12-28 |
-| **Speed** | E19-T01 | [Performance runs](../perf/README.md); `work.rs` compares the work of each step on every change |
+| **Speed and size** | E19-T01 | [Performance runs](../perf/README.md); `cargo xtask footprint`: start, memory and idle processor over a day of sales; `work.rs` compares the work of each step on every change |
 | **Security** | E19-T05 | [Threat model and findings](../security/threat-model.md) |
 | **Packages** for every system from one workflow | E19-T06 | `release.yml`; [Releasing](../releasing.md) |
 
@@ -36,7 +39,9 @@ report is in [`docs/acceptance`](../acceptance/2026-12-27-linux.md).
 | What | Task |
 |---|---|
 | The app on real Windows, macOS, Linux, Android and iOS devices ([list](../releasing.md#before-calling-it-released)) | — |
-| Real scanners, printers, drawers, scales and displays | E20-T02 |
+| Real scanners, printers, drawers, scales, displays and card readers | E20-T02 |
+| A QR payment with a bank's own app: does it take the amount, and pass the reference on? | [ADR-032](../adr/0032-qr-payments-with-the-amount.md) |
+| Memory and speed on an old till PC with Windows (`cargo xtask footprint` measures Linux) | E19-T01 |
 | Sessions with cashiers in a shop; a screen reader through a sale | E19-T08 |
 | Power cuts on a Windows machine ([crash runs](../perf/crash-harness.md)) | E02-T04 |
 
@@ -51,12 +56,15 @@ report is in [`docs/acceptance`](../acceptance/2026-12-27-linux.md).
 
 | What | Who |
 |---|---|
+| SSCL as a line on the receipt and the tax invoice: the tax office's rules for invoices do not list it | The shop's accountant |
+| The Sinhala and Tamil texts added on 2026-12-30, about prices, cash, cards and QR | Someone who speaks them |
 | Per-document VAT rounding, and the Sri Lankan profile as a whole ([D-02](03-decisions.md#d-02-draft-sri-lanka-compliance-profile-2026-11-20-to-be-confirmed)) | The shop's accountant |
 | A penetration test of the cloud (F-10), before it goes beyond the pilot | A third party |
 | Connectors for card terminals (E22-T03) | A provider's agreement |
 
 **Not built:**
 
+- Customers: look-up at the till, their own prices, credit and store credit (POS-014). The owner said "not now" on 2026-12-30.
 - The developer's scanner panel (E07-T03): tests type scans into the real screens instead.
 - "Verified" marks in the app from the list of devices (E20-T01): there is nothing verified yet.
 - Owners stay signed in on the web for 15 minutes; more needs a refresh cookie in the API.

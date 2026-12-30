@@ -30,6 +30,8 @@ pub enum SettingKind {
         max_lines: usize,
         max_chars: usize,
     },
+    /// The shop's payment QR code (`pos_domain::payment_qr`), or `null`.
+    PaymentCode,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -44,6 +46,10 @@ pub struct SettingDef {
     /// What it does, in plain words.
     pub help: &'static str,
 }
+
+/// The shop's payment QR code. Banks print these for everybody to see: nothing in it is secret, but
+/// it can hold the shop's own number at a card scheme, which is as long as a customer's card number.
+pub const PAYMENT_QR: &str = "payments.qr_code";
 
 /// The setting that says what kind of shop this is.
 pub const SHOP_KIND: &str = "business.kind";
@@ -92,6 +98,14 @@ pub const REGISTRY: &[SettingDef] = &[
         group: "Products",
         label: "Track stock for new products",
         help: "Off: new products are not stock-tracked unless you turn it on (editor) or the CSV says so.",
+    },
+    SettingDef {
+        key: PAYMENT_QR,
+        kind: SettingKind::PaymentCode,
+        default: "null",
+        group: "Payments",
+        label: "The shop's QR code for payments",
+        help: "The code your bank gave you, such as LankaQR. At payment it is shown with the exact amount in it.",
     },
     SettingDef {
         key: "cash.require_session_for_sale",
@@ -337,6 +351,15 @@ pub fn validate(key: &str, value: &Value) -> Result<&'static SettingDef, Setting
                 ));
             }
         }
+        SettingKind::PaymentCode => {
+            let ok = value.is_null()
+                || value.as_str().is_some_and(|s| {
+                    s.starts_with("000201") && s.len() <= 4 * pos_domain::payment_qr::MAX_CODE_LEN
+                });
+            if !ok {
+                return wrong("a shop's payment QR code, or nothing".into());
+            }
+        }
     }
     if d.key == "scanner.variable_measure_rules" {
         let lines: Vec<String> = value
@@ -386,6 +409,8 @@ pub struct Preferences {
     pub lock_timeout_secs: u32,
     /// E07-T04: a tone with a not-found or refusal message.
     pub error_sound: bool,
+    /// [`PAYMENT_QR`].
+    pub payment_qr: Option<String>,
 }
 
 impl SettingsService {
@@ -440,8 +465,12 @@ impl SettingsService {
             version: base_version + 1,
             updated_at: ctx.now(),
         };
-        let entry = AuditEntry::new(ids, audit::SETTINGS_UPDATED, "setting", d.key)
-            .with_metadata(json!({ "key": d.key, "from": before, "to": value }));
+        let entry =
+            AuditEntry::new(ids, audit::SETTINGS_UPDATED, "setting", d.key).with_metadata(match d.kind {
+                // Who is paid changed; the codes themselves tell nobody anything.
+                SettingKind::PaymentCode => json!({ "key": d.key, "set": !value.is_null() }),
+                _ => json!({ "key": d.key, "from": before, "to": value }),
+            });
         let set = WriteSet::builder(ctx.write_context())
             .outbox(OutboxDraft::setting_updated(ids, &record)?)
             .put_setting(record.clone(), (base_version > 0).then_some(base_version))
@@ -477,6 +506,7 @@ impl SettingsService {
                 .and_then(|n| u32::try_from(n).ok())
                 .unwrap_or(300),
             error_sound: get("scanner.error_sound").as_bool().unwrap_or(true),
+            payment_qr: get(PAYMENT_QR).as_str().map(str::to_owned),
         })
     }
 }
@@ -499,6 +529,7 @@ pub fn settings_doc() -> String {
             SettingKind::Int { min, max } => format!("whole number {min}–{max}"),
             SettingKind::Ppm => "rate (ppm)".to_owned(),
             SettingKind::Choice(o) => format!("one of {}", o.join(", ")),
+            SettingKind::PaymentCode => "payment QR code, or null".to_owned(),
             SettingKind::Lines { max_lines, max_chars } => {
                 format!("up to {max_lines} lines × {max_chars} chars")
             }

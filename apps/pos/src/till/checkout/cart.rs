@@ -168,6 +168,8 @@ pub struct Cart {
     /// A sale is done and its change is still on screen.
     paid: Signal<Option<Paid>>,
     exchange: Signal<Option<Exchange>>,
+    /// The payment code on screen, and what it is for: the customer's screen shows it too.
+    pay_code: Signal<Option<(String, Money)>>,
     parked: Signal<usize>,
     scale: Signal<bool>,
     drawer: Signal<Option<CashStateDto>>,
@@ -232,6 +234,7 @@ impl Cart {
             held_by: stored(None),
             paid: signal(None),
             exchange: signal(None),
+            pay_code: signal(None),
             parked: signal(0),
             scale: signal(false),
             drawer: signal(None),
@@ -261,6 +264,7 @@ impl Cart {
             },
             move || {
                 cart.reload();
+                cart.till.load_preferences();
                 cart.shelf.update(|n| *n += 1);
             },
         );
@@ -542,6 +546,18 @@ impl Cart {
         } else if !self.paying.get_untracked() {
             crate::till::receipts::print_last(self.till);
         }
+    }
+
+    /// Shows the payment code on the customer's screen, for as long as the caller is there.
+    pub fn show_pay_code(self, code: impl Fn() -> Option<(String, Money)> + 'static) {
+        effect(move || self.pay_code.set(code()));
+        cleanup(move || {
+            self.pay_code.try_set(None);
+        });
+    }
+
+    pub fn pay_code(self) -> Option<(String, Money)> {
+        self.pay_code.get()
     }
 
     pub fn on_step_back(self, back: impl Fn() + 'static) {

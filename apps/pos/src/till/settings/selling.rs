@@ -1,6 +1,6 @@
 //! How this till's checkout is laid out: by the kind of shop, or as it was chosen for this device.
 
-use super::general;
+use super::{general, payments};
 use crate::till::checkout::{cart, layout};
 use crate::till::state::till;
 use crate::ui::{self, part};
@@ -13,6 +13,10 @@ pub(super) fn selling() -> impl IntoElement {
         .child(when(
             move || till().owns(),
             || part(|| t!("setup.kind_of_shop"), general::kind_of_shop()),
+        ))
+        .child(when(
+            move || till().owns(),
+            || part(|| t!("payments.qr_payments"), payments::code()),
         ))
         .child(part(
             || t!("layout.checkout_layout"),

@@ -253,6 +253,15 @@ async fn at12_http_every_secured_route_refuses_another_business() {
                 None,
             ),
         ),
+        // B's stock below zero.
+        (
+            "GET /v1/stock/below-zero",
+            (
+                Method::GET,
+                format!("/v1/stock/below-zero?businessId={}", b.business),
+                None,
+            ),
+        ),
         // A product edit aimed at B's business.
         (
             "POST /v1/catalog/products",

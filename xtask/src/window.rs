@@ -13,53 +13,16 @@ use std::time::{Duration, Instant};
 const PATIENCE: Duration = Duration::from_secs(30);
 
 pub fn run(root: &Path, shot: Option<&String>) -> Result<()> {
-    ensure!(cfg!(target_os = "linux"), "a virtual screen needs Linux");
     let app = root.join("target/debug/sale-os");
     ensure!(app.exists(), "run `cargo build -p pos-app` first");
     let shot = shot.map_or_else(|| root.join("target/window.png"), PathBuf::from);
 
-    let home = Home::new()?;
-    let mut screen = Program::start("Xvfb", &["-displayfd", "1", "-screen", "0", "1366x768x24"])?;
-    let display = format!(":{}", screen.first_line()?);
-    let mut bus = Program::start("dbus-daemon", &["--session", "--nofork", "--print-address"])?;
-    let mut till = Command::new(app);
-    till.env("DISPLAY", &display)
-        .env("DBUS_SESSION_BUS_ADDRESS", bus.first_line()?)
-        .env("HOME", &home.0)
-        .env("XDG_DATA_HOME", home.0.join("data"))
-        .env("XDG_CONFIG_HOME", home.0.join("config"))
-        .env("XDG_RUNTIME_DIR", home.0.join("run"))
-        // Drawn without a graphics card.
-        .env("GSK_RENDERER", "cairo")
-        .env("GDK_BACKEND", "x11")
-        .env("LIBGL_ALWAYS_SOFTWARE", "1");
-    let mut till = Program(till.spawn().context("starting the till")?);
-
-    let window = ["search", "--onlyvisible", "--name", "Sale OS"];
-    let found = till.wait_until(|| {
-        let out = Command::new("xdotool")
-            .args(window)
-            .env("DISPLAY", &display)
-            .output();
-        Ok(!out.context("xdotool")?.stdout.is_empty())
-    })?;
-    ensure!(found, "no window after {} seconds", PATIENCE.as_secs());
+    let desk = Desk::new()?;
+    let mut till = desk.open(&app)?;
     std::thread::sleep(Duration::from_secs(4));
     ensure!(!till.ended()?, "the till closed by itself");
-    let mut grab = Command::new("import");
-    text(grab.args(["-window", "root"]).arg(&shot).env("DISPLAY", &display))?;
-
-    // Closing keeps a backup, and has to end before the message bus does.
-    text(Command::new("kill").arg(till.0.id().to_string()))?;
-    let start = Instant::now();
-    while !till.ended()? {
-        ensure!(
-            start.elapsed() < PATIENCE,
-            "the till did not close within {} seconds",
-            PATIENCE.as_secs()
-        );
-        std::thread::sleep(Duration::from_millis(200));
-    }
+    desk.picture(&shot)?;
+    close(&mut till)?;
 
     // A page with text and buttons has many colours; an empty window has one or two.
     let colours: u32 = text(Command::new("identify").args(["-format", "%k"]).arg(&shot))?.parse()?;
@@ -71,8 +34,115 @@ pub fn run(root: &Path, shot: Option<&String>) -> Result<()> {
     Ok(())
 }
 
+/// Closing keeps a backup, and has to end before the message bus does.
+pub fn close(till: &mut Program) -> Result<()> {
+    text(Command::new("kill").arg(till.id().to_string()))?;
+    let start = Instant::now();
+    while !till.ended()? {
+        ensure!(
+            start.elapsed() < PATIENCE,
+            "the till did not close within {} seconds",
+            PATIENCE.as_secs()
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    Ok(())
+}
+
+/// A virtual screen with a message bus and an empty home folder. The till is closed before it goes.
+pub struct Desk {
+    home: Home,
+    display: String,
+    address: String,
+    _screen: Program,
+    _bus: Program,
+}
+
+impl Desk {
+    pub fn new() -> Result<Self> {
+        ensure!(cfg!(target_os = "linux"), "a virtual screen needs Linux");
+        let home = Home::new()?;
+        let mut screen = Program::start("Xvfb", &["-displayfd", "1", "-screen", "0", "1366x768x24"])?;
+        let display = format!(":{}", screen.first_line()?);
+        let mut bus = Program::start("dbus-daemon", &["--session", "--nofork", "--print-address"])?;
+        let address = bus.first_line()?;
+        Ok(Self {
+            home,
+            display,
+            address,
+            _screen: screen,
+            _bus: bus,
+        })
+    }
+
+    /// Where the till keeps its data.
+    pub fn data(&self) -> PathBuf {
+        self.home.0.join("data/dev.saleos.pos")
+    }
+
+    /// Starts the till, and waits for its window.
+    pub fn open(&self, app: &Path) -> Result<Program> {
+        let home = &self.home.0;
+        let mut till = Command::new(app);
+        till.env("DISPLAY", &self.display)
+            .env("DBUS_SESSION_BUS_ADDRESS", &self.address)
+            .env("HOME", home)
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_RUNTIME_DIR", home.join("run"))
+            // Drawn without a graphics card.
+            .env("GSK_RENDERER", "cairo")
+            .env("GDK_BACKEND", "x11")
+            .env("LIBGL_ALWAYS_SOFTWARE", "1");
+        let mut till = Program(till.spawn().context("starting the till")?);
+        let found = till.wait_until(|| Ok(!self.windows()?.is_empty()))?;
+        ensure!(found, "no window after {} seconds", PATIENCE.as_secs());
+        Ok(till)
+    }
+
+    fn windows(&self) -> Result<Vec<String>> {
+        let out = self
+            .hand()
+            .args(["search", "--onlyvisible", "--name", "Sale OS"])
+            .output()
+            .context("xdotool")?;
+        Ok(String::from_utf8(out.stdout)?
+            .lines()
+            .map(str::to_owned)
+            .collect())
+    }
+
+    /// Gives the till's window the keyboard, as a window manager would.
+    pub fn focus(&self) -> Result<()> {
+        let windows = self.windows()?;
+        let window = windows.last().context("the till has no window")?;
+        self.act(&["windowfocus", "--sync", window])
+    }
+
+    /// Mouse and keyboard: the arguments of `xdotool`, which does them one after another.
+    pub fn act(&self, what: &[&str]) -> Result<()> {
+        text(self.hand().args(what)).map(|_| ())
+    }
+
+    fn hand(&self) -> Command {
+        let mut hand = Command::new("xdotool");
+        hand.env("DISPLAY", &self.display);
+        hand
+    }
+
+    pub fn picture(&self, to: &Path) -> Result<()> {
+        let mut grab = Command::new("import");
+        text(
+            grab.args(["-window", "root"])
+                .arg(to)
+                .env("DISPLAY", &self.display),
+        )
+        .map(|_| ())
+    }
+}
+
 /// What a command printed, once it has succeeded.
-fn text(command: &mut Command) -> Result<String> {
+pub fn text(command: &mut Command) -> Result<String> {
     let out = command.output().with_context(|| format!("{command:?}"))?;
     if !out.status.success() {
         bail!("{command:?}: {}", String::from_utf8_lossy(&out.stderr));
@@ -81,7 +151,7 @@ fn text(command: &mut Command) -> Result<String> {
 }
 
 /// A program that ends with this check, however the check ends.
-struct Program(Child);
+pub struct Program(Child);
 
 impl Program {
     fn start(name: &str, args: &[&str]) -> Result<Self> {
@@ -101,7 +171,11 @@ impl Program {
         Ok(line.trim().to_owned())
     }
 
-    fn ended(&mut self) -> Result<bool> {
+    pub fn id(&self) -> u32 {
+        self.0.id()
+    }
+
+    pub fn ended(&mut self) -> Result<bool> {
         Ok(self.0.try_wait()?.is_some())
     }
 
@@ -112,7 +186,7 @@ impl Program {
                 return Ok(true);
             }
             ensure!(!self.ended()?, "the till closed by itself");
-            std::thread::sleep(Duration::from_millis(500));
+            std::thread::sleep(Duration::from_millis(50));
         }
         Ok(false)
     }

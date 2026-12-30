@@ -6,7 +6,9 @@
 
 mod answers;
 
-pub use answers::{Account, Business, Device, Product, ProductPage, SignedIn, Status, Variant};
+pub use answers::{
+    Account, BelowZero, BelowZeroItem, Business, Device, Product, ProductPage, SignedIn, Status, Variant,
+};
 pub use pos_sync::reports::{GroupBy, RegisterCompleteness, SalesReport, SalesReportRow};
 
 use pos_domain::Secret;
@@ -130,6 +132,11 @@ pub fn products(business: Uuid, query: &str, page: u32) -> Call<ProductPage> {
     )
 }
 
+/// What the shop has less than nothing of.
+pub fn below_zero(business: Uuid) -> Call<BelowZero> {
+    Call::new("GET", format!("/v1/stock/below-zero?businessId={business}"), None)
+}
+
 /// Stops a business and asks for its data to be removed. `name` is its name, typed again.
 pub fn delete_business(business: Uuid, name: &str) -> Call<Value> {
     Call::new(
@@ -202,6 +209,11 @@ mod tests {
             "200",
         );
         assert!(!report.rows.is_empty());
+        let below = example(&below_zero(id), "/v1/stock/below-zero", "200");
+        assert_eq!(
+            (below.items[0].name().as_str(), below.items[0].on_hand_milli),
+            ("T-shirt Red / M", -2_000)
+        );
         example(
             &delete_business(id, "Harbour Café"),
             "/v1/businesses/{businessId}/deletion",
@@ -239,6 +251,10 @@ mod tests {
             },
             {
                 let c = products(id, "tea", 1);
+                (c.method, c.path)
+            },
+            {
+                let c = below_zero(id);
                 (c.method, c.path)
             },
             {

@@ -35,6 +35,7 @@ icons! {
     CIRCLE_CHECK = "icons/circle-check.svg",
     CIRCLE_HELP = "icons/circle-help.svg",
     CIRCLE_PAUSE = "icons/circle-pause.svg",
+    CLIPBOARD_CHECK = "icons/clipboard-check.svg",
     CLIPBOARD_LIST = "icons/clipboard-list.svg",
     CLOCK = "icons/clock.svg",
     CLOUD_OFF = "icons/cloud-off.svg",

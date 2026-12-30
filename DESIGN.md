@@ -119,8 +119,15 @@ all three:
 - One press on an item adds it. How many are on the bill shows on the item itself, where the plus was;
   the minus that takes one back is in the opposite corner, so a second press never undoes the first.
 - A line on the bill has its picture, and plus and minus at all times.
-- Every step has a key ([docs/keyboard.md](docs/keyboard.md)), written on its button. A key never
-  changes its meaning.
+- Every step has a key ([docs/keyboard.md](docs/keyboard.md)), written on its button; `F1` shows them all.
+  A key has one meaning on the bill, and at most one other while money is taken.
+- What made a line cheaper stands under its name in green, with the amount: "3 for 500.00 · −25.00".
+  What changes the whole sale, such as wholesale prices, is an amber word beside "This sale": it is easy
+  to forget, and every price depends on it.
+- The rows over the total are only those there are, in the order they are worked out: subtotal,
+  discounts, service charge, SSCL, tax. Where cash is rounded, what it comes to is under the total.
+- A QR code for a payment is dark on white in both themes. What finishes the sale is right under it, and
+  says to wait for the money.
 - The cash buttons offer the exact amount and what people hand over for it.
 - A notice covers neither *Pay* nor the search field.
 
@@ -150,7 +157,7 @@ large. It uses the whole screen in every state:
 |---|---|
 | Nobody is served | The shop's name, a greeting, the time, and items passing by with their prices |
 | Being served | Left: the newest item, as large as fits. Right: every line with its picture, savings, the total |
-| Paying | The total, what was given and what is still due |
+| Paying | The total, and what it is in cash where that differs. By QR: the code, as large as fits, with its amount |
 | Paid | Thank you, and the change in green |
 
 It never shows anything that is only for the shop: no cost, no stock, no names of staff.

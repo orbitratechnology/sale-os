@@ -4,6 +4,7 @@
 //! ```text
 //! cargo xtask db-reset [--dir DIR] --yes
 //! cargo xtask seed --profile demo20|month|shop5k|bench50k [--seed N] [--dir DIR] [--yes]
+//! cargo run -p pos-devtools --bin pos-dev -- sales [--dir DIR]   how many there are
 //! cargo xtask export check|sqlite|rows EXPORT.zip [OUT.db|TABLE]
 //! ```
 //!
@@ -12,7 +13,7 @@
 
 use anyhow::{Result, bail};
 use pos_devtools::export::Export;
-use pos_devtools::{Profile, STAFF, app_data_dir, database_exists, delete, reset, seed};
+use pos_devtools::{Profile, STAFF, app_data_dir, count_sales, database_exists, delete, reset, seed};
 use std::path::{Path, PathBuf};
 
 struct Args {
@@ -56,6 +57,10 @@ async fn main() -> Result<()> {
         Some(d) => d,
         None => app_data_dir()?,
     };
+    if a.command == "sales" {
+        println!("{}", count_sales(&dir).await?);
+        return Ok(());
+    }
     let exists = database_exists(&dir);
     if exists && !a.yes {
         bail!(

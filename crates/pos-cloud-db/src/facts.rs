@@ -153,6 +153,65 @@ pub fn move_stock(db: &dyn Sql, movements: &[StockMovementV1]) -> Result<Vec<Wen
     Ok(negative)
 }
 
+/// An item with less than nothing in stock: something was sold, or counted, wrong.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BelowZero {
+    pub location_id: Uuid,
+    pub variant_id: Uuid,
+    pub on_hand_milli: i64,
+    /// The product's snapshot, as the registers have it; `None`: it has not arrived.
+    pub product: Option<serde_json::Value>,
+    /// When it last went below zero, in milliseconds, and at which register.
+    pub since: Option<i64>,
+    pub register_code: Option<String>,
+}
+
+/// What is below zero now, the furthest first.
+pub fn below_zero(db: &dyn Sql, limit: i64) -> Result<Vec<BelowZero>, DbError> {
+    let mut all = db
+        .query(
+            "SELECT b.location_id, b.variant_id, b.on_hand_milli,
+               (SELECT max(f.created_at) FROM flags f
+                 WHERE f.kind = 'negative_stock' AND f.subject_id = b.variant_id),
+               (SELECT r.code FROM flags f JOIN registers r ON r.register_id = f.detail ->> 'registerId'
+                 WHERE f.kind = 'negative_stock' AND f.subject_id = b.variant_id
+                 ORDER BY f.flag_id DESC LIMIT 1)
+             FROM balances b WHERE b.bucket = 'sellable' AND b.on_hand_milli < 0
+             ORDER BY b.on_hand_milli, b.variant_id LIMIT ?1",
+            vec![limit.into()],
+        )?
+        .iter()
+        .map(|r| {
+            Ok(BelowZero {
+                location_id: r.uuid(0)?,
+                variant_id: r.uuid(1)?,
+                on_hand_milli: r.int(2)?,
+                product: None,
+                since: r.opt_int(3)?,
+                register_code: r.opt_text(4)?,
+            })
+        })
+        .collect::<Result<Vec<_>, DbError>>()?;
+    if all.is_empty() {
+        return Ok(all);
+    }
+    // Variants are inside their product's snapshot: one look through the catalogue finds them all.
+    let ids: Vec<String> = all.iter().map(|b| b.variant_id.to_string()).collect();
+    let ids = serde_json::to_string(&ids).unwrap_or_default();
+    for r in db.query(
+        "SELECT v.value ->> 'id', m.snapshot FROM master m, json_each(m.snapshot, '$.variants') v
+          WHERE m.kind = 'product' AND m.snapshot IS NOT NULL
+            AND v.value ->> 'id' IN (SELECT value FROM json_each(?1))",
+        vec![ids.into()],
+    )? {
+        let (id, product) = (r.uuid(0)?, r.json::<serde_json::Value>(1)?);
+        for b in all.iter_mut().filter(|b| b.variant_id == id) {
+            b.product = Some(product.clone());
+        }
+    }
+    Ok(all)
+}
+
 /// A balance, in milli-units (0 when never moved).
 pub fn balance(db: &dyn Sql, location_id: Uuid, variant_id: Uuid, bucket: &str) -> Result<i64, DbError> {
     db.query(

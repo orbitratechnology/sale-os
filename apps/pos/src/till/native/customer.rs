@@ -4,6 +4,7 @@
 use super::Native;
 use crate::till::checkout::cart::{Cart, Paid};
 use crate::till::checkout::{amount, charge_rows};
+use crate::till::qr::qr;
 use crate::till::state::Till;
 use crate::till::words;
 use crate::ui::{self, Tone, icons};
@@ -37,6 +38,8 @@ pub(super) struct Bill {
     total: String,
     /// What cash comes to, where that is not the total.
     in_cash: Option<String>,
+    /// What the customer's bank app reads, and how much it pays.
+    code: Option<(String, String)>,
     paying: bool,
 }
 
@@ -58,6 +61,7 @@ pub(super) fn face(till: Till, cart: Option<Cart>) -> Face {
         return paid_face(till, &paid);
     }
     let (newest, paying) = (cart.chosen(), cart.paying());
+    let code = cart.pay_code().map(|(code, what)| (code, till.money(what)));
     cart.read(|c| {
         if c.lines.is_empty() {
             return Face::Welcome;
@@ -86,6 +90,7 @@ pub(super) fn face(till: Till, cart: Option<Cart>) -> Face {
             in_cash: Some(in_cash(c.total, c.cash_step))
                 .filter(|m| *m != c.total)
                 .map(|m| till.money(m)),
+            code: code.clone(),
             paying,
         })
     })
@@ -428,34 +433,37 @@ fn cart(d: Display, native: Native, face: Memo<Face>) -> AnyElement {
     let read = move |f: fn(&Bill) -> String| move || bill.with(|b| b.as_ref().map(f).unwrap_or_default());
     let total = read(|b| b.total.clone());
     let rounded = computed(move || bill.with(|b| b.as_ref().and_then(|b| b.in_cash.clone())));
+    let code = computed(move || bill.with(|b| b.as_ref().and_then(|b| b.code.clone())));
     let left = view().flex_1().child(top(d, native)).child(
-        when(paying, move || {
-            view()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .gap(d.at(12.0))
-                .bind_motion(&motion().entering(ui::arrives()))
-                .child(ui::icon(icons::WALLET, ui::selected_ink).size(d.at(88.0)))
-                .child(d.words(ui::heading(|| t!("native.to_pay")), 34.0))
-                .child(d.fitting(total, 104.0, move || d.beside_bill()))
-                .child(when(
-                    move || rounded.with(Option::is_some),
-                    move || {
-                        d.words(
-                            ui::strong(move || {
-                                t!(
-                                    "native.amount_in_cash",
-                                    amount = rounded.get().unwrap_or_default()
-                                )
-                            }),
-                            30.0,
-                        )
-                        .tabular_nums()
-                    },
-                ))
-        })
-        .otherwise(move || dynamic(move || newest.get().map(|line| shown_large(d, line).into_element()))),
+        when(move || code.with(Option::is_some), move || scan_to_pay(d, code)).otherwise(move || {
+            when(paying, move || {
+                view()
+                    .flex_1()
+                    .items_center()
+                    .justify_center()
+                    .gap(d.at(12.0))
+                    .bind_motion(&motion().entering(ui::arrives()))
+                    .child(ui::icon(icons::WALLET, ui::selected_ink).size(d.at(88.0)))
+                    .child(d.words(ui::heading(|| t!("native.to_pay")), 34.0))
+                    .child(d.fitting(total, 104.0, move || d.beside_bill()))
+                    .child(when(
+                        move || rounded.with(Option::is_some),
+                        move || {
+                            d.words(
+                                ui::strong(move || {
+                                    t!(
+                                        "native.amount_in_cash",
+                                        amount = rounded.get().unwrap_or_default()
+                                    )
+                                }),
+                                30.0,
+                            )
+                            .tabular_nums()
+                        },
+                    ))
+            })
+            .otherwise(move || dynamic(move || newest.get().map(|line| shown_large(d, line).into_element())))
+        }),
     );
     halves(
         d,
@@ -470,6 +478,31 @@ fn cart(d: Display, native: Native, face: Memo<Face>) -> AnyElement {
         order(d, bill, lines),
     )
     .into_element()
+}
+
+/// The shop's payment code, as large as it goes: a phone reads it from across the counter.
+fn scan_to_pay(d: Display, code: Memo<Option<(String, String)>>) -> impl IntoElement {
+    let amount = move || code.with(|c| c.as_ref().map(|c| c.1.clone()).unwrap_or_default());
+    let side = move || {
+        if d.upright() {
+            (d.height() * 0.32).min(d.width() * 0.7)
+        } else {
+            (d.height() * 0.52).min(d.beside_bill() * 0.8)
+        }
+    };
+    view()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .gap(d.at(16.0))
+        .bind_motion(&motion().entering(ui::arrives()))
+        .child(d.words(ui::heading(|| t!("native.scan_to_pay")), 34.0))
+        .child(qr(
+            move || t!("checkout.payment_code_for_amount", amount = amount()),
+            move || code.with(|c| c.as_ref().map(|c| c.0.clone())),
+            side,
+        ))
+        .child(d.amount(amount, 44.0))
 }
 
 /// What was added last, as large as it goes: the customer sees that it is theirs, and its price.

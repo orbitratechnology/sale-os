@@ -51,3 +51,27 @@ jobs:
         with:
           name: perf
           path: perf-now.*
+
+  # What the real till asks of a small, old PC over a day of 500 sales: start, memory, idle
+  # processor. The limits are in xtask/src/footprint.rs.
+  footprint:
+    name: Start, memory and idle processor use of the till
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libdbus-1-dev clang xvfb xdotool imagemagick dbus-daemon
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p pos-app
+      - run: cargo xtask footprint --report footprint.md
+      - name: Summary
+        if: always()
+        run: test -f footprint.md && cat footprint.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: footprint
+          path: |
+            footprint.md
+            target/footprint.png

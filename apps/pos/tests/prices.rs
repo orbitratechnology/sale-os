@@ -266,3 +266,71 @@ fn a_product_has_a_second_name_and_a_wholesale_price() {
     till.see("1 product");
     till.see("Mug");
 }
+
+/// A shop's own printed code. The number the shop has at a card scheme is in it, and it is as long as
+/// a customer's card number.
+const SHOP_CODE: &str = "0002010102110216411111111111111126300012lk.lankaqr.0011000100200155204541153031445802LK5912NUWAN STORES6007COLOMBO6304CB8B";
+
+#[test]
+fn a_payment_by_qr_shows_the_shops_code_with_the_amount() {
+    let mut till = open(At::Till);
+    // Without the shop's code it is as it was, with a way to set it up.
+    till.scan(TEA);
+    till.see("1 item");
+    till.keys(&["f9"]);
+    till.settle();
+    till.keys(&["f5"]);
+    till.see("text:/set up the shop's code/");
+    till.press("text:/set up the shop's code/");
+    till.see("QR payments");
+    till.settle();
+    let field = "label:Scan or paste the code";
+    till.app.type_text(field, "4791234567891").unwrap();
+    till.keys(&["enter"]);
+    till.see("That is not a shop's payment QR code.");
+    till.fill(field, &SHOP_CODE.replace("NUWAN", "NUVAN"));
+    till.keys(&["enter"]);
+    till.see("The code was not read whole. Scan it again.");
+    till.fill(field, SHOP_CODE);
+    till.keys(&["enter"]);
+    till.see("NUWAN STORES");
+    till.see("COLOMBO");
+    till.press("Try it");
+    till.see("text:/^Scan it with your own bank app/");
+    // It is no customer's card, and what else the shop types still may not be one.
+    let audit = till.run(async {
+        let filter = serde_json::from_value(json!(
+            {"action": "settings.updated", "userId": null, "from": null, "to": null}
+        ))
+        .unwrap();
+        api::report::audit_list(&till.services, filter, None, Some(5))
+            .await
+            .unwrap()
+    });
+    assert!(!format!("{audit:?}").contains("4111111111111111"));
+
+    till.press("label:Till");
+    till.settle();
+    if till.app.shows("Pay") {
+        till.keys(&["f9"]);
+        till.settle();
+    }
+    till.keys(&["f5"]);
+    till.see("The customer scans this");
+    till.see("label:Payment code for 250.00");
+    // A part of it by QR: the code follows what is typed.
+    till.app.type_text("label:/^Amount .LKR./", "100").unwrap();
+    till.see("label:Payment code for 100.00");
+    till.fill("label:/^Amount .LKR./", "");
+    till.see("label:Payment code for 250.00");
+    till.press("Complete sale");
+    till.see("Sale completed");
+    let sale = last_sale(&till);
+    assert_eq!(sale.tenders[0].kind, TenderKind::QrExternal);
+    // What the code said comes back in the bank's statement, and is on the receipt.
+    let reference = sale.tenders[0].reference.clone().unwrap();
+    assert!(
+        reference.starts_with("R01-") && reference.len() == 10,
+        "{reference}"
+    );
+}

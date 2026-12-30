@@ -23,8 +23,9 @@ their staff a card, a tag or a printed barcode. Their readers type like a keyboa
   seconds, then longer, as for PINs. The count is in memory: every guess costs a slow hash anyway.
 - Someone locked out for wrong PINs still gets in with their card. Guessing one says nothing of the other.
 - Sign-ins and approvals say in the audit log that a card was used.
-- **At a PIN pad** a reader's keys are told from a person's by speed alone. Its Enter never sends a PIN, so
-  a card held to the reader over someone's pad is not a wrong PIN of theirs.
+- **At a PIN pad** a reader's keys are told from a person's by speed, and by there being at least six: a
+  PIN typed very fast is still a PIN. A reader's Enter never sends one, so a card held to the reader over
+  someone's pad is not a wrong PIN of theirs.
 
 ## Consequences
 

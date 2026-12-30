@@ -180,6 +180,12 @@ fn every_screen_fits_the_device_in_every_language() {
             };
             till.settle();
             look(&till, "till");
+            every_charge(&till);
+            // Back from another screen the till knows the shop's settings.
+            till.keys(&["ctrl+,"]);
+            till.settle();
+            till.keys(&["escape"]);
+            till.settle();
             till.open_camera();
             look(&till, "the camera");
             till.show(&[("ean_13", TEA)]);
@@ -189,9 +195,18 @@ fn every_screen_fits_the_device_in_every_language() {
             till.keys(&["escape"]);
             till.settle();
             look(&till, "a cart");
+            till.keys(&["shift+f7"]);
+            till.settle();
+            assert!(till.cart().wholesale);
+            look(&till, "a wholesale cart");
             till.keys(&["f9"]);
             till.settle();
             look(&till, "payment");
+            till.keys(&["f5"]);
+            till.settle();
+            look(&till, "a payment by QR");
+            till.keys(&["f2"]);
+            till.settle();
             till.keys(&["enter"]);
             till.settle();
             till.settle();
@@ -209,6 +224,16 @@ fn every_screen_fits_the_device_in_every_language() {
                 till.settle();
                 till.settle();
                 look(&till, what);
+                if what == "products" {
+                    till.press(&format!("role:button[{}]", says(language, "common", "deals")));
+                    till.settle();
+                    till.press(&format!("role:button[{}]", says(language, "deals", "new_deal")));
+                    till.settle();
+                    till.settle();
+                    look(&till, "a new deal");
+                    till.press(&format!("role:button[{}]", says(language, "common", "cancel")));
+                    till.settle();
+                }
             }
             if language != "en-LK" {
                 continue;
@@ -226,6 +251,25 @@ fn every_screen_fits_the_device_in_every_language() {
         }
     }
     assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
+}
+
+/// A shop that uses all that can stand on a bill, and has a code for payments.
+fn every_charge(till: &TestTill) {
+    let code = "0002010102110216411111111111111126300012lk.lankaqr.0011000100200155204541153031445802LK5912NUWAN STORES6007COLOMBO6304CB8B";
+    till.run(async {
+        let all = api::app::settings_get(&till.services).await.unwrap();
+        for (key, value) in [
+            ("charges.service_ppm", serde_json::json!(100_000)),
+            ("charges.levy_ppm", serde_json::json!(25_000)),
+            ("cash.rounding_increment", serde_json::json!(100)),
+            ("payments.qr_code", serde_json::json!(code)),
+        ] {
+            let now = all.iter().find(|s| s.key == key).unwrap().version;
+            api::app::settings_update(&till.services, key.into(), value, now)
+                .await
+                .unwrap();
+        }
+    });
 }
 
 /// The words of a language, for finding a thing by its name.

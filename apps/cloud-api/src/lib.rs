@@ -21,6 +21,7 @@ pub mod local;
 mod nul_text;
 mod problem;
 pub mod reports;
+mod stock;
 pub mod sync;
 #[cfg(feature = "local")]
 pub mod web;

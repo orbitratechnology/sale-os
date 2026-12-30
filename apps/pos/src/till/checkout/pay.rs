@@ -7,6 +7,7 @@ use super::cart::{Cart, Exchange, Paid, PayWay, cart};
 use super::terminal::terminal;
 use crate::till::errors::describe;
 use crate::till::marks;
+use crate::till::qr::qr;
 use crate::till::receipts::{self, Paper};
 use crate::till::state::Till;
 use crate::till::sync_text;
@@ -154,6 +155,13 @@ impl Pay {
             .with(|t| self.till.typed_money(t))
             .map(Money::minor)
             .filter(|m| *m > 0)
+    }
+
+    /// What a payment made elsewhere can be found by: the till, and the end of the cart's number.
+    fn bill(self) -> String {
+        let id = self.view.with(|v| v.cart_id.to_string());
+        let end = id.get(id.len().saturating_sub(6)..).unwrap_or(&id).to_uppercase();
+        format!("{}-{end}", self.till.workspace().register_code)
     }
 
     fn settles_exchange(self) -> bool {
@@ -947,7 +955,16 @@ fn cash(p: Pay) -> impl IntoElement {
 /// Money taken somewhere else, which the person at the till has seen arrive.
 fn external_payment(p: Pay, kind: TenderKind) -> impl IntoElement {
     let amount = signal(String::new());
-    let reference = signal(String::new());
+    // The shop's own code, with the amount in it.
+    let code = (kind == TenderKind::QrExternal)
+        .then(|| untracked(|| p.till.payment_code()))
+        .flatten();
+    let bill = p.bill();
+    let reference = signal(if code.is_some() {
+        bill.clone()
+    } else {
+        String::new()
+    });
     let problem = signal(None::<String>);
     let read = move |text: &str| -> Option<i64> {
         if text.trim().is_empty() {
@@ -957,6 +974,18 @@ fn external_payment(p: Pay, kind: TenderKind) -> impl IntoElement {
         }
     };
     let covers = computed(move || amount.with(|a| read(a)) == Some(p.due()));
+    let shown = stored(code.clone());
+    let made = computed(move || {
+        let minor = amount.with(|a| read(a)).filter(|m| (1..=p.due()).contains(m))?;
+        let what = Money::from_minor(minor);
+        shown.with(|c| {
+            let (code, currency) = c.as_ref()?;
+            Some((code.for_payment(what, *currency, &bill).ok()?, what))
+        })
+    });
+    if code.is_some() {
+        p.cart.show_pay_code(move || made.get());
+    }
     let submit = move || {
         let due = untracked(|| p.due());
         let minor = untracked(|| read(&amount.get()));
@@ -977,16 +1006,50 @@ fn external_payment(p: Pay, kind: TenderKind) -> impl IntoElement {
         )
     };
     let note = || t!("checkout.reference_optional_approval_code_or_transfer");
+    let finish = ui::main_button(
+        move || {
+            if covers.get() {
+                t!("checkout.complete_sale")
+            } else {
+                t!("checkout.record_what", what = method_name(kind))
+            }
+        },
+        submit,
+    )
+    .disabled(move || p.busy.get());
+    let has_code = code.is_some();
+    let (first, last) = if has_code {
+        // Right under the code: what is pressed once the money is there.
+        (Some(finish), None)
+    } else {
+        (None, Some(finish))
+    };
     view()
         .gap_4()
-        .child(ui::heading(method_name(kind)))
+        .children((!has_code).then(|| ui::heading(method_name(kind))))
+        .children(code.as_ref().map(|(code, _)| to_scan(p, made, code.name())))
+        .children(
+            (kind == TenderKind::QrExternal && code.is_none() && untracked(|| p.till.owns())).then(|| {
+                ui::link(
+                    || t!("checkout.show_the_amount_in_a_code"),
+                    move || {
+                        p.till.go(crate::till::state::Screen::Settings {
+                            group: Some("checkout".into()),
+                        });
+                    },
+                )
+            }),
+        )
         .child(ui::muted(move || {
-            if kind == TenderKind::CardExternal {
+            if shown.with(|c| c.is_some()) {
+                t!("checkout.take_it_as_paid_once_your")
+            } else if kind == TenderKind::CardExternal {
                 t!("checkout.take_the_payment_on_the_card")
             } else {
                 t!("checkout.take_the_payment_on_the_customers")
             }
         }))
+        .children(first)
         .child(ui::field(
             label,
             ui::none,
@@ -1004,18 +1067,32 @@ fn external_payment(p: Pay, kind: TenderKind) -> impl IntoElement {
                 .auto_correct(false)
                 .on_submit(ui::entered(move |_| submit())),
         ))
+        .children(last)
+}
+
+/// The shop's code for the customer's bank app, with who is paid and how much.
+fn to_scan(p: Pay, made: Memo<Option<(String, Money)>>, name: &str) -> impl IntoElement {
+    let name = name.to_owned();
+    let amount = move || made.with(|m| m.as_ref().map(|m| p.till.money(m.1)).unwrap_or_default());
+    ui::inset()
+        .rounded(px(18.0))
+        .p_4()
+        .flex_row()
+        .items_center()
+        .gap_4()
+        .child(qr(
+            move || t!("checkout.payment_code_for_amount", amount = amount()),
+            move || made.with(|m| m.as_ref().map(|m| m.0.clone())),
+            || if ui::low() { 148.0 } else { 184.0 },
+        ))
         .child(
-            ui::main_button(
-                move || {
-                    if covers.get() {
-                        t!("checkout.complete_sale")
-                    } else {
-                        t!("checkout.record_what", what = method_name(kind))
-                    }
-                },
-                submit,
-            )
-            .disabled(move || p.busy.get()),
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap_1()
+                .child(ui::strong(|| t!("checkout.the_customer_scans_this")))
+                .child(ui::sized(ui::figure(amount), 22.0).font_weight(FontWeight::BOLD))
+                .child(ui::caption(name)),
         )
 }
 

@@ -16,32 +16,66 @@ use pos_runtime::dto::StockRowDto;
 #[derive(Debug, Clone, PartialEq, Default)]
 struct Asked {
     query: String,
-    low: bool,
+    which: Which,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Which {
+    #[default]
+    All,
+    /// Low or below zero.
+    Low,
+    /// Sold more than there was: somebody has to count.
+    BelowZero,
+}
+
+impl Which {
+    const EVERY: [Which; 3] = [Which::All, Which::Low, Which::BelowZero];
+
+    fn id(self) -> &'static str {
+        match self {
+            Which::All => "",
+            Which::Low => "low",
+            Which::BelowZero => "below",
+        }
+    }
+
+    fn name(self) -> String {
+        match self {
+            Which::All => t!("common.all"),
+            Which::Low => t!("common.low_and_negative_only"),
+            Which::BelowZero => t!("stock.below_zero"),
+        }
+    }
 }
 
 pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
     let asked: Asked = store.recall();
     let query = signal(asked.query);
-    let low = signal(asked.low);
+    let which = signal(asked.which);
     let calm = settled(query);
     let now = computed(move || Asked {
         query: calm.get(),
-        low: low.get(),
+        which: which.get(),
     });
     effect(move || store.remember(now.get()));
     let trail = Trail::new();
     let list = whole(
         store,
-        move || now.get(),
+        move || {
+            trail.changes();
+            now.get()
+        },
         |s, asked| async move {
-            let report = api::sale::stock_overview(&s, asked.low).await?;
+            let report = api::sale::stock_overview(&s, asked.which != Which::All).await?;
             let wanted = asked.query.trim().to_lowercase();
             Ok(report
                 .rows
                 .into_iter()
                 .filter(|r| {
                     let sku = r.sku.as_deref().unwrap_or_default().to_lowercase();
-                    named(r).to_lowercase().contains(&wanted) || sku.contains(&wanted)
+                    (asked.which != Which::BelowZero || r.sellable.is_negative())
+                        && (named(r).to_lowercase().contains(&wanted) || sku.contains(&wanted))
                 })
                 .collect::<Vec<_>>())
         },
@@ -85,13 +119,17 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                     .child(ui::filter(
                         || t!("common.status"),
                         || {
-                            vec![
-                                (String::new(), t!("common.all")),
-                                ("low".into(), t!("common.low_and_negative_only")),
-                            ]
+                            Which::EVERY
+                                .iter()
+                                .map(|w| (w.id().to_owned(), w.name()))
+                                .collect()
                         },
-                        move || if low.get() { "low".into() } else { String::new() },
-                        move |v| low.set(!v.is_empty()),
+                        move || which.get().id().to_owned(),
+                        move |v| {
+                            if let Some(w) = Which::EVERY.into_iter().find(|w| w.id() == v) {
+                                which.set(w);
+                            }
+                        },
                     )),
             )
             .child(

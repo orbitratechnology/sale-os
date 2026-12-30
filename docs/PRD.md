@@ -164,7 +164,9 @@ Priority definitions: **P0** = required for MVP; **P1** = important but may foll
 | SET-003 | P0 | Configure receipt header/footer, receipt numbering prefix, and paper width preview. |
 | SET-004 | P0 | Configure basic tax rates and whether prices are tax-inclusive or tax-exclusive. |
 | SET-005 | P0 | Configure default unit of measure and stock tracking per product. |
-| SET-006 | P1 | Configure multiple price lists and customer-specific pricing. |
+| SET-006 | P1 | Configure multiple price lists and customer-specific pricing. *Built in part: a second, wholesale price for each product, chosen for the whole sale (ADR-031). Prices per customer wait for customers.* |
+| SET-008 | P1 | Deals the till applies by itself: several for one price, some free with some more, a set for one price; on chosen products and days (ADR-031). |
+| SET-009 | P1 | A service charge and a levy on turnover (SSCL), each on a line of its own and off until a rate is set; whole amounts in cash (ADR-031). |
 | SET-007 | P1 | Configure additional locations and transfer stock between them. |
 
 Organization management is intentionally shallow in MVP: a workspace, a business profile, one location, and registered desktop terminals. Multi-entity corporate hierarchy and franchise management are out of scope.
@@ -183,6 +185,7 @@ Organization management is intentionally shallow in MVP: a workspace, a business
 | CAT-008 | P0 | Import products from CSV with field mapping, preview, validation, duplicate detection, and an error report. |
 | CAT-009 | P1 | Export catalogue data to CSV. |
 | CAT-010 | P1 | Store product images locally and synchronize them through object storage. |
+| CAT-011 | P1 | A second name for a product, in another language: found by search, and printed on the receipt with the first or instead of it. |
 
 Product identification must be separate from product description and price. A barcode generally carries an identifier; the store's own catalogue supplies the price, tax, stock, and display information. The barcode model should be extensible to common retail symbologies and GS1 data formats [7].
 
@@ -215,7 +218,10 @@ Product identification must be separate from product description and price. A ba
 | POS-009 | P0 | Generate a unique sale ID and human-readable receipt number per register. |
 | POS-010 | P0 | Save a complete immutable transaction snapshot including item name, SKU, price, discount, tax, and unit at time of sale. |
 | POS-011 | P0 | Resume or recover an uncompleted cart after an application restart, with an explicit option to discard it. |
-| POS-012 | P1 | Park and retrieve carts. |
+| POS-012 | P1 | Park and retrieve carts, each with one key; bringing one back parks the open one. |
+| POS-015 | P1 | A scan is heard whatever has the keyboard at the checkout: it never becomes a quantity, presses a button or gets lost (ADR-029). |
+| POS-016 | P1 | Payments recorded for a sale that is not finished survive a step back, a lock and a power cut. Completing the same cart twice makes one sale. |
+| POS-017 | P1 | A receipt that could not print waits for the printer and is not forgotten at the next sale. |
 | POS-013 | P1 | Support quotations and convert a quotation to a sale. |
 | POS-014 | P2 | Support customer account credit, layaway, gift cards, and store credit. |
 
@@ -231,6 +237,7 @@ Product identification must be separate from product description and price. A ba
 | PAY-006 | P0 | Provide a mock payment provider for approval, decline, timeout, duplicate callback, and uncertain outcome tests. |
 | PAY-007 | P1 | Add one real payment provider/acquirer connector after commercial and technical agreements are secured. |
 | PAY-008 | P1 | Implement payment reconciliation for provider transaction references and settlement exports. |
+| PAY-010 | P1 | Show the shop's own QR payment code (EMVCo, such as LankaQR) with the exact amount and a reference in it, on the till and the customer's screen. The cashier confirms that the money arrived (ADR-032). |
 
 Offline card processing is not included by default. An offline card payment is only possible where a specific authorized provider and terminal explicitly support it. The POS must never label a locally recorded card tender as processor-approved unless it has received the provider's authoritative confirmation.
 

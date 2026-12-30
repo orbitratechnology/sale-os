@@ -6,7 +6,10 @@ use super::notices::Notices;
 use crate::clock;
 use nsh_core::prelude::*;
 use pos_domain::access::Role;
+use pos_domain::payment_qr::ShopCode;
+use pos_domain::staff::StaffCard;
 use pos_domain::{ApprovalId, ApprovalScope, ErrorCode, Money, ProductId};
+use pos_domain::{Currency, CurrencyCode};
 use pos_runtime::dto::{BootstrapState, PreferencesDto, SessionDto, WorkspaceDto};
 use pos_runtime::{ApiError, AppServices, api};
 use std::any::{Any, TypeId};
@@ -211,6 +214,7 @@ impl Till {
                 scanner_max_key_gap_ms: 35,
                 lock_timeout_secs: 0,
                 error_sound: true,
+                payment_qr: None,
             }),
             screen: signal(Screen::Till),
             getting_started: signal(false),
@@ -267,6 +271,11 @@ impl Till {
             take(raw.to_owned());
         }
         take.is_some()
+    }
+
+    /// The same for what was typed over a PIN pad: less than a card is somebody's PIN, typed fast.
+    pub fn card_over_a_pad(self, raw: &str) -> bool {
+        raw.chars().count() < StaffCard::LEAST || self.card(raw)
     }
 
     pub fn take_scans(self, take: impl Fn(String) + 'static) {
@@ -688,6 +697,14 @@ impl Till {
             self.screen.set(Screen::Till);
             self.stage.set(Stage::SignIn);
         });
+    }
+
+    /// The shop's payment QR code, once it was read and is for the shop's currency.
+    pub fn payment_code(self) -> Option<(ShopCode, Currency)> {
+        let w = self.workspace();
+        let currency = Currency::new(CurrencyCode::new(&w.currency_code).ok()?, w.currency_exponent).ok()?;
+        let text = self.preferences.with(|p| p.payment_qr.clone())?;
+        Some((ShopCode::parse(&text, currency).ok()?, currency))
     }
 
     pub fn load_preferences(self) {

@@ -448,11 +448,6 @@ fn edit(d: Deals, which: Option<DealDto>) -> impl IntoElement {
     let close = move || d.open.set(None);
     let kept = stored(which);
     let save = move || form.save(kept.with(|k| k.clone()));
-    let kinds: Vec<(Gives, Box<dyn Fn() -> String>)> = vec![
-        (Gives::ForPrice, Box::new(|| t!("deals.several_for_one_price"))),
-        (Gives::BuyGet, Box::new(|| t!("deals.some_free"))),
-        (Gives::Set, Box::new(|| t!("deals.a_set"))),
-    ];
     ui::modal(
         move || {
             if was {
@@ -465,16 +460,7 @@ fn edit(d: Deals, which: Option<DealDto>) -> impl IntoElement {
         close,
         view()
             .gap_4()
-            .child(ui::segmented(
-                move || form.gives.get(),
-                kinds,
-                move |to| {
-                    batch(|| {
-                        form.gives.set(to);
-                        form.problem.set(None);
-                    });
-                },
-            ))
+            .child(kinds(form))
             .child(terms(form))
             .child(products(form))
             .child(ui::field(
@@ -525,6 +511,60 @@ fn edit(d: Deals, which: Option<DealDto>) -> impl IntoElement {
                 ui::button(Kind::Primary, || t!("common.save"), save).disabled(move || form.busy.get()),
             )),
     )
+}
+
+impl Gives {
+    const EVERY: [Gives; 3] = [Gives::ForPrice, Gives::BuyGet, Gives::Set];
+
+    fn id(self) -> &'static str {
+        match self {
+            Gives::ForPrice => "for_price",
+            Gives::BuyGet => "buy_get",
+            Gives::Set => "set",
+        }
+    }
+
+    fn name(self) -> String {
+        match self {
+            Gives::ForPrice => t!("deals.several_for_one_price"),
+            Gives::BuyGet => t!("deals.some_free"),
+            Gives::Set => t!("deals.a_set"),
+        }
+    }
+}
+
+/// What kind of deal: side by side, or on a phone in a list, where the words have no room.
+fn kinds(form: Form) -> impl IntoElement {
+    let choose = move |to| {
+        batch(|| {
+            form.gives.set(to);
+            form.problem.set(None);
+        });
+    };
+    when(ui::phone, move || {
+        ui::choice(
+            || t!("deals.what_the_customer_gets"),
+            || {
+                Gives::EVERY
+                    .iter()
+                    .map(|g| (g.id().to_owned(), g.name()))
+                    .collect()
+            },
+            move || form.gives.get().id().to_owned(),
+            move |v| {
+                if let Some(g) = Gives::EVERY.into_iter().find(|g| g.id() == v) {
+                    choose(g);
+                }
+            },
+        )
+    })
+    .otherwise(move || {
+        let all = Gives::EVERY
+            .into_iter()
+            .map(|g| (g, Box::new(move || g.name()) as Box<dyn Fn() -> String>))
+            .collect();
+        ui::segmented(move || form.gives.get(), all, choose)
+    })
 }
 
 /// How many, and for what.

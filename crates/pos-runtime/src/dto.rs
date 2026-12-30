@@ -2197,6 +2197,8 @@ pub enum SettingKindDto {
         max_lines: u32,
         max_chars: u32,
     },
+    /// The shop's payment QR code, or `null`.
+    PaymentCode,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -2222,6 +2224,7 @@ impl SettingDto {
             label: d.label.into(),
             help: d.help.into(),
             kind: match d.kind {
+                K::PaymentCode => SettingKindDto::PaymentCode,
                 K::Bool => SettingKindDto::Bool,
                 K::Int { min, max } => SettingKindDto::Int {
                     min: i32::try_from(min).map_err(ApiError::internal)?,
@@ -2260,6 +2263,8 @@ pub struct PreferencesDto {
     pub lock_timeout_secs: u32,
     /// Beep with a not-found or refusal message (E07-T04).
     pub error_sound: bool,
+    /// The shop's payment QR code (`pos_domain::payment_qr`).
+    pub payment_qr: Option<String>,
 }
 
 // ---------- categories and tax configuration (E06-T05) ----------

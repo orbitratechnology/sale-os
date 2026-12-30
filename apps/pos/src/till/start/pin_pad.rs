@@ -4,7 +4,11 @@ use crate::ui::{self, icons};
 use nsh_base::theme;
 use nsh_core::keymap::Keystroke;
 use nsh_core::prelude::*;
+use pos_domain::staff::StaffCard;
 use std::rc::Rc;
+
+/// No reader pauses this long within a card.
+const PAUSE_MS: f64 = 100.0;
 
 pub const LEAST: usize = 4;
 pub const MOST: usize = 8;
@@ -46,6 +50,8 @@ pub fn pin_pad(
         }
     };
     let row = || ui::row().gap_3();
+    // How many keys came one right after another. A card has more of them than a PIN typed fast.
+    let run = stored((0.0_f64, 0_usize));
     let (off_back, off_enter, press) = (disabled.clone(), disabled, submit);
     view()
         .element_ref(&pad)
@@ -67,8 +73,16 @@ pub fn pin_pad(
             if off() || m.ctrl || m.alt || m.cmd {
                 return;
             }
+            if e.key.chars().count() == 1 {
+                run.with(|(last, n)| {
+                    *n = if e.timestamp - *last < PAUSE_MS { *n + 1 } else { 1 };
+                    *last = e.timestamp;
+                });
+            }
             match e.key.as_ref() {
-                "Enter" if crate::scan::is_typing() => pin.set(String::new()),
+                "Enter" if crate::scan::is_typing() && run.with(|r| r.1) >= StaffCard::LEAST => {
+                    pin.set(String::new());
+                }
                 "Enter" if untracked(ready) => enter(),
                 "Backspace" => back(),
                 k => {

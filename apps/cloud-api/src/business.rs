@@ -78,6 +78,7 @@ impl Business {
             .merge(crate::sync::routes())
             .merge(crate::catalog::routes())
             .merge(crate::reports::routes())
+            .merge(crate::stock::routes())
             .merge(crate::backups::routes());
         Router::new().nest("/v1", v1).with_state(self.clone())
     }

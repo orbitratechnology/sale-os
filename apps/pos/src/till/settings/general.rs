@@ -161,6 +161,8 @@ fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
                     .ok_or_else(|| t!("settings.enter_a_percentage_from_0_to"))
             },
         ),
+        // It has a page part of its own.
+        SettingKindDto::PaymentCode => view().into_element(),
         SettingKindDto::Lines { max_lines, max_chars } => lines(one, name, about, max_lines, max_chars),
     }
 }
@@ -434,6 +436,7 @@ fn says(key: &str) -> Option<(&'static str, &'static str)> {
             "server.beep_when_a_code_is_not",
             "server.a_short_low_tone_the_message",
         ),
+        "payments.qr_code" => ("payments.the_shops_code", "payments.the_code_your_bank_gave_you"),
         "charges.service_ppm" => ("server.service_charge", "server.added_to_every_sale_after_the"),
         "charges.levy_ppm" => ("server.levy_on_turnover_sscl", "server.a_line_of_its_own_before"),
         "cash.rounding_increment" => ("server.round_cash_payments_to", "server.only_what_is_paid_all_in"),

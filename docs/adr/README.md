@@ -35,5 +35,6 @@ Template: [0000-template.md](0000-template.md)
 | ADR-029 | [Scans are heard everywhere in the checkout](0029-scans-are-heard-everywhere-in-the-checkout.md) | Accepted |
 | ADR-030 | [Staff cards sign in and approve](0030-staff-cards.md) | Accepted |
 | ADR-031 | [What a sale costs: two prices, deals, charges and whole cash](0031-what-a-sale-costs.md) | Accepted |
+| ADR-032 | [QR payments show the shop's own code with the amount in it](0032-qr-payments-with-the-amount.md) | Accepted |
 
 The numbers 012, 018 and 021 are retired: ADR-025 replaced what they decided.

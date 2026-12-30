@@ -17,6 +17,7 @@ const PASSWORD: &str = "correct horse battery";
 struct Cloud {
     shops: Vec<Value>,
     products: usize,
+    below_zero: Vec<Value>,
     revoked: bool,
     /// Answers 401 to everything but signing in.
     expired: bool,
@@ -28,6 +29,7 @@ impl Default for Cloud {
         Self {
             shops: vec![shop(SHOP, "Harbour Café")],
             products: 60,
+            below_zero: Vec::new(),
             revoked: false,
             expired: false,
             down: false,
@@ -142,6 +144,10 @@ impl Cloud {
                     200,
                     json!({"items": items, "page": page, "pageSize": 50, "total": all.len()}),
                 )
+            }
+            ("GET", "/v1/stock/below-zero") => {
+                assert_eq!(query(path, "businessId"), SHOP);
+                (200, json!({"items": self.below_zero}))
             }
             ("POST", p) if p.ends_with("/deletion") => {
                 let b = &mut self.shops[0];
@@ -325,6 +331,30 @@ fn products_are_searched_and_read_page_by_page() {
     site.app.type_text("label:Search products", "zzz").unwrap();
     site.settle();
     site.see("text:No product matches");
+}
+
+#[test]
+fn stock_below_zero_is_said_over_the_products() {
+    let site = Site::signed_in("/products", Cloud::default(), 1280.0);
+    assert!(!site.says("Stock below zero"));
+    let cloud = Cloud {
+        below_zero: vec![
+            json!({"locationId": SHOP, "variantId": FRONT, "onHandMilli": -2_000,
+            "since": "2026-11-02T08:00:00Z", "registerCode": "R02",
+            "product": {"id": SHOP, "name": "T-shirt", "archived": false, "variants": [
+                {"id": FRONT, "sku": "T", "options": {"colour": "Red"}, "price": 25_000}]}}),
+            // Sold before the product itself has arrived.
+            json!({"locationId": SHOP, "variantId": OTHER, "onHandMilli": -500}),
+        ],
+        ..Cloud::default()
+    };
+    let mut site = Site::signed_in("/products", cloud, 1280.0);
+    site.see("text:Stock below zero");
+    site.see("text:T-shirt Red");
+    site.see("text:-2");
+    site.see("text:/R02/");
+    site.see("text:-0.5");
+    site.see("text:Item 001");
 }
 
 #[test]

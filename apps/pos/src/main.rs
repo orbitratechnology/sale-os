@@ -19,7 +19,6 @@ fn main() -> impl std::process::Termination {
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             app_id: "dev.saleos.pos".to_owned(),
             size: (1366, 768),
-            #[cfg(debug_assertions)]
             asset_base: dev_assets(),
             data_dir: data_dir(),
             ..Default::default()
@@ -42,11 +41,9 @@ fn data_dir() -> Option<std::path::PathBuf> {
     base.map(|base| base.join("dev.saleos.pos"))
 }
 
-/// A package carries the crate's assets under `@<crate>`; `cargo run` lays them out the same way.
-#[cfg(all(
-    debug_assertions,
-    any(target_os = "linux", target_os = "macos", target_os = "windows")
-))]
+/// A package carries the crate's assets under `@<crate>`; `cargo run` lays them out the same way, in
+/// release too: `cargo xtask footprint` measures that.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn dev_assets() -> Option<nsh_core::image::AssetBase> {
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let base = here.join(".nsh/cargo-run");

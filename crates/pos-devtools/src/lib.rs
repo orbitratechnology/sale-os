@@ -239,6 +239,16 @@ pub struct Summary {
 /// 2026-01-01T00:00:00Z: seeded records start here.
 const BASE_MS: i64 = 1_767_225_600_000;
 
+/// How many sales the till in `dir` has made.
+pub async fn count_sales(dir: &Path) -> Result<i64> {
+    let db = LocalDb::open(&DbOptions::in_dir(dir)).await?;
+    let n = sqlx::query_scalar("SELECT count(*) FROM sales")
+        .fetch_one(db.readers())
+        .await?;
+    db.close().await;
+    Ok(n)
+}
+
 /// Creates the workspace and catalogue for `profile` in a new database under `dir`.
 /// Fails if a database is already there (reset first).
 pub async fn seed(dir: &Path, profile: Profile, seed: u64) -> Result<Summary> {

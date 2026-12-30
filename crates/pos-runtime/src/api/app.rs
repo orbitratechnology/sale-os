@@ -396,8 +396,23 @@ pub async fn settings_update(
     value: serde_json::Value,
     base_version: u32,
 ) -> Result<crate::dto::SettingDto, ApiError> {
-    card_guard::check("settings_update", &json!({"key": &key, "value": &value}))?;
+    let code = (key == pos_application::settings::PAYMENT_QR)
+        .then(|| value.as_str().map(str::to_owned))
+        .flatten();
+    // The shop's own number at a card scheme may be in its payment code. What reads and checks as
+    // such a code is no customer's card.
+    if code.is_none() {
+        card_guard::check("settings_update", &json!({"key": &key, "value": &value}))?;
+    }
     let ctx = services.context().await?;
+    if let Some(code) = code {
+        let settings = {
+            use pos_application::queries::CartQueries;
+            services.app()?.queries.pricing_settings().await
+        };
+        let currency = settings.map_err(|e| err(e.into()))?.currency;
+        pos_domain::payment_qr::ShopCode::parse(&code, currency).map_err(|e| ApiError::from_error(&e))?;
+    }
     let v = services
         .app()?
         .settings
@@ -417,6 +432,7 @@ pub async fn app_preferences(services: &AppServices) -> Result<crate::dto::Prefe
         scanner_max_key_gap_ms: p.scanner_max_key_gap_ms,
         lock_timeout_secs: p.lock_timeout_secs,
         error_sound: p.error_sound,
+        payment_qr: p.payment_qr,
     })
 }
 

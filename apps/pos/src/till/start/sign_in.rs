@@ -204,7 +204,11 @@ fn PickAndPin() -> impl IntoElement {
         move || fast_only(scanner(store)),
         move || typing.in_text(),
         move |card| {
-            store.card(&card.raw);
+            if untracked(|| typing.on_a_pad()) {
+                store.card_over_a_pad(&card.raw);
+            } else {
+                store.card(&card.raw);
+            }
         },
         |_| (),
     )

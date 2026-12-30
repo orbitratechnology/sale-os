@@ -2,11 +2,11 @@
 
 use super::shell::page;
 use super::state::{Page, office};
-use crate::money;
 use crate::ui::{self, Brief, Need, Rows, Tone, icons};
+use crate::{clock, money, words};
 use nsh_core::prelude::*;
 use pos_cloud_client::{self as cloud, PAGE_SIZE, Product};
-use pos_domain::Money;
+use pos_domain::{Money, Quantity};
 use std::time::Duration;
 
 /// Long enough that a word typed is one question.
@@ -92,6 +92,7 @@ pub fn products() -> impl IntoElement {
                             .unwrap_or_default()
                     })),
             )
+            .child(below_zero(office))
             .child(
                 ui::table(
                     || t!("common.products"),
@@ -136,6 +137,56 @@ pub fn products() -> impl IntoElement {
                 .show(),
             ),
     )
+}
+
+/// What the shop has less than nothing of, over the products: two registers can each sell the last one.
+/// Not there while there is none, and silent when it cannot be read: the products are.
+fn below_zero(office: super::state::Office) -> impl IntoElement {
+    let list = office.load(move || office.open(), cloud::below_zero);
+    dynamic(move || {
+        let list = list.get()?;
+        if list.items.is_empty() {
+            return None;
+        }
+        let rows = list
+            .items
+            .iter()
+            .map(|i| Brief {
+                mark: i.product.as_ref().map(|p| ui::Mark::Product(p.look())),
+                title: Some(i.name())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| t!("common.product")),
+                detail: words::joined([
+                    i.since.as_deref().map(clock::moment).unwrap_or_default(),
+                    i.register_code.clone().unwrap_or_default(),
+                ]),
+                value: String::new(),
+                state: Some((
+                    Tone::Danger,
+                    money::quantity(Quantity::from_milli(i.on_hand_milli)),
+                )),
+            })
+            .collect();
+        Some(
+            view()
+                .px(ui::edge)
+                .pb_4()
+                .child(
+                    ui::card()
+                        .p_5()
+                        .gap_2()
+                        .child(ui::heading(|| t!("office.stock_below_zero")))
+                        .child(ui::muted(|| t!("office.more_was_sold_than_there_was")))
+                        .child(
+                            ui::scroller()
+                                .flex_grow(0.0)
+                                .max_h(px(220.0))
+                                .child(ui::lines(|| t!("office.stock_below_zero"), rows)),
+                        ),
+                )
+                .into_element(),
+        )
+    })
 }
 
 fn exponent(office: super::state::Office) -> u8 {

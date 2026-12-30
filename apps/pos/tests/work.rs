@@ -109,6 +109,13 @@ fn how_long_a_step_takes() {
         till.app.press_keys(&keys).unwrap();
         till.see(&format!("{} items", i + 2));
     });
+    // Every deal is on what is scanned: more than any shop has on one thing.
+    many_deals(&till, 50);
+    timed(&mut till, "scan, with 50 deals on it", &mut |till, i| {
+        till.app.press_keys(&keys).unwrap();
+        till.see(&format!("{} items", i + 62));
+    });
+    assert!(till.cart().lines[0].deal.is_some());
     timed(&mut till, "F9, payment open, Esc, closed", &mut |till, _| {
         till.keys(&["f9"]);
         till.see("Payment");
@@ -121,6 +128,35 @@ fn how_long_a_step_takes() {
         till.see("Ceylon tea 100 g");
         till.keys(&["escape"]);
         till.see("Pay");
+    });
+}
+
+/// `n` deals on tea: 2 for a little less, 3 for a little less, and so on.
+fn many_deals(till: &TestTill, n: u32) {
+    use pos_domain::Money;
+    use pos_domain::deals::{DealItem, Offer};
+    let tea = till.cart().lines[0].product_id;
+    till.run(async {
+        for i in 0..n {
+            let quantity = i + 2;
+            let deal = pos_runtime::dto::DealInputDto {
+                name: format!("Deal {i}"),
+                offer: Offer::ForPrice {
+                    quantity,
+                    price: Money::from_minor(i64::from(quantity) * 24_000),
+                },
+                items: vec![DealItem {
+                    product_id: tea,
+                    quantity: 1,
+                }],
+                first_day: None,
+                last_day: None,
+                active: true,
+            };
+            pos_runtime::api::config::deal_save(&till.services, None, deal, None)
+                .await
+                .unwrap();
+        }
     });
 }
 

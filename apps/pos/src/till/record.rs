@@ -35,42 +35,58 @@ impl Record {
 
 /// What is open beside a list: a record, and the ones it was reached through.
 #[derive(Clone, Copy)]
-pub struct Trail(Signal<Vec<Record>>);
+pub struct Trail {
+    open: Signal<Vec<Record>>,
+    /// Counts what was changed from a record, for the list beside it to read again.
+    changes: Signal<u32>,
+}
 
 impl Trail {
     pub fn new() -> Self {
-        Self(signal(Vec::new()))
+        Self {
+            open: signal(Vec::new()),
+            changes: signal(0),
+        }
+    }
+
+    /// Something in the list is not as it was.
+    pub fn changed(self) {
+        self.changes.update(|n| *n += 1);
+    }
+
+    pub fn changes(self) -> u32 {
+        self.changes.get()
     }
 
     /// From the list itself.
     pub fn show(self, record: Record) {
-        self.0.set(vec![record]);
+        self.open.set(vec![record]);
     }
 
     /// From the record that is open.
     pub fn follow(self, record: Record) {
-        self.0.update(|t| t.push(record));
+        self.open.update(|t| t.push(record));
     }
 
     pub fn back(self) -> bool {
         let any = self.any();
-        self.0.update(|t| {
+        self.open.update(|t| {
             t.pop();
         });
         any
     }
 
     pub fn close(self) {
-        self.0.set(Vec::new());
+        self.open.set(Vec::new());
     }
 
     pub fn any(self) -> bool {
-        self.0.with(|t| !t.is_empty())
+        self.open.with(|t| !t.is_empty())
     }
 
     /// The step back that a record reached through another one has.
     pub fn way_back(self) -> Option<Box<dyn Fn()>> {
-        (self.0.with_untracked(Vec::len) > 1).then(|| {
+        (self.open.with_untracked(Vec::len) > 1).then(|| {
             Box::new(move || {
                 self.back();
             }) as Box<dyn Fn()>
@@ -84,7 +100,7 @@ impl Trail {
             list,
             move || self.any(),
             move || {
-                let record = self.0.with(|t| t.last().cloned())?;
+                let record = self.open.with(|t| t.last().cloned())?;
                 Some(untracked(|| match record {
                     Record::Sale(id) => sale::pane(store, self, id),
                     Record::Return(id) => returns::pane(self, id),

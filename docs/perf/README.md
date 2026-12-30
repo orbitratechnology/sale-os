@@ -31,5 +31,15 @@ a real database, without a window:
 cargo test --release -p pos-app --test work -- --ignored --nocapture
 ```
 
+`<date>-footprint.md` is what the real till asks of a small, old PC, measured by `cargo xtask
+footprint` on a virtual screen: from its start until its window is there, its memory over a day of 500
+sales in a shop of 5,000 products, and the processor while nobody does anything. It fails above 5 s,
+300 MB, 30 MB more at the end of the day than after its first tenth, or 1% of one core. It runs weekly
+in CI. On Windows the system draws with the graphics card; look at the pilot's own PC too.
+
+```text
+cargo build --release -p pos-app && cargo xtask footprint
+```
+
 The Windows release carries the same program as `pilot-tools\screen-timings.exe` (pilot runbook
 §11).

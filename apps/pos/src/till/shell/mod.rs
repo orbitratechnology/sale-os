@@ -129,7 +129,12 @@ fn open(overlays: Overlays) -> impl IntoElement {
             }
         },
         move || typing.in_text(),
-        move |scan| scanned(scan.raw, new_scan()),
+        move |scan| {
+            if untracked(|| typing.on_a_pad()) && store.card_over_a_pad(&scan.raw) {
+                return;
+            }
+            scanned(scan.raw, new_scan());
+        },
         move |what| {
             if store.at_till() && !overlays.any() {
                 cart.diagnosed(what);

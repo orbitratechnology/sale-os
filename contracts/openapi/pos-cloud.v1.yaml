@@ -672,6 +672,68 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /v1/stock/below-zero:
+    get:
+      operationId: listStockBelowZero
+      tags: [catalog]
+      summary: Items with less than nothing in stock, for the owner (INV-008).
+      description: >-
+        What is below zero now, over all registers, the furthest first and at most 200. A sale is never
+        refused for it: it happened. The count is corrected at a register.
+      security:
+        - userToken: []
+      parameters:
+        - name: businessId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The items.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BelowZeroItems"
+              example:
+                items:
+                  - locationId: 018f0000-0000-7000-8000-000000000021
+                    variantId: 018f0000-0000-7000-8000-000000000031
+                    onHandMilli: -2000
+                    since: "2026-11-02T08:00:00Z"
+                    registerCode: R02
+                    product:
+                      id: 018f0000-0000-7000-8000-000000000030
+                      name: T-shirt
+                      archived: false
+                      variants:
+                        - id: 018f0000-0000-7000-8000-000000000031
+                          sku: TEE-M-R
+                          options: { colour: Red, size: M }
+                          price: 199000
+        "401":
+          description: "`AUTH_REQUIRED`."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          description: "`NOT_FOUND`: not a business this account belongs to."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: "`VALIDATION_FAILED`: a bad business id."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        default:
+          description: Any other error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /v1/catalog/products:
     get:
       operationId: listProducts
@@ -1584,6 +1646,26 @@ components:
         productId: { type: string, format: uuid }
         version: { type: integer, minimum: 1 }
         product: { type: object }
+    BelowZeroItems:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [locationId, variantId, onHandMilli]
+            properties:
+              locationId: { type: string, format: uuid }
+              variantId: { type: string, format: uuid }
+              onHandMilli: { type: integer, maximum: -1, description: "In thousandths of the unit." }
+              product:
+                type: object
+                description: "The whole product as in `contracts/events/current/product.upserted.v1.json`; absent while it has not arrived."
+              since: { type: string, format: date-time, description: "When it last went below zero." }
+              registerCode: { type: string, description: "The register that sold it below zero last." }
     ProductPage:
       type: object
       additionalProperties: false

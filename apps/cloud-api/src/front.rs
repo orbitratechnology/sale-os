@@ -100,6 +100,7 @@ impl Front {
             .route("/sync/bootstrap", get(by_device))
             .route("/sync/replay", get(by_device))
             .route("/catalog/products", post(save_product).get(by_query))
+            .route("/stock/below-zero", get(by_query))
             .route("/reports/sales", get(by_either))
             .route("/backups", post(by_device).get(by_either))
             .route("/backups/{backup_id}/pieces/{n}", get(by_either).put(by_device))

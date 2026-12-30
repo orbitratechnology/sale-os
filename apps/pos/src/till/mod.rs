@@ -16,6 +16,7 @@ mod ios;
 mod marks;
 pub mod native;
 mod photos;
+mod qr;
 pub mod receipts;
 mod record;
 mod records;

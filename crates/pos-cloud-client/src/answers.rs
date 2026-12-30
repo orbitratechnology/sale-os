@@ -116,8 +116,47 @@ impl Product {
     }
 }
 
+/// Items with less than nothing in stock.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct BelowZero {
+    pub items: Vec<BelowZeroItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BelowZeroItem {
+    pub variant_id: Uuid,
+    /// Thousandths, below zero.
+    pub on_hand_milli: i64,
+    /// Absent while the product has not arrived.
+    pub product: Option<Product>,
+    /// When it last went below zero, RFC 3339, and at which register.
+    pub since: Option<String>,
+    pub register_code: Option<String>,
+}
+
+impl BelowZeroItem {
+    /// The product with its variant's options: "T-shirt Red / M".
+    pub fn name(&self) -> String {
+        let Some(p) = &self.product else {
+            return String::new();
+        };
+        let options = p
+            .variants
+            .iter()
+            .find(|v| v.id == Some(self.variant_id))
+            .map(|v| v.options.values().cloned().collect::<Vec<_>>().join(" / "))
+            .unwrap_or_default();
+        format!("{} {options}", p.name).trim_end().to_owned()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Variant {
+    #[serde(default)]
+    pub id: Option<Uuid>,
+    #[serde(default)]
+    pub options: std::collections::BTreeMap<String, String>,
     pub sku: Option<String>,
     /// Minor units.
     pub price: i64,

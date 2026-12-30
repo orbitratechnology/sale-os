@@ -123,6 +123,29 @@ fn a_card_signs_in_from_the_list_and_from_anyones_pin_pad() {
     assert_eq!(failed, 1, "the card nobody has");
 }
 
+/// Quick fingers on a number pad are as fast as a slow reader. No card is as short as this.
+#[test]
+fn a_pin_typed_in_a_rush_is_still_a_pin() {
+    let mut till = TestTill::start(At::Till);
+    till.see("Audit log");
+    till.keys(&["f12"]);
+    till.see("role:group[PIN for Nuwan]");
+    till.settle();
+    till.scan(OWNER_PIN);
+    till.see("Audit log");
+    // A wrong one is a wrong PIN, not a card that nobody has.
+    till.settle();
+    till.keys(&["f12"]);
+    till.see("role:group[PIN for Nuwan]");
+    till.settle();
+    till.scan("99999");
+    till.see("text:/PIN/");
+    till.settle();
+    assert!(!till.app.shows("That value is not valid. Check it and try again."));
+    till.scan(OWNER_PIN);
+    till.see("Audit log");
+}
+
 #[test]
 fn locking_goes_back_to_sign_in() {
     let mut till = TestTill::start(At::Till);

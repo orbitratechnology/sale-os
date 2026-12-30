@@ -360,6 +360,36 @@ fn an_item_is_found_by_name_and_a_correction_may_remove_it() {
 }
 
 #[test]
+fn a_wrong_count_is_corrected_from_the_items_history() {
+    let mut till = TestTill::stocked(At::Till);
+    let before = tea(&till).sellable;
+    sell(&mut till, 2);
+    let after = tea(&till).sellable;
+    assert!(after.is_negative() || after < before);
+    till.keys(&["shift+f6"]);
+    till.see("On hand");
+    till.press("label:Status");
+    till.press("Below zero only");
+    till.settle();
+    till.see(TEA_NAME);
+    assert!(!till.app.shows("Mug"));
+    till.press(TEA_NAME);
+    till.press("Correct the count");
+    till.see("How many are there now?");
+    till.settle();
+    till.typed("x");
+    till.keys(&["enter"]);
+    till.see("Enter a number, e.g. 5.");
+    till.fill("label:How many are there now?", "12");
+    till.keys(&["enter"]);
+    till.see("Corrected by +14.");
+    assert_eq!(tea(&till).sellable, Quantity::from_milli(12_000));
+    // It is no longer below zero, and what was done is in its history.
+    till.see("Count correction");
+    till.see("Nothing to show.");
+}
+
+#[test]
 fn stock_figures_are_checked_against_their_history() {
     let mut till = sold(1);
     till.keys(&["shift+f6"]);

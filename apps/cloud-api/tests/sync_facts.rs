@@ -4,10 +4,10 @@
 
 mod common;
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use common::{
-    Tenant, business_count, end_of_day, fact_appliers, push, receipt_event, return_event, sale_event,
-    second_register, state_with, tenant,
+    Tenant, business_count, call, end_of_day, fact_appliers, product_event, product_payload, push,
+    receipt_event, return_event, sale_event, second_register, state_with, tenant,
 };
 use pos_sync::EventEnvelope;
 use serde_json::{Value, json};
@@ -142,6 +142,30 @@ async fn two_registers_selling_the_last_unit_both_apply_and_the_balance_is_flagg
     assert_eq!(flags.len(), 1, "{flags:?}");
     assert_eq!(flags[0]["registerId"], json!(two.register));
     assert_eq!(flags[0]["onHandMilli"], -1000);
+
+    // The owner sees it, also before the product has arrived, until somebody counts.
+    let list = async || {
+        let path = format!("/v1/stock/below-zero?businessId={}", one.business);
+        let (status, body) = call(&s, Method::GET, &path, Some(&one.user_token), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let mut items = serde_json::from_str::<Value>(&body).unwrap();
+        items["items"].take()
+    };
+    let items = list().await;
+    assert_eq!(items.as_array().unwrap().len(), 1, "{items}");
+    assert_eq!(items[0]["variantId"], json!(cola));
+    assert_eq!(
+        (&items[0]["onHandMilli"], &items[0]["registerCode"]),
+        (&json!(-1000), &json!("R02"))
+    );
+    assert!(items[0]["since"].is_string() && items[0].get("product").is_none());
+    let sold = product_payload(Uuid::now_v7(), cola, 0, "Cola", Some("CC-1"), None, false);
+    let (_, b3) = push(&s, &one, &[product_event(&one, 3, 0, sold)]).await;
+    assert_eq!(statuses(&b3), ["applied"], "{b3}");
+    assert_eq!(list().await[0]["product"]["name"], "Cola");
+    let (_, b4) = push(&s, &one, &[receipt_event(&one, 4, cola, 1000)]).await;
+    assert_eq!(statuses(&b4), ["applied"]);
+    assert_eq!(list().await, json!([]));
 }
 
 #[tokio::test]

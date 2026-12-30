@@ -282,6 +282,15 @@ fn a_notification_pressed_while_locked_asks_for_the_pin() {
 fn the_customer_sees_the_cart_the_total_and_the_change() {
     let mut till = shop(At::Till);
     till.see("Scan the first item");
+    till.run(async {
+        let key = "payments.qr_code";
+        let all = api::app::settings_get(&till.services).await.unwrap();
+        let now = all.iter().find(|s| s.key == key).unwrap().version;
+        let code = "0002010102110216411111111111111126300012lk.lankaqr.0011000100200155204541153031445802LK5912NUWAN STORES6007COLOMBO6304CB8B";
+        api::app::settings_update(&till.services, key.into(), code.into(), now)
+            .await
+            .unwrap();
+    });
     till.keys(&["ctrl+,"]);
     till.press("Business");
     till.press("This device");
@@ -299,6 +308,12 @@ fn the_customer_sees_the_cart_the_total_and_the_change() {
     till.keys(&["f9"]);
     till.see("Cash received (LKR)");
     till.settle();
+    // Their bank app reads the shop's code from there too.
+    till.keys(&["f5"]);
+    till.see("Scan to pay");
+    till.keys(&["f2"]);
+    till.settle();
+    assert!(!till.app.shows("Scan to pay"));
     till.app.type_text("label:Cash received (LKR)", "300").unwrap();
     till.keys(&["enter"]);
     till.see("Thank you");

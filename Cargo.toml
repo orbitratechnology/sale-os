@@ -51,6 +51,8 @@ proptest = "1"
 jsonschema = { version = "=0.58.6", default-features = false }
 krilla = { version = "0.8.2", default-features = false, features = ["simple-text", "raster-images"] }
 # Photos of products and of barcodes: read, turned, cropped, shrunk.
+# QR codes for payments; no dependencies of its own.
+qrcodegen = "1.8"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 libc = "0.2"
 # The business logo (SET-001): decoded and resized before it is stored; krilla embeds the PNG.

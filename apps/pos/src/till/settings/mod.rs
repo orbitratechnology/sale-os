@@ -8,6 +8,7 @@ mod cloud;
 mod device;
 mod devices;
 mod general;
+mod payments;
 mod selling;
 mod staff;
 mod taxes;

@@ -57,21 +57,29 @@ fn head(c: Cart) -> impl IntoElement {
         .pr_3()
         .gap(px(10.0))
         .child(
-            ui::heading(|| t!("checkout.this_sale"))
-                .text_xl()
-                .number_of_lines(1),
+            // Long words take a second line: the menu keeps its place.
+            ui::row()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex_wrap()
+                .gap_x(px(10.0))
+                .gap_y(px(2.0))
+                .child(
+                    ui::heading(|| t!("checkout.this_sale"))
+                        .text_xl()
+                        .number_of_lines(1),
+                )
+                .child(when(
+                    move || !count.get().is_zero(),
+                    move || {
+                        ui::label(move || match money::quantity(count.get()).as_str() {
+                            "1" => t!("checkout.1_item"),
+                            n => t!("checkout.n_items", n = n),
+                        })
+                    },
+                ))
+                .child(wholesale(c)),
         )
-        .child(when(
-            move || !count.get().is_zero(),
-            move || {
-                ui::label(move || match money::quantity(count.get()).as_str() {
-                    "1" => t!("checkout.1_item"),
-                    n => t!("checkout.n_items", n = n),
-                })
-            },
-        ))
-        .child(wholesale(c))
-        .child(ui::spacer())
         .child(more(c))
 }
 
