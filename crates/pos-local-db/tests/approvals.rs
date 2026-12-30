@@ -585,3 +585,53 @@ async fn a_cashier_creates_a_product_for_an_unknown_barcode_with_a_manager_appro
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn a_managers_card_approves_and_a_cashiers_does_not() {
+    use pos_domain::staff::StaffCard;
+    let t = till().await;
+    let staff = StaffService {
+        store: Arc::new(t.shop.store.clone()),
+        staff: Arc::new(t.shop.store.clone()),
+        hasher: t.shop.hasher.clone(),
+    };
+    let card = |code: &str| StaffCard::parse(code).unwrap();
+    for (who, code) in [(t.manager, "0011111111"), (t.other_cashier, "0022222222")] {
+        staff
+            .set_card(&t.shop.owner, who, 1, Some(card(code)))
+            .await
+            .unwrap();
+    }
+    item(&t, "Tea", 1000).await;
+    let cart = t.carts.current(&t.cashier).await.unwrap().cart;
+    let scope = ApprovalScope {
+        permission: Permission::CartVoid,
+        entity_id: cart.id.to_string(),
+        max_ppm: None,
+    };
+    let e = t
+        .auth
+        .approve_with_card(&t.cashier, card("0022222222"), scope.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(e.error_code(), ErrorCode::ApprovalInvalid);
+    let token = t
+        .auth
+        .approve_with_card(&t.cashier, card("0011111111"), scope)
+        .await
+        .unwrap();
+    assert_eq!(token.approver, t.manager);
+    t.carts
+        .void(&with(&t.cashier, token), cart.revision, "customer left")
+        .await
+        .unwrap();
+    assert_eq!(
+        count(
+            &t,
+            "SELECT count(*) FROM audit_events WHERE action = 'auth.approval_granted'
+               AND json_extract(metadata_json, '$.with') = 'card'"
+        )
+        .await,
+        1
+    );
+}

@@ -2,7 +2,7 @@
 //! "current session" query, so what the operator saw is what gets recorded.
 
 use pos_domain::Money;
-use pos_domain::cash::{SessionTotals, TenderTotal};
+use pos_domain::cash::{MovementKind, MovementTotal, SessionTotals, TenderTotal};
 use pos_domain::settlement::TenderKind;
 use sqlx::SqliteConnection;
 
@@ -20,6 +20,10 @@ fn by_kind(rows: Vec<(String, i64, i64)>) -> Result<Vec<TenderTotal>, sqlx::Erro
         .collect::<Result<Vec<_>, sqlx::Error>>()?;
     out.sort_by_key(|t| t.kind.as_str());
     Ok(out)
+}
+
+pub(crate) fn movement_kind(code: &str) -> Result<MovementKind, sqlx::Error> {
+    MovementKind::from_code(code).ok_or_else(|| sqlx::Error::Decode(format!("cash movement {code:?}").into()))
 }
 
 /// The totals of everything recorded in session `id` so far.
@@ -52,6 +56,23 @@ pub(crate) async fn session_totals(c: &mut SqliteConnection, id: &str) -> Result
     .bind(id)
     .fetch_all(&mut *c)
     .await?;
+    let moved: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT kind, count(*), sum(amount_minor) FROM cash_movements WHERE cash_session_id = ?
+         GROUP BY kind ORDER BY kind",
+    )
+    .bind(id)
+    .fetch_all(&mut *c)
+    .await?;
+    let movements = moved
+        .into_iter()
+        .map(|(kind, count, amount)| {
+            Ok(MovementTotal {
+                kind: movement_kind(&kind)?,
+                count: u32::try_from(count).map_err(|e| sqlx::Error::Decode(e.into()))?,
+                amount: Money::from_minor(amount),
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()?;
     let n = |v: i64| u32::try_from(v).map_err(|e| sqlx::Error::Decode(e.into()));
     Ok(SessionTotals {
         sales_count: n(sales_count)?,
@@ -63,6 +84,7 @@ pub(crate) async fn session_totals(c: &mut SqliteConnection, id: &str) -> Result
         returns_count: n(returns_count)?,
         refunds_total: Money::from_minor(refunds_total),
         refunds: by_kind(refunds)?,
+        movements,
     })
 }
 

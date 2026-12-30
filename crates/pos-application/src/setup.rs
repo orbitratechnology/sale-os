@@ -193,6 +193,7 @@ impl SetupService {
             display_name: owner_name,
             role: Role::Owner,
             pin_hash,
+            card_hash: None,
             pin_updated_at: now,
             must_change_pin: false,
             active: true,

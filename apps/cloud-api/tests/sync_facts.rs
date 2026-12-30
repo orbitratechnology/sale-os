@@ -92,8 +92,8 @@ async fn the_end_of_day_replays_into_the_cloud_books() {
     );
     // Gum was sold with none in stock: flagged, not refused.
     assert_eq!(q("SELECT count(*) FROM flags WHERE kind = 'negative_stock'"), 1);
-    // Facts go to the other registers' feed: 12 sales, 2 returns, 3 documents, 2 drawer events.
-    assert_eq!(q("SELECT count(*) FROM feed WHERE change_kind = 'fact'"), 19);
+    // Facts go to the other registers' feed: 12 sales, 2 returns, 3 documents, 5 drawer events.
+    assert_eq!(q("SELECT count(*) FROM feed WHERE change_kind = 'fact'"), 22);
 
     // Sending the day again changes nothing.
     let (_, again) = push(&s, &t, &day).await;

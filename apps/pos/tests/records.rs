@@ -265,7 +265,9 @@ fn the_drawer_opens_with_a_float_and_closes_with_a_count() {
     till.settle();
     till.typed("1000");
     till.keys(&["enter"]);
-    till.see("Expected in the drawer");
+    // Nobody is told what to count to, the owner neither.
+    till.see("Cash without a sale");
+    assert!(!till.app.shows("Expected in the drawer"));
     till.settle();
     till.typed("990");
     till.keys(&["enter"]);
@@ -388,7 +390,7 @@ fn reports_show_the_day_and_export_it() {
     till.see("Opening float (LKR)");
     till.settle();
     till.keys(&["enter"]);
-    till.see("Expected in the drawer");
+    till.see("Cash without a sale");
     till.keys(&["escape"]);
     till.see("Scan the first item");
     till.calm();
@@ -460,4 +462,51 @@ fn a_phone_shows_the_sale_in_place_of_the_list() {
     assert!(!till.app.shows("role:search[Filter sales]"));
     till.press("label:Close");
     till.see("role:search[Filter sales]");
+}
+
+#[test]
+fn cash_goes_to_the_safe_and_a_manager_allows_the_rest() {
+    let mut till = TestTill::stocked(At::SignIn);
+    till.sign_in("Kamala", CASHIER_PIN);
+    till.keys(&["f10"]);
+    till.see("Opening float (LKR)");
+    till.settle();
+    till.typed("1000");
+    till.keys(&["enter"]);
+    till.see("Cash without a sale");
+    till.settle();
+    till.press("Cash to the safe");
+    till.see("So that the drawer never holds much.");
+    till.settle();
+    till.typed("600");
+    till.keys(&["enter"]);
+    till.see("Cash to the safe: 600.00 recorded.");
+    till.see("−600.00");
+    // Paying someone needs a reason, and then a manager.
+    till.settle();
+    till.press("Paid out");
+    till.settle();
+    till.typed("150");
+    till.keys(&["enter"]);
+    till.see("Say what the money is for.");
+    till.app
+        .type_text("label:What the money is for", "Window cleaner")
+        .unwrap();
+    till.keys(&["enter"]);
+    till.see("This needs approval: cash in or out without a sale.");
+    till.settle();
+    till.typed(OWNER_PIN);
+    till.keys(&["enter"]);
+    till.see("−150.00");
+    till.see("text:/Window cleaner/");
+    let now = till.run(api::cash::cash_session_current(&till.services)).unwrap();
+    assert_eq!(now.movements.len(), 2);
+    // 1,000 − 600 − 150 is what there should be.
+    till.settle();
+    till.fill("label:Counted cash (LKR)", "250");
+    till.keys(&["enter"]);
+    till.see("Close the drawer?");
+    till.settle();
+    till.keys(&["enter"]);
+    till.see("A manager will check the count against the expected amount.");
 }

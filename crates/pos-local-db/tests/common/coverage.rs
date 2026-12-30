@@ -34,6 +34,7 @@ pub const SYNCABLE: &[(&str, &str, &str)] = &[
     ("inventory_documents", "'inventory_document'", "NEW.document_id"),
     ("stock_movements", "NEW.source_type", "NEW.source_id"),
     ("cash_sessions", "'cash_session'", "NEW.cash_session_id"),
+    ("cash_movements", "'cash_session'", "NEW.cash_session_id"),
 ];
 
 /// Tables that never reach the cloud, and why.

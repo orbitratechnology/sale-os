@@ -20,7 +20,7 @@ mod touch;
 mod typography;
 
 pub use button::{
-    Kind, PRESSED, Round, button, choice_button, frameless, hint, icon_button, key, key_cap, link,
+    Kind, PRESSED, Round, button, by_hand, choice_button, frameless, hint, icon_button, key, key_cap, link,
     main_button, minor_button, nav_item, rail_item, round_button, stacked_button, tab_item, tab_row, tip,
     tool_button, way_button,
 };

@@ -12,7 +12,7 @@ use pos_application::queries::{CashQueries, QueryError};
 use pos_application::records::CashSessionRecord;
 use pos_application::returns::{CreateReturn, ReturnService};
 use pos_application::scan::ScanSource;
-use pos_domain::cash::SessionTotals;
+use pos_domain::cash::{CashMovement, MovementKind, SessionTotals};
 use pos_domain::catalog::{ProductInput, ProductType, Unit, VariantInput};
 use pos_domain::returns::{Disposition, ReturnLineRequest, ReturnReason};
 use pos_domain::settlement::{TenderInput, TenderKind};
@@ -249,7 +249,17 @@ async fn a_day_in_the_drawer() {
         2
     );
 
-    // A manager sees the running figures; a cashier does not (blind count).
+    // Everyone counts blind unless the shop says otherwise; then a manager sees the running
+    // figures, and a cashier still does not.
+    let now = cash.current(owner).await.unwrap();
+    assert!(now.blind && now.totals.is_none() && now.expected.is_none());
+    sqlx::query(
+        "INSERT OR REPLACE INTO business_settings (business_id, key, value_json, updated_at)
+         SELECT business_id, 'cash.blind_count', 'false', 0 FROM businesses",
+    )
+    .execute(t.shop.store.db().writer())
+    .await
+    .unwrap();
     let now = cash.current(owner).await.unwrap();
     let expected = 10_000 + 1345 + 500 - 250;
     assert_eq!(now.expected.map(|m| m.minor()), Some(expected)); // 115.95
@@ -413,6 +423,9 @@ impl CashQueries for Racing {
         }
         self.inner.cash_session_totals(id).await
     }
+    async fn cash_movements(&self, id: CashSessionId) -> Result<Vec<(CashMovement, String)>, QueryError> {
+        self.inner.cash_movements(id).await
+    }
     async fn last_closed_cash_session(&self, r: RegisterId) -> Result<Option<CashSessionId>, QueryError> {
         self.inner.last_closed_cash_session(r).await
     }
@@ -520,4 +533,70 @@ async fn a_failure_at_any_statement_leaves_the_session_open() {
         }
     }
     assert!(statement >= 5, "only {statement} statements");
+}
+
+/// Cash to the safe, in and out: who may, what must be said, and what it does to the count.
+#[tokio::test]
+async fn cash_moves_without_a_sale() {
+    let t = live_till().await;
+    let owner = &t.shop.owner;
+    let cashier = t.shop.as_role(Role::Cashier);
+    let cash = t.cash(t.shop.store.clone());
+    let m = Money::from_minor;
+    let e = cash
+        .move_cash(&cashier, MovementKind::Drop, m(100), None)
+        .await
+        .unwrap_err();
+    assert_eq!(e.error_code(), ErrorCode::CashSessionRequired);
+    cash.open(&cashier, m(10_000)).await.unwrap();
+
+    // A cashier takes cash to the safe alone; in and out need a manager and a reason.
+    cash.move_cash(&cashier, MovementKind::Drop, m(4_000), None)
+        .await
+        .unwrap();
+    for kind in [MovementKind::PaidIn, MovementKind::PaidOut] {
+        let e = cash
+            .move_cash(&cashier, kind, m(500), Some("supplier"))
+            .await
+            .unwrap_err();
+        assert_eq!(e.error_code(), ErrorCode::ApprovalRequired);
+        let e = cash.move_cash(owner, kind, m(500), None).await.unwrap_err();
+        assert_eq!(e.error_code(), ErrorCode::ValidationFailed);
+    }
+    let paid = cash
+        .move_cash(owner, MovementKind::PaidOut, m(500), Some(" supplier "))
+        .await
+        .unwrap();
+    assert_eq!(paid.reason.as_deref(), Some("supplier"));
+    let now = cash.current(&cashier).await.unwrap();
+    let seen: Vec<_> = now.movements.iter().map(|(x, _)| (x.kind, x.amount)).collect();
+    assert_eq!(
+        seen,
+        [(MovementKind::Drop, m(4_000)), (MovementKind::PaidOut, m(500))]
+    );
+
+    // Recorded once and for all.
+    for sql in [
+        "UPDATE cash_movements SET amount_minor = 1",
+        "DELETE FROM cash_movements",
+    ] {
+        assert!(
+            sqlx::query(sql)
+                .execute(t.shop.store.db().writer())
+                .await
+                .is_err()
+        );
+    }
+    let closed = cash.close(owner, m(5_500), None).await.unwrap();
+    assert_eq!((closed.expected, closed.variance), (Some(m(5_500)), Some(m(0))));
+    assert_eq!(
+        t.count("SELECT count(*) FROM audit_events WHERE action IN ('cash_session.dropped', 'cash_session.paid_out')")
+            .await,
+        2
+    );
+    let e = cash
+        .move_cash(owner, MovementKind::Drop, m(100), None)
+        .await
+        .unwrap_err();
+    assert_eq!(e.error_code(), ErrorCode::CashSessionRequired);
 }

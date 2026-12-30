@@ -3,6 +3,8 @@
 use super::detector::{Config, Detector, Diagnostic, GS, Key, Scan, Suffix, Verdict};
 use nsh_core::keymap::Keystroke;
 use nsh_core::prelude::*;
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 /// A view that hears a scanner's keys from anything inside it that has the keyboard.
@@ -83,6 +85,27 @@ pub fn scan_area(
                 });
             }
         })
+}
+
+/// Whether a pressed button takes the keyboard is up to the system: on some, the press leaves it
+/// with nobody, and the next scan would be lost without a word. Then it comes back to `home`, a
+/// [`scan_area`]. What is inside counts, menus and dialogs too; what opens meanwhile and takes the
+/// keyboard, keeps it.
+pub fn keep_keyboard(home: ElementRef, paused: impl Fn() -> bool + 'static) {
+    let nobody = Rc::new(Cell::new(false));
+    let held = nobody.clone();
+    let paused = Rc::new(paused);
+    home.on_focus_in(move || held.set(false));
+    home.on_focus_out(move || {
+        nobody.set(true);
+        let (nobody, paused) = (nobody.clone(), paused.clone());
+        spawn(async move {
+            next_frame().await;
+            if nobody.get() && !untracked(|| paused()) {
+                home.focus();
+            }
+        });
+    });
 }
 
 fn terminators() -> KeyCapture {

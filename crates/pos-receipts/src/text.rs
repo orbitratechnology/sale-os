@@ -4,7 +4,8 @@
 //! them, so what the cashier sees is what prints.
 
 use crate::document::{
-    CopyKind, DocumentKind, ReceiptDocument, TaxInvoiceSection, ZSection, amount, tender_label,
+    CopyKind, DocumentKind, ReceiptDocument, TaxInvoiceSection, ZSection, amount, movement_label,
+    tender_label,
 };
 use unicode_width::UnicodeWidthChar;
 
@@ -347,6 +348,16 @@ fn render_z(out: &mut Vec<TextLine>, doc: &ReceiptDocument, z: &ZSection, width:
     pair("Opening float", &m(z.opening_float), Style::Normal);
     pair("+ Cash from sales", &m(cash_in), Style::Normal);
     pair("- Cash refunds", &neg(cash_out), Style::Normal);
+    for moved in &t.movements {
+        let (label, leaves) = movement_label(moved.kind);
+        let name = format!("{} {label} ({})", if leaves { '-' } else { '+' }, moved.count);
+        let value = if leaves {
+            neg(moved.amount)
+        } else {
+            m(moved.amount)
+        };
+        pair(&name, &value, Style::Normal);
+    }
     pair("EXPECTED CASH", &m(z.expected), Style::Bold);
     pair("COUNTED CASH", &m(z.counted), Style::Bold);
     let v = z.variance.minor();

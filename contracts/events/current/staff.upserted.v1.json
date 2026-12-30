@@ -19,6 +19,13 @@
       "format": "uuid",
       "type": "string"
     },
+    "cardHash": {
+      "description": "Argon2id PHC string of the card that signs them in, salted per business.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "createdAt": {
       "format": "int64",
       "type": "integer"

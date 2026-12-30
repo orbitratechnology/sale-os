@@ -362,11 +362,11 @@ pub(crate) async fn run_ops(
                 st.step()?;
                 sqlx::query(
                     "INSERT INTO staff_users (user_id, business_id, display_name, role, pin_hash, pin_updated_at,
-                       must_change_pin, status, version, sync_status, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'pending', ?10, ?11)
+                       must_change_pin, status, version, sync_status, created_at, updated_at, card_hash)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'pending', ?10, ?11, ?12)
                      ON CONFLICT (user_id) DO UPDATE SET display_name = ?3, role = ?4, pin_hash = ?5,
                        pin_updated_at = ?6, must_change_pin = ?7, status = ?8, version = ?9, sync_status = 'pending',
-                       updated_at = ?11",
+                       updated_at = ?11, card_hash = ?12",
                 )
                 .bind(r.user_id.to_string())
                 .bind(r.business_id.to_string())
@@ -379,6 +379,7 @@ pub(crate) async fn run_ops(
                 .bind(as_i64(r.version)?)
                 .bind(r.created_at.as_millis())
                 .bind(r.updated_at.as_millis())
+                .bind(&r.card_hash)
                 .execute(&mut *tx)
                 .await
                 .map_err(map_sqlx)?;
@@ -1178,6 +1179,33 @@ pub(crate) async fn run_ops(
                     other => other,
                 })?;
                 applied.receipt_numbers.insert(*number_slot, number);
+            }
+            WriteOp::RecordCashMovement { movement: m } => {
+                st.step()?;
+                let session = crate::cash::open_session(tx, &ctx.register_id.to_string())
+                    .await
+                    .map_err(map_sqlx)?;
+                if session != Some(m.session_id.to_string()) {
+                    return Err(WriteError::CashSessionNotOpen);
+                }
+                st.step()?;
+                sqlx::query(
+                    "INSERT INTO cash_movements (movement_id, business_id, cash_session_id, kind, amount_minor, reason,
+                       made_by, approved_by, made_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                )
+                .bind(m.id.to_string())
+                .bind(ctx.business_id.to_string())
+                .bind(m.session_id.to_string())
+                .bind(m.kind.as_str())
+                .bind(m.amount.minor())
+                .bind(&m.reason)
+                .bind(m.made_by.to_string())
+                .bind(m.approved_by.map(|a| a.to_string()))
+                .bind(m.made_at.as_millis())
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
             }
             WriteOp::CloseCashSession { closed } => {
                 st.step()?;

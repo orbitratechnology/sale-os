@@ -28,6 +28,7 @@ pub fn register(appliers: Appliers) -> Appliers {
         .with(Arc::new(Fact("return.completed")))
         .with(Arc::new(Fact("inventory.document_posted")))
         .with(Arc::new(Fact("cash_session.opened")))
+        .with(Arc::new(Fact("cash_session.movement")))
         .with(Arc::new(Fact("cash_session.closed")))
         .with(Arc::new(Fact("audit.recorded")))
 }
@@ -282,6 +283,24 @@ impl EventApplier for Fact {
                     return Err(invalid("the opening float is negative"));
                 }
                 arrived(Id::DrawerOpened, c.session.id)?;
+                applied(Some(feed(db, me, env, "cash_session")?))
+            }
+            Payload::CashSessionMovementV1(c) => {
+                let m = &c.movement;
+                check_place(db, me, env, c.register_id, None, m.session_id)?;
+                check_times(&[m.made_at], &[])?;
+                if m.amount <= 0 {
+                    return Err(invalid("a cash movement needs an amount"));
+                }
+                match db::register_of(db, Id::DrawerOpened, m.session_id)? {
+                    Some(r) if r == c.register_id => {}
+                    Some(_) => return Err(invalid("the session was opened on another register")),
+                    None => return Err(invalid("cash moved in a session that was never opened")),
+                }
+                if db::register_of(db, Id::DrawerClosed, m.session_id)?.is_some() {
+                    return Err(invalid("cash moved in a session that was closed"));
+                }
+                arrived(Id::DrawerMoved, m.id)?;
                 applied(Some(feed(db, me, env, "cash_session")?))
             }
             Payload::CashSessionClosedV1(c) => {

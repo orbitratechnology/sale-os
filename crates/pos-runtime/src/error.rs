@@ -79,6 +79,8 @@ fn staff_details(e: &pos_domain::staff::StaffError) -> Option<ErrorDetails> {
         S::SamePin => at("pin", Some("same".into())),
         S::NameRequired => at("displayName", None),
         S::NameTooLong => at("displayName", Some(MAX_NAME_LEN.to_string())),
+        S::CardFormat => at("card", None),
+        S::CardTaken => at("card", Some("taken".into())),
         S::NameTaken => at("displayName", Some("taken".into())),
         S::LastOwner => at("role", Some("lastOwner".into())),
         S::Deactivated | S::AlreadyActive | S::NotFound => return None,

@@ -125,6 +125,8 @@ pub enum AppError {
     ApprovalInvalid(&'static str),
     #[error("wrong PIN; {remaining_attempts} attempt(s) left before a temporary lock")]
     PinInvalid { remaining_attempts: u32 },
+    #[error("nobody who works here has this card")]
+    CardUnknown,
     #[error("too many wrong PINs; try again after {retry_at_ms} (epoch ms)")]
     LockedOut { retry_at_ms: i64 },
     #[error(transparent)]
@@ -176,6 +178,7 @@ impl HasErrorCode for AppError {
             AppError::ApprovalRequired(_) => ErrorCode::ApprovalRequired,
             AppError::ApprovalInvalid(_) => ErrorCode::ApprovalInvalid,
             AppError::PinInvalid { .. } => ErrorCode::AuthPinInvalid,
+            AppError::CardUnknown => ErrorCode::AuthCardUnknown,
             AppError::LockedOut { .. } => ErrorCode::AuthLockedOut,
             AppError::Staff(e) => e.error_code(),
             AppError::Setup(e) => e.error_code(),

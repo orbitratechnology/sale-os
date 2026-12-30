@@ -1,4 +1,4 @@
-//! PIN sign-in, lockout and sessions (E05-T02, IAM-005, ADR-013).
+//! Sign-in with a PIN or a card, lockout and sessions (E05-T02, IAM-005, ADR-013, ADR-030).
 
 use crate::approval::{APPROVAL_TTL_MS, Approvals};
 use crate::audit::{self, AuditEntry};
@@ -9,8 +9,8 @@ use crate::{LocalStore, OutboxDraft, WriteSet};
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::{Algorithm, Argon2, Params, Version};
-use pos_domain::staff::{FREE_ATTEMPTS, Pin, StaffError, lockout_duration_ms};
-use pos_domain::{ApprovalId, ApprovalScope, Role, SessionId, Timestamp, UserId, role_has};
+use pos_domain::staff::{FREE_ATTEMPTS, Pin, StaffCard, StaffError, lockout_duration_ms};
+use pos_domain::{ApprovalId, ApprovalScope, BusinessId, Role, SessionId, Timestamp, UserId, role_has};
 use std::sync::Arc;
 
 /// Hashes and verifies PINs. Implementations are CPU-heavy by design; callers run them on
@@ -18,6 +18,9 @@ use std::sync::Arc;
 pub trait PinHasher: Send + Sync {
     fn hash(&self, pin: &Pin) -> Result<String, AppError>;
     fn verify(&self, pin: &Pin, phc: &str) -> Result<bool, AppError>;
+    /// A card's hash: the same for the same card in one business, so that one slow hash tells
+    /// whose it is, and the same card means nothing in another business.
+    fn hash_card(&self, card: &StaffCard, business: BusinessId) -> Result<String, AppError>;
 }
 
 /// Argon2id, m = 64 MiB, t = 3, p = 1, per-user random salt, PHC string output (ADR-013).
@@ -57,6 +60,16 @@ impl PinHasher for Argon2PinHasher {
             .hash_password(pin.expose().as_bytes(), &salt)
             .map(|h| h.to_string())
             .map_err(|e| AppError::Internal(format!("pin hashing failed: {e}")))
+    }
+
+    fn hash_card(&self, card: &StaffCard, business: BusinessId) -> Result<String, AppError> {
+        let failed =
+            |e: argon2::password_hash::Error| AppError::Internal(format!("card hashing failed: {e}"));
+        let salt = SaltString::encode_b64(business.as_uuid().as_bytes()).map_err(failed)?;
+        self.argon()
+            .hash_password(card.expose().as_bytes(), &salt)
+            .map(|h| h.to_string())
+            .map_err(failed)
     }
 
     fn verify(&self, pin: &Pin, phc: &str) -> Result<bool, AppError> {
@@ -190,16 +203,72 @@ impl AuthService {
         pin: Pin,
     ) -> Result<SessionGrant, AppError> {
         let Verified { staff, reset } = self.verify_pin(ctx, user_id, pin).await?;
+        self.start(ctx, staff, Some(reset)).await
+    }
+
+    /// Whose card this is. An unknown one is audited, and too many in a row must wait. Someone
+    /// locked out for wrong PINs still gets in with their card: guessing one says nothing of the
+    /// other.
+    async fn verify_card(&self, ctx: &CommandContext, card: StaffCard) -> Result<StaffRecord, AppError> {
+        let now = ctx.now();
+        self.approvals.card_allowed(now)?;
+        let business = ctx.register.business_id;
+        let hash = blocking(self.hasher.clone(), move |h| h.hash_card(&card, business)).await?;
+        let staff = self.staff.active_staff().await?;
+        let mut whose = staff
+            .into_iter()
+            .filter(|s| s.card_hash.as_deref() == Some(hash.as_str()));
+        // Two people given the same card on two tills: it says neither.
+        if let (Some(staff), None) = (whose.next(), whose.next()) {
+            self.approvals.card_known();
+            return Ok(staff);
+        }
+        let failed = self.approvals.card_failed(now);
+        let ids = ctx.ids.as_ref();
+        let entry = AuditEntry::new(
+            ids,
+            audit::AUTH_LOGIN_FAILED,
+            "register",
+            ctx.register.register_id,
+        )
+        .with_metadata(serde_json::json!({ "with": "card", "failedAttempts": failed }));
+        let set = WriteSet::builder(ctx.write_context())
+            .outbox(OutboxDraft::audit_recorded(ids, &entry)?)
+            .audit(entry)
+            .build()?;
+        self.store.apply(set).await?;
+        Err(AppError::CardUnknown)
+    }
+
+    /// Signs in whoever has this card.
+    pub async fn login_with_card(
+        &self,
+        ctx: &CommandContext,
+        card: StaffCard,
+    ) -> Result<SessionGrant, AppError> {
+        let staff = self.verify_card(ctx, card).await?;
+        self.start(ctx, staff, None).await
+    }
+
+    /// `reset`: the PIN was right, which ends the count of wrong ones; without it, it was a card.
+    async fn start(
+        &self,
+        ctx: &CommandContext,
+        staff: StaffRecord,
+        reset: Option<ThrottleRecord>,
+    ) -> Result<SessionGrant, AppError> {
+        let user_id = staff.user_id;
         let ids = ctx.ids.as_ref();
         let mut wctx = ctx.write_context();
         wctx.actor = Some(user_id);
         let session_id = SessionId::generate(ids);
-        let set = WriteSet::builder(wctx)
-            .put_login_throttle(reset)
-            .start_session(session_id, user_id)
-            .audit(AuditEntry::new(ids, audit::AUTH_LOGIN, "staff_user", user_id))
-            .build()?;
-        self.store.apply(set).await?;
+        let mut entry = AuditEntry::new(ids, audit::AUTH_LOGIN, "staff_user", user_id);
+        let mut set = WriteSet::builder(wctx).start_session(session_id, user_id);
+        match reset {
+            Some(reset) => set = set.put_login_throttle(reset),
+            None => entry = entry.with_metadata(serde_json::json!({ "with": "card" })),
+        }
+        self.store.apply(set.audit(entry).build()?).await?;
         Ok(SessionGrant {
             session_id,
             user_id,
@@ -224,6 +293,33 @@ impl AuthService {
             return Err(AppError::ApprovalInvalid("you cannot approve your own request"));
         }
         let Verified { staff, reset } = self.verify_pin(ctx, approver, pin).await?;
+        self.grant(ctx, staff, Some(reset), scope).await
+    }
+
+    /// The same with the approver's card, which says who they are.
+    pub async fn approve_with_card(
+        &self,
+        ctx: &CommandContext,
+        card: StaffCard,
+        scope: ApprovalScope,
+    ) -> Result<ApprovalToken, AppError> {
+        ctx.actor()?;
+        let staff = self.verify_card(ctx, card).await?;
+        self.grant(ctx, staff, None, scope).await
+    }
+
+    async fn grant(
+        &self,
+        ctx: &CommandContext,
+        staff: StaffRecord,
+        reset: Option<ThrottleRecord>,
+        scope: ApprovalScope,
+    ) -> Result<ApprovalToken, AppError> {
+        let actor = ctx.actor()?.clone();
+        let approver = staff.user_id;
+        if approver == actor.user_id {
+            return Err(AppError::ApprovalInvalid("you cannot approve your own request"));
+        }
         if !role_has(staff.role, scope.permission) {
             return Err(AppError::ApprovalInvalid(
                 "the approver's role does not hold this permission",
@@ -244,9 +340,13 @@ impl AuthService {
                 "entityId": token.scope.entity_id,
                 "maxPpm": token.scope.max_ppm,
                 "approvalId": token.id,
+                "with": if reset.is_some() { "pin" } else { "card" },
             }));
-        let set = WriteSet::builder(ctx.write_context())
-            .put_login_throttle(reset)
+        let mut set = WriteSet::builder(ctx.write_context());
+        if let Some(reset) = reset {
+            set = set.put_login_throttle(reset);
+        }
+        let set = set
             .outbox(OutboxDraft::audit_recorded(ids, &entry)?)
             .audit(entry)
             .build()?;
@@ -287,6 +387,22 @@ mod tests {
         assert!(!h.verify(&Pin::parse("4822").unwrap(), &phc).unwrap());
         // Salts differ per hash.
         assert_ne!(phc, h.hash(&Pin::parse("4821").unwrap()).unwrap());
+    }
+
+    #[test]
+    fn a_card_hashes_the_same_in_its_business_only() {
+        let h = Argon2PinHasher::with_params(256, 1, 1);
+        let ids: &dyn pos_domain::IdGenerator = &pos_domain::UuidV7Generator;
+        let (here, there) = (BusinessId::generate(ids), BusinessId::generate(ids));
+        let card = StaffCard::parse("04a2b3c4").unwrap();
+        let hash = h.hash_card(&card, here).unwrap();
+        assert!(hash.starts_with("$argon2id$v=19$m=256,t=1,p=1$"));
+        assert_eq!(hash, h.hash_card(&card, here).unwrap());
+        assert_ne!(hash, h.hash_card(&card, there).unwrap());
+        assert_ne!(
+            hash,
+            h.hash_card(&StaffCard::parse("04a2b3c5").unwrap(), here).unwrap()
+        );
     }
 
     /// E05-T02: verification with production parameters must cost 50–300 ms on the

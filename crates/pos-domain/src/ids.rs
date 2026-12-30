@@ -73,6 +73,7 @@ id_type!(
     ReceiptId,
     PrintJobId,
     CashSessionId,
+    CashMovementId,
     AuditId,
     EventId,
     ScanEventId,

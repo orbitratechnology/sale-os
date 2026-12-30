@@ -20,11 +20,12 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// What `end_of_day.rs` checks against the contract (it asserts it produces these).
-const FROM_THE_DAY: [&str; 5] = [
+const FROM_THE_DAY: [&str; 6] = [
     "sale.completed",
     "return.completed",
     "inventory.document_posted",
     "cash_session.opened",
+    "cash_session.movement",
     "cash_session.closed",
 ];
 
@@ -165,6 +166,29 @@ async fn master_data_and_audit_events_match_the_contract() {
     };
     let export = exports.build(owner, Dataset::Products, None).await.unwrap();
     exports.record(owner, &export).await.unwrap();
+
+    // Someone who works here, with a card.
+    let staff = pos_application::staff::StaffService {
+        store: Arc::new(s.clone()),
+        staff: Arc::new(s.clone()),
+        hasher: shop.hasher.clone(),
+    };
+    let ada = staff
+        .create(
+            owner,
+            pos_application::staff::NewStaff {
+                display_name: "Ada".into(),
+                role: pos_domain::Role::Cashier,
+                pin: pos_domain::staff::Pin::parse("4821").unwrap(),
+            },
+        )
+        .await
+        .unwrap();
+    let card = pos_domain::staff::StaffCard::parse("0012345678").unwrap();
+    staff
+        .set_card(owner, ada.user_id, ada.version, Some(card))
+        .await
+        .unwrap();
 
     let seen = common::contract::check_outbox(&s).await;
     // E17-T02: every syncable write had its outbox event, in its transaction.

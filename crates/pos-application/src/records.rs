@@ -114,6 +114,9 @@ pub struct StaffRecord {
     pub display_name: String,
     pub role: pos_domain::Role,
     pub pin_hash: String,
+    /// The hash of the card that says who this is, if there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_hash: Option<String>,
     pub pin_updated_at: Timestamp,
     pub must_change_pin: bool,
     pub active: bool,
@@ -129,6 +132,7 @@ impl std::fmt::Debug for StaffRecord {
             .field("display_name", &self.display_name)
             .field("role", &self.role)
             .field("pin_hash", &"[REDACTED]")
+            .field("has_card", &self.card_hash.is_some())
             .field("active", &self.active)
             .field("version", &self.version)
             .finish_non_exhaustive()

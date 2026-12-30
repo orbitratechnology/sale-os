@@ -102,6 +102,14 @@ pub const REGISTRY: &[SettingDef] = &[
         help: "In live mode, a sale or a cash refund needs an open cash drawer session. Practice sales never do.",
     },
     SettingDef {
+        key: "cash.blind_count",
+        kind: SettingKind::Bool,
+        default: "true",
+        group: "Cash drawer",
+        label: "Count without seeing what should be there",
+        help: "On: nobody sees the expected cash until the drawer is closed. Off: managers and owners see it meanwhile.",
+    },
+    SettingDef {
         key: "drawer.open_on_cash_sale",
         kind: SettingKind::Bool,
         default: "true",

@@ -7,7 +7,7 @@ use crate::context::{AppError, CommandContext};
 use crate::queries::StaffQueries;
 use crate::records::StaffRecord;
 use crate::{LocalStore, OutboxDraft, WriteSet};
-use pos_domain::staff::{Pin, StaffError, name_key, validate_display_name};
+use pos_domain::staff::{Pin, StaffCard, StaffError, name_key, validate_display_name};
 use pos_domain::{Permission, Role, UserId};
 use std::sync::Arc;
 
@@ -43,6 +43,7 @@ impl StaffService {
             display_name: name,
             role: input.role,
             pin_hash,
+            card_hash: None,
             pin_updated_at: now,
             must_change_pin: false,
             active: true,
@@ -135,6 +136,12 @@ impl StaffService {
             return Err(StaffError::AlreadyActive.into());
         }
         self.ensure_name_free(&record.display_name, Some(user_id)).await?;
+        // Their card went to someone else meanwhile.
+        if let Some(card) = &record.card_hash
+            && self.card_holder(card, user_id).await?
+        {
+            record.card_hash = None;
+        }
         record.active = true;
         self.bump(ctx, &mut record, base_version);
         self.save(
@@ -171,6 +178,52 @@ impl StaffService {
         )
         .await?;
         Ok(record)
+    }
+
+    /// Gives someone a card, instead of the one they had, or takes it back (`None`).
+    pub async fn set_card(
+        &self,
+        ctx: &CommandContext,
+        user_id: UserId,
+        base_version: u64,
+        card: Option<StaffCard>,
+    ) -> Result<StaffRecord, AppError> {
+        ctx.authorize(Permission::StaffManage)?;
+        let mut record = self.load(user_id).await?;
+        let action = if card.is_some() {
+            audit::STAFF_CARD_GIVEN
+        } else {
+            audit::STAFF_CARD_REMOVED
+        };
+        record.card_hash = match card {
+            Some(card) => {
+                let business = ctx.register.business_id;
+                let hash = blocking(self.hasher.clone(), move |h| h.hash_card(&card, business)).await?;
+                if self.card_holder(&hash, user_id).await? {
+                    return Err(StaffError::CardTaken.into());
+                }
+                Some(hash)
+            }
+            None => None,
+        };
+        self.bump(ctx, &mut record, base_version);
+        self.save(
+            ctx,
+            record.clone(),
+            Some(base_version),
+            action,
+            serde_json::json!({}),
+        )
+        .await?;
+        Ok(record)
+    }
+
+    /// Whether someone active other than `but` has this card.
+    async fn card_holder(&self, hash: &str, but: UserId) -> Result<bool, AppError> {
+        let staff = self.staff.active_staff().await?;
+        Ok(staff
+            .iter()
+            .any(|s| s.user_id != but && s.card_hash.as_deref() == Some(hash)))
     }
 
     /// The signed-in user replaces their own PIN (required after an owner reset).

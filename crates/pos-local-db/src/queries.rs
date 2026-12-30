@@ -18,11 +18,12 @@ type StaffRow = (
     i64,
     i64,
     i64,
+    Option<String>,
 );
 
 const STAFF_COLUMNS: &str =
     "user_id, business_id, display_name, role, pin_hash, pin_updated_at, must_change_pin,
-    status, version, created_at, updated_at";
+    status, version, created_at, updated_at, card_hash";
 
 fn q(e: impl std::fmt::Display) -> QueryError {
     QueryError(e.to_string())
@@ -41,6 +42,7 @@ fn staff_from(r: StaffRow) -> Result<StaffRecord, QueryError> {
         version: u64::try_from(r.8).map_err(q)?,
         created_at: Timestamp::from_millis(r.9),
         updated_at: Timestamp::from_millis(r.10),
+        card_hash: r.11,
     })
 }
 
@@ -124,6 +126,16 @@ impl SetupQueries for SqliteStore {
             Some(v) => serde_json::from_str::<bool>(&v)
                 .map_err(|_| QueryError(format!("cash.require_session_for_sale is not true/false: {v}"))),
         }
+    }
+
+    async fn blind_count(&self) -> Result<bool, QueryError> {
+        let v: Option<String> = sqlx::query_scalar(
+            "SELECT value_json FROM business_settings WHERE key = 'cash.blind_count' LIMIT 1",
+        )
+        .fetch_optional(self.db().readers())
+        .await
+        .map_err(q)?;
+        Ok(v.as_deref().map(str::trim) != Some("false"))
     }
 
     async fn device_identity(&self) -> Result<Option<DeviceIdentity>, QueryError> {

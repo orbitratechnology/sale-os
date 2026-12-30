@@ -16,6 +16,7 @@ pub enum Fact {
     Return,
     Document,
     DrawerOpened,
+    DrawerMoved,
     DrawerClosed,
     Audit,
 }
@@ -27,6 +28,7 @@ impl Fact {
             Fact::Return => "return",
             Fact::Document => "document",
             Fact::DrawerOpened => "drawer_opened",
+            Fact::DrawerMoved => "drawer_moved",
             Fact::DrawerClosed => "drawer_closed",
             Fact::Audit => "audit",
         }

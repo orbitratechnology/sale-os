@@ -427,6 +427,7 @@ fn z_doc() -> ReceiptDocument {
         returns_count: 2,
         refunds_total: Money::from_minor(650),
         refunds: vec![tt(TenderKind::CardExternal, 1, 400), tt(TenderKind::Cash, 1, 250)],
+        movements: Vec::new(),
     };
     let float = Money::from_minor(10_000);
     let expected = totals.expected_cash(float).unwrap();
@@ -476,6 +477,43 @@ fn golden_z_summary() {
     // Stored and read back, it renders the same.
     let back: ReceiptDocument = serde_json::from_str(&serde_json::to_string(&doc).unwrap()).unwrap();
     assert_eq!(render(&back, COLUMNS_80MM), render(&doc, COLUMNS_80MM));
+}
+
+/// Cash moved without a sale stands between the refunds and the expected cash, on paper of every
+/// width and in the PDF; a drawer without any prints as it always did.
+#[test]
+fn a_z_summary_says_what_was_moved() {
+    use pos_domain::cash::{MovementKind, MovementTotal};
+    let mut doc = z_doc();
+    let without = render(&doc, COLUMNS_58MM);
+    let section = doc.z.as_mut().unwrap();
+    section.totals.movements = [
+        (MovementKind::Drop, 2, 15_000),
+        (MovementKind::PaidIn, 1, 1_000),
+        (MovementKind::PaidOut, 1, 250),
+    ]
+    .map(|(kind, count, minor)| MovementTotal {
+        kind,
+        count,
+        amount: Money::from_minor(minor),
+    })
+    .to_vec();
+    for cols in [COLUMNS_58MM, COLUMNS_80MM] {
+        let lines = render(&doc, cols);
+        assert!(lines.iter().all(|l| l.text.chars().count() <= cols));
+        let text = to_plain_text(&lines);
+        for (label, amount) in [
+            ("- Cash to the safe (2)", "-150.00"),
+            ("+ Paid in (1)", "10.00"),
+            ("- Paid out (1)", "-2.50"),
+        ] {
+            assert!(
+                text.lines().any(|l| l.starts_with(label) && l.ends_with(amount)),
+                "{label} {amount}: {text}"
+            );
+        }
+    }
+    assert_eq!(render(&doc, COLUMNS_58MM).len(), without.len() + 3);
 }
 
 /// D-02 (Sri Lanka): a tax invoice for a VAT-registered buyer, Gazette 2481/22. Two VAT lines

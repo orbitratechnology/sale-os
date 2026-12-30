@@ -56,6 +56,8 @@ pub fn none() -> Option<String> {
 #[derive(Clone, Copy)]
 pub struct Typing {
     field: Signal<Option<u64>>,
+    /// The pad that has the keyboard, if it is one: its keys are heard for a scanner's.
+    pad: Signal<Option<u64>>,
     next: Stored<u64>,
     scans: Stored<Option<Rc<Scans>>>,
     /// The keys and the text of the field that has the keyboard, or had it last.
@@ -83,6 +85,7 @@ impl Typing {
     pub fn provide() -> Self {
         let typing = Self {
             field: signal(None),
+            pad: signal(None),
             next: stored(0),
             scans: stored(None),
             burst: stored(Burst::default()),
@@ -94,6 +97,16 @@ impl Typing {
 
     pub fn any(self) -> bool {
         self.field.get().is_some()
+    }
+
+    /// Somebody types in a text field, which tells scans from typing by itself.
+    pub fn in_text(self) -> bool {
+        self.any() && !self.on_a_pad()
+    }
+
+    /// A PIN pad has the keyboard: only speed tells a scanner from the person there.
+    pub fn on_a_pad(self) -> bool {
+        self.pad.get().is_some()
     }
 
     /// Codes scanned into a field go to `take`: always from one for an amount, and from one for
@@ -121,10 +134,15 @@ impl Typing {
                 *n += 1;
                 *n
             });
-            this.field.set(Some(id));
+            batch(|| {
+                this.field.set(Some(id));
+                this.pad.set(Some(id));
+            });
             cleanup(move || {
-                if untracked(|| this.field.try_get()) == Some(Some(id)) {
-                    this.field.try_set(None);
+                for held in [this.field, this.pad] {
+                    if untracked(|| held.try_get()) == Some(Some(id)) {
+                        held.try_set(None);
+                    }
                 }
             });
         }

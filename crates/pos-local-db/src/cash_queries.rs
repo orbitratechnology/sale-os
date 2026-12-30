@@ -3,7 +3,7 @@
 use crate::SqliteStore;
 use pos_application::queries::{CashQueries, QueryError};
 use pos_application::records::CashSessionRecord;
-use pos_domain::cash::SessionTotals;
+use pos_domain::cash::{CashMovement, SessionTotals};
 use pos_domain::{CashSessionId, Money, ReceiptId, RegisterId, Timestamp};
 use sqlx::Row;
 
@@ -83,6 +83,36 @@ impl CashQueries for SqliteStore {
         crate::cash::session_totals(&mut c, &id.to_string())
             .await
             .map_err(q)
+    }
+
+    async fn cash_movements(&self, id: CashSessionId) -> Result<Vec<(CashMovement, String)>, QueryError> {
+        let rows = sqlx::query(
+            "SELECT m.movement_id, m.kind, m.amount_minor, m.reason, m.made_by, m.approved_by, m.made_at,
+               coalesce(u.display_name, '')
+             FROM cash_movements m LEFT JOIN staff_users u ON u.user_id = m.made_by
+             WHERE m.cash_session_id = ? ORDER BY m.made_at, m.rowid",
+        )
+        .bind(id.to_string())
+        .fetch_all(self.db().readers())
+        .await
+        .map_err(q)?;
+        rows.iter()
+            .map(|r| {
+                let text = |i: usize| r.try_get::<String, _>(i).map_err(q);
+                let approver: Option<String> = r.try_get(5).map_err(q)?;
+                let movement = CashMovement {
+                    id: text(0)?.parse().map_err(q)?,
+                    session_id: id,
+                    kind: crate::cash::movement_kind(&text(1)?).map_err(q)?,
+                    amount: Money::from_minor(r.try_get(2).map_err(q)?),
+                    reason: r.try_get(3).map_err(q)?,
+                    made_by: text(4)?.parse().map_err(q)?,
+                    approved_by: approver.map(|a| a.parse()).transpose().map_err(q)?,
+                    made_at: Timestamp::from_millis(r.try_get(6).map_err(q)?),
+                };
+                Ok((movement, text(7)?))
+            })
+            .collect()
     }
 
     async fn last_closed_cash_session(

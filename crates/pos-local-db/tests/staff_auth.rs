@@ -77,6 +77,7 @@ async fn world() -> World {
         display_name: "Olu".into(),
         role: Role::Owner,
         pin_hash: hasher.hash(&pin("1234")).unwrap(),
+        card_hash: None,
         pin_updated_at: t,
         must_change_pin: false,
         active: true,
@@ -580,4 +581,114 @@ async fn reactivating_needs_the_name_to_be_free_among_active_staff() {
         .await
         .unwrap();
     w.staff.reactivate(&w.as_owner(), bea.user_id, 2).await.unwrap();
+}
+
+fn card(code: &str) -> pos_domain::staff::StaffCard {
+    pos_domain::staff::StaffCard::parse(code).unwrap()
+}
+
+#[tokio::test]
+async fn a_card_signs_in_the_one_person_it_was_given_to() {
+    let w = world().await;
+    let owner = w.as_owner();
+    let ada = w
+        .staff
+        .create(&owner, new_staff("Ada", Role::Cashier))
+        .await
+        .unwrap();
+    let bo = w
+        .staff
+        .create(&owner, new_staff("Bo", Role::Manager))
+        .await
+        .unwrap();
+    let mut nobody = owner.clone();
+    nobody.actor = None;
+
+    let e = w
+        .auth
+        .login_with_card(&nobody, card("0012345678"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.error_code(), ErrorCode::AuthCardUnknown);
+    let given = w
+        .staff
+        .set_card(&owner, ada.user_id, ada.version, Some(card("0012345678")))
+        .await
+        .unwrap();
+    assert!(!format!("{given:?}").contains("argon2"), "{given:?}");
+    let hash = given.card_hash.clone().unwrap();
+    assert!(hash.starts_with("$argon2id$") && !hash.contains("0012345678"));
+    let session = w.auth.login_with_card(&nobody, card("0012345678")).await.unwrap();
+    assert_eq!((session.user_id, session.role), (ada.user_id, Role::Cashier));
+
+    // One card, one person; it can be taken back and given to someone else.
+    let e = w
+        .staff
+        .set_card(&owner, bo.user_id, bo.version, Some(card("0012345678")))
+        .await
+        .unwrap_err();
+    assert_eq!(e, StaffError::CardTaken.into());
+    let ada = w
+        .staff
+        .set_card(&owner, ada.user_id, given.version, None)
+        .await
+        .unwrap();
+    assert_eq!(ada.card_hash, None);
+    let bo = w
+        .staff
+        .set_card(&owner, bo.user_id, bo.version, Some(card("0012345678")))
+        .await
+        .unwrap();
+    let session = w.auth.login_with_card(&nobody, card("0012345678")).await.unwrap();
+    assert_eq!(session.user_id, bo.user_id);
+    // Someone who left does not come in with it.
+    w.staff.deactivate(&owner, bo.user_id, bo.version).await.unwrap();
+    let e = w
+        .auth
+        .login_with_card(&nobody, card("0012345678"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.error_code(), ErrorCode::AuthCardUnknown);
+
+    // Giving cards is the owner's.
+    let mut cashier = owner.clone();
+    cashier.actor = Some(Actor {
+        user_id: ada.user_id,
+        role: Role::Cashier,
+        session_id: SessionId::generate(&UuidV7Generator),
+    });
+    let e = w
+        .staff
+        .set_card(&cashier, ada.user_id, ada.version, Some(card("0099999999")))
+        .await
+        .unwrap_err();
+    assert_eq!(e.error_code(), ErrorCode::PermissionDenied);
+}
+
+#[tokio::test]
+async fn too_many_unknown_cards_must_wait() {
+    let w = world().await;
+    let owner = w.as_owner();
+    w.staff
+        .set_card(&owner, w.owner.user_id, w.owner.version, Some(card("0012345678")))
+        .await
+        .unwrap();
+    let mut nobody = owner.clone();
+    nobody.actor = None;
+    for i in 0..5 {
+        let e = w
+            .auth
+            .login_with_card(&nobody, card(&format!("000000000{i}")))
+            .await
+            .unwrap_err();
+        assert_eq!(e.error_code(), ErrorCode::AuthCardUnknown);
+    }
+    let e = w
+        .auth
+        .login_with_card(&nobody, card("0012345678"))
+        .await
+        .unwrap_err();
+    assert_eq!(e.error_code(), ErrorCode::AuthLockedOut);
+    w.clock.advance_ms(30_001);
+    w.auth.login_with_card(&nobody, card("0012345678")).await.unwrap();
 }

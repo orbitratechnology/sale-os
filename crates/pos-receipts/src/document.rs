@@ -489,6 +489,16 @@ impl ReceiptDocument {
     }
 }
 
+/// What a movement of cash is called, and whether it takes money out of the drawer.
+pub(crate) fn movement_label(k: pos_domain::cash::MovementKind) -> (&'static str, bool) {
+    use pos_domain::cash::MovementKind::{Drop, PaidIn, PaidOut};
+    match k {
+        Drop => ("Cash to the safe", true),
+        PaidIn => ("Paid in", false),
+        PaidOut => ("Paid out", true),
+    }
+}
+
 pub(crate) fn tender_label(k: TenderKind) -> &'static str {
     match k {
         TenderKind::Cash => "Cash",

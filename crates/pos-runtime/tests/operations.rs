@@ -51,6 +51,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         ),
         ("auth_list_users", Public, json!({})),
         ("auth_login", Public, json!({"userId": UNKNOWN_ID, "pin": "0000"})),
+        ("auth_login_card", Public, json!({"card": "nobody has this card"})),
         // Exercised explicitly at the end of each role's run.
         ("auth_logout", Session, Value::Null),
         // Ends the session too; not invoked mid-run (null args), checked in the round trip below.
@@ -90,6 +91,11 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             Session,
             json!({"approverUserId": UNKNOWN_ID, "pin": "0000", "scope": {"permission": "cart_void", "entityId": "x", "maxPpm": null}}),
         ),
+        (
+            "auth_approve_with_card",
+            Session,
+            json!({"card": "nobody has this card", "scope": {"permission": "cart_void", "entityId": "x", "maxPpm": null}}),
+        ),
         // Owner only; a wrong PIN, so the permitted call is refused for the PIN, not the role.
         ("register_go_live", Perm(SettingsEdit), json!({"pinCode": "0000"})),
         ("settings_get", Perm(SettingsEdit), json!({})),
@@ -125,6 +131,11 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             "staff_reset_pin",
             Perm(StaffManage),
             json!({"userId": UNKNOWN_ID, "baseVersion": 1, "pin": "5555"}),
+        ),
+        (
+            "staff_set_card",
+            Perm(StaffManage),
+            json!({"userId": UNKNOWN_ID, "baseVersion": 1, "card": null}),
         ),
         ("tax_list", Perm(CatalogView), json!({})),
         ("catalog_new_product_defaults", Perm(CatalogView), json!({})),
@@ -518,6 +529,12 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             json!({"dataset": "transactions", "range": {"from": "2026-01-01", "to": "2026-01-31"}}),
         ),
         ("cash_session_current", Perm(CashSessionOpen), json!({})),
+        // No drawer is open (cashier included), or an approval is needed first.
+        (
+            "cash_move",
+            Perm(CashDrop),
+            json!({"kind": "drop", "amount": 100, "reason": null, "approvalTokenId": null}),
+        ),
         // A negative float is refused after the permission check: nothing is opened.
         ("cash_session_open", Perm(CashSessionOpen), json!({"float": -1})),
         // No session is open, so a permitted close fails with CASH_SESSION_REQUIRED.
@@ -1447,7 +1464,22 @@ fn a_cash_session_end_to_end() {
     assert_eq!(bad["code"], "VALIDATION_FAILED");
     let opened = invoke(&w, "cash_session_open", json!({"float": 5000})).unwrap();
     assert_eq!(opened["session"]["number"], "R01-Z-0001");
-    assert_eq!(opened["expected"], 5000);
+    // Counts are blind, the owner's too, until the shop says otherwise.
+    assert_eq!(
+        (opened["blind"].clone(), opened["expected"].clone()),
+        (json!(true), Value::Null)
+    );
+    let settings = invoke(&w, "settings_get", json!({})).unwrap();
+    let all = settings.as_array().or(settings["settings"].as_array()).unwrap();
+    let blind = all.iter().find(|s| s["key"] == "cash.blind_count").unwrap();
+    invoke(
+        &w,
+        "settings_update",
+        json!({"key": "cash.blind_count", "value": false, "baseVersion": blind["version"]}),
+    )
+    .unwrap();
+    let now = invoke(&w, "cash_session_current", json!({})).unwrap();
+    assert_eq!(now["expected"], 5000);
     let again = invoke(&w, "cash_session_open", json!({"float": 5000})).unwrap_err();
     assert_eq!(again["code"], "CASH_SESSION_ALREADY_OPEN");
 
@@ -1473,6 +1505,24 @@ fn a_cash_session_end_to_end() {
     let now = invoke(&w, "cash_session_current", json!({})).unwrap();
     assert_eq!(now["expected"], 5100); // 50.00 + the 1.00 sale
     assert_eq!(now["totals"]["tenders"][0]["kind"], "cash");
+    // To the safe, and back again.
+    let move_cash = |kind: &str, reason: Value| {
+        invoke(
+            &w,
+            "cash_move",
+            json!({"kind": kind, "amount": 1000, "reason": reason, "approvalTokenId": null}),
+        )
+    };
+    let now = move_cash("drop", Value::Null).unwrap();
+    assert_eq!(
+        (now["expected"].as_i64(), now["movements"][0]["kind"].as_str()),
+        (Some(4100), Some("drop"))
+    );
+    assert_eq!(
+        move_cash("paid_in", Value::Null).unwrap_err()["code"],
+        "VALIDATION_FAILED"
+    );
+    move_cash("paid_in", json!("taken back out of the safe")).unwrap();
 
     let closed = invoke(
         &w,

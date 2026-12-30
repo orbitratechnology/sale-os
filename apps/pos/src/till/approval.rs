@@ -1,5 +1,5 @@
-//! "Ask a manager": someone who may allow it enters their own PIN here; the person selling stays
-//! signed in (E05-T06).
+//! "Ask a manager": someone who may allow it enters their own PIN here, or holds their card to the
+//! reader; the person selling stays signed in (E05-T06).
 
 use super::errors::describe;
 use super::start::pin_pad;
@@ -65,6 +65,28 @@ pub fn approval(waiting: &Waiting) -> impl IntoElement {
             }
         });
     };
+    let owner = Owner::current();
+    store.take_cards(move |card| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        let scope = scope.with(|s| s.clone());
+        owner.run(|| {
+            spawn(async move {
+                let answer = store
+                    .ask(move |s| async move { api::app::auth_approve_with_card(&s, card, scope).await })
+                    .await;
+                busy.set(false);
+                pin.set(String::new());
+                match answer {
+                    Ok(token) => store.answer(Some(token.approval_token_id)),
+                    Err(e) => problem.set(Some(describe(&e))),
+                }
+            });
+        });
+    });
+    let cards = computed(move || people.with(|p| p.as_ref().is_some_and(|p| p.iter().any(|u| u.has_card))));
     let several = computed(move || people.with(|p| p.as_ref().is_some_and(|p| p.len() > 1)));
 
     ui::modal(
@@ -135,6 +157,9 @@ pub fn approval(waiting: &Waiting) -> impl IntoElement {
                     })
                 }),
             )
+            .child(when(cards, || {
+                ui::muted(|| t!("auth.or_a_manager_holds_their_card")).text_center()
+            }))
             .child(dynamic(move || {
                 problem.get().map(|p| ui::banner(Tone::Danger, p).into_element())
             })),
@@ -151,6 +176,7 @@ fn what(scope: &ApprovalScope) -> String {
         (Permission::PriceOverride, None) => t!("auth.a_price_change"),
         (Permission::CartVoid, None) => t!("auth.voiding_this_sale"),
         (Permission::ReturnCreate, None) => t!("auth.a_return"),
+        (Permission::CashPaidInOut, None) => t!("auth.cash_in_or_out_without_a"),
         _ => t!("auth.this_action"),
     }
 }

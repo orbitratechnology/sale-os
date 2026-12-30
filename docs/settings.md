@@ -31,6 +31,7 @@ outbox event, and is refused with `CONFLICT_VERSION` if someone changed it meanw
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `cash.require_session_for_sale` | true / false | `true` | **Sales need an open drawer.** In live mode, a sale or a cash refund needs an open cash drawer session. Practice sales never do. |
+| `cash.blind_count` | true / false | `true` | **Count without seeing what should be there.** On: nobody sees the expected cash until the drawer is closed. Off: managers and owners see it meanwhile. |
 | `drawer.open_on_cash_sale` | true / false | `true` | **Open the drawer after a cash sale.** Sends the opening pulse through the receipt printer when cash is taken. Never for card-only sales. |
 
 ## Security

@@ -184,6 +184,11 @@ pub enum WriteOp {
     CloseCashSession {
         closed: pos_domain::cash::ClosedSession,
     },
+    /// Records cash moved without a sale. Fails with `CashSessionNotOpen` unless its session is
+    /// this register's open one.
+    RecordCashMovement {
+        movement: pos_domain::cash::CashMovement,
+    },
     /// Records a tax invoice (D-02): the store gives it the register's next sequence and the
     /// number `{prefix}{register code}_{seq:05}`, reported in `receipt_numbers` under
     /// `number_slot` (so its document, inserted after it, carries the number). Local only.
@@ -373,6 +378,9 @@ impl WriteOp {
             },
             WriteOp::CloseCashSession { closed } => SyncKind::Fact {
                 aggregate: cash_session_aggregate(closed.id),
+            },
+            WriteOp::RecordCashMovement { movement } => SyncKind::Fact {
+                aggregate: cash_session_aggregate(movement.session_id),
             },
             WriteOp::AppendMovements { aggregate, .. } => SyncKind::Fact {
                 aggregate: aggregate.clone(),
@@ -812,6 +820,10 @@ impl WriteSetBuilder {
         self.ops.push(WriteOp::CloseCashSession { closed });
         self
     }
+    pub fn record_cash_movement(mut self, movement: pos_domain::cash::CashMovement) -> Self {
+        self.ops.push(WriteOp::RecordCashMovement { movement });
+        self
+    }
     pub fn append_movements(
         mut self,
         movements: Vec<pos_domain::inventory::StockMovement>,
@@ -1140,6 +1152,7 @@ impl WriteSetBuilder {
             | WriteOp::InsertReturn { .. }
             | WriteOp::OpenCashSession { .. }
             | WriteOp::CloseCashSession { .. }
+            | WriteOp::RecordCashMovement { .. }
             | WriteOp::InsertInventoryDocument { .. }
             | WriteOp::RebuildStockBalances
             | WriteOp::SetRegisterMode { .. }

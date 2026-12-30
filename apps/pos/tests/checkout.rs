@@ -381,6 +381,40 @@ fn a_cashier_needs_a_manager_for_a_large_discount() {
 }
 
 #[test]
+fn a_manager_approves_with_a_card() {
+    let mut till = open(At::SignIn);
+    till.sign_in("Nuwan", OWNER_PIN);
+    till.run(async {
+        let all = api::app::staff_list(&till.services).await.unwrap();
+        for (name, card) in [("Nuwan", "0087654321"), ("Kamala", "0012345678")] {
+            let who = all.iter().find(|p| p.display_name == name).unwrap();
+            api::app::staff_set_card(&till.services, who.user_id, who.version, Some(card.into()))
+                .await
+                .unwrap();
+        }
+    });
+    till.keys(&["f12"]);
+    till.sign_in("Kamala", CASHIER_PIN);
+    till.scan(TEA);
+    till.see("1 item");
+    till.keys(&["shift+f8"]);
+    till.settle();
+    till.fill("label:Unit price (LKR)", "100");
+    till.app
+        .type_text("label:Reason (kept in the audit log)", "Torn box")
+        .unwrap();
+    till.keys(&["enter"]);
+    till.see("This needs approval: a price change.");
+    till.see("Or a manager holds their card to the reader.");
+    // Their own card does not do.
+    till.scan("0012345678");
+    till.see("text:/cannot approve/");
+    till.scan("0087654321");
+    till.until("the new price", |t| t.cart().total == Money::from_minor(10_000));
+    till.see("Kamala");
+}
+
+#[test]
 fn an_approval_nobody_gives_changes_nothing() {
     let mut till = open(At::SignIn);
     till.sign_in("Kamala", CASHIER_PIN);

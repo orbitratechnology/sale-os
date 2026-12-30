@@ -85,6 +85,27 @@ fn a_cashier_is_added_and_can_sign_in() {
 }
 
 #[test]
+fn a_card_is_given_by_holding_it_to_the_reader() {
+    let mut till = settings("Staff");
+    let has_card = |till: &TestTill| staff(till)[0].has_card;
+    till.press("label:Actions for Nuwan");
+    till.press("Give a card");
+    till.see("Card for Nuwan");
+    till.settle();
+    till.scan("0012345678");
+    till.see("Nuwan can use the card now.");
+    till.see("Has a card");
+    assert!(has_card(&till));
+    till.settle();
+    till.press("label:Actions for Nuwan");
+    till.press("Change or remove the card");
+    till.settle();
+    till.press("Remove the card");
+    till.see("Nuwan's card no longer works.");
+    assert!(!has_card(&till));
+}
+
+#[test]
 fn the_last_owner_cannot_be_deactivated() {
     let mut till = settings("Staff");
     till.press("label:Actions for Nuwan");

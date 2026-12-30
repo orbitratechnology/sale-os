@@ -41,7 +41,9 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | BarcodeCreateFromScan | ✓ | ✓ | approval | E07-T04: "Ask a manager" from the not-found prompt. The approval covers one product carrying that scanned barcode (`product_create_from_scan`); everything else in the catalogue stays CatalogEdit. |
 | InventoryReceive | ✓ | ✓ | – | |
 | InventoryAdjust | ✓ | ✓ | – | |
-| CashSessionClose, CashSessionViewVariance | ✓ | ✓ | close only (blind count) | |
+| CashSessionClose, CashSessionViewVariance | ✓ | ✓ | close only (blind count) | With `cash.blind_count` (default true) nobody sees the expected cash of an open drawer |
+| CashDrop | ✓ | ✓ | ✓ | Cash to the safe during a session |
+| CashPaidInOut | ✓ | ✓ | approval | Cash put in or paid out without a sale, with a reason |
 | ReportsView, ReportsExport | ✓ | ✓ | – | |
 | AuditView, SettingsEdit, StaffManage, DeviceLink, SyncManage | ✓ | – | – | |
 | ConflictResolve | ✓ | ✓ | – | |
@@ -160,6 +162,7 @@ the action available (PRD §5.1).
 | `SESSION_LOCKED` | No unlocked session | Show the lock screen |
 | `AUTH_PIN_INVALID` | Wrong PIN (`details.remainingAttempts`) | Retry |
 | `AUTH_LOCKED_OUT` | Throttled (`details.retryAt`) | Countdown |
+| `AUTH_CARD_UNKNOWN` | A staff card nobody active has | Use the PIN |
 | `PERMISSION_DENIED` | The role lacks the permission | Explain; offer manager sign-in |
 | `APPROVAL_REQUIRED` | Approval needed (`details.permission`, `details.scope`) | Open the `ApprovalDialog` |
 | `APPROVAL_INVALID` | Token expired, already used, or out of scope | Re-request |
@@ -323,6 +326,7 @@ e.g. `ORIGINAL_SALE_PENDING`) is added beside the five listed below.
 | `return.completed` v1 | Return header, lines, refunds, stock movements, original sale ID |
 | `inventory.document_posted` v1 | Document header and movements |
 | `cash_session.opened` v1 / `cash_session.closed` v1 | Session fields |
+| `cash_session.movement` v1 | Cash to the safe, in or out: kind, amount, reason, who, approver. Aggregate: its session |
 | `audit.recorded` v1 | Standalone audit entries that are not embedded in another fact (login failures, lockouts, approvals, reprints, voids, exports) |
 
 Server-side validation for facts (they are `rejected` if any check fails):
@@ -341,7 +345,7 @@ Server-side validation for facts (they are `rejected` if any check fails):
 
 ```text
 auth.login, auth.login_failed, auth.locked_out, auth.logout, auth.session_locked, auth.approval_granted,
-staff.created, staff.updated, staff.deactivated, staff.reactivated, staff.pin_reset,
+staff.created, staff.updated, staff.deactivated, staff.reactivated, staff.pin_reset, staff.card_given, staff.card_removed,
 settings.updated, business.created, business.updated, location.upserted, register.updated, mode.changed,
 catalog.product_created, catalog.product_updated, catalog.product_archived, catalog.product_photo, catalog.import_committed, catalog.category_saved,
 tax.config_updated,
@@ -351,7 +355,7 @@ return.completed, refund.recorded, tax_invoice.issued,
 inventory.opening_posted, inventory.receipt_posted, inventory.adjustment_posted, inventory.write_off_posted, inventory.negative_flagged, inventory.projection_rebuilt,
 receipt.reprinted, receipt.exported_pdf, print.unknown_resolved,
 device.saved, device.removed, device.test_printed, device.test_displayed, device.test_weighed, cash_drawer.opened,
-cash_session.opened, cash_session.closed,
+cash_session.opened, cash_session.closed, cash_session.dropped, cash_session.paid_in, cash_session.paid_out,
 report.exported, data.exported, backup.created, backup.restored, backup.event_restored, security.recovery_key_viewed,
 sync.linked, sync.device_revoked, sync.conflict_resolved, sync.event_rejected
 ```

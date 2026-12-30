@@ -12,9 +12,11 @@ macro_rules! icons {
 }
 
 icons! {
+    ARROW_DOWN_TO_LINE = "icons/arrow-down-to-line.svg",
     ARROW_LEFT = "icons/arrow-left.svg",
     ARROW_RIGHT_LEFT = "icons/arrow-right-left.svg",
     ARROW_RIGHT = "icons/arrow-right.svg",
+    ARROW_UP_FROM_LINE = "icons/arrow-up-from-line.svg",
     BADGE_PERCENT = "icons/badge-percent.svg",
     BAN = "icons/ban.svg",
     BANKNOTE = "icons/banknote.svg",
@@ -54,6 +56,7 @@ icons! {
     GAUGE = "icons/gauge.svg",
     HARD_DRIVE = "icons/hard-drive.svg",
     HISTORY = "icons/history.svg",
+    ID_CARD = "icons/id-card.svg",
     IMAGE = "icons/image.svg",
     INBOX = "icons/inbox.svg",
     INFO = "icons/info.svg",
@@ -113,6 +116,7 @@ icons! {
     USER_PLUS = "icons/user-plus.svg",
     USER = "icons/user.svg",
     USERS = "icons/users.svg",
+    VAULT = "icons/vault.svg",
     WALLET = "icons/wallet.svg",
     WIFI = "icons/wifi.svg",
     X = "icons/x.svg",

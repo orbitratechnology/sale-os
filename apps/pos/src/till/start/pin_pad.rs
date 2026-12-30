@@ -10,7 +10,8 @@ pub const LEAST: usize = 4;
 pub const MOST: usize = 8;
 
 /// `pin` holds what was typed. Digits, Backspace and Enter work from the keyboard while the pad
-/// has it, which it takes as it appears.
+/// has it, which it takes as it appears. A card reader types there too: the window hears the card
+/// ([`crate::till::state::Till::take_cards`]), and the reader's Enter is not the person's.
 pub fn pin_pad(
     label: impl Fn() -> String + 'static,
     pin: Signal<String>,
@@ -67,6 +68,7 @@ pub fn pin_pad(
                 return;
             }
             match e.key.as_ref() {
+                "Enter" if crate::scan::is_typing() => pin.set(String::new()),
                 "Enter" if untracked(ready) => enter(),
                 "Backspace" => back(),
                 k => {
@@ -109,7 +111,7 @@ fn pin_key(
     on_press: impl Fn() + 'static,
 ) -> nsh_base::ButtonElement {
     nsh_base::button()
-        .on_press(on_press)
+        .on_press(ui::by_hand(on_press))
         .disabled(disabled)
         .accessibility_label(move || Some(SharedString::from(name())))
         .w(px(92.0))

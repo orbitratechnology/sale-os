@@ -1,17 +1,19 @@
-//! Pick your name, enter your PIN. A wrong PIN says how many tries are left; a lock-out counts
+//! Pick your name, enter your PIN; or hold your card to the reader, which says who you are. A wrong PIN says how many tries are left; a lock-out counts
 //! down. After an owner reset it, a new PIN comes first.
 
 use super::pin_pad::{LEAST, MOST};
 use super::{centred, pin_pad};
+use crate::scan::wedge::{keep_keyboard, scan_area};
 use crate::till::checkout::shop_look;
 use crate::till::errors::describe;
+use crate::till::shell::{fast_only, hear_scanners, scanner};
 use crate::till::state::{role_name, till};
 use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::{ErrorCode, Timestamp};
-use pos_runtime::api;
-use pos_runtime::dto::SignInUser;
+use pos_runtime::dto::{SessionDto, SignInUser};
+use pos_runtime::{ApiError, api};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[component]
@@ -55,6 +57,24 @@ fn PickAndPin() -> impl IntoElement {
             }
         });
     };
+    let answered = move |answer: Result<SessionDto, ApiError>| {
+        busy.set(false);
+        pin.set(String::new());
+        match answer {
+            Ok(session) => store.signed_in(session),
+            Err(e) => {
+                let until = e
+                    .details
+                    .as_ref()
+                    .and_then(|d| d.retry_at)
+                    .map(Timestamp::as_millis);
+                problem.set(Some(describe(&e)));
+                if let (ErrorCode::AuthLockedOut, Some(until)) = (e.code, until) {
+                    count_down(until);
+                }
+            }
+        }
+    };
     let submit = move || {
         let Some(who) = user.get_untracked() else { return };
         if busy.get_untracked() || wait.get_untracked() > 0 {
@@ -63,27 +83,37 @@ fn PickAndPin() -> impl IntoElement {
         let typed = pin.get_untracked();
         busy.set(true);
         spawn(async move {
-            let answer = store
-                .ask(move |s| async move { api::app::auth_login(&s, who.user_id, typed).await })
-                .await;
-            busy.set(false);
-            pin.set(String::new());
-            match answer {
-                Ok(session) => store.signed_in(session),
-                Err(e) => {
-                    let until = e
-                        .details
-                        .as_ref()
-                        .and_then(|d| d.retry_at)
-                        .map(Timestamp::as_millis);
-                    problem.set(Some(describe(&e)));
-                    if let (ErrorCode::AuthLockedOut, Some(until)) = (e.code, until) {
-                        count_down(until);
-                    }
-                }
-            }
+            answered(
+                store
+                    .ask(move |s| async move { api::app::auth_login(&s, who.user_id, typed).await })
+                    .await,
+            );
         });
     };
+    let owner = Owner::current();
+    store.take_cards(move |card| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        owner.run(|| {
+            spawn(async move {
+                answered(
+                    store
+                        .ask(move |s| async move { api::app::auth_login_card(&s, card).await })
+                        .await,
+                );
+            });
+        });
+    });
+    // From any reader: one that types, on a port, or a USB device.
+    let typing = ui::Typing::provide();
+    let home = element_ref();
+    // The pad has it while it is there.
+    keep_keyboard(home, move || typing.any());
+    hear_scanners(store, move |card, _| {
+        store.card(&card);
+    });
     let other = move || {
         batch(|| {
             user.set(None);
@@ -93,10 +123,42 @@ fn PickAndPin() -> impl IntoElement {
         });
     };
 
+    let cards = computed(move || users.with(|u| u.iter().any(|u| u.has_card)));
+    let complaint = move || {
+        // Room for two lines, so the pad does not move when a message comes.
+        view()
+            .min_h(ui::tall_height())
+            .max_w(px(300.0))
+            .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
+            .child(
+                ui::toned(Tone::Danger, move || {
+                    let left = wait.get();
+                    if left > 0 {
+                        t!("auth.too_many_wrong_pins_try_again", s = left)
+                    } else {
+                        problem.get().unwrap_or_default()
+                    }
+                })
+                .text_center(),
+            )
+    };
     let asks = view().items_center().justify_center().gap_6().child(
         when(
             move || user.with(Option::is_none),
-            move || people(users, move |u| user.set(Some(u))),
+            move || {
+                view()
+                    .w(relative(1.0))
+                    .items_center()
+                    .gap_4()
+                    .child(people(users, move |u| {
+                        batch(|| {
+                            problem.set(None);
+                            user.set(Some(u));
+                        });
+                    }))
+                    .child(when(cards, || ui::muted(|| t!("auth.or_hold_your_card_to_the"))))
+                    .child(complaint())
+            },
         )
         .otherwise(move || {
             let name = move || user.with(|u| u.as_ref().map(|u| u.display_name.clone()).unwrap_or_default());
@@ -116,31 +178,14 @@ fn PickAndPin() -> impl IntoElement {
                     move || busy.get() || wait.get() > 0,
                     submit,
                 ))
-                .child(
-                    // Room for two lines, so the pad does not move when a message comes.
-                    view()
-                        .min_h(ui::tall_height())
-                        .max_w(px(300.0))
-                        .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
-                        .child(
-                            ui::toned(Tone::Danger, move || {
-                                let left = wait.get();
-                                if left > 0 {
-                                    t!("auth.too_many_wrong_pins_try_again", s = left)
-                                } else {
-                                    problem.get().unwrap_or_default()
-                                }
-                            })
-                            .text_center(),
-                        ),
-                )
+                .child(complaint())
                 .child(when(
                     move || users.with(|u| u.len() > 1),
                     move || ui::button(Kind::Ghost, move || t!("auth.not_name", name = name()), other),
                 ))
         }),
     );
-    ui::card()
+    let sheet = ui::card()
         .rounded(px(28.0))
         .overflow_hidden()
         .w(relative(1.0))
@@ -154,7 +199,19 @@ fn PickAndPin() -> impl IntoElement {
         .child(
             asks.p(px(28.0))
                 .style_when(side_by_side, |s| s.flex_1().w(px(0.0)).min_h(px(600.0))),
-        )
+        );
+    scan_area(
+        move || fast_only(scanner(store)),
+        move || typing.in_text(),
+        move |card| {
+            store.card(&card.raw);
+        },
+        |_| (),
+    )
+    .element_ref(&home)
+    .w(relative(1.0))
+    .items_center()
+    .child(sheet)
 }
 
 /// The shop beside who signs in, not above.
@@ -259,7 +316,7 @@ fn people(users: Signal<Vec<SignInUser>>, pick: impl Fn(SignInUser) + Clone + 's
                 let shown = u;
                 nsh_base::button()
                     .element_ref(&first)
-                    .on_press(move || pick(untracked(|| u.get())))
+                    .on_press(ui::by_hand(move || pick(untracked(|| u.get()))))
                     .flex_row()
                     .items_center()
                     .gap_3()

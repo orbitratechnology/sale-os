@@ -381,7 +381,9 @@ fn a_scan_never_presses_a_button_that_closes_the_drawer() {
     till.settle();
     till.scan(TEA);
     till.settle();
-    assert!(!says(&till, "is closed"), "{:?}", till.texts());
+    let now = till.run(api::cash::cash_session_current(&till.services)).unwrap();
+    assert!(now.session.is_some_and(|s| s.open), "{:?}", till.texts());
+    assert!(says(&till, "Close the drawer?"), "{:?}", till.texts());
 }
 
 /// A network printer that nobody answers for yet, and its port.

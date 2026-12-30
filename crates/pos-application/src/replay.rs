@@ -20,7 +20,7 @@ use crate::write::{
     Counter, NumberSlot, OutboxDraft, Replay, WriteContext, WriteSet, cash_session_aggregate,
     inventory_document_aggregate, return_aggregate, sale_aggregate,
 };
-use pos_domain::cash::{ClosedSession, OpenedSession};
+use pos_domain::cash::{CashMovement, ClosedSession, OpenedSession};
 use pos_domain::inventory::StockMovement;
 use pos_domain::returns::ReturnSnapshot;
 use pos_domain::sale::{SaleMode, SaleSnapshot};
@@ -47,7 +47,7 @@ pub struct ReplayService {
 
 const NUMBER: NumberSlot = NumberSlot("replayed");
 
-use payloads::{ClosedPayload, DocumentPayload, OpenedPayload, ReturnPayload, SalePayload};
+use payloads::{ClosedPayload, DocumentPayload, MovementPayload, OpenedPayload, ReturnPayload, SalePayload};
 
 /// The payloads as pushed (each event's snapshot with its number and stock movements).
 mod payloads {
@@ -86,6 +86,11 @@ mod payloads {
     #[derive(Deserialize)]
     pub(super) struct OpenedPayload {
         pub(super) session: OpenedSession,
+    }
+
+    #[derive(Deserialize)]
+    pub(super) struct MovementPayload {
+        pub(super) movement: CashMovement,
     }
 
     #[derive(Deserialize)]
@@ -295,6 +300,20 @@ impl ReplayService {
             .build()?)
     }
 
+    async fn moved(&self, e: &ReplayedEvent) -> Result<WriteSet, AppError> {
+        let p: MovementPayload = parse(e)?;
+        let m = p.movement;
+        let ctx = self.context(Some(m.made_by), m.made_at).await?;
+        let session = m.session_id;
+        let action = crate::cash::movement_action(m.kind);
+        Ok(WriteSet::builder(ctx)
+            .record_cash_movement(m)
+            .outbox(self.draft(e, cash_session_aggregate(session))?)
+            .audit(self.restored(action, "cash_session", session, e))
+            .replaying(Self::replay_of(e, Vec::new())?)
+            .build()?)
+    }
+
     async fn closed(&self, e: &ReplayedEvent) -> Result<WriteSet, AppError> {
         let p: ClosedPayload = parse(e)?;
         let s = p.session;
@@ -345,6 +364,7 @@ impl Replayer for ReplayService {
             "return.completed" => self.return_(e).await?,
             "inventory.document_posted" => self.document(e).await?,
             "cash_session.opened" => self.opened(e).await?,
+            "cash_session.movement" => self.moved(e).await?,
             "cash_session.closed" => self.closed(e).await?,
             _ => self.event_only(e).await?,
         };

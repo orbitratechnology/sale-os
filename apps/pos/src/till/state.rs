@@ -167,6 +167,8 @@ pub struct Till {
     /// The open screen takes scans, and where they go.
     hears: Signal<bool>,
     scans: Stored<Option<Take>>,
+    /// Who asks for a staff card now; the last that asked is over the others.
+    cards: Stored<Vec<Take>>,
     /// What screens left for the next time they open.
     memory: Stored<HashMap<TypeId, Box<dyn Any>>>,
     /// What the till does when another screen opens over it, and when it is back.
@@ -218,6 +220,7 @@ impl Till {
             asked: stored(0),
             hears: signal(false),
             scans: stored(None),
+            cards: stored(Vec::new()),
             memory: stored(HashMap::new()),
             left: stored(None),
             used: stored(Instant::now()),
@@ -248,6 +251,22 @@ impl Till {
     }
 
     /// Codes go to `take`, not to the cart, while the component that calls this is there.
+    /// While the current owner lives, a card held to any reader goes to `take`.
+    pub fn take_cards(self, take: impl Fn(String) + 'static) {
+        let take: Take = Rc::new(take);
+        self.cards.with(|c| c.push(take.clone()));
+        cleanup(move || self.cards.with(|c| c.retain(|c| !Rc::ptr_eq(c, &take))));
+    }
+
+    /// Whether someone asked for a card, and so got this one.
+    pub fn card(self, raw: &str) -> bool {
+        let take = self.cards.with(|c| c.last().cloned());
+        if let Some(take) = &take {
+            take(raw.to_owned());
+        }
+        take.is_some()
+    }
+
     pub fn take_scans(self, take: impl Fn(String) + 'static) {
         let take: Take = Rc::new(take);
         self.scans.with(|s| *s = Some(take.clone()));

@@ -137,6 +137,7 @@ fn fields(aggregate_type: &str) -> &'static [(&'static str, &'static str)] {
             ("active", "Active"),
             ("mustChangePin", "Must change PIN"),
             ("pinHash", "PIN"),
+            ("cardHash", "Card"),
         ],
         "business" => &[
             ("name", "Business name"),
@@ -202,9 +203,13 @@ fn barcode_values(v: &Value) -> Value {
     json!(codes)
 }
 
-/// A PIN hash is never shown: only whether it changed.
+/// What someone signs in with is never shown: only whether it changed.
+fn secret(field: &str) -> bool {
+    matches!(field, "pinHash" | "cardHash")
+}
+
 fn shown(field: &str, v: &Value, other: &Value) -> Value {
-    if field == "pinHash" {
+    if secret(field) {
         return json!(if v == other { "unchanged" } else { "changed" });
     }
     v.clone()
@@ -286,7 +291,8 @@ pub fn merge(
         let parts: Vec<&str> = d.field.split('/').collect();
         match (&c.choice, parts.as_slice()) {
             (Choice::Server, _) => {}
-            (Choice::Custom(_), [_, _, "barcodes"] | [_, _]) | (Choice::Custom(_), ["pinHash"]) => {
+            (Choice::Custom(_), [_, _, "barcodes"] | [_, _])
+            | (Choice::Custom(_), ["pinHash" | "cardHash"]) => {
                 return Err(format!("{} can only be kept from one side", d.label));
             }
             (choice, [field]) => {
@@ -496,7 +502,7 @@ impl ConflictService {
         let kept: Vec<Value> = choices
             .iter()
             .map(|ch| match &ch.choice {
-                Choice::Custom(v) if ch.field != "pinHash" => {
+                Choice::Custom(v) if !secret(&ch.field) => {
                     json!({"field": ch.field, "keep": "custom", "value": v})
                 }
                 Choice::Custom(_) | Choice::Local => json!({"field": ch.field, "keep": "local"}),

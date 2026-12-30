@@ -35,6 +35,7 @@
 
 use pos_application::auth::{Argon2PinHasher, PinHasher};
 use pos_application::cart::CartService;
+use pos_application::cash::CashService;
 use pos_application::catalog::CatalogService;
 use pos_application::checkout::{CheckoutService, CompleteSale};
 use pos_application::context::{Actor, CommandContext};
@@ -47,6 +48,7 @@ use pos_application::stock::StockService;
 use pos_application::sync::{OsRandom, SyncTransport, SyncWorker, TransportError};
 use pos_application::{Counter, LocalStore, NumberSlot, WriteSet};
 use pos_domain::cart::RecordedPayment;
+use pos_domain::cash::MovementKind;
 use pos_domain::catalog::{ProductInput, ProductType, Unit, VariantInput};
 use pos_domain::returns::{Disposition, ReturnLineRequest, ReturnReason};
 use pos_domain::settlement::{TenderInput, TenderKind};
@@ -229,6 +231,13 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
             carts: a.clone(),
             stock: a.clone(),
         };
+        let cash = CashService {
+            store: a.clone(),
+            cash: a.clone(),
+            receipts: a.clone(),
+            setup: a.clone(),
+            pricing: a.clone(),
+        };
         let imports = ImportService {
             store: a.clone(),
             imports: a.clone(),
@@ -320,11 +329,32 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
         // Self-test: CRASH_HARNESS_SABOTAGE=orphan allocates a receipt number outside a sale
         // after each sale; the verifier must report the gap.
         let sabotage = std::env::var("CRASH_HARNESS_SABOTAGE").is_ok_and(|v| v == "orphan");
+        // For a database that is taken back to a schema from before cash could be moved.
+        let old = std::env::var_os("CRASH_HARNESS_OLD").is_some();
         let mut n: usize = std::process::id() as usize;
         loop {
             n += 1;
             match n % 10 {
                 // A return of one unit of the latest sale's first stock line still returnable.
+                // The drawer: opened, cash to the safe, and now and then closed with a count.
+                5 => {
+                    let now = cash.current(&ctx).await.map_err(|e| s(&e))?;
+                    if now.session.is_none() {
+                        cash.open(&ctx, Money::from_minor(10_000))
+                            .await
+                            .map_err(|e| s(&e))?;
+                    } else if now.movements.len() >= 3 {
+                        cash.close(&ctx, Money::from_minor(9_000), None)
+                            .await
+                            .map_err(|e| s(&e))?;
+                    } else if !old {
+                        let moved = cash
+                            .move_cash(&ctx, MovementKind::Drop, Money::from_minor(100), None)
+                            .await
+                            .map_err(|e| s(&e))?;
+                        acknowledge("M", &moved.id.to_string())?;
+                    }
+                }
                 6 => {
                     let latest: Option<String> = sqlx::query_scalar(
                         "SELECT receipt_number FROM sales ORDER BY receipt_seq DESC LIMIT 1",
@@ -695,6 +725,22 @@ const MUST_BE_ZERO: &[(&str, &str)] = &[
     ),
     ("sale whose cart is not completed", "SELECT count(*) FROM sales s JOIN carts c ON c.cart_id = s.cart_id WHERE c.status != 'completed'"),
     ("more than one open cart", "SELECT max(0, count(*) - 1) FROM carts WHERE status = 'open'"),
+    // The drawer: every movement with its event, and closed with what the records come to.
+    (
+        "cash movement without its event",
+        "SELECT count(*) FROM cash_movements m WHERE NOT EXISTS (SELECT 1 FROM outbox_events o WHERE o.event_type = 'cash_session.movement'
+           AND json_extract(o.payload_json, '$.movement.id') = m.movement_id)",
+    ),
+    (
+        "closed drawer whose expected cash is not what its records come to",
+        "SELECT count(*) FROM cash_sessions c WHERE c.status = 'closed' AND c.expected_cash_minor != c.opening_float_minor
+           + (SELECT coalesce(sum(t.amount_minor), 0) FROM tenders t JOIN sales s ON s.sale_id = t.sale_id
+                WHERE s.cash_session_id = c.cash_session_id AND t.tender_type = 'cash')
+           - (SELECT coalesce(sum(f.amount_minor), 0) FROM refunds f JOIN returns r ON r.return_id = f.return_id
+                WHERE r.cash_session_id = c.cash_session_id AND f.tender_type = 'cash')
+           + (SELECT coalesce(sum(CASE kind WHEN 'paid_in' THEN amount_minor ELSE -amount_minor END), 0)
+                FROM cash_movements m WHERE m.cash_session_id = c.cash_session_id)",
+    ),
     // Returns (E19-T02): each with its lines, refunds that add up, event, audit row and the
     // stock it put back; nothing of a return without the return.
     ("return without lines", "SELECT count(*) FROM returns r WHERE NOT EXISTS (SELECT 1 FROM return_lines l WHERE l.return_id = r.return_id)"),
@@ -886,6 +932,11 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
                 "return",
             ),
             "D" => ("SELECT count(*) FROM inventory_documents WHERE document_no = ?", "stock document"),
+            "M" => (
+                "SELECT count(*) FROM cash_movements m JOIN outbox_events o ON o.event_type = 'cash_session.movement'
+                   AND json_extract(o.payload_json, '$.movement.id') = m.movement_id WHERE m.movement_id = ?",
+                "cash movement",
+            ),
             "P" => (
                 "SELECT count(*) FROM carts c WHERE c.cart_id = ? AND (c.status = 'open' AND json_array_length(c.payments_json) = 1
                    OR c.status = 'completed' AND EXISTS (SELECT 1 FROM tenders t WHERE t.sale_id = c.sale_id AND t.tender_type = 'card_external'))",
@@ -945,11 +996,13 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
 
 // ------------------------------------------------------------ migration ---
 
-/// Undoes migrations 0025 down to 0014 on a database at head, so the real runner has a
+/// Undoes migrations 0026 down to 0014 on a database at head, so the real runner has a
 /// populated database to upgrade (0014 includes a data migration: the search index rows; 0020
 /// and 0022 rebuild tables that hold rows). Kept next to
 /// those files' contents; if a later edit breaks it, building the template fails loudly.
 const DOWN_TO_0013: &str = "
+DROP TABLE cash_movements;
+ALTER TABLE staff_users DROP COLUMN card_hash;
 DROP INDEX ix_print_jobs_receipt;
 DROP INDEX ix_print_jobs_waiting;
 ALTER TABLE carts DROP COLUMN payments_json;
@@ -976,7 +1029,7 @@ ALTER TABLE sync_state DROP COLUMN link_progress;
 DROP TABLE search_index_rows;
 DROP INDEX ix_outbox_aggregate;
 ALTER TABLE sync_state DROP COLUMN bootstrap_page;
-DELETE FROM _sqlx_migrations WHERE version IN (14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25);
+DELETE FROM _sqlx_migrations WHERE version IN (14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26);
 ";
 
 /// Opens (and so upgrades) the database, says so, and waits to be killed.
@@ -1086,6 +1139,7 @@ fn migrate_campaign(args: &[String]) -> Result<(), String> {
         .arg(&template)
         .arg(&ack)
         .env("CRASH_HARNESS_SEED_IMPORTS", "3")
+        .env("CRASH_HARNESS_OLD", "1")
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -1112,7 +1166,7 @@ fn migrate_campaign(args: &[String]) -> Result<(), String> {
         sqlx::raw_sql(DOWN_TO_0013)
             .execute(&mut c)
             .await
-            .map_err(|e| format!("undoing 0014-0025: {e}"))?;
+            .map_err(|e| format!("undoing 0014-0026: {e}"))?;
         sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
             .execute(&mut c)
             .await

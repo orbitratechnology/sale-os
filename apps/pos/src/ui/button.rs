@@ -47,7 +47,7 @@ impl Kind {
 }
 
 /// Not for the key a scanner ends a code with, whichever button has the keyboard.
-pub(super) fn by_hand(act: impl Fn() + 'static) -> impl Fn() + 'static {
+pub fn by_hand(act: impl Fn() + 'static) -> impl Fn() + 'static {
     move || {
         let key = untracked(input_modality) == Some(InputModality::Keyboard);
         if !(key && crate::scan::is_typing()) {

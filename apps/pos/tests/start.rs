@@ -1,6 +1,9 @@
 //! First run, sign-in, lock and moving between screens.
 mod support;
 
+use pos_domain::access::Role;
+use pos_runtime::api::{self, app};
+use pos_runtime::dto::NewStaffInput;
 use support::{At, CASHIER_PIN, OWNER_PIN, TestTill};
 
 #[test]
@@ -54,6 +57,70 @@ fn a_person_signs_in_by_name_and_pin() {
     // What a cashier may not open is not offered.
     assert!(!till.app.shows("Reports"), "{:?}", till.texts());
     assert!(!till.app.shows("Settings"), "{:?}", till.texts());
+}
+
+/// Gives someone a card, as the owner does in the settings.
+fn give_a_card(till: &TestTill, name: &str, card: &str) {
+    let all = till.run(app::staff_list(&till.services)).unwrap();
+    let who = all.iter().find(|p| p.display_name == name).unwrap();
+    till.run(app::staff_set_card(
+        &till.services,
+        who.user_id,
+        who.version,
+        Some(card.into()),
+    ))
+    .unwrap();
+}
+
+#[test]
+fn a_card_signs_in_from_the_list_and_from_anyones_pin_pad() {
+    let mut till = TestTill::start(At::Till);
+    till.run(app::staff_create(
+        &till.services,
+        NewStaffInput {
+            display_name: "Kamala".into(),
+            role: Role::Cashier,
+            pin: CASHIER_PIN.into(),
+        },
+    ))
+    .unwrap();
+    give_a_card(&till, "Kamala", "0012345678");
+    give_a_card(&till, "Nuwan", "0087654321");
+    till.keys(&["f12"]);
+    till.see("Who is signing in?");
+    till.see("Or hold your card to the reader.");
+    till.scan("0099999999");
+    till.see("Nobody here has this card. Use your PIN instead.");
+    till.scan("0012345678");
+    till.see("Cash drawer");
+    assert!(!till.app.shows("Settings"), "{:?}", till.texts());
+
+    // Over someone else's pad: nobody's PIN is tried with it.
+    till.settle();
+    till.keys(&["f12"]);
+    till.see("Who is signing in?");
+    till.settle();
+    till.press("Kamala");
+    till.see("role:group[PIN for Kamala]");
+    till.settle();
+    // At a person's speed.
+    till.typed("1");
+    till.settle();
+    till.typed("2");
+    till.scan("0087654321");
+    till.see("Settings");
+    let failed: i64 = till.run(async {
+        api::report::audit_list(&till.services, Default::default(), None, None)
+            .await
+            .unwrap()
+            .rows
+            .iter()
+            .filter(|r| r.action == "auth.login_failed")
+            .count()
+            .try_into()
+            .unwrap()
+    });
+    assert_eq!(failed, 1, "the card nobody has");
 }
 
 #[test]

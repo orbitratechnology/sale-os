@@ -7,7 +7,11 @@
 //! - Closing is final. The store recomputes the totals inside the closing transaction and
 //!   refuses if they moved, so the recorded expected cash is exactly what the sales say.
 //! - Blind count: a cashier closes with the counted amount only; expected cash, variance,
-//!   the totals and the Z summary need `CashSessionViewVariance`.
+//!   the totals and the Z summary need `CashSessionViewVariance`. With `cash.blind_count`
+//!   (default true) nobody sees them before the drawer is closed.
+//! - Cash that moves without a sale (to the safe, in, out) is recorded with who and why, and
+//!   counts in the expected cash. A cashier may take cash to the safe alone; the rest needs a
+//!   manager.
 
 use crate::audit::{self, AuditEntry};
 use crate::checkout::receipt_context;
@@ -17,8 +21,10 @@ use crate::receipts::{ReceiptService, RenderedReceipt};
 use crate::records::{CashSessionRecord, RegisterMode};
 use crate::write::{NumberSlot, WriteError, cash_session_aggregate};
 use crate::{LocalStore, OutboxDraft, WriteSet};
-use pos_domain::cash::{ClosedSession, OpenedSession, SessionTotals, cash_amount, variance};
-use pos_domain::{CashSessionId, ErrorCode, Money, Permission, ReceiptId, role_has};
+use pos_domain::cash::{
+    CashMovement, ClosedSession, MovementKind, OpenedSession, SessionTotals, cash_amount, variance,
+};
+use pos_domain::{CashMovementId, CashSessionId, ErrorCode, Money, Permission, ReceiptId, role_has};
 use std::sync::Arc;
 
 const SESSION_NUMBER: NumberSlot = NumberSlot("cash_session");
@@ -38,9 +44,14 @@ pub struct CashState {
     pub session: Option<CashSessionRecord>,
     /// Whether sales need an open session right now (live mode and the setting).
     pub required: bool,
-    /// Running totals and expected cash: only for roles that may see the variance.
+    /// Nobody sees the expected cash until the drawer is closed.
+    pub blind: bool,
+    /// Running totals and expected cash: only for roles that may see the variance, and never
+    /// where counts are blind.
     pub totals: Option<SessionTotals>,
     pub expected: Option<Money>,
+    /// Cash moved without a sale so far, oldest first, with who did it.
+    pub movements: Vec<(CashMovement, String)>,
 }
 
 /// What closing returns. A blind count (cashier) sees only what was counted.
@@ -51,6 +62,14 @@ pub struct ClosedCash {
     pub expected: Option<Money>,
     pub variance: Option<Money>,
     pub totals: Option<SessionTotals>,
+}
+
+pub(crate) fn movement_action(kind: MovementKind) -> audit::AuditAction {
+    match kind {
+        MovementKind::Drop => audit::CASH_DROPPED,
+        MovementKind::PaidIn => audit::CASH_PAID_IN,
+        MovementKind::PaidOut => audit::CASH_PAID_OUT,
+    }
 }
 
 fn no_session() -> AppError {
@@ -76,8 +95,13 @@ impl CashService {
     pub async fn current(&self, ctx: &CommandContext) -> Result<CashState, AppError> {
         ctx.authorize(Permission::CashSessionOpen)?;
         let session = self.cash.open_cash_session(ctx.register.register_id).await?;
+        let blind = self.setup.blind_count().await?;
+        let movements = match &session {
+            Some(s) => self.cash.cash_movements(s.id).await?,
+            None => Vec::new(),
+        };
         let (totals, expected) = match &session {
-            Some(s) if sees_variance(ctx)? => {
+            Some(s) if !blind && sees_variance(ctx)? => {
                 let totals = self.cash.cash_session_totals(s.id).await?;
                 let expected = totals
                     .expected_cash(s.opening_float)
@@ -89,9 +113,71 @@ impl CashService {
         Ok(CashState {
             session,
             required: self.required().await?,
+            blind,
             totals,
             expected,
+            movements,
         })
+    }
+
+    /// Records cash that moves without a sale: to the safe, in or out.
+    pub async fn move_cash(
+        &self,
+        ctx: &CommandContext,
+        kind: MovementKind,
+        amount: Money,
+        reason: Option<&str>,
+    ) -> Result<CashMovement, AppError> {
+        let approved_by = if kind == MovementKind::Drop {
+            ctx.authorize(Permission::CashDrop)?;
+            None
+        } else {
+            ctx.authorize_with_approval(Permission::CashPaidInOut, ctx.register.register_id, None)?
+        };
+        let reason = CashMovement::check(kind, amount, reason)
+            .map_err(|e| AppError::Validation(e.to_string(), ErrorCode::ValidationFailed))?;
+        let session = self
+            .cash
+            .open_cash_session(ctx.register.register_id)
+            .await?
+            .ok_or_else(no_session)?;
+        let ids = ctx.ids.as_ref();
+        let movement = CashMovement {
+            id: CashMovementId::generate(ids),
+            session_id: session.id,
+            kind,
+            amount,
+            reason,
+            made_by: ctx.actor()?.user_id,
+            approved_by,
+            made_at: ctx.now(),
+        };
+        let payload = serde_json::json!({
+            "registerId": ctx.register.register_id,
+            "movement": &movement,
+        });
+        let mut entry = AuditEntry::new(ids, movement_action(kind), "cash_session", session.id)
+            .with_metadata(serde_json::json!({
+                "amountMinor": amount.minor().to_string(),
+                "reason": movement.reason,
+            }));
+        if let Some(approver) = approved_by {
+            entry = entry.with_approver(approver);
+        }
+        let set = WriteSet::builder(ctx.write_context())
+            .record_cash_movement(movement.clone())
+            .outbox(OutboxDraft::new(
+                ids,
+                "cash_session.movement",
+                1,
+                cash_session_aggregate(session.id),
+                None,
+                &payload,
+            )?)
+            .audit(entry)
+            .build()?;
+        self.store.apply(set).await?;
+        Ok(movement)
     }
 
     pub async fn open(&self, ctx: &CommandContext, float: Money) -> Result<CashSessionRecord, AppError> {

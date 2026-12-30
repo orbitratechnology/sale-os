@@ -34,6 +34,8 @@ pub trait SetupQueries: Send + Sync {
     /// `cash.require_session_for_sale` (default true). Applies to live mode only: practice
     /// (sandbox) sales never need a drawer session.
     async fn cash_session_required(&self) -> Result<bool, QueryError>;
+    /// `cash.blind_count` (default true): nobody sees the expected cash of an open drawer.
+    async fn blind_count(&self) -> Result<bool, QueryError>;
     /// `payments.cashier_external_tender` (default true): may a cashier record card,
     /// transfer, QR and other external payments.
     async fn cashier_external_tender(&self) -> Result<bool, QueryError>;
@@ -472,6 +474,11 @@ pub trait CashQueries: Send + Sync {
         id: pos_domain::CashSessionId,
     ) -> Result<pos_domain::cash::SessionTotals, QueryError>;
     /// The register's most recently closed session.
+    /// The cash moved in a session without a sale, oldest first, with who did it.
+    async fn cash_movements(
+        &self,
+        id: pos_domain::CashSessionId,
+    ) -> Result<Vec<(pos_domain::cash::CashMovement, String)>, QueryError>;
     async fn last_closed_cash_session(
         &self,
         register: pos_domain::RegisterId,

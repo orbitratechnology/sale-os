@@ -703,6 +703,28 @@ impl DeviceService {
         if !took_cash || !open_on_cash_sale {
             return DrawerKick::NotNeeded;
         }
+        let entry = AuditEntry::new(ctx.ids.as_ref(), audit::CASH_DRAWER_OPENED, "sale", sale)
+            .with_metadata(serde_json::json!({ "trigger": "cash_sale" }));
+        self.kick(ctx, entry).await
+    }
+
+    /// Cash is moved without a sale: the drawer opens for it.
+    pub async fn for_movement(
+        &self,
+        ctx: &CommandContext,
+        movement: &pos_domain::cash::CashMovement,
+    ) -> DrawerKick {
+        let entry = AuditEntry::new(
+            ctx.ids.as_ref(),
+            audit::CASH_DRAWER_OPENED,
+            "cash_session",
+            movement.session_id,
+        )
+        .with_metadata(serde_json::json!({ "trigger": movement.kind }));
+        self.kick(ctx, entry).await
+    }
+
+    async fn kick(&self, ctx: &CommandContext, entry: AuditEntry) -> DrawerKick {
         let handle = self.printer.current();
         let Some(drawer) = handle.drawer else {
             return DrawerKick::NoDrawer;
@@ -710,8 +732,6 @@ impl DeviceService {
         if let Err(e) = drawer.open(handle.drawer_pin).await {
             return DrawerKick::Failed(e.to_string());
         }
-        let entry = AuditEntry::new(ctx.ids.as_ref(), audit::CASH_DRAWER_OPENED, "sale", sale)
-            .with_metadata(serde_json::json!({ "trigger": "cash_sale" }));
         match WriteSet::builder(ctx.write_context()).audit(entry).build() {
             Ok(set) => match self.store.apply(set).await {
                 Ok(_) => DrawerKick::Opened,

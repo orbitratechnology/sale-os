@@ -23,7 +23,7 @@ Every checkout action works from the keyboard. The screen is never left to do an
 | `F8` | Sales | Sales history: filter by date, receipt number, cashier and payment; open a sale for its detail, receipt, reprint and "Return items"; `Esc` steps back |
 | `F9` | Pay | The payment panel: cash (empty + `Enter` pays exact), card and other external tenders, splits. Its own keys are below |
 | `Ctrl+P` (`⌘P`) | Print the receipt | Of the sale just completed; while selling, of the last one |
-| `F10` | Cash drawer | Open with a float, see the session, close with a count (blind for cashiers); managers see expected cash, variance and the Z summary; `Esc` comes back |
+| `F10` | Cash drawer | Open with a float, take cash to the safe, pay in or out, close with a count. Counts are blind (a setting lets managers see the expected cash meanwhile); managers see the variance and the Z summary; `Esc` comes back |
 | `Shift+F6` | Stock | Everyone: stock on hand (OK / Low / Negative) and each item's history. Managers and owners also receive goods, enter opening stock, adjust with a reason and write off; scan to add lines (a second scan adds to the line); `Esc` comes back |
 | `Ctrl+K` (`⌘K`) | Find anything | Type part of a name: a screen, an action or a settings page; `↑`/`↓` choose, `Enter` goes there |
 | `Ctrl+,` (`⌘,`) | Settings | |

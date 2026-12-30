@@ -23,7 +23,9 @@
 // amounts are formatted from `Money` into text before layout.
 #![allow(clippy::disallowed_types)]
 
-use crate::document::{CopyKind, DocumentKind, ReceiptDocument, ZSection, amount, tender_label};
+use crate::document::{
+    CopyKind, DocumentKind, ReceiptDocument, ZSection, amount, movement_label, tender_label,
+};
 use crate::text::{self, COLUMNS_58MM, COLUMNS_80MM, Style, char_columns};
 use krilla::Document;
 use krilla::geom::{PathBuilder, Point, Rect, Size, Transform};
@@ -1095,19 +1097,27 @@ fn a4_z(doc: &ReceiptDocument, z: &ZSection) -> Layout {
         1 => ("Variance (over)", format!("+{}", m(z.variance))),
         _ => ("Variance (short)", m(z.variance)),
     };
-    table(
-        &mut p,
-        "Cash in the drawer",
-        false,
-        &[
-            ZRow::new("Opening float", None, m(z.opening_float)),
-            ZRow::new("+ Cash from sales", None, m(cash_in)),
-            ZRow::new("- Cash refunds", None, neg(cash_out)),
-            ZRow::new("Expected cash", None, m(z.expected)).bold(),
-            ZRow::new("Counted cash", None, m(z.counted)).bold(),
-            ZRow::new(variance_label, None, variance).bold(),
-        ],
-    );
+    let mut cash = vec![
+        ZRow::new("Opening float", None, m(z.opening_float)),
+        ZRow::new("+ Cash from sales", None, m(cash_in)),
+        ZRow::new("- Cash refunds", None, neg(cash_out)),
+    ];
+    for moved in &t.movements {
+        let (label, leaves) = movement_label(moved.kind);
+        let name = format!("{} {label}", if leaves { '-' } else { '+' });
+        let value = if leaves {
+            neg(moved.amount)
+        } else {
+            m(moved.amount)
+        };
+        cash.push(ZRow::new(&name, Some(moved.count), value));
+    }
+    cash.extend([
+        ZRow::new("Expected cash", None, m(z.expected)).bold(),
+        ZRow::new("Counted cash", None, m(z.counted)).bold(),
+        ZRow::new(variance_label, None, variance).bold(),
+    ]);
+    table(&mut p, "Cash in the drawer", false, &cash);
 
     if let Some(note) = &z.note {
         let rows = wrap_width(note, FontId::Sans, BODY, right - left);

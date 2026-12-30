@@ -1,5 +1,7 @@
-//! The cash drawer (E15-T02): opened with a float, closed with a count, which is final. A
-//! cashier counts blind: the runtime sends that role no expected cash and no difference.
+//! The cash drawer (E15-T02): opened with a float, closed with a count, which is final. Meanwhile
+//! cash goes to the safe, comes in or goes out without a sale. Counts are blind: the runtime sends
+//! no expected cash while the drawer is open, unless the shop lets managers see it, and a cashier
+//! never sees the difference.
 
 use super::errors::describe;
 use super::receipts::{self, Paper};
@@ -7,12 +9,15 @@ use super::records::load;
 use super::state::{Screen, Till, till};
 use super::words;
 use crate::chart::{self, Part};
+use crate::clock::moment;
 use crate::till::shell::Command;
 use crate::ui::{self, Kind, Mark, Tone, Width, icons};
+use nsh_base::theme;
 use nsh_core::LiveRegion;
 use nsh_core::prelude::*;
-use pos_domain::Money;
+use pos_domain::cash::MovementKind;
 use pos_domain::catalog::Tint;
+use pos_domain::{ErrorCode, Money};
 use pos_runtime::dto::{CashSessionDto, CashStateDto, ClosedCashDto, SessionTotalsDto};
 use pos_runtime::{ApiError, api};
 use std::rc::Rc;
@@ -26,6 +31,8 @@ struct Drawer {
     /// Asks before closing, about this count.
     closing: Signal<Option<Money>>,
     parked: Signal<usize>,
+    /// The way cash is about to move without a sale.
+    moving: Signal<Option<MovementKind>>,
     closed: Signal<Option<Rc<ClosedCashDto>>>,
     problem: Signal<Option<String>>,
     busy: Signal<bool>,
@@ -66,6 +73,7 @@ pub fn drawer() -> impl IntoElement {
         note: signal(String::new()),
         closing: signal(None),
         parked: signal(0),
+        moving: signal(None),
         closed: signal(None),
         problem: signal(None),
         busy: signal(false),
@@ -141,7 +149,12 @@ pub fn drawer() -> impl IntoElement {
             .child(when(
                 move || d.closing.with(Option::is_some),
                 move || confirm(d, close),
-            )),
+            ))
+            .child(dynamic(move || {
+                d.moving
+                    .get()
+                    .map(|kind| untracked(|| move_cash(d, kind, move || state.again())).into_element())
+            })),
     )
 }
 
@@ -151,10 +164,10 @@ fn large(field: nsh_core::element::Input) -> nsh_core::element::Input {
 }
 
 /// Keys to count with. A phone brings its own.
-fn pad(d: Drawer) -> impl IntoElement {
+fn pad(amount: Signal<String>) -> impl IntoElement {
     when(
         || !ui::phone(),
-        move || ui::number_pad(d.amount, || true, || if ui::low() { 46.0 } else { 54.0 }),
+        move || ui::number_pad(amount, || true, || if ui::low() { 46.0 } else { 54.0 }),
     )
 }
 
@@ -199,7 +212,7 @@ fn start(d: Drawer, now: &CashStateDto, open: impl Fn() + Copy + 'static) -> Vie
                         .auto_focus(true)
                         .on_submit(ui::entered(move |_| open())),
                 ))
-                .child(pad(d))
+                .child(pad(d.amount))
                 .child(ui::main_button(|| t!("cash.open_drawer"), open).disabled(move || d.busy.get())),
         )
         .children(untracked(|| d.till.manages()).then(|| {
@@ -251,6 +264,7 @@ fn running(d: Drawer, now: &CashStateDto, s: &CashSessionDto) -> View {
         .as_ref()
         .zip(now.expected)
         .map(|(totals, expected)| standing(store, totals, expected));
+    let beside = view().gap_4().child(moves(d, now)).children(so_far);
     view()
         .gap_4()
         .style_when(wide, |s| s.flex_row().items_start())
@@ -286,7 +300,7 @@ fn running(d: Drawer, now: &CashStateDto, s: &CashSessionDto) -> View {
                         .auto_focus(true)
                         .on_submit(ui::entered(move |_| ask())),
                 ))
-                .child(pad(d))
+                .child(pad(d.amount))
                 .child(ui::field(
                     || t!("common.note_optional"),
                     ui::none,
@@ -300,7 +314,208 @@ fn running(d: Drawer, now: &CashStateDto, s: &CashSessionDto) -> View {
                         .disabled(move || d.busy.get() || d.amount.with(|a| a.trim().is_empty())),
                 ),
         )
-        .children(so_far.map(|v| v.style_when(wide, |s| s.flex_1().min_w(px(0.0)))))
+        .child(beside.style_when(wide, |s| s.flex_1().min_w(px(0.0))))
+}
+
+/// The ways cash moves without a sale: its picture, its name, and what it is for.
+type Way = (MovementKind, ImageAsset, Tint, fn() -> String, fn() -> String);
+const WAYS: [Way; 3] = [
+    (
+        MovementKind::Drop,
+        icons::VAULT,
+        Tint::Blue,
+        || t!("cash.cash_to_the_safe"),
+        || t!("cash.so_that_the_drawer_never_holds"),
+    ),
+    (
+        MovementKind::PaidIn,
+        icons::ARROW_DOWN_TO_LINE,
+        Tint::Green,
+        || t!("cash.paid_in"),
+        || t!("cash.such_as_change_from_the_bank"),
+    ),
+    (
+        MovementKind::PaidOut,
+        icons::ARROW_UP_FROM_LINE,
+        Tint::Amber,
+        || t!("cash.paid_out"),
+        || t!("cash.such_as_a_supplier_or_the"),
+    ),
+];
+
+fn way(kind: MovementKind) -> Way {
+    WAYS.into_iter().find(|w| w.0 == kind).unwrap_or(WAYS[0])
+}
+
+/// Cash that moves without a sale, and what has moved in this session.
+fn moves(d: Drawer, now: &CashStateDto) -> View {
+    let store = d.till;
+    let moved = now.movements.iter().rev().map(|m| {
+        let (_, mark, tint, name, _) = way(m.kind);
+        let amount = store.money(m.amount);
+        let amount = if m.kind == MovementKind::PaidIn {
+            amount
+        } else {
+            words::less(&amount)
+        };
+        let who = [
+            Some(moment(&m.made_at)),
+            Some(m.made_by_name.clone()),
+            m.reason.clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+        ui::row()
+            .gap_3()
+            .py_2()
+            .accessible(true)
+            .label(SharedString::from(format!("{} {amount} {who}", name())))
+            .child(Mark::Icon(mark, tint).show(ui::Slot::Small))
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(ui::strong(name()))
+                    .child(ui::caption(who).number_of_lines(2)),
+            )
+            .child(ui::figure(amount).font_weight(FontWeight::SEMIBOLD))
+    });
+    ui::card()
+        .p_5()
+        .gap_4()
+        .role(AccessibilityRole::Group)
+        .label(|| SharedString::from(t!("cash.cash_without_a_sale")))
+        .child(ui::heading(|| t!("cash.cash_without_a_sale")))
+        .child(
+            ui::row()
+                .flex_wrap()
+                .items_stretch()
+                .gap_3()
+                .children(WAYS.into_iter().map(|(kind, mark, tint, name, what_for)| {
+                    ui::frameless(move || {
+                        batch(|| {
+                            d.problem.set(None);
+                            d.moving.set(Some(kind));
+                        });
+                    })
+                    .accessibility_label(move || Some(SharedString::from(name())))
+                    .flex_1()
+                    .min_w(px(170.0))
+                    .p_3()
+                    .gap_3()
+                    .rounded(px(16.0))
+                    .bg(move || theme().muted)
+                    .hover(|s| s.bg(ui::selected))
+                    .active(|s| s.scale(ui::PRESSED))
+                    .child(Mark::Icon(mark, tint).show(ui::Slot::Small))
+                    .child(view().child(ui::strong(name)).child(ui::caption(what_for)))
+                })),
+        )
+        .children(
+            (now.blind && untracked(|| store.manages()))
+                .then(|| ui::caption(|| t!("cash.what_should_be_in_it_shows"))),
+        )
+        .children(moved)
+}
+
+/// How much, and what for. The drawer opens for it.
+fn move_cash(d: Drawer, kind: MovementKind, then: impl Fn() + Copy + 'static) -> impl IntoElement {
+    let store = d.till;
+    let (_, _, _, name, what_for) = way(kind);
+    let currency = untracked(|| store.workspace().currency_code);
+    let label = move || t!("cash.amount_currency", currency = currency);
+    let (amount, reason) = (signal(String::new()), signal(String::new()));
+    // The page behind keeps its own.
+    let problem = signal(None::<(&'static str, String)>);
+    let says = move |field: &'static str| {
+        move || problem.with(|p| p.as_ref().filter(|p| p.0 == field).map(|p| p.1.clone()))
+    };
+    let close = move || d.moving.set(None);
+    let needs_reason = kind != MovementKind::Drop;
+    let go = move || {
+        if d.busy.get_untracked() {
+            return;
+        }
+        let much = amount
+            .with_untracked(|a| store.typed_money(a))
+            .filter(|m| m.minor() > 0);
+        let why = reason.with_untracked(|r| r.trim().to_owned());
+        let Some(much) = much else {
+            problem.set(Some(("amount", t!("cash.enter_an_amount_e_g_100"))));
+            return;
+        };
+        if needs_reason && why.is_empty() {
+            problem.set(Some(("reason", t!("cash.say_what_the_money_is_for"))));
+            return;
+        }
+        batch(|| {
+            problem.set(None);
+            d.busy.set(true);
+        });
+        store.approved(
+            move |s, token| {
+                let why = Some(why.clone()).filter(|w| !w.is_empty());
+                async move { api::cash::cash_move(&s, kind, much, why, token).await }
+            },
+            move |answer| {
+                d.busy.try_set(false);
+                match answer {
+                    Ok(_) => {
+                        d.moving.try_set(None);
+                        store.notices.done(t!(
+                            "cash.what_amount_is_recorded",
+                            what = name(),
+                            amount = store.money(much)
+                        ));
+                        then();
+                    }
+                    // Nobody approved it; that is no fault.
+                    Err(e) if e.code == ErrorCode::ApprovalRequired => {}
+                    Err(e) => {
+                        problem.try_set(Some(("reason", describe(&e))));
+                    }
+                }
+            },
+        );
+    };
+    ui::modal(
+        name,
+        Width::Small,
+        close,
+        view()
+            .gap_4()
+            .child(ui::muted(what_for))
+            .child(ui::field(
+                label.clone(),
+                ui::none,
+                says("amount"),
+                large(ui::number_text(label, amount))
+                    .auto_focus(true)
+                    .on_submit(ui::entered(move |_| go())),
+            ))
+            .child(pad(amount))
+            .child(ui::field(
+                move || {
+                    if needs_reason {
+                        t!("cash.what_the_money_is_for")
+                    } else {
+                        t!("common.note_optional")
+                    }
+                },
+                ui::none,
+                says("reason"),
+                ui::text_input(|| t!("cash.what_the_money_is_for"), reason)
+                    .max_length(200)
+                    .on_submit(ui::entered(move |_| go())),
+            ))
+            .child(ui::dialog_actions(
+                close,
+                ui::button(Kind::Primary, || t!("common.save"), go).disabled(move || d.busy.get()),
+            )),
+    )
 }
 
 fn parked(d: Drawer) -> impl IntoElement {

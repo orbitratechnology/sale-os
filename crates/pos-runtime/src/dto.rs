@@ -126,6 +126,8 @@ pub struct StaffDto {
     pub role: Role,
     pub active: bool,
     pub must_change_pin: bool,
+    /// They have a card to sign in and approve with.
+    pub has_card: bool,
     pub version: u32,
 }
 
@@ -137,6 +139,7 @@ impl StaffDto {
             role: r.role,
             active: r.active,
             must_change_pin: r.must_change_pin,
+            has_card: r.card_hash.is_some(),
             version: version_out(r.version)?,
         })
     }
@@ -149,6 +152,8 @@ pub struct SignInUser {
     pub user_id: UserId,
     pub display_name: String,
     pub role: Role,
+    /// They can also use a card.
+    pub has_card: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
@@ -1413,6 +1418,8 @@ pub struct SessionTotalsDto {
     pub returns_count: u32,
     pub refunds_total: Money,
     pub refunds: Vec<TenderTotalDto>,
+    /// Cash moved without a sale, by kind.
+    pub movements: Vec<pos_domain::cash::MovementTotal>,
 }
 
 impl SessionTotalsDto {
@@ -1436,20 +1443,38 @@ impl SessionTotalsDto {
             returns_count: t.returns_count,
             refunds_total: t.refunds_total,
             refunds: list(&t.refunds),
+            movements: t.movements.clone(),
         }
     }
 }
 
+/// Cash that was moved without a sale.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CashMovementDto {
+    pub movement_id: pos_domain::CashMovementId,
+    pub kind: pos_domain::cash::MovementKind,
+    pub amount: Money,
+    pub reason: Option<String>,
+    pub made_by_name: String,
+    /// RFC 3339.
+    pub made_at: String,
+}
+
 /// The drawer as the till sees it. Totals and expected cash are `null` for a role that may
-/// not see the variance (a cashier's count is blind).
+/// not see the variance, and for everyone where counts are blind.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CashStateDto {
     pub session: Option<CashSessionDto>,
     /// Sales need an open session right now (live mode with the setting on).
     pub required: bool,
+    /// Nobody sees the expected cash before the drawer is closed (`cash.blind_count`).
+    pub blind: bool,
     pub totals: Option<SessionTotalsDto>,
     pub expected: Option<Money>,
+    /// Oldest first.
+    pub movements: Vec<CashMovementDto>,
 }
 
 impl CashStateDto {
@@ -1457,8 +1482,21 @@ impl CashStateDto {
         Self {
             session: s.session.as_ref().map(CashSessionDto::from_record),
             required: s.required,
+            blind: s.blind,
             totals: s.totals.as_ref().map(SessionTotalsDto::from_totals),
             expected: s.expected,
+            movements: s
+                .movements
+                .iter()
+                .map(|(m, name)| CashMovementDto {
+                    movement_id: m.id,
+                    kind: m.kind,
+                    amount: m.amount,
+                    reason: m.reason.clone(),
+                    made_by_name: name.clone(),
+                    made_at: m.made_at.to_rfc3339(),
+                })
+                .collect(),
         }
     }
 }

@@ -24,8 +24,10 @@ use pos_application::context::{Actor, AppError, CommandContext};
 use pos_application::setup::{CreateWorkspace, NewTaxRate, SetupService};
 use pos_application::staff::{NewStaff, StaffService};
 use pos_domain::catalog::{BarcodeInput, BarcodeQualifier, ProductInput, ProductType, Unit, VariantInput};
-use pos_domain::staff::Pin;
-use pos_domain::{CategoryId, Clock, IdGenerator, Money, RatePpm, Role, SessionId, TaxCategoryId, Timestamp};
+use pos_domain::staff::{Pin, StaffCard};
+use pos_domain::{
+    BusinessId, CategoryId, Clock, IdGenerator, Money, RatePpm, Role, SessionId, TaxCategoryId, Timestamp,
+};
 use pos_local_db::{DbOptions, LocalDb, SqliteStore};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -154,6 +156,10 @@ impl PinHasher for SeededHasher {
 
     fn verify(&self, pin: &Pin, phc: &str) -> Result<bool, AppError> {
         self.verify.verify(pin, phc)
+    }
+
+    fn hash_card(&self, card: &StaffCard, business: BusinessId) -> Result<String, AppError> {
+        self.verify.hash_card(card, business)
     }
 }
 

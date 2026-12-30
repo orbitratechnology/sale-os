@@ -124,12 +124,7 @@ pub async fn trade(
         }
         if ago > 0 {
             clock.go_to(until + HOUR / 4);
-            let expected = drawer
-                .current(owner)
-                .await
-                .map_err(failed("counting the drawer"))?
-                .expected
-                .context("the owner sees what should be there")?;
+            let expected = in_the_drawer(&drawer, owner).await?;
             drawer
                 .close(owner, expected, None)
                 .await
@@ -138,6 +133,17 @@ pub async fn trade(
     }
     clock.go_to(now);
     Ok(sold)
+}
+
+/// What the count comes to: nobody is shown it before the drawer is closed.
+async fn in_the_drawer(drawer: &CashService, owner: &CommandContext) -> Result<Money> {
+    let session = drawer
+        .cash
+        .open_cash_session(owner.register.register_id)
+        .await?
+        .context("the drawer is open")?;
+    let totals = drawer.cash.cash_session_totals(session.id).await?;
+    Ok(totals.expected_cash(session.opening_float)?)
 }
 
 fn now() -> Result<i64> {

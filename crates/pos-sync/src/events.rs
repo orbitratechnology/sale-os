@@ -27,6 +27,7 @@ pub const CATALOGUE: &[(&str, u32)] = &[
     ("return.completed", 1),
     ("inventory.document_posted", 1),
     ("cash_session.opened", 1),
+    ("cash_session.movement", 1),
     ("cash_session.closed", 1),
     ("audit.recorded", 1),
 ];
@@ -156,6 +157,9 @@ pub struct StaffUpsertedV1 {
     pub role: Role,
     /// Argon2id PHC string; the PIN itself never leaves the device.
     pub pin_hash: String,
+    /// Argon2id PHC string of the card that signs them in, salted per business.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_hash: Option<String>,
     pub pin_updated_at: i64,
     pub must_change_pin: bool,
     pub active: bool,
@@ -632,6 +636,47 @@ pub struct SessionTotalsV1 {
     pub refunds_total: i64,
     pub tenders: Vec<KindTotalV1>,
     pub refunds: Vec<KindTotalV1>,
+    /// Cash moved without a sale; left out where there was none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub movements: Vec<MovementTotalV1>,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MovementKindV1 {
+    /// Taken to the safe.
+    Drop,
+    PaidIn,
+    PaidOut,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MovementTotalV1 {
+    pub kind: MovementKindV1,
+    pub count: u32,
+    pub amount: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CashMovementV1 {
+    pub id: Uuid,
+    pub session_id: Uuid,
+    pub kind: MovementKindV1,
+    pub amount: i64,
+    pub reason: Option<String>,
+    pub made_by: Uuid,
+    pub approved_by: Option<Uuid>,
+    pub made_at: i64,
+}
+
+/// Cash that moved without a sale, while the session was open.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CashSessionMovementV1 {
+    pub register_id: Uuid,
+    pub movement: CashMovementV1,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -685,6 +730,7 @@ pub enum Payload {
     ReturnCompletedV1(Box<ReturnCompletedV1>),
     DocumentPostedV1(Box<DocumentPostedV1>),
     CashSessionOpenedV1(CashSessionOpenedV1),
+    CashSessionMovementV1(CashSessionMovementV1),
     CashSessionClosedV1(CashSessionClosedV1),
     AuditRecordedV1(AuditRecordedV1),
 }
@@ -754,6 +800,7 @@ pub fn parse_payload(
         ("return.completed", 1) => Payload::ReturnCompletedV1(Box::new(p(value).map_err(invalid)?)),
         ("inventory.document_posted", 1) => Payload::DocumentPostedV1(Box::new(p(value).map_err(invalid)?)),
         ("cash_session.opened", 1) => Payload::CashSessionOpenedV1(p(value).map_err(invalid)?),
+        ("cash_session.movement", 1) => Payload::CashSessionMovementV1(p(value).map_err(invalid)?),
         ("cash_session.closed", 1) => Payload::CashSessionClosedV1(p(value).map_err(invalid)?),
         ("audit.recorded", 1) => Payload::AuditRecordedV1(p(value).map_err(invalid)?),
         _ => {
@@ -783,6 +830,7 @@ pub fn json_schema(event_type: &str, version: u32) -> Option<serde_json::Value> 
         ("return.completed", 1) => schema_for!(ReturnCompletedV1),
         ("inventory.document_posted", 1) => schema_for!(DocumentPostedV1),
         ("cash_session.opened", 1) => schema_for!(CashSessionOpenedV1),
+        ("cash_session.movement", 1) => schema_for!(CashSessionMovementV1),
         ("cash_session.closed", 1) => schema_for!(CashSessionClosedV1),
         ("audit.recorded", 1) => schema_for!(AuditRecordedV1),
         _ => return None,

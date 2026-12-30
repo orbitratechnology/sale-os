@@ -17,12 +17,12 @@ use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::Path;
 
 /// Columns never exported (`table`, `column`).
-pub const SECRET_COLUMNS: &[(&str, &str)] = &[("staff_users", "pin_hash")];
+pub const SECRET_COLUMNS: &[(&str, &str)] = &[("staff_users", "pin_hash"), ("staff_users", "card_hash")];
 
 /// Keys whose values are replaced with `"[redacted]"` wherever they appear in a JSON column
 /// (event payloads carry `staff.upserted` snapshots, which hold the PIN hash so staff can sign
 /// in on every register).
-pub const SECRET_JSON_KEYS: &[&str] = &["pinHash", "pin_hash"];
+pub const SECRET_JSON_KEYS: &[&str] = &["pinHash", "pin_hash", "cardHash", "card_hash"];
 
 /// The export format's version (`manifest.json` `formatVersion`).
 pub const FORMAT_VERSION: u32 = 1;

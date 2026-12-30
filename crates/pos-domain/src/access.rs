@@ -65,6 +65,10 @@ pub enum Permission {
     CashSessionOpen,
     CashSessionClose,
     CashSessionViewVariance,
+    /// Take cash to the safe during a session. A cashier does it alone, as it is counted there.
+    CashDrop,
+    /// Put cash in the drawer or pay it out without a sale. Cashiers need approval.
+    CashPaidInOut,
     ReportsView,
     ReportsExport,
     AuditView,
@@ -96,6 +100,7 @@ const CASHIER: &[Permission] = &[
     CashSessionOpen,
     // Blind count: a cashier may close the drawer but not see the variance.
     CashSessionClose,
+    CashDrop,
 ];
 
 const MANAGER_EXTRA: &[Permission] = &[
@@ -111,6 +116,7 @@ const MANAGER_EXTRA: &[Permission] = &[
     InventoryReceive,
     InventoryAdjust,
     CashSessionViewVariance,
+    CashPaidInOut,
     ReportsView,
     ReportsExport,
     ConflictResolve,
@@ -150,6 +156,7 @@ pub fn approvable(role: Role, permission: Permission) -> bool {
                 | ReturnCreate
                 | BarcodeCreateFromScan
                 | DrawerOpen
+                | CashPaidInOut
         )
 }
 
@@ -195,6 +202,7 @@ mod tests {
             ReturnCreate,
             BarcodeCreateFromScan,
             DrawerOpen,
+            CashPaidInOut,
         ] {
             assert!(approvable(Role::Cashier, p), "{p:?}");
         }

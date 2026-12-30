@@ -45,6 +45,7 @@ commands! {
     setup_create_workspace(input: CreateWorkspaceInput);
     auth_list_users();
     auth_login(user_id: UserId, pin: String);
+    auth_login_card(card: String);
     auth_logout();
     auth_change_pin(current_pin: String, new_pin: String);
     staff_list();
@@ -53,6 +54,8 @@ commands! {
     staff_deactivate(user_id: UserId, base_version: u32);
     staff_reactivate(user_id: UserId, base_version: u32);
     staff_reset_pin(user_id: UserId, base_version: u32, pin: String);
+    staff_set_card(user_id: UserId, base_version: u32, card: Option<String>);
+    auth_approve_with_card(card: String, scope: pos_domain::ApprovalScope);
     auth_request_approval(approver_user_id: UserId, pin: String, scope: pos_domain::ApprovalScope);
     register_go_live(pin_code: String);
     settings_get();
@@ -76,6 +79,7 @@ commands! {
     db_unlock(recovery_key: String);
     cash_session_current();
     cash_session_open(float: pos_domain::Money);
+    cash_move(kind: pos_domain::cash::MovementKind, amount: pos_domain::Money, reason: Option<String>, approval_token_id: Option<pos_domain::ApprovalId>);
     cash_session_close(counted: pos_domain::Money, note: Option<String>);
     cash_session_z_get(session_id: Option<pos_domain::CashSessionId>, width_mm: Option<u32>);
     cash_session_z_print(session_id: Option<pos_domain::CashSessionId>);

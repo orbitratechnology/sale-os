@@ -76,12 +76,58 @@
       ],
       "type": "object"
     },
+    "MovementKindV1": {
+      "oneOf": [
+        {
+          "enum": [
+            "paid_in",
+            "paid_out"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "drop",
+          "description": "Taken to the safe.",
+          "type": "string"
+        }
+      ]
+    },
+    "MovementTotalV1": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/MovementKindV1"
+        }
+      },
+      "required": [
+        "kind",
+        "count",
+        "amount"
+      ],
+      "type": "object"
+    },
     "SessionTotalsV1": {
       "additionalProperties": false,
       "properties": {
         "discountTotal": {
           "format": "int64",
           "type": "integer"
+        },
+        "movements": {
+          "description": "Cash moved without a sale; left out where there was none.",
+          "items": {
+            "$ref": "#/$defs/MovementTotalV1"
+          },
+          "type": "array"
         },
         "refunds": {
           "items": {

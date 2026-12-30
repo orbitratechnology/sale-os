@@ -1,0 +1,89 @@
+{
+  "$defs": {
+    "CashMovementV1": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "approvedBy": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/MovementKindV1"
+        },
+        "madeAt": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "madeBy": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sessionId": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "sessionId",
+        "kind",
+        "amount",
+        "madeBy",
+        "madeAt"
+      ],
+      "type": "object"
+    },
+    "MovementKindV1": {
+      "oneOf": [
+        {
+          "enum": [
+            "paid_in",
+            "paid_out"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "drop",
+          "description": "Taken to the safe.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Cash that moved without a sale, while the session was open.",
+  "properties": {
+    "movement": {
+      "$ref": "#/$defs/CashMovementV1"
+    },
+    "registerId": {
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "registerId",
+    "movement"
+  ],
+  "title": "cash_session.movement v1",
+  "type": "object",
+  "x-schema-version": 1
+}

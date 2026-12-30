@@ -1795,6 +1795,7 @@ components:
             - SESSION_LOCKED
             - AUTH_PIN_INVALID
             - AUTH_LOCKED_OUT
+            - AUTH_CARD_UNKNOWN
             - PERMISSION_DENIED
             - APPROVAL_REQUIRED
             - APPROVAL_INVALID

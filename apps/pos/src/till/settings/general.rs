@@ -371,6 +371,10 @@ fn says(key: &str) -> Option<(&'static str, &'static str)> {
             "server.sales_need_an_open_drawer",
             "server.in_live_mode_a_sale_or",
         ),
+        "cash.blind_count" => (
+            "server.count_without_seeing_what_should_be",
+            "server.on_nobody_sees_the_expected_cash",
+        ),
         "drawer.open_on_cash_sale" => (
             "server.open_the_drawer_after_a_cash",
             "server.sends_the_opening_pulse_through_the",

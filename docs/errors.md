@@ -12,6 +12,7 @@ to the action below.
 | `SESSION_LOCKED` |  | No unlocked staff session. | Show the lock screen. |
 | `AUTH_PIN_INVALID` |  | Wrong PIN. `details.remainingAttempts` says how many tries are left. | Let the user retry. |
 | `AUTH_LOCKED_OUT` |  | Too many wrong PINs. `details.retryAt` says when to try again. | Show a countdown. |
+| `AUTH_CARD_UNKNOWN` |  | Nobody who works here has this card. | Sign in with the PIN; an owner gives cards in Settings, Staff. |
 | `PERMISSION_DENIED` |  | The signed-in role lacks the permission. | Explain, and offer a manager sign-in. |
 | `APPROVAL_REQUIRED` |  | A manager approval is needed (`details.permission`, `details.scope`). | Open the approval dialog, then retry with the token. |
 | `APPROVAL_INVALID` |  | The approval token expired, was already used, or is out of scope. | Ask for approval again. |

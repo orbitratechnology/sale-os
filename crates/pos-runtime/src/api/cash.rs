@@ -23,6 +23,31 @@ pub async fn cash_session_open(services: &AppServices, float: Money) -> Result<C
     Ok(CashStateDto::from_state(&s))
 }
 
+/// Records cash that moves without a sale, and opens the drawer for it: to the safe (`drop`),
+/// `paid_in` or `paid_out`, the last two with a reason and, for a cashier, an approval.
+pub async fn cash_move(
+    services: &AppServices,
+    kind: pos_domain::cash::MovementKind,
+    amount: Money,
+    reason: Option<String>,
+    approval_token_id: Option<pos_domain::ApprovalId>,
+) -> Result<CashStateDto, ApiError> {
+    card_guard::check("cash_move", &json!({"amount": &amount, "reason": &reason}))?;
+    let (ctx, token) = services.context_with_approval(approval_token_id).await?;
+    let app = services.app()?;
+    let moved = app
+        .cash
+        .move_cash(&ctx, kind, amount, reason.as_deref())
+        .await
+        .map_err(err);
+    services.settle(token, &moved);
+    let moved = moved?;
+    // The movement stands also where the drawer opens with a key, or does not open.
+    app.devices.for_movement(&ctx, &moved).await;
+    let s = app.cash.current(&ctx).await.map_err(err)?;
+    Ok(CashStateDto::from_state(&s))
+}
+
 /// Closes the drawer with the counted cash. Final. A cashier's count is blind: the reply
 /// has no expected cash or variance.
 pub async fn cash_session_close(

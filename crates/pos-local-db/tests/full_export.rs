@@ -130,8 +130,16 @@ async fn every_table_every_row_and_no_pin_hashes() {
     let sales = manifest.tables.iter().find(|t| t.name == "sales").unwrap();
     assert_eq!(sales.rows, 3);
     let staff = manifest.tables.iter().find(|t| t.name == "staff_users").unwrap();
-    assert!(staff.columns.iter().all(|c| c.name != "pin_hash"));
-    assert_eq!(manifest.excluded_columns, ["staff_users.pin_hash"]);
+    assert!(
+        staff
+            .columns
+            .iter()
+            .all(|c| !["pin_hash", "card_hash"].contains(&c.name.as_str()))
+    );
+    assert_eq!(
+        manifest.excluded_columns,
+        ["staff_users.pin_hash", "staff_users.card_hash"]
+    );
 
     // The ZIP is whole; no PIN hash is anywhere in it.
     let files = unzip(&std::fs::read(&path).unwrap());

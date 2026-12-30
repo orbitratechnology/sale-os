@@ -20,6 +20,10 @@ pub(crate) fn err(e: AppError) -> ApiError {
     ApiError::from_app(&e)
 }
 
+fn card(raw: &str) -> Result<pos_domain::staff::StaffCard, ApiError> {
+    pos_domain::staff::StaffCard::parse(raw).map_err(|e| err(e.into()))
+}
+
 fn pin(s: &str) -> Result<Pin, ApiError> {
     Pin::parse(s).map_err(|e| err(e.into()))
 }
@@ -110,6 +114,7 @@ pub async fn auth_list_users(services: &AppServices) -> Result<Vec<SignInUser>, 
             user_id: u.user_id,
             display_name: u.display_name,
             role: u.role,
+            has_card: u.card_hash.is_some(),
         })
         .collect())
 }
@@ -127,10 +132,32 @@ pub async fn auth_login(
     let mut anonymous = current.clone();
     anonymous.actor = None;
     let grant = app.auth.login(&anonymous, user_id, pin).await.map_err(err)?;
-    // Verified: now end the previous session (audited as a user switch).
+    begin(services, &current, grant).await
+}
+
+/// Signs in whoever has this card: `card` is what its reader typed or a scanner read.
+pub async fn auth_login_card(services: &AppServices, card: String) -> Result<SessionDto, ApiError> {
+    card_guard::check("auth_login_card", &json!({"card": &card}))?;
+    let current = services.context().await?;
+    let card = self::card(&card)?;
+    let app = services.app()?;
+    let mut anonymous = current.clone();
+    anonymous.actor = None;
+    let grant = app.auth.login_with_card(&anonymous, card).await.map_err(err)?;
+    begin(services, &current, grant).await
+}
+
+/// Verified: ends the session before it, if any (audited as a user switch), and begins theirs.
+async fn begin(
+    services: &AppServices,
+    current: &pos_application::context::CommandContext,
+    grant: pos_application::auth::SessionGrant,
+) -> Result<SessionDto, ApiError> {
     if current.actor.is_some() {
-        app.auth
-            .end_session(&current, SessionEnd::SwitchUser)
+        services
+            .app()?
+            .auth
+            .end_session(current, SessionEnd::SwitchUser)
             .await
             .map_err(err)?;
     }
@@ -272,6 +299,25 @@ pub async fn staff_reset_pin(
     StaffDto::from_record(&record)
 }
 
+/// Gives someone a card in place of the one they had, or takes it back (`card: null`).
+pub async fn staff_set_card(
+    services: &AppServices,
+    user_id: UserId,
+    base_version: u32,
+    card: Option<String>,
+) -> Result<StaffDto, ApiError> {
+    card_guard::check("staff_set_card", &json!({"card": &card}))?;
+    let ctx = services.context().await?;
+    let card = card.as_deref().map(self::card).transpose()?;
+    let record = services
+        .app()?
+        .staff
+        .set_card(&ctx, user_id, u64::from(base_version), card)
+        .await
+        .map_err(err)?;
+    StaffDto::from_record(&record)
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalTokenDto {
@@ -294,6 +340,26 @@ pub async fn auth_request_approval(
         .app()?
         .auth
         .request_approval(&ctx, approver_user_id, self::pin(&pin)?, scope)
+        .await
+        .map_err(err)?;
+    Ok(ApprovalTokenDto {
+        approval_token_id: token.id,
+        expires_at: token.expires_at,
+    })
+}
+
+/// The same with the approver's card, which says who they are.
+pub async fn auth_approve_with_card(
+    services: &AppServices,
+    card: String,
+    scope: pos_domain::ApprovalScope,
+) -> Result<ApprovalTokenDto, ApiError> {
+    card_guard::check("auth_approve_with_card", &json!({"card": &card, "scope": &scope}))?;
+    let ctx = services.context().await?;
+    let token = services
+        .app()?
+        .auth
+        .approve_with_card(&ctx, self::card(&card)?, scope)
         .await
         .map_err(err)?;
     Ok(ApprovalTokenDto {

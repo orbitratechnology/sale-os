@@ -16,15 +16,14 @@ use super::native::{Native, native};
 use super::start::{broken, setup, sign_in};
 use super::state::{Screen, Services, Stage, Till, till};
 use super::{approval, notices, screens};
-use crate::scan::{detector, wedge::scan_area};
+use crate::scan::detector;
+use crate::scan::wedge::{keep_keyboard, scan_area};
 use crate::ui::{self, Kind, Overlays, Width};
 use nsh_base::theme;
 use nsh_core::desktop::WindowAttributes;
 use nsh_core::element::desktop::current_window;
 use nsh_core::prelude::*;
 use pos_domain::ScanEventId;
-use std::cell::Cell;
-use std::rc::Rc;
 use std::time::Duration;
 
 /// The keyboard on the screen is up.
@@ -120,25 +119,16 @@ fn open(overlays: Overlays) -> impl IntoElement {
     let paused = move || {
         waiting() || typing.any() || !store.hears() && (!store.at_till() || cart.paying() && !cart.done())
     };
-    // Whether a pressed button takes the keyboard is up to the system: on some, the press leaves it
-    // with nobody, and the next scan would be lost without a word. Then it comes back here. Menus
-    // and dialogs count as inside; what opens meanwhile and takes the keyboard, keeps it.
-    let nobody = Rc::new(Cell::new(false));
-    let held = nobody.clone();
-    cart.home().on_focus_in(move || held.set(false));
-    cart.home().on_focus_out(move || {
-        nobody.set(true);
-        let nobody = nobody.clone();
-        spawn(async move {
-            next_frame().await;
-            if nobody.get() && !untracked(paused) {
-                cart.home().focus();
-            }
-        });
-    });
+    keep_keyboard(cart.home(), paused);
     scan_area(
-        move || scanner(store),
-        move || typing.any(),
+        move || {
+            if typing.on_a_pad() {
+                fast_only(scanner(store))
+            } else {
+                scanner(store)
+            }
+        },
+        move || typing.in_text(),
         move |scan| scanned(scan.raw, new_scan()),
         move |what| {
             if store.at_till() && !overlays.any() {
@@ -207,7 +197,7 @@ fn open(overlays: Overlays) -> impl IntoElement {
 }
 
 /// How the scanner that types was set up.
-fn scanner(store: Till) -> detector::Config {
+pub(super) fn scanner(store: Till) -> detector::Config {
     let p = store.preferences();
     detector::Config {
         max_inter_key_ms: i64::from(p.scanner_max_key_gap_ms),
@@ -220,10 +210,22 @@ fn scanner(store: Till) -> detector::Config {
     }
 }
 
+/// Where a person types digits, a slow scanner's steady rhythm is also theirs.
+pub(super) fn fast_only(config: detector::Config) -> detector::Config {
+    detector::Config {
+        slow_max_inter_key_ms: 0,
+        ..config
+    }
+}
+
 /// Where a code goes, from whichever scanner it came: to the screen that takes codes, else on the
-/// bill. A scan that can go nowhere is said out loud.
+/// bill. A dialog that asks for a staff card gets it first. A scan that can go nowhere is said out
+/// loud.
 fn route_scan(cart: Cart, overlays: Overlays, raw: String, id: ScanEventId) {
     let store = cart.till;
+    if store.card(&raw) {
+        return;
+    }
     let (at_till, dialog) = untracked(|| (store.at_till(), overlays.any()));
     if untracked(|| store.waiting().is_some()) {
         cart.refuse_scan(t!("checkout.finish_the_approval_then_scan"));
@@ -238,7 +240,7 @@ fn route_scan(cart: Cart, overlays: Overlays, raw: String, id: ScanEventId) {
 }
 
 /// Scanners on a serial port or as a USB device: their scans go where typed ones go.
-fn hear_scanners(store: Till, scanned: impl Fn(String, ScanEventId) + 'static) {
+pub(super) fn hear_scanners(store: Till, scanned: impl Fn(String, ScanEventId) + 'static) {
     use tokio::sync::broadcast::error::RecvError;
     let Some((mut scans, _)) = store.with_services(pos_runtime::AppServices::scanner_events) else {
         return;

@@ -839,14 +839,14 @@ pub fn sale_sync(link_state: &str, outbox_status: Option<&str>) -> &'static str 
     }
 }
 
-/// An event payload as it may be shown or sent to support: PIN hashes removed (the hash is
+/// An event payload as it may be shown or sent to support: PIN and card hashes removed (the hash is
 /// not the PIN, but it is never anyone else's business).
 pub fn redact_payload(mut v: serde_json::Value) -> serde_json::Value {
     fn walk(v: &mut serde_json::Value) {
         match v {
             serde_json::Value::Object(m) => {
                 for (k, x) in m.iter_mut() {
-                    if k == "pinHash" {
+                    if (k == "pinHash" || k == "cardHash") && !x.is_null() {
                         *x = serde_json::Value::String("[REDACTED]".into());
                     } else {
                         walk(x);

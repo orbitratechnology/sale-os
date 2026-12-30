@@ -88,7 +88,11 @@ fn typed(d: &FieldDiffDto) -> Option<Typed> {
         return Some(Typed::Money);
     }
     // Something named by its id cannot be typed either.
-    if d.field == "pinHash" || d.field.ends_with("/barcodes") || d.field.ends_with("Id") || whole_variant {
+    if matches!(d.field.as_str(), "pinHash" | "cardHash")
+        || d.field.ends_with("/barcodes")
+        || d.field.ends_with("Id")
+        || whole_variant
+    {
         return None;
     }
     match d.local {
@@ -113,8 +117,8 @@ fn shown(field: &str, value: &Value, exponent: u8) -> String {
             .join(", "),
         Value::Bool(true) => t!("sync.yes"),
         Value::Bool(false) => t!("sync.no"),
-        Value::String(s) if field == "pinHash" && s == "changed" => t!("sync.changed"),
-        Value::String(s) if field == "pinHash" => {
+        Value::String(s) if matches!(field, "pinHash" | "cardHash") && s == "changed" => t!("sync.changed"),
+        Value::String(s) if matches!(field, "pinHash" | "cardHash") => {
             debug_assert_eq!(s, "unchanged");
             t!("sync.unchanged")
         }
@@ -151,6 +155,7 @@ fn field_name(d: &FieldDiffDto) -> String {
             "active" => t!("sync.may_sign_in"),
             "mustChangePin" => t!("settings.new_pin_at_next_sign_in"),
             "pinHash" => t!("sync.pin"),
+            "cardHash" => t!("settings.card"),
             "legalName" => t!("settings.legal_name"),
             "taxRegistrationNo" => t!("settings.tax_registration_number"),
             "address" => t!("settings.address"),

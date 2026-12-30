@@ -10,6 +10,7 @@ pub enum ErrorCode {
     SessionLocked,
     AuthPinInvalid,
     AuthLockedOut,
+    AuthCardUnknown,
     PermissionDenied,
     ApprovalRequired,
     ApprovalInvalid,
@@ -73,6 +74,7 @@ impl ErrorCode {
             SessionLocked => "SESSION_LOCKED",
             AuthPinInvalid => "AUTH_PIN_INVALID",
             AuthLockedOut => "AUTH_LOCKED_OUT",
+            AuthCardUnknown => "AUTH_CARD_UNKNOWN",
             PermissionDenied => "PERMISSION_DENIED",
             ApprovalRequired => "APPROVAL_REQUIRED",
             ApprovalInvalid => "APPROVAL_INVALID",
@@ -151,6 +153,10 @@ impl ErrorCode {
             AuthLockedOut => (
                 "Too many wrong PINs. `details.retryAt` says when to try again.",
                 "Show a countdown.",
+            ),
+            AuthCardUnknown => (
+                "Nobody who works here has this card.",
+                "Sign in with the PIN; an owner gives cards in Settings, Staff.",
             ),
             PermissionDenied => (
                 "The signed-in role lacks the permission.",
@@ -422,7 +428,7 @@ mod tests {
             let d = code.doc();
             assert!(!d.meaning.is_empty() && !d.ui_action.is_empty(), "{code}");
         }
-        assert_eq!(seen.len(), 51);
+        assert_eq!(seen.len(), 52);
     }
 
     #[test]
