@@ -553,20 +553,21 @@ fn line(r: Returning, l: &ReturnableLineDto, exponent: u8, first: Option<SaleLin
                     move || r.step(&fewer, false),
                 ))
                 .child(
-                    ui::text_box(move || t!("returns.quantity_to_return_name", name = asks))
-                        .value(move || {
+                    ui::told_box(
+                        move || t!("returns.quantity_to_return_name", name = asks),
+                        true,
+                        move || {
                             r.picks
                                 .with(|p| p.get(&id).map(|p| p.quantity.clone()).unwrap_or_default())
-                        })
-                        .on_change(move |next: &str| {
-                            r.pick(id, |p| p.quantity = next.to_owned());
-                        })
-                        .placeholder(move || t!("returns.up_to_qty", qty = left))
-                        .keyboard_type(KeyboardType::Decimal)
-                        .auto_focus(first == Some(id))
-                        .text_center()
-                        .tabular_nums()
-                        .w(px(96.0)),
+                        },
+                        move |next| r.pick(id, |p| p.quantity.clone_from(&next)),
+                    )
+                    .placeholder(move || t!("returns.up_to_qty", qty = left))
+                    .keyboard_type(KeyboardType::Decimal)
+                    .auto_focus(first == Some(id))
+                    .text_center()
+                    .tabular_nums()
+                    .w(px(96.0)),
                 )
                 .child(ui::tool_button(
                     icons::PLUS,

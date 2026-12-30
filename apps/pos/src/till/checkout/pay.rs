@@ -3,8 +3,7 @@
 //! shown as approved by a provider (PAY-003). The runtime settles; what is worked out here is a
 //! preview of the same whole-number arithmetic.
 
-use super::cart::{Cart, Exchange, Paid, cart};
-use super::find::Pace;
+use super::cart::{Cart, Exchange, Paid, PayWay, cart};
 use super::terminal::terminal;
 use crate::till::errors::describe;
 use crate::till::marks;
@@ -102,8 +101,9 @@ struct Pay {
     /// An attempt on the terminal that has not ended.
     resume: Signal<Option<PaymentAttemptDto>>,
     has_terminal: Signal<bool>,
+    /// The terminal has an attempt that has not ended.
+    running: Signal<bool>,
     cash: Signal<String>,
-    pace: Pace,
     problem: Signal<Option<String>>,
     busy: Signal<bool>,
     done: Signal<Option<Done>>,
@@ -139,25 +139,70 @@ impl Pay {
         self.till.workspace().currency_code
     }
 
-    fn push(
+    fn tender(
         self,
         kind: TenderKind,
         amount: i64,
         reference: Option<String>,
         attempt: Option<PaymentAttemptId>,
-    ) {
+    ) -> Tender {
         let id = self.next.with(|n| {
             *n += 1;
             *n
         });
-        self.tenders.update(|t| {
-            t.push(Tender {
-                id,
-                kind,
-                amount,
-                reference,
-                attempt,
-            });
+        Tender {
+            id,
+            kind,
+            amount,
+            reference,
+            attempt,
+        }
+    }
+
+    /// What the terminal approved, and what the cart holds: the payments nobody has to remember.
+    fn as_recorded(self) -> Vec<Tender> {
+        let mut all: Vec<Tender> = self
+            .tenders
+            .with_untracked(|t| t.iter().filter(|t| t.attempt.is_some()).cloned().collect());
+        let held = untracked(|| self.cart.read(|c| c.payments.clone())).unwrap_or_default();
+        all.extend(
+            held.into_iter()
+                .map(|p| self.tender(p.kind, p.amount.minor(), p.reference, None)),
+        );
+        all
+    }
+
+    /// Keeps `list` with the cart, where a lock, a step back or a power cut cannot lose it; `then`
+    /// runs once it is safe.
+    fn record(self, list: Vec<Tender>, then: impl FnOnce() + 'static) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        batch(|| {
+            self.busy.set(true);
+            self.problem.set(None);
+        });
+        let cart_id = self.view.with(|v| v.cart_id);
+        let revision = self.cart.revision();
+        let held = by_hand(&list);
+        self.till.start(async move {
+            let answer =
+                self.till
+                    .ask(move |s| async move {
+                        api::sale::cart_record_payments(&s, cart_id, revision, held).await
+                    })
+                    .await;
+            self.busy.try_set(false);
+            match answer {
+                Ok(view) => {
+                    self.cart.took(view);
+                    self.tenders.try_set(list);
+                    then();
+                }
+                Err(e) => {
+                    self.problem.try_set(Some(describe(&e)));
+                }
+            }
         });
     }
 
@@ -172,10 +217,13 @@ impl Pay {
                 .set(Some(t!("checkout.the_sale_is_already_paid_remove")));
             return;
         }
-        // A barcode read into the box would be a fortune in change.
-        let gap = untracked(|| self.till.preferences().scanner_max_key_gap_ms);
-        let digits = typed.len() >= 6 && typed.bytes().all(|b| b.is_ascii_digit());
-        if digits && self.pace.scanned(&typed, gap) {
+        // A barcode pasted or typed into the box would be a fortune in change.
+        let digits = typed.len() >= 8 && typed.bytes().all(|b| b.is_ascii_digit());
+        let fortune = self
+            .till
+            .typed_money(&typed)
+            .is_none_or(|m| m.minor() / 100 > due);
+        if digits && fortune {
             self.cash.set(String::new());
             self.problem
                 .set(Some(t!("checkout.that_was_a_barcode_not_an_amount")));
@@ -197,14 +245,60 @@ impl Pay {
             return;
         }
         let covers = minor >= untracked(|| self.due());
-        batch(|| {
-            self.cash.set(String::new());
-            self.problem.set(None);
-            self.push(TenderKind::Cash, minor, None, None);
-        });
+        let mut list = self.tenders.get_untracked();
+        list.push(self.tender(TenderKind::Cash, minor, None, None));
         if covers {
+            // The sale records it, in the same moment.
+            batch(|| {
+                self.cash.set(String::new());
+                self.problem.set(None);
+                self.tenders.set(list);
+            });
             self.complete();
+        } else {
+            self.record(list, move || {
+                self.cash.try_set(String::new());
+            });
         }
+    }
+
+    /// A payment taken elsewhere. It is safe with the cart before anything else happens.
+    fn take_elsewhere(self, kind: TenderKind, minor: i64, reference: Option<String>) {
+        let mut list = self.tenders.get_untracked();
+        list.push(self.tender(kind, minor, reference, None));
+        self.record(list, move || {
+            self.method.try_set(None);
+            if untracked(|| self.due()) == 0 {
+                self.complete();
+            }
+        });
+    }
+
+    /// A payment that was not taken after all, or was given back.
+    fn remove(self, id: u32) {
+        let mut list = self.tenders.get_untracked();
+        list.retain(|t| t.id != id);
+        self.record(list, || ());
+    }
+
+    fn choose(self, way: PayWay) {
+        let closed = self.busy.get_untracked() || self.running.get_untracked();
+        if closed || untracked(|| self.due()) == 0 && self.method.get_untracked().is_none() {
+            return;
+        }
+        let terminal = untracked(|| self.has_terminal.get()) && !self.settles_exchange();
+        let to = match way {
+            PayWay::Cash => None,
+            PayWay::Card if terminal => Some(Method::Terminal),
+            PayWay::Card | PayWay::CardByHand => Some(Method::External(TenderKind::CardExternal)),
+            PayWay::Transfer => Some(Method::External(TenderKind::BankTransferExternal)),
+            PayWay::Qr => Some(Method::External(TenderKind::QrExternal)),
+            PayWay::Other => Some(Method::External(TenderKind::OtherExternal)),
+        };
+        batch(|| {
+            self.problem.set(None);
+            self.method.set(to);
+        });
     }
 
     fn complete(self) {
@@ -212,16 +306,8 @@ impl Pay {
             return;
         }
         let list = self.tenders.get_untracked();
-        let (on_terminal, others): (Vec<_>, Vec<_>) = list.into_iter().partition(|t| t.attempt.is_some());
-        let others: Vec<_> = others
-            .into_iter()
-            .map(|t| TenderInputDto {
-                kind: t.kind,
-                amount: Money::from_minor(t.amount),
-                reference: t.reference,
-            })
-            .collect();
-        let on_terminal: Vec<_> = on_terminal
+        let others = by_hand(&list);
+        let on_terminal: Vec<_> = list
             .into_iter()
             .filter_map(|t| {
                 Some(TerminalTenderDto {
@@ -230,7 +316,7 @@ impl Pay {
                 })
             })
             .collect();
-        let (cart_id, revision) = self.view.with(|v| (v.cart_id, v.revision));
+        let (cart_id, revision) = (self.view.with(|v| v.cart_id), self.cart.revision());
         batch(|| {
             self.busy.set(true);
             self.problem.set(None);
@@ -301,6 +387,8 @@ impl Pay {
             }
             Err(e) => {
                 self.busy.try_set(false);
+                // Cash that was to finish the sale is still in the cashier's hand.
+                self.tenders.try_set(self.as_recorded());
                 if e.code == ErrorCode::CartRevisionMismatch {
                     self.cart.reload();
                 }
@@ -358,12 +446,13 @@ impl Pay {
             .tenders
             .with_untracked(|t| t.iter().any(|t| t.attempt == Some(a.attempt_id)));
         if !known {
-            self.push(
+            let tender = self.tender(
                 TenderKind::CardExternal,
                 a.amount.minor(),
                 a.provider_ref.clone(),
                 Some(a.attempt_id),
             );
+            self.tenders.update(|t| t.push(tender));
         }
     }
 
@@ -378,6 +467,18 @@ impl Pay {
             self.complete();
         }
     }
+}
+
+/// The payments the operator recorded, as the runtime takes them. The terminal's are its own.
+fn by_hand(list: &[Tender]) -> Vec<TenderInputDto> {
+    list.iter()
+        .filter(|t| t.attempt.is_none())
+        .map(|t| TenderInputDto {
+            kind: t.kind,
+            amount: Money::from_minor(t.amount),
+            reference: t.reference.clone(),
+        })
+        .collect()
 }
 
 pub fn pay() -> impl IntoElement {
@@ -401,13 +502,26 @@ pub fn pay() -> impl IntoElement {
         method: signal(None),
         resume: signal(None),
         has_terminal: signal(false),
+        running: signal(false),
         cash: signal(String::new()),
-        pace: Pace::new(),
         problem: signal(None),
         busy: signal(false),
         done: signal(None),
     };
+    p.tenders.set(p.as_recorded());
     c.on_step_back(move || p.back());
+    c.on_pay_with(move |way| p.choose(way));
+    c.hold_scans(move || {
+        if p.running.get() || p.busy.get() {
+            Some(t!("checkout.finish_the_card_payment_then_scan"))
+        } else if !p.tenders.with(Vec::is_empty) {
+            Some(t!("checkout.money_is_recorded_go_back_to_add"))
+        } else if p.settles_exchange() {
+            Some(t!("checkout.go_back_to_the_cart_then_scan"))
+        } else {
+            None
+        }
+    });
     p.read_terminal();
     if !p.settles_exchange() {
         // The customer's display. A missing or broken one never gets in the way.
@@ -486,6 +600,7 @@ fn taking(p: Pay) -> impl IntoElement {
                                 p.due(),
                                 p.currency(),
                                 p.resume.get(),
+                                p.running,
                                 move |a| p.approved(a),
                             )
                             .into_element(),
@@ -606,8 +721,7 @@ fn taken(p: Pay, t: ReadSignal<Tender>) -> impl IntoElement {
                     icons::X,
                     move || t!("checkout.remove_what_amount", what = what(), amount = amount()),
                     move || {
-                        let id = t.with_untracked(|t| t.id);
-                        p.tenders.update(|all| all.retain(|t| t.id != id));
+                        p.remove(t.with_untracked(|t| t.id));
                     },
                 )
                 .disabled(move || p.busy.get())
@@ -652,7 +766,22 @@ fn ways(p: Pay) -> impl IntoElement {
     let way =
         move |mark: ui::Mark, short: fn() -> String, name: Box<dyn Fn() -> String>, to: Option<Method>| {
             let on = computed(move || p.method.get() == to);
-            ui::way_button(mark, short, name, on, move || {
+            // The card's own key is the terminal's where there is one.
+            let key = move || match to {
+                None => "f2",
+                Some(Method::Terminal) => "f3",
+                Some(Method::External(TenderKind::CardExternal)) => {
+                    if p.has_terminal.get() && !p.settles_exchange() {
+                        "shift+f3"
+                    } else {
+                        "f3"
+                    }
+                }
+                Some(Method::External(TenderKind::BankTransferExternal)) => "f4",
+                Some(Method::External(TenderKind::QrExternal)) => "f5",
+                Some(Method::External(_)) => "shift+f5",
+            };
+            ui::way_button(mark, short, name, key, on, move || {
                 batch(|| {
                     p.problem.set(None);
                     p.method.set(to);
@@ -747,16 +876,11 @@ fn cash(p: Pay) -> impl IntoElement {
                 })
             },
             ui::none,
-            ui::text_box(label)
-                .value(move || p.cash.get())
-                .on_change(move |next: &str| {
-                    p.pace.typed(p.cash.with_untracked(String::is_empty));
-                    p.cash.set(next.to_owned());
-                })
+            ui::told_box(label, true, move || p.cash.get(), move |next| p.cash.set(next))
                 .keyboard_type(KeyboardType::Decimal)
                 // A tablet's own keyboard would cover the number pad.
                 .auto_focus(!cfg!(any(target_os = "android", target_os = "ios")))
-                .on_submit(move |_: &str| p.add_cash())
+                .on_submit(ui::entered(move |_| p.add_cash()))
                 .disabled(move || p.busy.get())
                 .min_h(|| px(56.0))
                 .rounded(px(16.0))
@@ -802,14 +926,7 @@ fn external_payment(p: Pay, kind: TenderKind) -> impl IntoElement {
             Some(m) if m > due => problem.set(Some(t!("checkout.a_card_or_transfer_cannot_be"))),
             Some(m) => {
                 let reference = reference.with_untracked(|r| r.trim().to_owned());
-                batch(|| {
-                    p.problem.set(None);
-                    p.method.set(None);
-                    p.push(kind, m, Some(reference).filter(|r| !r.is_empty()), None);
-                });
-                if m == due {
-                    p.complete();
-                }
+                p.take_elsewhere(kind, m, Some(reference).filter(|r| !r.is_empty()));
             }
         }
     };
@@ -837,7 +954,7 @@ fn external_payment(p: Pay, kind: TenderKind) -> impl IntoElement {
             move || problem.get(),
             ui::number_text(label, amount)
                 .auto_focus(true)
-                .on_submit(move |_: &str| submit()),
+                .on_submit(ui::entered(move |_| submit())),
         ))
         .child(ui::field(
             note,
@@ -846,7 +963,7 @@ fn external_payment(p: Pay, kind: TenderKind) -> impl IntoElement {
             ui::text_input(note, reference)
                 .max_length(64)
                 .auto_correct(false)
-                .on_submit(move |_: &str| submit()),
+                .on_submit(ui::entered(move |_| submit())),
         ))
         .child(
             ui::main_button(
@@ -963,7 +1080,11 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
                                 )
                             })),
                     )
-                    .child(receipts::controls(Paper::Sale(id), sale.auto_print))
+                    .child(receipts::controls_asked(
+                        Paper::Sale(id),
+                        sale.auto_print,
+                        move || p.cart.print_asked(),
+                    ))
                     .children(
                         back.as_ref()
                             .map(|r| receipts::controls(Paper::Return(r.return_id), false)),

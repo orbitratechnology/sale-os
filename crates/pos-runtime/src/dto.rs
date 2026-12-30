@@ -573,6 +573,8 @@ pub struct CartViewDto {
     pub item_count: Quantity,
     /// Lines whose catalogue price changed since they were added (POS-011).
     pub repriced_lines: Vec<CartLineId>,
+    /// Money already recorded for this cart (`cart_record_payments`).
+    pub payments: Vec<TenderInputDto>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -738,6 +740,16 @@ impl CartViewDto {
             total: v.priced.total,
             item_count: items,
             repriced_lines: v.repriced_lines.clone(),
+            payments: v
+                .cart
+                .payments
+                .iter()
+                .map(|p| TenderInputDto {
+                    kind: p.kind,
+                    amount: p.amount,
+                    reference: p.reference.clone(),
+                })
+                .collect(),
         })
     }
 }

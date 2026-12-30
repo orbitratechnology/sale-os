@@ -181,6 +181,16 @@ impl Detector {
         self.len > 0
     }
 
+    /// How many characters are buffered.
+    pub fn pending_len(&self) -> usize {
+        self.len
+    }
+
+    /// More keys at a scanner's speed than a person's fingers manage.
+    pub fn rushes(&self) -> bool {
+        self.len >= 4 && self.is_fast_so_far()
+    }
+
     /// Feeds one key press at `at` milliseconds.
     pub fn key(&mut self, key: Key, at: i64) -> (Verdict, Found) {
         let mut found = Found::default();

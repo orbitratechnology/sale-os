@@ -2,12 +2,16 @@
 
 mod commands;
 mod find;
+mod keys;
 mod sidebar;
 
 pub use crate::ui::phone;
 pub use commands::{Command, Group};
 
-use super::checkout::{self, cart::Cart};
+use super::checkout::{
+    self,
+    cart::{Cart, new_scan},
+};
 use super::native::{Native, native};
 use super::start::{broken, setup, sign_in};
 use super::state::{Screen, Services, Stage, Till, till};
@@ -18,6 +22,7 @@ use nsh_base::theme;
 use nsh_core::desktop::WindowAttributes;
 use nsh_core::element::desktop::current_window;
 use nsh_core::prelude::*;
+use pos_domain::ScanEventId;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -86,8 +91,16 @@ fn open(overlays: Overlays) -> impl IntoElement {
     checkout::bind_keys(cart, waiting);
     commands::bind_keys(store, waiting);
     let finding = signal(false);
+    let reading_keys = signal(false);
     let touched = lock_when_idle(store);
-    hear_scanners(cart, waiting);
+    let scanned = move |raw: String, id| route_scan(cart, overlays, raw, id);
+    hear_scanners(store, scanned);
+    // A code scanned into a field for a number, or into any field of the checkout.
+    typing.catch_scans(
+        move || scanner(store),
+        move || store.at_till(),
+        move |scan| scanned(scan.raw, new_scan()),
+    );
     // The system's back button and gesture; at the till with nothing open, they leave the app.
     on_back_press(move || {
         let away = !untracked(|| store.at_till());
@@ -101,8 +114,9 @@ fn open(overlays: Overlays) -> impl IntoElement {
         true
     });
     // The till stays under the other screens: going back to it is instant, with its cart.
-    // A scan is heard wherever the keyboard is, the sidebar included; not in a text field, and
-    // not under a dialog or while money is taken.
+    // A scan is heard wherever the keyboard is, the sidebar and dialogs included, so its Enter
+    // never presses a button; what is typed in a field is the field's (`Typing`).
+    // The keyboard stays with what is open while a dialog is, or money is taken.
     let paused = move || {
         waiting() || typing.any() || !store.hears() && (!store.at_till() || cart.paying() && !cart.done())
     };
@@ -124,13 +138,13 @@ fn open(overlays: Overlays) -> impl IntoElement {
     });
     scan_area(
         move || scanner(store),
-        paused,
-        move |scan| {
-            if !store.heard(&scan.raw) {
-                cart.scanned(scan);
+        move || typing.any(),
+        move |scan| scanned(scan.raw, new_scan()),
+        move |what| {
+            if store.at_till() && !overlays.any() {
+                cart.diagnosed(what);
             }
         },
-        move |what| cart.diagnosed(what),
     )
     .element_ref(&cart.home())
     .flex_1()
@@ -181,7 +195,8 @@ fn open(overlays: Overlays) -> impl IntoElement {
     )
     .child(when(move || store.asks_to_leave(), leave_dialog))
     .child(checkout::ask())
-    .child(find::find(cart, finding, waiting))
+    .child(find::find(cart, finding, reading_keys, waiting))
+    .child(keys::keys(store, reading_keys, waiting))
     .children(native().reports_window(touched))
     // Last, so it is over whatever asked for it.
     .child(dynamic(move || {
@@ -205,26 +220,33 @@ fn scanner(store: Till) -> detector::Config {
     }
 }
 
-/// Scanners on a serial port or as a USB device: their scans go where typed ones go.
-fn hear_scanners(cart: Cart, waiting: impl Fn() -> bool + Copy + 'static) {
-    use pos_runtime::dto::ScanSourceDto;
-    use tokio::sync::broadcast::error::RecvError;
+/// Where a code goes, from whichever scanner it came: to the screen that takes codes, else on the
+/// bill. A scan that can go nowhere is said out loud.
+fn route_scan(cart: Cart, overlays: Overlays, raw: String, id: ScanEventId) {
     let store = cart.till;
+    let (at_till, dialog) = untracked(|| (store.at_till(), overlays.any()));
+    if untracked(|| store.waiting().is_some()) {
+        cart.refuse_scan(t!("checkout.finish_the_approval_then_scan"));
+    } else if dialog && !(at_till && untracked(|| cart.asking().is_some())) {
+        cart.refuse_scan(t!("checkout.close_this_then_scan"));
+    } else if !dialog && store.heard(&raw) {
+    } else if at_till {
+        cart.scanned(raw, id);
+    } else {
+        cart.refuse_scan(t!("checkout.go_to_the_till_to_scan"));
+    }
+}
+
+/// Scanners on a serial port or as a USB device: their scans go where typed ones go.
+fn hear_scanners(store: Till, scanned: impl Fn(String, ScanEventId) + 'static) {
+    use tokio::sync::broadcast::error::RecvError;
     let Some((mut scans, _)) = store.with_services(pos_runtime::AppServices::scanner_events) else {
         return;
     };
     spawn(async move {
         loop {
             match scans.recv().await {
-                Ok(scan) => {
-                    if untracked(waiting) || store.heard(&scan.raw) {
-                        continue;
-                    }
-                    let busy = untracked(|| !store.at_till() || cart.paying() && !cart.done());
-                    if !busy {
-                        cart.submit(scan.raw, scan.scan_event_id, ScanSourceDto::Scanner);
-                    }
-                }
+                Ok(scan) => scanned(scan.raw, scan.scan_event_id),
                 Err(RecvError::Lagged(_)) => {}
                 Err(RecvError::Closed) => break,
             }

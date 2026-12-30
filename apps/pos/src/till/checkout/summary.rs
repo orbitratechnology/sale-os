@@ -6,6 +6,7 @@ use crate::till::money;
 use crate::ui::{self, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
+use pos_domain::Money;
 use pos_domain::pricing::TaxMode;
 
 /// `lines`: the lines stand in it too, because the items have the wide part of the window.
@@ -75,8 +76,8 @@ fn head(c: Cart) -> impl IntoElement {
 /// What can be done with the whole sale, large, where the lines are not in the way.
 fn actions(c: Cart, empty: Memo<bool>) -> impl IntoElement {
     let one =
-        move |src: ImageAsset, name: fn() -> String, key: Option<&'static str>, off: bool, what: Ask| {
-            ui::stacked_button(src, name, move || c.ask(what.clone()))
+        move |src: ImageAsset, name: fn() -> String, key: Option<&'static str>, off: bool, run: fn(Cart)| {
+            ui::stacked_button(src, name, move || run(c))
                 .disabled(move || off && empty.get())
                 .min_h(|| px(80.0))
                 .children(key.and_then(ui::hint))
@@ -88,11 +89,13 @@ fn actions(c: Cart, empty: Memo<bool>) -> impl IntoElement {
         .child(one(
             icons::BADGE_PERCENT,
             || t!("common.order_discount"),
-            None,
+            Some("shift+f4"),
             true,
-            Ask::Discount {
-                line: None,
-                ppm: None,
+            |c| {
+                c.ask(Ask::Discount {
+                    line: None,
+                    ppm: None,
+                });
             },
         ))
         .child(one(
@@ -100,21 +103,21 @@ fn actions(c: Cart, empty: Memo<bool>) -> impl IntoElement {
             || t!("checkout.park"),
             Some("f5"),
             true,
-            Ask::Park,
+            Cart::park,
         ))
         .child(one(
             icons::HISTORY,
             || t!("checkout.parked_carts"),
             Some("shift+f5"),
             false,
-            Ask::Parked,
+            |c| c.ask(Ask::Parked),
         ))
         .child(one(
             icons::LOCK_OPEN,
             || t!("checkout.open_drawer_no_sale"),
             None,
             false,
-            Ask::NoSale,
+            |c| c.ask(Ask::NoSale),
         ))
 }
 
@@ -122,7 +125,7 @@ fn park(c: Cart, empty: Memo<bool>) -> impl IntoElement {
     ui::tool_button(
         icons::CIRCLE_PAUSE,
         || t!("checkout.park_key", key = "F5"),
-        move || c.ask(Ask::Park),
+        move || c.park(),
     )
     .disabled(empty)
     .size(|| px(60.0))
@@ -154,6 +157,32 @@ fn totals(c: Cart, empty: Memo<bool>, lines: bool) -> impl IntoElement {
             },
         ))
         .child(due(c, if lines { 40.0 } else { 48.0 }))
+        .child(when(move || !c.paid_so_far().is_zero(), move || paid_before(c)))
+}
+
+/// Money that was taken before the cashier went back to the bill, and what is left.
+fn paid_before(c: Cart) -> impl IntoElement {
+    let row = |name: fn() -> String, amount: Box<dyn Fn() -> Money>| {
+        ui::row()
+            .justify_between()
+            .gap_3()
+            .child(ui::muted(name).flex_shrink(1.0))
+            .child(ui::figure(move || c.till.money(amount())).font_weight(FontWeight::SEMIBOLD))
+    };
+    let left = move || {
+        let total = c.read(|v| v.total).unwrap_or_default();
+        total
+            .checked_sub(c.paid_so_far())
+            .unwrap_or_default()
+            .max(Money::ZERO)
+    };
+    view()
+        .gap(px(6.0))
+        .child(row(
+            || t!("checkout.already_paid"),
+            Box::new(move || c.paid_so_far()),
+        ))
+        .child(row(|| t!("checkout.still_due"), Box::new(left)))
 }
 
 /// It changes at once, and pulses when it does.

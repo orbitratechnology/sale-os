@@ -197,7 +197,7 @@ fn start(d: Drawer, now: &CashStateDto, open: impl Fn() + Copy + 'static) -> Vie
                     large(ui::number_text(name, d.amount))
                         .placeholder(|| t!("cash.e_g_100_00"))
                         .auto_focus(true)
-                        .on_submit(move |_: &str| open()),
+                        .on_submit(ui::entered(move |_| open())),
                 ))
                 .child(pad(d))
                 .child(ui::main_button(|| t!("cash.open_drawer"), open).disabled(move || d.busy.get())),
@@ -284,7 +284,7 @@ fn running(d: Drawer, now: &CashStateDto, s: &CashSessionDto) -> View {
                     large(ui::number_text(name, d.amount))
                         .placeholder(|| t!("cash.count_the_drawer"))
                         .auto_focus(true)
-                        .on_submit(move |_: &str| ask()),
+                        .on_submit(ui::entered(move |_| ask())),
                 ))
                 .child(pad(d))
                 .child(ui::field(
@@ -293,7 +293,7 @@ fn running(d: Drawer, now: &CashStateDto, s: &CashSessionDto) -> View {
                     ui::none,
                     ui::text_input(|| t!("common.note_optional"), d.note)
                         .max_length(200)
-                        .on_submit(move |_: &str| ask()),
+                        .on_submit(ui::entered(move |_| ask())),
                 ))
                 .child(
                     ui::main_button(|| t!("cash.close_drawer"), ask)

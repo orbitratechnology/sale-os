@@ -35,6 +35,7 @@ fn key(code: ErrorCode) -> &'static str {
         ErrorCode::CatalogDuplicateSku => "shell.another_product_already_uses_that_sku",
         ErrorCode::ScanInvalid => "shell.that_code_could_not_be_read",
         ErrorCode::CartRevisionMismatch => "shell.the_cart_changed_check_it_and",
+        ErrorCode::CartHasPayments => "shell.money_is_recorded_for_this_sale",
         ErrorCode::PricingDiscountExceeds => "shell.the_discount_is_larger_than_the",
         ErrorCode::ReturnQtyExceeds => "shell.that_is_more_than_is_left",
         ErrorCode::CashSessionRequired => "shell.the_cash_drawer_is_not_open",

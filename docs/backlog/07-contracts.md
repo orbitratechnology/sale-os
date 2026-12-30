@@ -171,6 +171,7 @@ the action available (PRD §5.1).
 | `SCAN_INVALID` | Malformed input | Re-scan |
 | `CART_REVISION_MISMATCH` | The UI is stale | Refresh the cart and show it again |
 | `CART_EMPTY` | | |
+| `CART_HAS_PAYMENTS` | Clear, void or park while money is recorded for the cart | Finish the sale, or remove the payment |
 | `PRICING_DISCOUNT_EXCEEDS` | | |
 | `TENDER_INSUFFICIENT` | `details.remaining` | |
 | `TENDER_CHANGE_FROM_NON_CASH` | | |
@@ -344,7 +345,7 @@ staff.created, staff.updated, staff.deactivated, staff.reactivated, staff.pin_re
 settings.updated, business.created, business.updated, location.upserted, register.updated, mode.changed,
 catalog.product_created, catalog.product_updated, catalog.product_archived, catalog.product_photo, catalog.import_committed, catalog.category_saved,
 tax.config_updated,
-cart.cleared, cart.voided, cart.parked, cart.resumed, cart.parked_discarded, cart.price_overridden, cart.discount_applied, cart.recovered, cart.recovery_discarded,
+cart.cleared, cart.voided, cart.parked, cart.resumed, cart.parked_discarded, cart.price_overridden, cart.discount_applied, cart.payments_recorded, cart.recovered, cart.recovery_discarded,
 sale.completed, tender.recorded_external, tender.status_changed,
 return.completed, refund.recorded, tax_invoice.issued,
 inventory.opening_posted, inventory.receipt_posted, inventory.adjustment_posted, inventory.write_off_posted, inventory.negative_flagged, inventory.projection_rebuilt,

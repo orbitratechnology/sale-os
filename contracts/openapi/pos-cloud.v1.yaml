@@ -1807,6 +1807,7 @@ components:
             - SCAN_INVALID
             - CART_REVISION_MISMATCH
             - CART_EMPTY
+            - CART_HAS_PAYMENTS
             - PRICING_DISCOUNT_EXCEEDS
             - TENDER_INSUFFICIENT
             - TENDER_CHANGE_FROM_NON_CASH

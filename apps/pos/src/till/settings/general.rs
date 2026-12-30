@@ -268,7 +268,7 @@ fn typed(
                 .child(
                     ui::number_text(spoken, text)
                         .w(px(84.0))
-                        .on_submit(move |_: &str| enter()),
+                        .on_submit(ui::entered(move |_| enter())),
                 )
                 .child(ui::muted(unit)),
         ))

@@ -5,11 +5,16 @@
 use crate::catalog::Unit;
 use crate::pricing::{Discount, PricingLine, TaxRateSnapshot};
 use crate::quantity::QuantityError;
+use crate::settlement::{SettlementError, TenderKind, clean_reference};
 use crate::{
     ArithmeticError, CartId, CartLineId, ErrorCode, HasErrorCode, IdGenerator, Money, ProductId, Quantity,
     ScanEventId, VariantId,
 };
 use serde::{Deserialize, Serialize};
+
+/// The most of one item a line can hold. Beyond what any counter sells, and below any barcode:
+/// one that was scanned where a quantity was typed is refused.
+pub const MOST_ON_A_LINE: Quantity = Quantity::from_milli(1_000_000 * 1000);
 
 /// Everything needed to price and show a line without another lookup.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +79,20 @@ pub enum CartLabel {
     Price { price: Money },
 }
 
+/// Money taken for a cart before its sale is complete: a card on another terminal, a part in
+/// cash. Kept with the cart until the sale takes it over as a tender, or someone removes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordedPayment {
+    pub kind: TenderKind,
+    /// Cash: what was handed over. Otherwise: what was charged.
+    pub amount: Money,
+    pub reference: Option<String>,
+}
+
+/// More ways to pay one bill than anyone has.
+pub const MOST_PAYMENTS: usize = 20;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Cart {
@@ -81,6 +100,8 @@ pub struct Cart {
     pub status: CartStatus,
     pub lines: Vec<CartLine>,
     pub order_discount: Option<Discount>,
+    #[serde(default)]
+    pub payments: Vec<RecordedPayment>,
     pub revision: u64,
     pub void_reason: Option<String>,
 }
@@ -114,6 +135,14 @@ pub enum CartError {
     ReasonRequired,
     #[error("prices cannot be negative")]
     NegativePrice,
+    #[error("a payment is recorded for this sale: remove it first")]
+    PaymentsRecorded,
+    #[error("a sale can have at most {MOST_PAYMENTS} payments")]
+    TooManyPayments,
+    #[error(transparent)]
+    Payment(#[from] SettlementError),
+    #[error("a line can hold at most {} of an item", MOST_ON_A_LINE.milli() / 1000)]
+    TooMany,
     #[error("this item's weight or price comes from its label: remove the line and scan it again")]
     LabelledQuantity,
     #[error(transparent)]
@@ -125,9 +154,18 @@ impl HasErrorCode for CartError {
         match self {
             CartError::Empty => ErrorCode::CartEmpty,
             CartError::RevisionMismatch { .. } => ErrorCode::CartRevisionMismatch,
+            CartError::PaymentsRecorded => ErrorCode::CartHasPayments,
+            CartError::Payment(e) => e.error_code(),
             _ => ErrorCode::ValidationFailed,
         }
     }
+}
+
+fn within(qty: Quantity) -> Result<Quantity, CartError> {
+    if qty > MOST_ON_A_LINE {
+        return Err(CartError::TooMany);
+    }
+    Ok(qty)
 }
 
 impl Cart {
@@ -137,6 +175,7 @@ impl Cart {
             status: CartStatus::Open,
             lines: Vec::new(),
             order_discount: None,
+            payments: Vec::new(),
             revision: 0,
             void_reason: None,
         }
@@ -160,6 +199,45 @@ impl Cart {
                 actual: self.revision,
             })
         }
+    }
+
+    /// Money that was taken would be lost with the cart.
+    fn ensure_unpaid(&self) -> Result<(), CartError> {
+        if self.payments.is_empty() {
+            Ok(())
+        } else {
+            Err(CartError::PaymentsRecorded)
+        }
+    }
+
+    /// Replaces the payments recorded so far. A reference is checked as the sale would check it, so
+    /// a card number never gets this far (PAY-005).
+    pub fn set_payments(
+        &mut self,
+        expected_revision: u64,
+        mut payments: Vec<RecordedPayment>,
+    ) -> Result<(), CartError> {
+        self.ensure_open()?;
+        self.check_revision(expected_revision)?;
+        if payments.len() > MOST_PAYMENTS {
+            return Err(CartError::TooManyPayments);
+        }
+        if !payments.is_empty() && self.lines.is_empty() {
+            return Err(CartError::Empty);
+        }
+        for p in &mut payments {
+            if p.amount.minor() <= 0 {
+                return Err(SettlementError::NonPositiveAmount.into());
+            }
+            p.reference = if p.kind.is_cash() {
+                None
+            } else {
+                clean_reference(p.reference.as_deref())?
+            };
+        }
+        self.payments = payments;
+        self.touch();
+        Ok(())
     }
 
     fn touch(&mut self) {
@@ -194,7 +272,7 @@ impl Cart {
             && last.line_discount.is_none()
             && last.label.is_none()
         {
-            last.quantity = last.quantity.checked_add(qty)?;
+            last.quantity = within(last.quantity.checked_add(qty)?)?;
             // Keep the freshest catalogue snapshot (price edits made while the cart is open).
             last.variant = variant;
             let (line, to) = (last.id, last.quantity);
@@ -205,7 +283,7 @@ impl Cart {
         self.lines.push(CartLine {
             id,
             variant,
-            quantity: qty,
+            quantity: within(qty)?,
             price_override: None,
             line_discount: None,
             added_via: via,
@@ -233,7 +311,7 @@ impl Cart {
         self.lines.push(CartLine {
             id,
             variant,
-            quantity: qty,
+            quantity: within(qty)?,
             price_override: None,
             line_discount: None,
             added_via: via,
@@ -251,7 +329,7 @@ impl Cart {
             return Err(CartError::LabelledQuantity);
         }
         qty.validate_for_unit(l.variant.unit.allows_fraction())?;
-        l.quantity = qty;
+        l.quantity = within(qty)?;
         self.touch();
         Ok(CartChange::QuantitySet(line))
     }
@@ -304,6 +382,7 @@ impl Cart {
     pub fn clear(&mut self, expected_revision: u64) -> Result<CartChange, CartError> {
         self.ensure_open()?;
         self.check_revision(expected_revision)?;
+        self.ensure_unpaid()?;
         let lines = self.lines.len();
         self.lines.clear();
         self.order_discount = None;
@@ -319,6 +398,7 @@ impl Cart {
         if self.lines.is_empty() {
             return Err(CartError::Empty);
         }
+        self.ensure_unpaid()?;
         self.status = CartStatus::Parked;
         Ok(())
     }
@@ -327,6 +407,7 @@ impl Cart {
     pub fn void(&mut self, expected_revision: u64, reason: &str) -> Result<CartChange, CartError> {
         self.ensure_open()?;
         self.check_revision(expected_revision)?;
+        self.ensure_unpaid()?;
         let reason = reason.trim();
         if reason.is_empty() && !self.lines.is_empty() {
             return Err(CartError::ReasonRequired);
@@ -449,6 +530,64 @@ mod tests {
         c.set_quantity(line, Quantity::parse_decimal("1.25").unwrap())
             .unwrap();
         assert_eq!(c.lines[0].quantity.milli(), 1250);
+    }
+
+    #[test]
+    fn a_cart_with_money_on_it_is_not_thrown_away() {
+        let mut c = Cart::new(&ids());
+        let card = |amount: i64, reference: &str| RecordedPayment {
+            kind: TenderKind::CardExternal,
+            amount: Money::from_minor(amount),
+            reference: Some(reference.into()),
+        };
+        assert_eq!(c.set_payments(0, vec![card(50, "A1")]), Err(CartError::Empty));
+        c.add(sellable(120, Unit::Ea), Quantity::ONE, scan(), &ids())
+            .unwrap();
+        c.set_payments(1, vec![card(50, " A1 ")]).unwrap();
+        assert_eq!(c.payments[0].reference.as_deref(), Some("A1"));
+        let err = c.clear(c.revision).unwrap_err();
+        assert_eq!(err.error_code(), ErrorCode::CartHasPayments);
+        assert_eq!(c.void(c.revision, "gone"), Err(CartError::PaymentsRecorded));
+        assert_eq!(c.park(c.revision), Err(CartError::PaymentsRecorded));
+        // More can still be bought.
+        c.add(sellable(120, Unit::Ea), Quantity::ONE, scan(), &ids())
+            .unwrap();
+        let err = c
+            .set_payments(c.revision, vec![card(50, "4242 4242 4242 4242")])
+            .unwrap_err();
+        assert_eq!(err.error_code(), ErrorCode::CardDataRejected);
+        assert!(matches!(
+            c.set_payments(c.revision, vec![card(0, "")]),
+            Err(CartError::Payment(_))
+        ));
+        assert!(matches!(
+            c.set_payments(0, vec![]),
+            Err(CartError::RevisionMismatch { .. })
+        ));
+        c.set_payments(c.revision, vec![]).unwrap();
+        c.park(c.revision).unwrap();
+    }
+
+    #[test]
+    fn a_barcode_is_never_a_quantity() {
+        let mut c = Cart::new(&ids());
+        let cola = sellable(120, Unit::Ea);
+        c.add(cola.clone(), Quantity::ONE, scan(), &ids()).unwrap();
+        let line = c.lines[0].id;
+        for code in ["12345670", "4791234567891"] {
+            let qty = Quantity::parse_decimal(code).unwrap();
+            assert_eq!(c.set_quantity(line, qty), Err(CartError::TooMany));
+            assert_eq!(
+                c.add(cola.clone(), qty, AddVia::Search, &ids()),
+                Err(CartError::TooMany)
+            );
+            assert_eq!(
+                c.add_separate(cola.clone(), qty, AddVia::Search, &ids()),
+                Err(CartError::TooMany)
+            );
+        }
+        assert_eq!(c.lines[0].quantity, Quantity::ONE);
+        c.set_quantity(line, MOST_ON_A_LINE).unwrap();
     }
 
     #[test]

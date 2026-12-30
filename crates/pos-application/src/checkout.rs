@@ -35,6 +35,7 @@ use crate::queries::{ReceiptQueries, SetupQueries, StockQueries};
 use crate::records::RegisterMode;
 use crate::write::{Counter, NumberSlot, sale_aggregate};
 use crate::{LocalStore, OutboxDraft, WriteSet};
+use pos_domain::cart::RecordedPayment;
 use pos_domain::inventory::{NegativeStockFlag, StockMovement, check_negative};
 use pos_domain::payment::PaymentAttempt;
 use pos_domain::pricing::PricingPolicy;
@@ -72,6 +73,9 @@ pub struct CompletedSale {
     pub negative_stock: Vec<NegativeStockFlag>,
     /// `receipt.auto_print`: the UI prints right away (after the commit, RCP-006).
     pub auto_print: bool,
+    /// The cart was completed before and its answer was lost: this is that sale again. Nothing
+    /// was charged, sold or opened a second time.
+    pub repeated: bool,
 }
 
 /// The `sale.completed` v1 payload (07-contracts §4): self-contained.
@@ -138,6 +142,9 @@ impl CheckoutService {
         }
         // Hold the cart lock: no scan or edit can slip in between pricing and commit.
         let _guard = self.carts.exclusive().await;
+        if let Some(sale) = self.completed_before(input.cart_id).await? {
+            return Ok(sale);
+        }
         let view = self.priced_cart(ctx, input.cart_id, input.revision).await?;
         if attempts
             .iter()
@@ -148,6 +155,7 @@ impl CheckoutService {
                 ErrorCode::ValidationFailed,
             ));
         }
+        takes_recorded(&view.cart, &input.tenders)?;
         let policy = PricingPolicy::new(view.settings.tax_mode);
         let settlement = settle_with_confirmed(view.priced.total, confirmed, &input.tenders, &policy)?;
         let (b, staged) = self
@@ -162,6 +170,73 @@ impl CheckoutService {
             .await?;
         let applied = self.store.apply(b.build()?).await?;
         staged.completed(&applied, 0)
+    }
+
+    /// The sale this cart became, if it did: the answer was lost on the way (the app stopped, the
+    /// panel was gone) and the cashier pressed again.
+    async fn completed_before(&self, cart: CartId) -> Result<Option<CompletedSale>, AppError> {
+        let Some((payload, receipt_number, outbox_sequence)) = self.carts.carts.sale_of_cart(cart).await?
+        else {
+            return Ok(None);
+        };
+        let sale: SaleSnapshot = serde_json::from_value(payload)
+            .map_err(|e| AppError::Internal(format!("a recorded sale is not readable: {e}")))?;
+        Ok(Some(CompletedSale {
+            sale,
+            receipt_number,
+            outbox_sequence,
+            negative_stock: Vec::new(),
+            auto_print: false,
+            repeated: true,
+        }))
+    }
+
+    /// Keeps the payments taken so far with the cart (POS-006): a card recorded from another
+    /// terminal, a part in cash. They survive going back to the cart, a lock and a power cut. A
+    /// change to what was charged elsewhere is audited, as removing it is where money goes missing.
+    pub async fn record_payments(
+        &self,
+        ctx: &CommandContext,
+        cart_id: CartId,
+        revision: u64,
+        payments: Vec<RecordedPayment>,
+    ) -> Result<crate::cart::CartView, AppError> {
+        ctx.authorize(Permission::SaleComplete)?;
+        let _guard = self.carts.exclusive().await;
+        let Loaded { mut cart, base, .. } = self.carts.load(ctx).await?;
+        if base.is_none() || cart.id != cart_id {
+            return Err(AppError::Validation(
+                "the cart changed since it was shown; check it and pay again".into(),
+                ErrorCode::CartRevisionMismatch,
+            ));
+        }
+        let charged = |list: &[RecordedPayment]| -> Vec<serde_json::Value> {
+            list.iter()
+                .filter(|p| !p.kind.is_cash())
+                .map(|p| {
+                    serde_json::json!({
+                        "tender": p.kind.as_str(),
+                        "amountMinor": p.amount.minor().to_string(),
+                        "hasReference": p.reference.is_some(),
+                    })
+                })
+                .collect()
+        };
+        let before = charged(&cart.payments);
+        cart.set_payments(revision, payments)
+            .map_err(crate::cart::cart_err)?;
+        let after = charged(&cart.payments);
+        let audited = (before != after).then(|| {
+            crate::cart::Audited::new(
+                audit::CART_PAYMENTS_RECORDED,
+                serde_json::json!({ "from": before, "to": after }),
+                None,
+            )
+        });
+        if audited.is_some() {
+            authorize_external_tender(ctx, self.setup.as_ref()).await?;
+        }
+        self.carts.save(ctx, cart, base, audited, None).await
     }
 
     /// May this person complete a sale with these tenders?
@@ -345,6 +420,32 @@ impl CheckoutService {
     }
 }
 
+/// Every payment recorded for the cart is among the tenders the sale is completed with: money that
+/// was taken is never dropped without someone removing it.
+pub(crate) fn takes_recorded(cart: &pos_domain::cart::Cart, tenders: &[TenderInput]) -> Result<(), AppError> {
+    let mut left: Vec<&TenderInput> = tenders.iter().collect();
+    for p in &cart.payments {
+        let same = left.iter().position(|t| {
+            t.kind == p.kind
+                && t.amount == p.amount
+                && t.external_reference.as_deref().map(str::trim) == p.reference.as_deref()
+        });
+        match same {
+            Some(i) => {
+                left.remove(i);
+            }
+            None => {
+                return Err(AppError::Validation(
+                    "a payment recorded for this sale is not part of it; check the payments and complete it again"
+                        .into(),
+                    ErrorCode::CartRevisionMismatch,
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// A sale's writes staged in a write set; [`StagedSale::completed`] reads its number after
 /// the apply.
 pub(crate) struct StagedSale {
@@ -376,6 +477,7 @@ impl StagedSale {
             outbox_sequence,
             negative_stock: self.negative,
             auto_print: self.auto_print,
+            repeated: false,
         })
     }
 }

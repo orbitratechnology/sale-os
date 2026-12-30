@@ -11,7 +11,7 @@ use nsh_core::prelude::*;
 /// A large key. The field that is typed in keeps the keyboard.
 pub fn pad_key(name: impl Fn() -> String + 'static, on_press: impl Fn() + 'static) -> ButtonElement {
     let b = nsh_base::button()
-        .on_press(on_press)
+        .on_press(super::button::by_hand(on_press))
         .focusable(false)
         .accessibility_label(move || Some(SharedString::from(name())))
         .flex_1()

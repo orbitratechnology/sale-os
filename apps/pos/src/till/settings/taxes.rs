@@ -300,7 +300,7 @@ fn edit_rate(taxes: Taxes, rate: Option<TaxRateConfigDto>) -> impl IntoElement {
                 ui::text_input(|| t!("common.name"), name)
                     .auto_focus(true)
                     .placeholder(|| t!("settings.e_g_vat_20_percent"))
-                    .on_submit(move |_: &str| save()),
+                    .on_submit(ui::entered(move |_| save())),
             ))
             .child(ui::field(
                 || t!("settings.rate_percent"),
@@ -308,7 +308,7 @@ fn edit_rate(taxes: Taxes, rate: Option<TaxRateConfigDto>) -> impl IntoElement {
                 ui::none,
                 ui::number_text(|| t!("settings.rate_percent"), percent)
                     .w(px(120.0))
-                    .on_submit(move |_: &str| save()),
+                    .on_submit(ui::entered(move |_| save())),
             ))
             .child(
                 view()
@@ -382,7 +382,7 @@ fn edit_category(taxes: Taxes, category: Option<TaxCategoryConfigDto>) -> impl I
                 ui::text_input(|| t!("common.name"), name)
                     .auto_focus(true)
                     .placeholder(|| t!("settings.e_g_zero_rated"))
-                    .on_submit(move |_: &str| save()),
+                    .on_submit(ui::entered(move |_| save())),
             ))
             .child(
                 view()

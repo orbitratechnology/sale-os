@@ -113,7 +113,7 @@ fn issue(
                     .keyboard_type(KeyboardType::Number)
                     .max_length(15)
                     .auto_focus(true)
-                    .on_submit(move |_: &str| submit()),
+                    .on_submit(ui::entered(move |_| submit())),
             ))
             .child(ui::field(
                 || t!("sales.buyers_name"),
@@ -121,7 +121,7 @@ fn issue(
                 ui::none,
                 ui::text_input(|| t!("sales.buyers_name"), name)
                     .max_length(120)
-                    .on_submit(move |_: &str| submit()),
+                    .on_submit(ui::entered(move |_| submit())),
             ))
             .child(ui::field(
                 || t!("sales.buyers_address_up_to_4_lines"),

@@ -441,7 +441,7 @@ fn find(p: Printer) -> impl IntoElement {
     };
     let field = ui::text_input(|| t!("settings.also_search_the_network_e_g"), subnet)
         .placeholder(|| t!("settings.also_search_the_network_e_g"))
-        .on_submit(move |_: &str| search());
+        .on_submit(ui::entered(move |_| search()));
     ui::card()
         .p_3()
         .gap_2()

@@ -260,6 +260,7 @@ fn presses() -> impl IntoElement {
                     Mark::Icon(src, Tint::Green),
                     name,
                     move || name.into(),
+                    || "f2",
                     computed(move || on.get() == n),
                     move || on.set(n),
                 )

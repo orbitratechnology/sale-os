@@ -1,7 +1,7 @@
 //! Sales set aside. The arrow keys and Enter bring one back; throwing one away needs a reason.
 
 use super::asks::items;
-use super::cart::{Cart, cart};
+use super::cart::{Ask, Cart, cart};
 use crate::clock::moment;
 use crate::till::errors::describe;
 use crate::ui::{self, Kind, Tone, Width, icons};
@@ -10,8 +10,9 @@ use nsh_core::prelude::*;
 use pos_runtime::api;
 use pos_runtime::api::sale::ParkedCartDto;
 
+/// Its name, or what is in it: that is how a cashier knows it again.
 fn called(p: &ParkedCartDto) -> String {
-    p.label.clone().unwrap_or_else(|| p.parked_by_name.clone())
+    p.label.clone().unwrap_or_else(|| p.items.join(", "))
 }
 
 pub fn parked() -> impl IntoElement {
@@ -20,7 +21,7 @@ pub fn parked() -> impl IntoElement {
     let problem = signal(None::<String>);
     let leaving = signal(None::<ParkedCartDto>);
     let at = signal(0_usize);
-    // One cart at a time: what is open must be parked or finished first.
+    // One sale at a time: the one that is open is parked for the one that comes back.
     let open = c.empty();
     spawn(async move {
         match c
@@ -59,7 +60,7 @@ pub fn parked() -> impl IntoElement {
                         at.update(|a| *a = (*a + 1).min(last));
                     }
                     "ArrowUp" => at.update(|a| *a = a.saturating_sub(1)),
-                    "Enter" if open => {
+                    "Enter" => {
                         let picked = list.with_untracked(|l| {
                             l.as_ref()
                                 .and_then(|l| l.get(at.get_untracked()))
@@ -76,7 +77,7 @@ pub fn parked() -> impl IntoElement {
                 problem.get().map(|p| ui::banner(Tone::Danger, p).into_element())
             }))
             .children(
-                (!open).then(|| ui::banner(Tone::Neutral, || t!("checkout.park_or_finish_the_current_sale"))),
+                (!open).then(|| ui::banner(Tone::Neutral, || t!("checkout.the_open_sale_is_parked_for_it"))),
             )
             .child(
                 when(
@@ -100,7 +101,7 @@ pub fn parked() -> impl IntoElement {
                             |p| p.cart_id,
                             move |p, i| {
                                 let on = computed(move || at.get() == i.get());
-                                entry(c, computed(move || p.get()), on, open, leaving)
+                                entry(c, computed(move || p.get()), on, leaving)
                             },
                         )
                     })
@@ -113,7 +114,6 @@ fn entry(
     c: Cart,
     p: Memo<ParkedCartDto>,
     on: Memo<bool>,
-    open: bool,
     leaving: Signal<Option<ParkedCartDto>>,
 ) -> impl IntoElement {
     ui::row()
@@ -141,20 +141,25 @@ fn entry(
         .child(ui::figure(move || p.with(|p| c.till.money(p.total))))
         .child(
             ui::tool_button(
+                icons::PENCIL,
+                || t!("checkout.name_it"),
+                move || c.ask(Ask::NameParked(untracked(|| p.with(|p| p.cart_id)))),
+            )
+            .text_color(move || theme().muted_foreground),
+        )
+        .child(
+            ui::tool_button(
                 icons::TRASH_2,
                 || t!("checkout.discard_2"),
                 move || leaving.set(Some(untracked(|| p.get()))),
             )
             .text_color(move || theme().muted_foreground),
         )
-        .child(
-            ui::button(
-                Kind::Primary,
-                || t!("checkout.resume"),
-                move || c.resume(untracked(|| p.with(|p| p.cart_id))),
-            )
-            .disabled(!open),
-        )
+        .child(ui::button(
+            Kind::Primary,
+            || t!("checkout.resume"),
+            move || c.resume(untracked(|| p.with(|p| p.cart_id))),
+        ))
 }
 
 fn discard(
@@ -213,7 +218,7 @@ fn discard(
             ui::text_input(|| t!("checkout.reason_kept_in_the_audit_log"), why)
                 .max_length(200)
                 .auto_focus(true)
-                .on_submit(move |_: &str| submit()),
+                .on_submit(ui::entered(move |_| submit())),
         ))
         .child(
             ui::row()

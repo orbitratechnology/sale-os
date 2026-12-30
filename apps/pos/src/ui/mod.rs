@@ -20,13 +20,13 @@ mod touch;
 mod typography;
 
 pub use button::{
-    Kind, PRESSED, Round, button, choice_button, frameless, hint, icon_button, key, link, main_button,
-    minor_button, nav_item, rail_item, round_button, stacked_button, tab_item, tab_row, tip, tool_button,
-    way_button,
+    Kind, PRESSED, Round, button, choice_button, frameless, hint, icon_button, key, key_cap, link,
+    main_button, minor_button, nav_item, rail_item, round_button, stacked_button, tab_item, tab_row, tip,
+    tool_button, way_button,
 };
 pub use field::{
-    Typing, choice, field, filter, look_card, none, number_text, option_card, picture_card, search,
-    segmented, text_box, text_input, tick, toggle_row,
+    Typing, choice, entered, field, filter, look_card, none, number_text, option_card, picture_card, search,
+    segmented, text_box, text_input, tick, toggle_row, told_box,
 };
 pub use icons::{glyph, icon, quiet_icon};
 pub use keypad::{number_pad, pad_key};

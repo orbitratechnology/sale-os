@@ -2,6 +2,7 @@
 //! the same receipt.
 
 use super::errors::describe;
+use super::native::native;
 use super::state::{Till, till};
 use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
@@ -57,8 +58,33 @@ impl Paper {
     }
 }
 
+/// Prints the last sale's receipt, from its key: what became of it comes as a message.
+pub fn print_last(store: Till) {
+    store.start(async move {
+        match store
+            .ask(|s| async move { api::sale::receipt_print(&s, None).await })
+            .await
+        {
+            Ok(job) => match job.status.as_str() {
+                "completed" => store.notices.done(t!("receipts.printed_2")),
+                "unknown" => store
+                    .notices
+                    .problem(t!("receipts.print_status_unknown_did_it_print")),
+                _ => store.notices.problem(failure(job.error_code.as_deref())),
+            },
+            Err(e) => store.report(&e),
+        }
+        native().look_for_waiting();
+    });
+}
+
 /// Print and save. `at_once`: the shop prints every receipt by itself.
 pub fn controls(paper: Paper, at_once: bool) -> impl IntoElement {
+    controls_asked(paper, at_once, || 0)
+}
+
+/// The same, which also prints each time `asked` changes.
+pub fn controls_asked(paper: Paper, at_once: bool, asked: impl Fn() -> u32 + 'static) -> impl IntoElement {
     let store = till();
     let job = signal(None::<PrintJobDto>);
     let problem = signal(None::<String>);
@@ -82,15 +108,25 @@ pub fn controls(paper: Paper, at_once: bool) -> impl IntoElement {
                 })
                 .await;
             busy.set(false);
+            let printed = matches!(&answer, Ok(now) if now.status == "completed");
             match answer {
                 Ok(now) => job.set(Some(now)),
                 Err(e) => problem.set(Some(describe(&e))),
             }
+            // One that did not reach paper waits; one that did shows that the printer is back.
+            native().printed(printed);
         });
     };
     if at_once {
         run(PrintWork::Print);
     }
+    let seen = stored(untracked(&asked));
+    effect(move || {
+        let now = asked();
+        if seen.with(|n| std::mem::replace(n, now)) != now {
+            untracked(|| run(PrintWork::Print));
+        }
+    });
     let state = computed(move || job.with(|j| j.as_ref().map(|j| (j.job_id, j.status.clone()))));
     view()
         .gap_2()
@@ -172,7 +208,8 @@ enum PrintWork {
     Answer(pos_domain::PrintJobId, bool),
 }
 
-fn failure(code: Option<&str>) -> String {
+/// Why a receipt is not on paper.
+pub fn failure(code: Option<&str>) -> String {
     match code {
         Some("paper_out") => t!("receipts.the_printer_is_out_of_paper"),
         Some("cover_open") => t!("receipts.the_printer_cover_is_open_close"),

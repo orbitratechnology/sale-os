@@ -197,6 +197,40 @@ impl pos_application::queries::PrintQueries for SqliteStore {
         rows.into_iter().map(job).collect()
     }
 
+    async fn open_receipts(
+        &self,
+        since: pos_domain::Timestamp,
+    ) -> Result<Vec<pos_application::printing::WaitingReceipt>, QueryError> {
+        let rows: Vec<JobRow> = sqlx::query_as(&format!(
+            "SELECT {JOB_COLUMNS} FROM print_jobs AS j
+             WHERE status IN ('queued', 'submitted', 'failed', 'unknown') AND created_at >= ?
+               AND NOT EXISTS (SELECT 1 FROM print_jobs x WHERE x.receipt_id = j.receipt_id
+                 AND (x.status = 'completed' OR (x.created_at, x.rowid) > (j.created_at, j.rowid)))
+             ORDER BY created_at, rowid"
+        ))
+        .bind(since.as_millis())
+        .fetch_all(self.db().readers())
+        .await
+        .map_err(q)?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let job = job(row)?;
+            let number: Option<String> = sqlx::query_scalar(
+                "SELECT json_extract(document_json, '$.meta.receiptNumber') FROM receipts WHERE receipt_id = ?",
+            )
+            .bind(job.receipt_id.to_string())
+            .fetch_optional(self.db().readers())
+            .await
+            .map_err(q)?
+            .flatten();
+            out.push(pos_application::printing::WaitingReceipt {
+                job,
+                number: number.unwrap_or_default(),
+            });
+        }
+        Ok(out)
+    }
+
     async fn receipt_document(&self, receipt: ReceiptId) -> Result<Option<String>, QueryError> {
         sqlx::query_scalar("SELECT document_json FROM receipts WHERE receipt_id = ?")
             .bind(receipt.to_string())

@@ -20,8 +20,9 @@ use crate::till::camera;
 use crate::till::shell::phone;
 use crate::till::state::{Screen, Till};
 use crate::ui::{self, Kind, Tone, icons};
-use cart::{Ask, Cart, Message, cart};
+use cart::{Ask, Cart, Message, PayWay, cart};
 use nsh_core::{LiveRegion, prelude::*};
+use pos_domain::CartLineId;
 
 pub use asks::ask;
 pub use cart::Exchange;
@@ -367,45 +368,67 @@ fn bind_till_keys(c: Cart) {
             }
         })
     };
-    bind("f2", once, when_selling(|c| c.find(String::new())));
-    bind("shift+f2", once, when_selling(Cart::toggle_items));
-    bind(
-        "f3",
-        once,
+    // The same key does one thing to the sale and another to its payment, where the keyboard is
+    // in the field for the cash.
+    let or_pay = move |run: fn(Cart), way: PayWay| -> Box<dyn Fn()> {
+        Box::new(move || {
+            if selling() {
+                run(c);
+            } else if untracked(|| !c.done()) {
+                c.pay_with(way);
+            }
+        })
+    };
+    let on_line = move |run: fn(Cart, CartLineId), way: PayWay| -> Box<dyn Fn()> {
         Box::new(move || {
             if let Some(id) = chosen() {
-                c.edit_quantity(id);
+                run(c, id);
+            } else if untracked(|| c.paying() && !c.done()) {
+                c.pay_with(way);
             }
-        }),
-    );
+        })
+    };
+    let anywhere = KeyOptions {
+        when: nsh_core::keymap::When::Always,
+        ..KeyOptions::default()
+    };
+    bind("f2", anywhere, or_pay(|c| c.find(String::new()), PayWay::Cash));
+    bind("shift+f2", once, when_selling(Cart::toggle_items));
+    bind("f3", anywhere, on_line(Cart::edit_quantity, PayWay::Card));
     bind(
         "shift+f3",
-        once,
-        Box::new(move || {
-            if let Some(id) = chosen() {
-                c.weigh_again(id);
-            }
-        }),
+        anywhere,
+        on_line(Cart::weigh_again, PayWay::CardByHand),
     );
+    bind("f4", anywhere, on_line(Cart::edit_discount, PayWay::Transfer));
     bind(
-        "f4",
-        once,
-        Box::new(move || {
-            if let Some(id) = chosen() {
-                c.edit_discount(id);
-            }
-        }),
-    );
-    bind(
-        "f5",
+        "shift+f4",
         once,
         when_selling(|c| {
             if untracked(|| !c.empty()) {
-                c.ask(Ask::Park);
+                c.ask(Ask::Discount {
+                    line: None,
+                    ppm: None,
+                });
             }
         }),
     );
-    bind("shift+f5", once, when_selling(|c| c.ask(Ask::Parked)));
+    bind("f5", anywhere, or_pay(Cart::park, PayWay::Qr));
+    bind(
+        "shift+f5",
+        anywhere,
+        or_pay(|c| c.ask(Ask::Parked), PayWay::Other),
+    );
+    bind(
+        "shift+f8",
+        once,
+        Box::new(move || {
+            if let Some(id) = chosen() {
+                c.ask(Ask::Price(id));
+            }
+        }),
+    );
+    bind("mod+p", anywhere, Box::new(move || c.print()));
     bind("f9", once, when_selling(Cart::pay));
     bind(
         "delete",

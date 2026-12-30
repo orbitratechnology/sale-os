@@ -10,9 +10,12 @@ use std::time::Duration;
 struct Notice {
     tone: Tone,
     text: SharedString,
-    /// What its button says and does.
-    action: Option<(SharedString, Rc<dyn Fn()>)>,
+    /// What its buttons say and do.
+    actions: Vec<Way>,
 }
+
+/// A button's words and what it does.
+type Way = (SharedString, Rc<dyn Fn()>);
 
 /// A message never changes once it is up.
 impl PartialEq for Notice {
@@ -40,7 +43,7 @@ impl Notices {
 
     /// Something was done.
     pub fn done(self, text: impl Into<SharedString>) {
-        self.push(Tone::Good, text.into(), None);
+        self.push(Tone::Good, text.into(), Vec::new());
     }
 
     /// Something was done and can be taken back.
@@ -48,22 +51,28 @@ impl Notices {
         self.push(
             Tone::Neutral,
             text.into(),
-            Some((t!("common.undo").into(), Rc::new(undo))),
+            vec![(t!("common.undo").into(), Rc::new(undo))],
         );
+    }
+
+    /// Something was done and there is more that can be done with it. The last way undoes it.
+    pub fn offer(self, text: impl Into<SharedString>, ways: Vec<(String, Rc<dyn Fn()>)>) {
+        let ways = ways.into_iter().map(|(name, act)| (name.into(), act)).collect();
+        self.push(Tone::Neutral, text.into(), ways);
     }
 
     /// Something failed that has no field to stand next to.
     pub fn problem(self, text: impl Into<SharedString>) {
-        self.push(Tone::Danger, text.into(), None);
+        self.push(Tone::Danger, text.into(), Vec::new());
     }
 
-    fn push(self, tone: Tone, text: SharedString, action: Option<(SharedString, Rc<dyn Fn()>)>) {
+    fn push(self, tone: Tone, text: SharedString, actions: Vec<Way>) {
         let id = self.next.with(|n| {
             *n += 1;
             *n
         });
         // Long enough to read; longer when there is something to press or to act on.
-        let secs = if action.is_some() || tone == Tone::Danger {
+        let secs = if !actions.is_empty() || tone == Tone::Danger {
             8
         } else {
             4
@@ -71,7 +80,7 @@ impl Notices {
         self.manager.with(|m| {
             m.push(
                 id,
-                Notice { tone, text, action },
+                Notice { tone, text, actions },
                 ToastOptions::timeout(Some(Duration::from_secs(secs))),
                 now(),
             )
@@ -169,15 +178,12 @@ pub fn notices(store: Notices) -> impl IntoElement {
                                 tone.ink()
                             }))
                             .child(ui::body(notice.text.clone()).flex_1());
-                        let line = match notice.action {
-                            Some((name, act)) => {
-                                line.child(ui::button(ui::Kind::Secondary, name, move || {
-                                    store.dismiss(id);
-                                    act();
-                                }))
-                            }
-                            None => line,
-                        };
+                        let line = line.children(notice.actions.into_iter().map(|(name, act)| {
+                            ui::button(ui::Kind::Secondary, name, move || {
+                                store.dismiss(id);
+                                act();
+                            })
+                        }));
                         toast()
                             .transition_status(move || item.get().2)
                             .role(if tone == Tone::Danger {

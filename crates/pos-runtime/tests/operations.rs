@@ -317,11 +317,21 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             json!({"revision": 99999, "label": "harness"}),
         ),
         ("cart_parked_list", Perm(SaleComplete), json!({})),
+        (
+            "cart_label_parked",
+            Perm(SaleComplete),
+            json!({"cartId": UNKNOWN_ID, "label": "harness"}),
+        ),
         ("cart_resume", Perm(SaleComplete), json!({"cartId": UNKNOWN_ID})),
         (
             "cart_discard_parked",
             Perm(CartVoid),
             json!({"cartId": UNKNOWN_ID, "reason": "harness", "approvalTokenId": null}),
+        ),
+        (
+            "cart_record_payments",
+            Perm(SaleComplete),
+            json!({"cartId": UNKNOWN_ID, "revision": 0, "payments": [{"kind": "cash", "amount": 100, "reference": null}]}),
         ),
         (
             "checkout_complete",
@@ -340,6 +350,13 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             Perm(SalesView),
             json!({"jobId": UNKNOWN_ID, "printed": true}),
         ),
+        ("receipts_waiting", Perm(SalesView), json!({})),
+        (
+            "receipts_print_waiting",
+            Perm(SalesView),
+            json!({"freshOnly": true}),
+        ),
+        ("print_job_let_go", Perm(SalesView), json!({"jobId": UNKNOWN_ID})),
         (
             "return_find",
             Perm(SalesView),
@@ -985,8 +1002,14 @@ fn a_cash_sale_end_to_end() {
     assert_eq!(again["reprint"], true);
     let services = w.clone();
     assert!(services.data_dir.join("virtual-printer/R01-000001.bin").exists());
-    // Paying the old cart again is refused: it is closed.
-    assert_eq!(pay(500).unwrap_err()["code"], "CART_REVISION_MISMATCH");
+    // Paying the old cart again gives the same sale: its answer may have been lost.
+    assert_eq!(pay(500).unwrap()["receiptNumber"], "R01-000001");
+    let sales = invoke(
+        &w,
+        "sales_list",
+        json!({"filter": {}, "after": null, "limit": null}),
+    );
+    assert_eq!(sales.unwrap()["rows"].as_array().unwrap().len(), 1);
 
     // E12: the cola comes back. Found by the receipt number, previewed, then made.
     let sale = invoke(&w, "return_find", json!({"receiptNumber": "R01-000001"})).unwrap();

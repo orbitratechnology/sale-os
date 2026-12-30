@@ -17,6 +17,7 @@ use pos_domain::{ApprovalId, ErrorCode, ProductId};
 use pos_runtime::api::{config, sale};
 use pos_runtime::dto::{CategoryDto, ProductDto, ScanSourceDto, TaxCategoryDto};
 use pos_runtime::{ApiError, AppServices};
+use std::rc::Rc;
 use std::sync::Arc;
 
 const UNITS: [Unit; 9] = [
@@ -417,10 +418,24 @@ fn typed(
     get: impl Fn(&Draft) -> String + 'static,
     set: impl Fn(&mut Draft, String) + 'static,
 ) -> Input {
-    ui::text_box(name)
-        .value(move || e.read(&get))
-        .on_change(move |next: &str| e.edit(|d| set(d, next.to_owned())))
-        .readonly(e.fixed)
+    kept(e, false, name, get, set)
+}
+
+fn kept(
+    e: Editor,
+    amount: bool,
+    name: impl Fn() -> String + 'static,
+    get: impl Fn(&Draft) -> String + 'static,
+    set: impl Fn(&mut Draft, String) + 'static,
+) -> Input {
+    let (get, set) = (Rc::new(get), Rc::new(set));
+    ui::told_box(
+        name,
+        amount,
+        move || e.read(&*get),
+        move |next| e.edit(|d| set(d, next)),
+    )
+    .readonly(e.fixed)
 }
 
 fn number(
@@ -429,7 +444,7 @@ fn number(
     get: impl Fn(&Draft) -> String + 'static,
     set: impl Fn(&mut Draft, String) + 'static,
 ) -> Input {
-    typed(e, name, get, set)
+    kept(e, true, name, get, set)
         .keyboard_type(KeyboardType::Decimal)
         .text_right()
         .tabular_nums()

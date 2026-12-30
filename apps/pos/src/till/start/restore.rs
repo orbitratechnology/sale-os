@@ -178,7 +178,7 @@ fn account(r: Restore, back: impl Fn() + 'static) -> View {
             ui::text_input(|| t!("settings.cloud_account_email"), r.email)
                 .keyboard_type(KeyboardType::Email)
                 .auto_focus(true)
-                .on_submit(move |_: &str| r.sign_in()),
+                .on_submit(ui::entered(move |_| r.sign_in())),
         ))
         .child(ui::field(
             || t!("settings.password"),
@@ -186,7 +186,7 @@ fn account(r: Restore, back: impl Fn() + 'static) -> View {
             ui::none,
             ui::text_input(|| t!("settings.password"), r.password)
                 .masked(true)
-                .on_submit(move |_: &str| r.sign_in()),
+                .on_submit(ui::entered(move |_| r.sign_in())),
         ))
         .child(ui::row().justify_end().gap_2().child(leaving(r, back)).child(
             ui::button(Kind::Primary, || t!("common.sign_in"), move || r.sign_in()).disabled(move || {

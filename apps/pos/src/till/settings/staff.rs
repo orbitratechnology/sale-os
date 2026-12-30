@@ -256,7 +256,7 @@ fn name_field(team: Team, name: Signal<String>, submit: impl Fn() + 'static) -> 
         ui::text_input(|| t!("common.name"), name)
             .auto_focus(true)
             .max_length(LONGEST)
-            .on_submit(move |_: &str| submit()),
+            .on_submit(ui::entered(move |_| submit())),
     )
 }
 

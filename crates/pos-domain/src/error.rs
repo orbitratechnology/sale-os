@@ -22,6 +22,7 @@ pub enum ErrorCode {
     ScanInvalid,
     CartRevisionMismatch,
     CartEmpty,
+    CartHasPayments,
     PricingDiscountExceeds,
     TenderInsufficient,
     TenderChangeFromNonCash,
@@ -84,6 +85,7 @@ impl ErrorCode {
             ScanInvalid => "SCAN_INVALID",
             CartRevisionMismatch => "CART_REVISION_MISMATCH",
             CartEmpty => "CART_EMPTY",
+            CartHasPayments => "CART_HAS_PAYMENTS",
             PricingDiscountExceeds => "PRICING_DISCOUNT_EXCEEDS",
             TenderInsufficient => "TENDER_INSUFFICIENT",
             TenderChangeFromNonCash => "TENDER_CHANGE_FROM_NON_CASH",
@@ -194,6 +196,10 @@ impl ErrorCode {
             CartEmpty => (
                 "The cart has no lines.",
                 "Nothing to complete; keep the cart open.",
+            ),
+            CartHasPayments => (
+                "Money is recorded for this cart, so it cannot be cleared, voided or parked.",
+                "Finish the sale, or remove the payment first.",
             ),
             PricingDiscountExceeds => (
                 "The discount is larger than the line or order.",
@@ -416,7 +422,7 @@ mod tests {
             let d = code.doc();
             assert!(!d.meaning.is_empty() && !d.ui_action.is_empty(), "{code}");
         }
-        assert_eq!(seen.len(), 50);
+        assert_eq!(seen.len(), 51);
     }
 
     #[test]

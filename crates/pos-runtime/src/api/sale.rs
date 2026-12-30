@@ -615,6 +615,8 @@ pub struct RecoveredCartDto {
     pub total: Money,
     /// Lines whose price changed since they were added (marked after Resume).
     pub repriced_lines: u32,
+    /// Money already recorded for it: it can only be resumed then.
+    pub paid: Money,
 }
 
 /// After sign-in: the cart the app was closed with, until it is resumed or discarded.
@@ -628,6 +630,7 @@ pub async fn cart_recovery(services: &AppServices) -> Result<Option<RecoveredCar
         lines: u32::try_from(r.lines).unwrap_or(u32::MAX),
         total: r.total,
         repriced_lines: u32::try_from(r.repriced).unwrap_or(u32::MAX),
+        paid: r.paid,
     }))
 }
 
@@ -662,6 +665,8 @@ pub struct ParkedCartDto {
     pub parked_at: String,
     pub parked_by_name: String,
     pub lines: u32,
+    /// Its first few items, by name.
+    pub items: Vec<String>,
     /// At today's prices.
     pub total: Money,
 }
@@ -674,6 +679,7 @@ fn parked_dto(list: Vec<pos_application::cart::ParkedSummary>) -> Vec<ParkedCart
             parked_at: p.parked_at.to_rfc3339(),
             parked_by_name: p.parked_by_name,
             lines: u32::try_from(p.lines).unwrap_or(u32::MAX),
+            items: p.items,
             total: p.total,
         })
         .collect()
@@ -704,7 +710,21 @@ pub async fn cart_parked_list(services: &AppServices) -> Result<Vec<ParkedCartDt
     Ok(parked_dto(services.app()?.carts.parked(&ctx).await.map_err(err)?))
 }
 
-/// POS-012: makes a parked cart the current one. The current cart must be empty.
+/// Gives a parked cart a label, or takes it away (empty). Returns the parked carts.
+pub async fn cart_label_parked(
+    services: &AppServices,
+    cart_id: pos_domain::CartId,
+    label: String,
+) -> Result<Vec<ParkedCartDto>, ApiError> {
+    card_guard::check("cart_label_parked", &json!({"label": &label}))?;
+    let ctx = services.context().await?;
+    let carts = &services.app()?.carts;
+    Ok(parked_dto(
+        carts.label_parked(&ctx, cart_id, &label).await.map_err(err)?,
+    ))
+}
+
+/// POS-012: makes a parked cart the current one. A current one with items is parked for it.
 pub async fn cart_resume(
     services: &AppServices,
     cart_id: pos_domain::CartId,
@@ -731,6 +751,33 @@ pub async fn cart_discard_parked(
     };
     services.settle(token, &res);
     res
+}
+
+/// Keeps the payments taken so far with the cart, so that going back to it, a lock or a power cut
+/// does not forget them. `payments` is the whole list; `checkout_complete` must be given them all.
+pub async fn cart_record_payments(
+    services: &AppServices,
+    cart_id: pos_domain::CartId,
+    revision: u32,
+    payments: Vec<TenderInputDto>,
+) -> Result<CartViewDto, ApiError> {
+    card_guard::check("cart_record_payments", &json!({"payments": &payments}))?;
+    let ctx = services.context().await?;
+    let payments = payments
+        .into_iter()
+        .map(|p| pos_domain::cart::RecordedPayment {
+            kind: p.kind,
+            amount: p.amount,
+            reference: p.reference,
+        })
+        .collect();
+    let view = services
+        .app()?
+        .checkout
+        .record_payments(&ctx, cart_id, u64::from(revision), payments)
+        .await
+        .map_err(err)?;
+    CartViewDto::from_view(&view)
 }
 
 /// Completes the sale (E09-T08): one transaction for the receipt number, sale, tenders,
@@ -773,6 +820,10 @@ pub async fn checkout_complete(
             .await
             .map_err(err)?
     };
+    if done.repeated {
+        // The same sale again: the drawer opened for it before.
+        return Ok(CompletedSaleDto::from_completed(&done));
+    }
     // The change on the customer display (queued; the welcome line follows when idle).
     app.devices.display.show_sale_done(&done.sale);
     let mut dto = CompletedSaleDto::from_completed(&done);
@@ -860,6 +911,56 @@ pub async fn print_job_resolve(
         .resolve_unknown(&ctx, job_id, printed)
         .await
         .map_err(err)?;
+    Ok(crate::dto::PrintJobDto::from_record(&job))
+}
+
+/// A receipt that did not reach paper, or nobody knows (RCP-006).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingReceiptDto {
+    pub job_id: pos_domain::PrintJobId,
+    pub receipt_number: String,
+    /// RFC 3339.
+    pub asked_at: String,
+    /// Nothing of it is on paper; otherwise someone has to look (`print_job_resolve`).
+    pub never_printed: bool,
+    /// Why: `paper_out`, `cover_open`, `disconnected`…
+    pub error_code: Option<String>,
+}
+
+/// The receipts that wait for the printer, oldest first.
+pub async fn receipts_waiting(services: &AppServices) -> Result<Vec<WaitingReceiptDto>, ApiError> {
+    let ctx = services.context().await?;
+    let all = services.app()?.prints.waiting(&ctx).await.map_err(err)?;
+    Ok(all
+        .into_iter()
+        .map(|w| WaitingReceiptDto {
+            job_id: w.job.job_id,
+            receipt_number: w.number.clone(),
+            asked_at: w.job.created_at.to_rfc3339(),
+            never_printed: w.never_printed(),
+            error_code: w.job.last_error_code,
+        })
+        .collect())
+}
+
+/// Prints what waits and is not on paper yet, until the printer refuses one. `fresh_only`: what
+/// was asked for in the last 15 minutes, which the till does by itself when the printer is back.
+/// Returns how many printed.
+pub async fn receipts_print_waiting(services: &AppServices, fresh_only: bool) -> Result<u32, ApiError> {
+    let ctx = services.context().await?;
+    let app = services.app()?;
+    let n = app.prints.print_waiting(&ctx, fresh_only).await.map_err(err)?;
+    Ok(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+/// Nobody needs this receipt on paper any more.
+pub async fn print_job_let_go(
+    services: &AppServices,
+    job_id: pos_domain::PrintJobId,
+) -> Result<crate::dto::PrintJobDto, ApiError> {
+    let ctx = services.context().await?;
+    let job = services.app()?.prints.let_go(&ctx, job_id).await.map_err(err)?;
     Ok(crate::dto::PrintJobDto::from_record(&job))
 }
 

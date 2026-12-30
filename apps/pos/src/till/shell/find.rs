@@ -12,7 +12,12 @@ use std::rc::Rc;
 pub const KEY: &str = "mod+k";
 
 /// Binds the palette's key and shows it while `open`.
-pub fn find(cart: Cart, open: Signal<bool>, waiting: impl Fn() -> bool + 'static) -> impl IntoElement {
+pub fn find(
+    cart: Cart,
+    open: Signal<bool>,
+    keys: Signal<bool>,
+    waiting: impl Fn() -> bool + 'static,
+) -> impl IntoElement {
     let always = KeyOptions {
         when: nsh_core::keymap::When::Always,
         ..KeyOptions::default()
@@ -27,13 +32,13 @@ pub fn find(cart: Cart, open: Signal<bool>, waiting: impl Fn() -> bool + 'static
             || t!("shell.commands"),
             || t!("shell.what_do_you_want_to_do"),
             || t!("shell.no_command_matches"),
-            untracked(|| actions(cart)),
+            untracked(|| actions(cart, keys)),
             move || open.set(false),
         )
     })
 }
 
-fn actions(cart: Cart) -> Vec<Action> {
+fn actions(cart: Cart, keys: Signal<bool>) -> Vec<Action> {
     let store = cart.till;
     let mut all = sale(cart);
     all.extend(Command::ALL.into_iter().filter(|c| c.offered(store)).map(|c| {
@@ -52,6 +57,14 @@ fn actions(cart: Cart) -> Vec<Action> {
         }
     }));
     all.extend(this_till(store));
+    all.push(Action {
+        group: t!("settings.this_till"),
+        name: t!("shell.keys"),
+        also: "keyboard shortcuts help".to_owned(),
+        icon: icons::LIFE_BUOY,
+        key: Some(super::keys::KEY),
+        run: Rc::new(move || keys.set(true)),
+    });
     if Command::Settings.offered(store) {
         all.extend(Place::all().filter(|p| p.offered(store)).map(|p| Action {
             group: t!("common.settings"),
@@ -101,7 +114,7 @@ fn sale(cart: Cart) -> Vec<Action> {
             t!("shell.discount_on_the_sale"),
             "discount",
             icons::BADGE_PERCENT,
-            None,
+            Some("shift+f4"),
             |c| {
                 c.ask(Ask::Discount {
                     line: None,
@@ -114,9 +127,16 @@ fn sale(cart: Cart) -> Vec<Action> {
             "park hold",
             icons::CIRCLE_PAUSE,
             Some("f5"),
-            |c| c.ask(Ask::Park),
+            Cart::park,
         ));
     }
+    all.push(at(
+        t!("checkout.print_the_last_receipt"),
+        "print receipt",
+        icons::PRINTER,
+        Some("mod+p"),
+        Cart::print,
+    ));
     all.push(at(
         t!("shell.search_products"),
         "find search",

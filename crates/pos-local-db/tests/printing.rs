@@ -269,3 +269,56 @@ async fn a_refused_job_can_be_retried_and_stays_the_original() {
         0
     );
 }
+
+/// RCP-006: the next sale does not make the till forget a receipt that is not on paper.
+#[tokio::test]
+async fn a_receipt_waits_until_the_printer_is_back_or_someone_lets_it_go() {
+    let t = after_a_sale().await;
+    let owner = &t.shop.owner;
+    assert!(t.prints.waiting(owner).await.unwrap().is_empty());
+    t.printer.script([
+        Scenario::Fail(PrintFailure::PaperOut),
+        Scenario::Fail(PrintFailure::PaperOut),
+    ]);
+    let job = t.prints.print_sale(owner, None).await.unwrap();
+    assert_eq!(job.status, PrintStatus::Failed);
+    let waiting = t.prints.waiting(owner).await.unwrap();
+    assert_eq!((waiting.len(), waiting[0].number.as_str()), (1, "R01-000001"));
+    assert!(waiting[0].never_printed());
+    // Still no paper: it goes on waiting.
+    assert_eq!(t.prints.print_waiting(owner, true).await.unwrap(), 0);
+    assert_eq!(t.prints.waiting(owner).await.unwrap().len(), 1);
+    // Paper: it prints as the original, once.
+    assert_eq!(t.prints.print_waiting(owner, true).await.unwrap(), 1);
+    assert_eq!(t.prints.print_waiting(owner, true).await.unwrap(), 0);
+    assert!(t.prints.waiting(owner).await.unwrap().is_empty());
+    assert!(t.printer.out_dir().join("R01-000001.txt").exists());
+    assert!(!t.printer.out_dir().join("R01-000001-reprint.txt").exists());
+
+    // One nobody knows about is never printed by itself; one that is let go stops waiting.
+    t.printer.script([Scenario::Timeout]);
+    let job = t.prints.print_sale(owner, None).await.unwrap();
+    let waiting = t.prints.waiting(owner).await.unwrap();
+    assert!(waiting.is_empty(), "the original is on paper: {waiting:?}");
+    assert_eq!(t.prints.print_waiting(owner, false).await.unwrap(), 0);
+    t.prints.let_go(owner, job.job_id).await.unwrap();
+    assert_eq!(events(&t, job.job_id).await.last().unwrap(), "cancelled");
+}
+
+#[tokio::test]
+async fn only_fresh_receipts_print_by_themselves() {
+    let t = after_a_sale().await;
+    let owner = &t.shop.owner;
+    t.printer.script([Scenario::Fail(PrintFailure::CoverOpen)]);
+    t.prints.print_sale(owner, None).await.unwrap();
+    sqlx::query("UPDATE print_jobs SET created_at = created_at - 16 * 60000")
+        .execute(t.shop.store.db().writer())
+        .await
+        .unwrap();
+    assert_eq!(t.prints.print_waiting(owner, true).await.unwrap(), 0);
+    assert_eq!(
+        t.prints.print_waiting(owner, false).await.unwrap(),
+        1,
+        "when asked"
+    );
+}

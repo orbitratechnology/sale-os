@@ -399,10 +399,14 @@ impl TestTill {
         self.runtime.block_on(work)
     }
 
-    /// Presses keys one after another, each once the last one's work is done.
+    /// Presses keys one after another, each once the last one's work is done. A person's hand needs
+    /// a moment to get to Enter; only a scanner has it at once.
     pub fn keys(&mut self, keys: &[&str]) {
         for key in keys {
             self.finish();
+            if *key == "enter" {
+                self.app.wait(std::time::Duration::from_millis(160)).unwrap();
+            }
             self.app.press_key(key).unwrap();
         }
     }

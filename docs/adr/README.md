@@ -32,5 +32,6 @@ Template: [0000-template.md](0000-template.md)
 | ADR-026 | [The web version is the owner's back office](0026-the-web-is-the-owners-back-office.md) | Accepted, confirmed by the owner |
 | ADR-027 | [Keyboard-wedge scans in the native app](0027-scan-detection-in-nsh.md) | Accepted |
 | ADR-028 | [The cloud runs on Cloudflare, with a database for each business](0028-the-cloud-on-cloudflare.md) | Accepted, chosen by the owner |
+| ADR-029 | [Scans are heard everywhere in the checkout](0029-scans-are-heard-everywhere-in-the-checkout.md) | Accepted |
 
 The numbers 012, 018 and 021 are retired: ADR-025 replaced what they decided.

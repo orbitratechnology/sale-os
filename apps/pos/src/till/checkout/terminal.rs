@@ -22,6 +22,7 @@ pub fn terminal(
     due: i64,
     currency: String,
     resume: Option<PaymentAttemptDto>,
+    running: Signal<bool>,
     on_approved: impl Fn(&PaymentAttemptDto) + 'static,
 ) -> impl IntoElement {
     let store = till();
@@ -160,6 +161,13 @@ pub fn terminal(
     let status = computed(move || {
         attempt.with(|a| a.as_ref().map_or_else(|| "none".to_owned(), |a| a.status.clone()))
     });
+    effect(move || {
+        let open = status.with(|s| matches!(s.as_str(), "pending" | "reconciliation_required"));
+        running.set(open || busy.get());
+    });
+    cleanup(move || {
+        running.try_set(false);
+    });
     let label = {
         let (currency, amount) = (currency, store.money(Money::from_minor(due)));
         move || {
@@ -206,7 +214,7 @@ pub fn terminal(
                             ui::none,
                             ui::number_text(named, amount)
                                 .auto_focus(true)
-                                .on_submit(move |_: &str| enter()),
+                                .on_submit(ui::entered(move |_| enter())),
                         ))
                         .child(
                             ui::main_button(
@@ -374,7 +382,7 @@ fn unknown(
                         ui::text_input(kept, why)
                             .max_length(200)
                             .auto_focus(true)
-                            .on_submit(move |_: &str| enter()),
+                            .on_submit(ui::entered(move |_| enter())),
                     ))
                     .child(
                         ui::row()

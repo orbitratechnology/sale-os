@@ -2,24 +2,25 @@
 //! they are together, and what is wrong as soon as something is; behind it each is told apart.
 
 use super::cart::{Ask, Cart, cart};
+use crate::clock::moment;
 use crate::till::native::native;
-use crate::till::state::Screen;
+use crate::till::receipts::failure;
+use crate::till::state::{Screen, Till};
 use crate::till::sync_text;
 use crate::ui::{self, Kind, Tone, Width, icons};
 use nsh_core::prelude::*;
+use pos_domain::PrintJobId;
 use pos_domain::catalog::Tint;
+use pos_runtime::api;
 use pos_runtime::api::device::PrinterStatusDto;
 
 type Part = (ImageAsset, fn() -> String, Tone, String);
 
-/// The scanner hears: nobody types in a field.
+/// Heard in every field and dialog too, so there is only one thing to say of it.
 fn scanner() -> Part {
-    let typing = use_context::<ui::Typing>().is_some_and(ui::Typing::any);
-    let down = native().scanner_down.get();
-    let (tone, says) = match (down, typing) {
-        (Some(name), _) => (Tone::Danger, t!("checkout.scanner_is_not_answering", name = name)),
-        (None, true) => (Tone::Neutral, t!("checkout.typing_in_a_field")),
-        (None, false) => (Tone::Good, t!("checkout.scanner_ready")),
+    let (tone, says) = match native().scanner_down.get() {
+        Some(name) => (Tone::Danger, t!("checkout.scanner_is_not_answering", name = name)),
+        None => (Tone::Good, t!("checkout.scanner_ready")),
     };
     (icons::SCAN_BARCODE, || t!("settings.scanner"), tone, says)
 }
@@ -39,7 +40,16 @@ fn parts(c: Cart) -> Vec<Part> {
         };
         all.push((icons::INBOX, || t!("common.cash_drawer"), tone, says));
     }
-    if let Some(p) = native.printer.get().filter(|p| p.configured) {
+    let waiting = native.waiting.with(Vec::len);
+    let printer = native.printer.get().filter(|p| p.configured);
+    if waiting > 0 {
+        let says = if waiting == 1 {
+            t!("receipts.1_receipt_waits")
+        } else {
+            t!("receipts.n_receipts_wait", n = waiting)
+        };
+        all.push((icons::PRINTER, || t!("checkout.printer"), Tone::Warning, says));
+    } else if let Some(p) = printer {
         all.push((
             icons::PRINTER,
             || t!("checkout.printer"),
@@ -131,6 +141,7 @@ pub fn dialog() -> impl IntoElement {
                         )
                     })),
             )
+            .child(waiting_receipts(store))
             .child(when(
                 move || conflicts(c),
                 move || {
@@ -151,6 +162,123 @@ pub fn dialog() -> impl IntoElement {
                 move || store.save_diagnostics(),
             )),
     )
+}
+
+/// As many receipts as the dialog lists; the rest follow as these are done with.
+const LISTED: usize = 5;
+
+/// The receipts that are not on paper: each can be printed, answered for, or let go.
+fn waiting_receipts(store: Till) -> impl IntoElement {
+    let native = native();
+    let run = move |job: PrintJobId, what: Then| {
+        store.start(async move {
+            let answer = store
+                .ask(move |s| async move {
+                    match what {
+                        Then::Print => api::sale::print_job_retry(&s, job).await,
+                        Then::WasPrinted(yes) => api::sale::print_job_resolve(&s, job, yes).await,
+                        Then::LetGo => api::sale::print_job_let_go(&s, job).await,
+                    }
+                })
+                .await;
+            match answer {
+                Ok(job) if job.status == "failed" => {
+                    store.notices.problem(failure(job.error_code.as_deref()));
+                }
+                Ok(_) => {}
+                Err(e) => store.report(&e),
+            }
+            native.look_for_waiting();
+        });
+    };
+    when(
+        move || native.waiting.with(|w| !w.is_empty()),
+        move || {
+            view()
+                .gap_2()
+                .role(AccessibilityRole::Group)
+                .label(|| SharedString::from(t!("receipts.waiting_receipts")))
+                .child(ui::strong(|| t!("receipts.waiting_receipts")))
+                .child(each(
+                    move || {
+                        native
+                            .waiting
+                            .with(|w| w.iter().take(LISTED).cloned().collect::<Vec<_>>())
+                    },
+                    |w| w.job_id,
+                    move |w, _| {
+                        let (job, sure) = untracked(|| w.with(|w| (w.job_id, w.never_printed)));
+                        ui::row()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .min_w(px(140.0))
+                                    .child(ui::body(move || w.with(|w| w.receipt_number.clone())))
+                                    .child(ui::caption(move || {
+                                        w.with(|w| {
+                                            let why = if w.never_printed {
+                                                failure(w.error_code.as_deref())
+                                            } else {
+                                                t!("receipts.did_it_print")
+                                            };
+                                            format!("{} · {why}", moment(&w.asked_at))
+                                        })
+                                    })),
+                            )
+                            .children(sure.then(|| {
+                                ui::button(
+                                    Kind::Secondary,
+                                    || t!("receipts.print"),
+                                    move || run(job, Then::Print),
+                                )
+                            }))
+                            .children((!sure).then(|| {
+                                ui::button(
+                                    Kind::Secondary,
+                                    || t!("receipts.printed"),
+                                    move || run(job, Then::WasPrinted(true)),
+                                )
+                            }))
+                            .children((!sure).then(|| {
+                                ui::button(
+                                    Kind::Secondary,
+                                    || t!("receipts.not_printed_reprint"),
+                                    move || run(job, Then::WasPrinted(false)),
+                                )
+                            }))
+                            .child(ui::tool_button(
+                                icons::X,
+                                || t!("receipts.let_it_go"),
+                                move || run(job, Then::LetGo),
+                            ))
+                    },
+                ))
+                .child(when(
+                    move || {
+                        native
+                            .waiting
+                            .with(|w| w.iter().filter(|w| w.never_printed).count() > 1)
+                    },
+                    move || {
+                        ui::icon_button(
+                            Kind::Primary,
+                            icons::PRINTER,
+                            || t!("receipts.print_them_all"),
+                            move || native.print_waiting(false),
+                        )
+                    },
+                ))
+        },
+    )
+}
+
+#[derive(Clone, Copy)]
+enum Then {
+    Print,
+    WasPrinted(bool),
+    LetGo,
 }
 
 fn printer_tone(p: &PrinterStatusDto) -> Tone {

@@ -3,11 +3,12 @@
 
 use super::beep;
 use super::layout::Layout;
-use crate::scan::detector::{Diagnostic, Scan};
+use crate::scan::detector::Diagnostic;
 use crate::till::money;
 use crate::till::state::{Till, till};
 use crate::ui::{self, Tone};
 use nsh_core::prelude::*;
+use pos_domain::cart::MOST_ON_A_LINE;
 use pos_domain::catalog::Unit;
 use pos_domain::{
     ApprovalId, CartId, CartLineId, ErrorCode, IdGenerator, Money, Quantity, SaleId, ScanEventId,
@@ -90,7 +91,8 @@ pub enum Ask {
     },
     Price(CartLineId),
     Weigh(Weigh),
-    Park,
+    /// A name for the sale that was just parked.
+    NameParked(CartId),
     Parked,
     Recovered(RecoveredCartDto),
     Clear,
@@ -99,6 +101,23 @@ pub enum Ask {
     GettingStarted,
     GoLive,
 }
+
+/// A way to pay, as its key names it. The same keys mean other things before payment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PayWay {
+    Cash,
+    /// On the terminal where there is one, else recorded by hand.
+    Card,
+    CardByHand,
+    Transfer,
+    Qr,
+    Other,
+}
+
+/// Says why nothing can be added now, if so.
+type Hold = Rc<dyn Fn() -> Option<String>>;
+/// Opens a way to pay.
+type Choose = Rc<dyn Fn(PayWay)>;
 
 /// The cell of a row that is a text field for the moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,7 +159,12 @@ pub struct Cart {
     message: Signal<Option<Message>>,
     asking: Signal<Option<Ask>>,
     editing: Signal<Option<(CartLineId, Field)>>,
+    /// What is typed in the cell being edited, and what it began with.
+    draft: Signal<String>,
+    draft_was: Stored<String>,
     paying: Signal<bool>,
+    /// Why nothing can be added while money is taken, if so.
+    held_by: Stored<Option<Hold>>,
     /// A sale is done and its change is still on screen.
     paid: Signal<Option<Paid>>,
     exchange: Signal<Option<Exchange>>,
@@ -156,6 +180,10 @@ pub struct Cart {
     found_text: Signal<String>,
     /// Hears the scanner; has the keyboard when nothing else does.
     home: ElementRef,
+    /// Chooses a way to pay, while the payment is open.
+    pay_with: Stored<Option<Choose>>,
+    /// Counts the times someone asked for the completed sale on paper.
+    print: Signal<u32>,
     /// One step back inside payment.
     step_back: Stored<Option<Rc<dyn Fn()>>>,
 }
@@ -198,7 +226,10 @@ impl Cart {
             message: signal(None),
             asking: signal(None),
             editing: signal(None),
+            draft: signal(String::new()),
+            draft_was: stored(String::new()),
             paying: signal(false),
+            held_by: stored(None),
             paid: signal(None),
             exchange: signal(None),
             parked: signal(0),
@@ -209,6 +240,8 @@ impl Cart {
             find: signal(0),
             found_text: signal(String::new()),
             home: element_ref(),
+            pay_with: stored(None),
+            print: signal(0),
             step_back: stored(None),
         };
         provide_context(cart);
@@ -487,6 +520,30 @@ impl Cart {
         }
     }
 
+    pub fn on_pay_with(self, choose: impl Fn(PayWay) + 'static) {
+        self.pay_with.with(|p| *p = Some(Rc::new(choose)));
+    }
+
+    /// A key for a way to pay.
+    pub fn pay_with(self, way: PayWay) {
+        if let Some(choose) = self.pay_with.with(|p| p.clone()) {
+            choose(way);
+        }
+    }
+
+    pub fn print_asked(self) -> u32 {
+        self.print.get()
+    }
+
+    /// Prints the sale on screen, or while selling the last one.
+    pub fn print(self) {
+        if self.done_untracked() {
+            self.print.update(|n| *n += 1);
+        } else if !self.paying.get_untracked() {
+            crate::till::receipts::print_last(self.till);
+        }
+    }
+
     pub fn on_step_back(self, back: impl Fn() + 'static) {
         self.step_back.with(|b| *b = Some(Rc::new(back)));
     }
@@ -705,13 +762,30 @@ impl Cart {
         });
     }
 
+    /// The sale as it was: with money recorded for it, back at the payment.
     pub fn resume_recovered(self) {
         self.close();
         self.change(
             None,
             |s, _| async move { api::sale::cart_recovery_resume(&s).await },
-            |_| (),
+            move |worked| {
+                if worked && untracked(|| !self.paid_so_far().is_zero()) {
+                    self.pay();
+                }
+            },
         );
+    }
+
+    /// Money that is recorded for this cart already.
+    pub fn paid_so_far(self) -> Money {
+        self.read(|c| Money::checked_sum(c.payments.iter().map(|p| p.amount)).unwrap_or_default())
+            .unwrap_or_default()
+    }
+
+    /// Takes the cart as the runtime answered it outside [`Self::change`].
+    pub fn took(self, view: CartViewDto) {
+        let turn = self.next_turn();
+        self.apply(view, turn, None);
     }
 
     pub fn discard_recovered(self, revision: u32) {
@@ -723,9 +797,66 @@ impl Cart {
         );
     }
 
-    /// A scan from the scanner that types.
-    pub fn scanned(self, scan: Scan) {
-        self.submit(scan.raw, new_scan(), ScanSourceDto::Scanner);
+    /// A code from a scanner, whatever is open over the bill: it goes on the bill, and what was
+    /// open makes way. Where it cannot, the till says why: no scan is lost without a word.
+    pub fn scanned(self, raw: String, scan: ScanEventId) {
+        let asking = self.asking.get_untracked();
+        let held = if self.paying.get_untracked() && !self.done_untracked() {
+            self.held_by
+                .with(|h| h.clone())
+                .and_then(|why| untracked(|| why()))
+        } else if matches!(asking, Some(Ask::Weigh(_))) {
+            Some(t!("checkout.finish_weighing_then_scan"))
+        } else {
+            None
+        };
+        if let Some(why) = held {
+            self.refuse_scan(why);
+            return;
+        }
+        if self.paying.get_untracked() && !self.done_untracked() {
+            self.back_to_cart();
+        }
+        match asking {
+            // It stays open until its Done.
+            None | Some(Ask::Quick) => {}
+            Some(Ask::Recovered(_)) => self.resume_recovered(),
+            Some(_) => self.close(),
+        }
+        if self.editing.get_untracked().is_some() {
+            // What was typed before the scan is meant for the line.
+            let typed = self.draft.get_untracked();
+            if self.draft_was.with(|was| *was == typed) {
+                self.stop_editing();
+            } else {
+                self.finish_editing(&typed);
+            }
+            self.rest();
+        }
+        self.submit(raw, scan, ScanSourceDto::Scanner);
+    }
+
+    /// Over whatever is open, where the person looks, and with the tone of a code that failed.
+    pub fn refuse_scan(self, why: String) {
+        self.till.notices.problem(why);
+        if untracked(|| self.till.preferences().error_sound) {
+            beep::play();
+        }
+    }
+
+    /// While money is taken: `why` nothing can be added, or `None` where the way back is open.
+    pub fn hold_scans(self, why: impl Fn() -> Option<String> + 'static) {
+        self.held_by.with(|h| *h = Some(Rc::new(why)));
+    }
+
+    /// The text of the cell being edited.
+    pub fn draft(self) -> Signal<String> {
+        self.draft
+    }
+
+    pub fn begin_draft(self, text: String) {
+        self.draft_was.with(|was| was.clone_from(&text));
+        self.draft.set(text);
     }
 
     pub fn diagnosed(self, what: Diagnostic) {
@@ -889,6 +1020,9 @@ impl Cart {
         self.editing.set(None);
         match field {
             Field::Quantity => match money::typed_quantity(typed).filter(|q| q.is_positive()) {
+                Some(quantity) if quantity > MOST_ON_A_LINE => {
+                    self.inform(t!("checkout.that_is_too_many_check"));
+                }
                 Some(quantity) => self.set_quantity(id, quantity),
                 None => self.inform(t!("checkout.enter_a_quantity_above_zero_to")),
             },
@@ -1015,7 +1149,7 @@ impl Cart {
         );
     }
 
-    fn revision(self) -> u32 {
+    pub fn revision(self) -> u32 {
         untracked(|| self.read(|c| c.revision)).unwrap_or_default()
     }
 
@@ -1040,20 +1174,49 @@ impl Cart {
         );
     }
 
-    pub fn park(self, label: Option<String>) {
+    /// Sets the sale aside at once; a name for it, or the way back, comes with the message.
+    pub fn park(self) {
+        if untracked(|| self.empty()) {
+            return;
+        }
         let revision = self.revision();
+        let Some(parked) = untracked(|| self.read(|c| c.cart_id)) else {
+            return;
+        };
         self.change(
             None,
-            move |s, _| {
-                let label = label.clone();
-                async move { api::sale::cart_park(&s, revision, label).await }
-            },
+            move |s, _| async move { api::sale::cart_park(&s, revision, None).await },
             move |worked| {
                 if worked {
                     self.count_parked();
+                    self.till.notices.offer(
+                        t!("checkout.the_sale_is_parked"),
+                        vec![
+                            (
+                                t!("checkout.name_it"),
+                                Rc::new(move || self.ask(Ask::NameParked(parked))) as Rc<dyn Fn()>,
+                            ),
+                            (t!("common.undo"), Rc::new(move || self.resume(parked))),
+                        ],
+                    );
                 }
             },
         );
+    }
+
+    /// A name for a parked sale, to find it by.
+    pub fn name_parked(self, parked: CartId, name: String) {
+        self.close();
+        self.till.start(async move {
+            let answer = self
+                .till
+                .ask(move |s| async move { api::sale::cart_label_parked(&s, parked, name).await })
+                .await;
+            match answer {
+                Ok(all) => self.parked.set(all.len()),
+                Err(e) => self.failed(e),
+            }
+        });
     }
 
     pub fn resume(self, parked: CartId) {

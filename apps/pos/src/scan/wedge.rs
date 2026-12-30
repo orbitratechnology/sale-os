@@ -9,7 +9,8 @@ use std::time::Duration;
 ///
 /// A listener cannot veto a key in NSH, so what must not happen is decided beforehand: from a
 /// scan's first character until it ends, Enter, Tab and Space belong to this view, and the
-/// scanner's suffix can neither press a focused button nor move the focus.
+/// scanner's suffix can neither press a focused button nor move the focus. A scanner that is done
+/// before that is in place presses the button; the button then asks [`super::is_typing`].
 ///
 /// `in_field` is true while a text field has the keyboard: what is typed there is never a scan.
 pub fn scan_area(
@@ -54,6 +55,9 @@ pub fn scan_area(
             let at = millis(e.timestamp);
             let (verdict, found) = detector.with(|d| d.key(key, at));
             pending.set(verdict == Verdict::Buffered);
+            if detector.with(|d| d.rushes()) || matches!(verdict, Verdict::Scan | Verdict::Dropped) {
+                super::types_now();
+            }
             if let Some(d) = found.diagnostic {
                 on_diagnostic(d);
             }

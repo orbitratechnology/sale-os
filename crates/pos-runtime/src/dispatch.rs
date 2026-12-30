@@ -154,13 +154,18 @@ commands! {
     cart_recovery_discard(revision: u32);
     cart_park(revision: u32, label: Option<String>);
     cart_parked_list();
+    cart_label_parked(cart_id: pos_domain::CartId, label: String);
     cart_resume(cart_id: pos_domain::CartId);
     cart_discard_parked(cart_id: pos_domain::CartId, reason: String, approval_token_id: Option<ApprovalId>);
+    cart_record_payments(cart_id: pos_domain::CartId, revision: u32, payments: Vec<TenderInputDto>);
     checkout_complete(cart_id: pos_domain::CartId, revision: u32, tenders: Vec<TenderInputDto>, terminal: Option<Vec<TerminalTenderDto>>);
     receipt_get(sale_id: Option<pos_domain::SaleId>, width_mm: Option<u32>);
     receipt_print(sale_id: Option<pos_domain::SaleId>);
     print_job_retry(job_id: pos_domain::PrintJobId);
     print_job_resolve(job_id: pos_domain::PrintJobId, printed: bool);
+    receipts_waiting();
+    receipts_print_waiting(fresh_only: bool);
+    print_job_let_go(job_id: pos_domain::PrintJobId);
     return_find(receipt_number: String);
     return_preview(sale_id: pos_domain::SaleId, lines: Vec<ReturnLineInputDto>);
     return_create(sale_id: pos_domain::SaleId, lines: Vec<ReturnLineInputDto>, reason: pos_domain::returns::ReturnReason, note: Option<String>, refunds: Vec<TenderInputDto>, approval_token_id: Option<ApprovalId>);

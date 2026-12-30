@@ -11,6 +11,8 @@
 //! - A **failed** job (the printer refused it: paper out, cover open) printed nothing, so
 //!   retrying it is safe and it stays the original copy.
 //! - Any copy after the first is a reprint: it carries the REPRINT marker and is audited.
+//! - A receipt that did not reach paper **waits** ([`PrintService::waiting`]): the next sale does
+//!   not make the till forget it. It prints when the printer is back, unless someone let it go.
 
 use crate::audit::{self, AuditEntry};
 use crate::context::{AppError, CommandContext};
@@ -19,7 +21,7 @@ use crate::records::{PrintJobRecord, PrintStatus};
 use crate::{LocalStore, WriteSet};
 use pos_device_ports::{CommandDialect, CutSupport, PrinterCapabilities};
 use pos_device_ports::{PrintResult, ReceiptOutputPort};
-use pos_domain::{ErrorCode, Permission, PrintJobId, ReceiptId, ReturnId, SaleId};
+use pos_domain::{ErrorCode, Permission, PrintJobId, ReceiptId, ReturnId, SaleId, Timestamp};
 use pos_receipts::text::{COLUMNS_58MM, COLUMNS_80MM, TextLine, render};
 use pos_receipts::{CodePage, CutMode, Dialect, EncodeOptions, ReceiptDocument};
 use std::sync::Arc;
@@ -80,6 +82,30 @@ pub struct PrintService {
     pub receipts: Arc<dyn ReceiptQueries>,
     pub printer: Arc<dyn ReceiptOutputPort>,
     pub timeout: Duration,
+}
+
+/// A receipt that is not on paper, or nobody knows, and the job that says so.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WaitingReceipt {
+    pub job: PrintJobRecord,
+    pub number: String,
+}
+
+impl WaitingReceipt {
+    /// Nothing of it can be on paper, so printing it is safe.
+    pub fn never_printed(&self) -> bool {
+        matches!(self.job.status, PrintStatus::Queued | PrintStatus::Failed)
+    }
+}
+
+/// How long a receipt is remembered as waiting: after a week nobody comes back for it.
+const REMEMBERED: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// Receipts this fresh print by themselves once the printer is back; the customer may still be
+/// there, and never a pile from yesterday.
+pub const FRESH: Duration = Duration::from_secs(15 * 60);
+
+fn before(now: Timestamp, ago: Duration) -> Timestamp {
+    Timestamp::from_millis(now.as_millis() - i64::try_from(ago.as_millis()).unwrap_or(i64::MAX))
 }
 
 fn invalid(msg: &str) -> AppError {
@@ -175,6 +201,52 @@ impl PrintService {
         self.run(ctx, job).await
     }
 
+    /// The receipts that wait, oldest first. One the printer is busy with is not among them.
+    pub async fn waiting(&self, ctx: &CommandContext) -> Result<Vec<WaitingReceipt>, AppError> {
+        ctx.authorize(Permission::SalesView)?;
+        let busy = before(ctx.now(), self.timeout * 2);
+        let all = self.prints.open_receipts(before(ctx.now(), REMEMBERED)).await?;
+        Ok(all
+            .into_iter()
+            .filter(|w| w.job.status != PrintStatus::Submitted || w.job.updated_at < busy)
+            .collect())
+    }
+
+    /// Prints what waits and cannot be on paper yet, oldest first, until the printer refuses one.
+    /// `fresh`: only what is newer than [`FRESH`]. Returns how many printed.
+    pub async fn print_waiting(&self, ctx: &CommandContext, fresh: bool) -> Result<usize, AppError> {
+        let since = before(ctx.now(), FRESH);
+        let mut printed = 0;
+        for w in self.waiting(ctx).await? {
+            if !w.never_printed() || fresh && w.job.created_at < since {
+                continue;
+            }
+            if self.run(ctx, w.job).await?.status != PrintStatus::Completed {
+                break;
+            }
+            printed += 1;
+        }
+        Ok(printed)
+    }
+
+    /// Nobody needs this receipt any more: it stops waiting. The sale keeps it.
+    pub async fn let_go(&self, ctx: &CommandContext, job: PrintJobId) -> Result<PrintJobRecord, AppError> {
+        ctx.authorize(Permission::SalesView)?;
+        let mut job = self
+            .prints
+            .print_job(job)
+            .await?
+            .ok_or_else(|| invalid("print job not found"))?;
+        if matches!(job.status, PrintStatus::Completed | PrintStatus::Cancelled) {
+            return Ok(job);
+        }
+        job.status = PrintStatus::Cancelled;
+        job.updated_at = ctx.now();
+        self.save(ctx, &job, serde_json::json!({ "letGoBy": ctx.actor()?.user_id }))
+            .await?;
+        Ok(job)
+    }
+
     /// The operator settles an unknown job. Printed: done. Not printed: a new reprint job.
     pub async fn resolve_unknown(
         &self,
@@ -189,7 +261,10 @@ impl PrintService {
             .print_job(job)
             .await?
             .ok_or_else(|| invalid("print job not found"))?;
-        if job.status != PrintStatus::Unknown {
+        // Also one the till was closed on while the printer had it.
+        let left =
+            job.status == PrintStatus::Submitted && job.updated_at < before(ctx.now(), self.timeout * 2);
+        if job.status != PrintStatus::Unknown && !left {
             return Err(invalid("this print job is not waiting for an answer"));
         }
         job.status = if printed {

@@ -4,11 +4,15 @@ use super::icons::{self, quiet_icon};
 use super::tokens::{self, Lift, Lifts, Tone};
 use super::touch::touch;
 use super::typography::{caption, strong, toned};
+use crate::scan::detector::{Config, Scan};
+use crate::scan::field::{Burst, Caught};
 use nsh_base::{
     SelectElement, SelectEntry, SelectItem, TabsElement, checkbox, input, radio, select, switch, tab, tabs,
     theme,
 };
 use nsh_core::{LiveRegion, prelude::*};
+use std::rc::Rc;
+use std::time::Duration;
 
 /// A labelled control, with help under it that gives way to an error.
 pub fn field(
@@ -44,12 +48,34 @@ pub fn none() -> Option<String> {
     None
 }
 
-/// Which text field has the keyboard, if any: what is typed there is never a barcode, and keys
-/// such as Delete are the field's.
+/// Which text field has the keyboard, if any: what is typed there is no command, and keys such as
+/// Delete are the field's.
+///
+/// A scanner types into a field like a person. In one that cannot hold a code, the till takes the
+/// code out again and gives it to where scans go ([`Typing::catch_scans`]).
 #[derive(Clone, Copy)]
 pub struct Typing {
     field: Signal<Option<u64>>,
     next: Stored<u64>,
+    scans: Stored<Option<Rc<Scans>>>,
+    /// The keys and the text of the field that has the keyboard, or had it last.
+    burst: Stored<Burst>,
+    held: Stored<Option<Held>>,
+}
+
+struct Scans {
+    config: Box<dyn Fn() -> Config>,
+    /// Whether a field for words is one that cannot hold a code now; one for amounts never can.
+    words_too: Box<dyn Fn() -> bool>,
+    take: Box<dyn Fn(Scan)>,
+}
+
+/// What a field holds, to read and to put back.
+#[derive(Clone)]
+struct Held {
+    get: Rc<dyn Fn() -> String>,
+    set: Rc<dyn Fn(String)>,
+    amount: bool,
 }
 
 impl Typing {
@@ -58,6 +84,9 @@ impl Typing {
         let typing = Self {
             field: signal(None),
             next: stored(0),
+            scans: stored(None),
+            burst: stored(Burst::default()),
+            held: stored(None),
         };
         provide_context(typing);
         typing
@@ -67,7 +96,41 @@ impl Typing {
         self.field.get().is_some()
     }
 
-    fn follow(input: Input) -> Input {
+    /// Codes scanned into a field go to `take`: always from one for an amount, and from one for
+    /// words while `words_too` says so.
+    pub fn catch_scans(
+        self,
+        config: impl Fn() -> Config + 'static,
+        words_too: impl Fn() -> bool + 'static,
+        take: impl Fn(Scan) + 'static,
+    ) {
+        self.scans.with(|s| {
+            *s = Some(Rc::new(Scans {
+                config: Box::new(config),
+                words_too: Box::new(words_too),
+                take: Box::new(take),
+            }));
+        });
+    }
+
+    /// The keyboard is somebody's until the current owner ends: a PIN pad takes digits as a field
+    /// does.
+    pub fn hold() {
+        if let Some(this) = use_context::<Self>() {
+            let id = this.next.with(|n| {
+                *n += 1;
+                *n
+            });
+            this.field.set(Some(id));
+            cleanup(move || {
+                if untracked(|| this.field.try_get()) == Some(Some(id)) {
+                    this.field.try_set(None);
+                }
+            });
+        }
+    }
+
+    fn follow(input: Input, held: Option<Held>) -> Input {
         let Some(this) = use_context::<Self>() else {
             return input;
         };
@@ -82,13 +145,96 @@ impl Typing {
             }
         };
         cleanup(release);
-        input.on_focus(move || this.field.set(Some(id))).on_blur(release)
+        let silence = stored(None);
+        input
+            .on_focus(move || {
+                this.field.set(Some(id));
+                this.held.with(|h| h.clone_from(&held));
+                let config = this.scans.with(|s| s.clone()).map(|s| untracked(|| (s.config)()));
+                this.burst.with(|b| {
+                    b.clear();
+                    b.set_up(config.unwrap_or_default());
+                });
+            })
+            .on_key_press(move |key: &str| {
+                let Some(held) = this.held.with(|h| h.clone()) else {
+                    return;
+                };
+                let waits = this.burst.with(|b| {
+                    b.typed(key, || untracked(|| (held.get)()));
+                    b.ends_by_silence().then(|| b.idle_ms())
+                });
+                if let Some(ms) = waits {
+                    silence.with(|s| {
+                        *s = Some(set_timeout(Duration::from_millis(ms.unsigned_abs()), move || {
+                            this.took(this.burst.with(Burst::silence));
+                        }));
+                    });
+                }
+            })
+            .on_blur(move || {
+                release();
+                this.took(this.burst.with(|b| b.ended(true)));
+            })
+    }
+
+    /// Whether the Enter a field just had was a scanner's; the code is on its way then.
+    fn enter_was_a_scan(self) -> bool {
+        let caught = self.burst.with(|b| b.ended(false));
+        self.took(caught)
+    }
+
+    fn took(self, caught: Option<Caught>) -> bool {
+        let (Some(caught), Some(held)) = (caught, self.held.with(|h| h.clone())) else {
+            return false;
+        };
+        let Some(scans) = self.scans.with(|s| s.clone()) else {
+            return false;
+        };
+        if !(held.amount || untracked(|| (scans.words_too)())) {
+            return false;
+        }
+        (held.set)(caught.before);
+        (scans.take)(caught.scan);
+        true
     }
 }
 
-/// The look every text field has.
+/// What Enter does in a field, unless a scanner sent it.
+pub fn entered(act: impl Fn(&str) + 'static) -> impl Fn(&str) + 'static {
+    let typing = use_context::<Typing>();
+    move |text: &str| {
+        if !typing.is_some_and(Typing::enter_was_a_scan) {
+            act(text);
+        }
+    }
+}
+
+/// The look every text field has. One made by itself keeps what is scanned into it.
 pub fn text_box(name: impl Fn() -> String + 'static) -> Input {
-    Typing::follow(input())
+    dressed(name, None)
+}
+
+/// A text field that is told what it holds, so that a code scanned into it can be taken out again.
+/// `amount`: it is for a number, which a code never is.
+pub fn told_box(
+    name: impl Fn() -> String + 'static,
+    amount: bool,
+    get: impl Fn() -> String + Clone + 'static,
+    set: impl Fn(String) + Clone + 'static,
+) -> Input {
+    let held = Held {
+        get: Rc::new(get.clone()),
+        set: Rc::new(set.clone()),
+        amount,
+    };
+    dressed(name, Some(held))
+        .value(get)
+        .on_change(move |next: &str| set(next.to_owned()))
+}
+
+fn dressed(name: impl Fn() -> String + 'static, held: Option<Held>) -> Input {
+    Typing::follow(input(), held)
         .label(name)
         .min_h(tokens::control_height)
         .px(px(14.0))
@@ -106,14 +252,12 @@ pub fn text_box(name: impl Fn() -> String + 'static) -> Input {
 
 /// A text field that keeps `value`.
 pub fn text_input(name: impl Fn() -> String + 'static, value: Signal<String>) -> Input {
-    text_box(name)
-        .value(move || value.get())
-        .on_change(move |next: &str| value.set(next.to_owned()))
+    told_box(name, false, move || value.get(), move |next| value.set(next))
 }
 
 /// A field for an amount or a count: digits line up at the right, and phones show digits.
 pub fn number_text(name: impl Fn() -> String + 'static, value: Signal<String>) -> Input {
-    text_input(name, value)
+    told_box(name, true, move || value.get(), move |next| value.set(next))
         .keyboard_type(KeyboardType::Decimal)
         .text_right()
         .tabular_nums()

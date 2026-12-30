@@ -259,6 +259,7 @@ pub struct StoredCart {
     pub revision: u64,
     pub opened_by: pos_domain::UserId,
     pub order_discount: Option<pos_domain::pricing::Discount>,
+    pub payments: Vec<pos_domain::cart::RecordedPayment>,
     pub lines: Vec<StoredCartLine>,
 }
 
@@ -289,6 +290,12 @@ pub trait CartQueries: Send + Sync {
     async fn open_cart(&self, register: pos_domain::RegisterId) -> Result<Option<StoredCart>, QueryError>;
     /// The register's parked carts, oldest first (POS-012).
     async fn parked_carts(&self, register: pos_domain::RegisterId) -> Result<Vec<ParkedCart>, QueryError>;
+    /// The sale a cart was completed as, if it was: its `sale.completed` payload, its receipt
+    /// number and that event's place in the outbox.
+    async fn sale_of_cart(
+        &self,
+        cart: pos_domain::CartId,
+    ) -> Result<Option<(serde_json::Value, String, u64)>, QueryError>;
     /// A variant ready for the cart, with its tax rates resolved for `date`. Returned even
     /// if since archived, so a recovered cart can still show (and remove) it.
     async fn sellable(
@@ -396,6 +403,12 @@ pub trait PrintQueries: Send + Sync {
         &self,
         receipt: pos_domain::ReceiptId,
     ) -> Result<Vec<crate::records::PrintJobRecord>, QueryError>;
+    /// Receipts that are not on paper, or nobody knows, as their newest job left them, made since
+    /// `since`, oldest first.
+    async fn open_receipts(
+        &self,
+        since: pos_domain::Timestamp,
+    ) -> Result<Vec<crate::printing::WaitingReceipt>, QueryError>;
     /// A receipt's stored document (JSON text).
     async fn receipt_document(&self, receipt: pos_domain::ReceiptId) -> Result<Option<String>, QueryError>;
 }

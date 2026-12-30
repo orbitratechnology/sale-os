@@ -24,6 +24,7 @@ to the action below.
 | `SCAN_INVALID` |  | The scanned input is malformed (bad check digit, partial read). | Ask for a re-scan. |
 | `CART_REVISION_MISMATCH` |  | The UI acted on an out-of-date cart. | Reload the cart and show it again. |
 | `CART_EMPTY` |  | The cart has no lines. | Nothing to complete; keep the cart open. |
+| `CART_HAS_PAYMENTS` |  | Money is recorded for this cart, so it cannot be cleared, voided or parked. | Finish the sale, or remove the payment first. |
 | `PRICING_DISCOUNT_EXCEEDS` |  | The discount is larger than the line or order. | Show the maximum allowed. |
 | `TENDER_INSUFFICIENT` |  | Tenders do not cover the total (`details.remaining`). | Show the remaining amount due. |
 | `TENDER_CHANGE_FROM_NON_CASH` |  | Change can only be given from cash. | Reduce the non-cash amount. |

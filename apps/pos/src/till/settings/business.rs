@@ -263,7 +263,7 @@ fn details(b: Business) -> impl IntoElement {
             move || t!(label),
             move || help.map(|h| t!(h)),
             b.says(field),
-            ui::text_input(move || t!(label), value).on_submit(move |_: &str| save()),
+            ui::text_input(move || t!(label), value).on_submit(ui::entered(move |_| save())),
         )
     };
     on_key("mod+s", move |_| save());

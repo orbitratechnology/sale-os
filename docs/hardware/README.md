@@ -47,6 +47,7 @@ are asked every 15 seconds. Printers that answer no status questions at all show
 |---|---|---|
 | "Out of paper" / "The cover is open" | The printer said so before anything was sent | Fix it and press Retry. It prints as the original. |
 | "Printer offline" / not connected | Unreachable: off, unplugged, wrong address or port | Check power, cable and IP. Retry is safe. |
+| "2 receipts are waiting to print" | Receipts that did not reach paper while the shop went on selling | They print by themselves once the printer is back, if they are newer than 15 minutes. Press the pill to print older ones, or to let them go. |
 | "Did it print?" (unknown) | The receipt may be partly printed | Look at the printer. Answer *Printed* or *Not printed* (*Not printed* prints a REPRINT copy). The till never prints twice by itself. |
 
 ## Cash drawer

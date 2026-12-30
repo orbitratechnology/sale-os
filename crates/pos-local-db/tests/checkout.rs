@@ -9,6 +9,7 @@ use pos_application::catalog::CatalogService;
 use pos_application::checkout::{CheckoutService, CompleteSale, CompletedSale};
 use pos_application::context::AppError;
 use pos_application::scan::ScanSource;
+use pos_domain::cart::RecordedPayment;
 use pos_domain::catalog::{BarcodeInput, Product, ProductInput, ProductType, Unit, VariantInput};
 use pos_domain::settlement::{TenderInput, TenderKind};
 use pos_domain::{ErrorCode, HasErrorCode, Money, ScanEventId, UuidV7Generator};
@@ -442,4 +443,99 @@ async fn an_empty_cart_cannot_be_completed() {
         .await
         .unwrap_err();
     assert_eq!(e.error_code(), ErrorCode::CartEmpty);
+}
+
+fn card(minor: i64, reference: &str) -> RecordedPayment {
+    RecordedPayment {
+        kind: TenderKind::CardExternal,
+        amount: Money::from_minor(minor),
+        reference: Some(reference.into()),
+    }
+}
+
+fn tender(p: &RecordedPayment) -> TenderInput {
+    TenderInput {
+        kind: p.kind,
+        amount: p.amount,
+        external_reference: p.reference.clone(),
+    }
+}
+
+/// POS-006, POS-011: money recorded for a cart is part of it, whatever happens before the sale.
+#[tokio::test]
+async fn recorded_payments_stay_with_the_cart_and_go_into_the_sale() {
+    let t = till(common::shop().await);
+    product(&t, "Tea", 250, "01", ProductType::Stock).await;
+    basket(&t).await;
+    let c = checkout(&t, t.shop.store.clone());
+    let owner = &t.shop.owner;
+    let cart = t.carts.current(owner).await.unwrap().cart;
+    let paid = card(100, "A1B2");
+    let view = c
+        .record_payments(owner, cart.id, cart.revision, vec![paid.clone()])
+        .await
+        .unwrap();
+    assert_eq!(view.cart.payments, std::slice::from_ref(&paid));
+    // Another till process after a power cut reads the same database.
+    let again = till_again(&t);
+    let found = again.recovery(owner).await.unwrap().unwrap();
+    assert_eq!(found.paid, Money::from_minor(100));
+    let cart = again.resume_recovered(owner).await.unwrap().cart;
+    assert_eq!(cart.payments, std::slice::from_ref(&paid));
+    for e in [
+        t.carts.clear(owner, cart.revision).await.unwrap_err(),
+        t.carts.void(owner, cart.revision, "gone").await.unwrap_err(),
+        t.carts.park(owner, cart.revision, None).await.unwrap_err(),
+    ] {
+        assert_eq!(e.error_code(), ErrorCode::CartHasPayments);
+    }
+    // A screen that forgot the card cannot complete the sale without it.
+    let total = view.priced.total.minor();
+    let e = pay(&t, t.shop.store.clone(), vec![cash(total)])
+        .await
+        .unwrap_err();
+    assert_eq!(e.error_code(), ErrorCode::CartRevisionMismatch);
+    let done = pay(&t, t.shop.store.clone(), vec![tender(&paid), cash(total - 100)])
+        .await
+        .unwrap();
+    assert_eq!(done.sale.tenders.len(), 2);
+    assert_eq!(
+        count(
+            &t,
+            "SELECT count(*) FROM audit_events WHERE action = 'cart.payments_recorded'"
+        )
+        .await,
+        1
+    );
+    assert!(t.carts.current(owner).await.unwrap().cart.payments.is_empty());
+}
+
+fn till_again(t: &Till) -> CartService {
+    let s = t.shop.store.clone();
+    CartService::new(Arc::new(s.clone()), Arc::new(s.clone()), Arc::new(s))
+}
+
+/// The answer to a completed sale can be lost; pressing again must not sell twice.
+#[tokio::test]
+async fn completing_the_same_cart_again_gives_the_same_sale() {
+    let t = till(common::shop().await);
+    product(&t, "Tea", 250, "01", ProductType::Stock).await;
+    basket(&t).await;
+    let cart = t.carts.current(&t.shop.owner).await.unwrap().cart;
+    let c = checkout(&t, t.shop.store.clone());
+    let input = CompleteSale {
+        cart_id: cart.id,
+        revision: cart.revision,
+        tenders: vec![cash(100_000)],
+    };
+    let first = c.complete_sale(&t.shop.owner, input.clone()).await.unwrap();
+    // The next customer's cart is open by now.
+    scan(&t, "01").await;
+    let second = c.complete_sale(&t.shop.owner, input).await.unwrap();
+    assert!(!first.repeated && second.repeated);
+    assert_eq!(second.sale, first.sale);
+    assert_eq!(second.receipt_number, first.receipt_number);
+    assert_eq!(second.outbox_sequence, first.outbox_sequence);
+    assert_eq!(count(&t, "SELECT count(*) FROM sales").await, 1);
+    assert_eq!(t.carts.current(&t.shop.owner).await.unwrap().cart.lines.len(), 1);
 }

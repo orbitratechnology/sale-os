@@ -175,6 +175,7 @@ pub fn action(stored: &str) -> String {
         "cash_session.closed" => t!("common.drawer_closed"),
         "report.exported" => t!("audit.exported"),
         "business.updated" => t!("audit.shop_details_changed"),
+        "cart.payments_recorded" => t!("audit.payment_recorded_or_removed"),
         "cart.parked" => t!("audit.sale_parked"),
         "cart.parked_discarded" => t!("audit.parked_sale_discarded"),
         "cart.resumed" => t!("audit.parked_sale_resumed"),

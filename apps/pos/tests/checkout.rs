@@ -198,25 +198,157 @@ fn escape_leaves_payment_and_keeps_the_cart() {
 }
 
 #[test]
-fn a_sale_is_parked_and_brought_back() {
+fn a_sale_is_parked_with_one_key_and_comes_back_while_another_is_open() {
     let mut till = open(At::Till);
     till.scan(TEA);
     till.see("1 item");
     till.keys(&["f5"]);
-    till.settle();
-    till.app
-        .type_text("label:Label, to find it again (optional)", "Blue hat")
-        .unwrap();
-    till.keys(&["enter"]);
+    till.see("Sale parked.");
     till.see("Parked (1)");
     till.see("Scan the first item");
+    // It can be named from the message.
+    till.press("Name it");
+    till.see("Name the parked sale");
     till.settle();
+    till.app
+        .type_text("label:Name to find it by", "Blue hat")
+        .unwrap();
+    till.keys(&["enter"]);
+    till.settle();
+    // The next customer is being served when the first is back.
+    till.press("Rice cake");
+    till.until("the rice cake", |t| t.cart().lines.len() == 1);
     till.keys(&["shift+f5"]);
     till.see("Blue hat");
     till.settle();
     till.keys(&["enter"]);
+    till.until("the tea", |t| t.cart().total == Money::from_minor(25_000));
+    till.see("Parked (1)");
+    // The other one has no name: it is told by what is in it.
+    till.settle();
+    till.keys(&["shift+f5"]);
+    till.see("role:dialog >> Rice cake");
+}
+
+#[test]
+fn parking_is_undone_from_its_message() {
+    let mut till = open(At::Till);
+    till.scan(TEA);
     till.see("1 item");
-    assert_eq!(till.cart().total, Money::from_minor(25_000));
+    till.keys(&["f5"]);
+    till.see("Sale parked.");
+    till.press("Undo");
+    till.until("the tea", |t| t.cart().total == Money::from_minor(25_000));
+}
+
+#[test]
+fn every_way_to_pay_has_a_key() {
+    let mut till = open(At::Till);
+    till.scan(TEA);
+    till.see("1 item");
+    till.keys(&["f9"]);
+    till.see("Cash received (LKR)");
+    till.settle();
+    // From the field for the cash, which has the keyboard.
+    for (key, shows) in [
+        ("f3", "Card (separate terminal)"),
+        ("f4", "Bank transfer"),
+        ("f5", "QR payment"),
+        ("shift+f5", "Other"),
+        ("f2", "Cash received (LKR)"),
+    ] {
+        till.keys(&[key]);
+        till.settle();
+        assert!(
+            till.texts().iter().any(|t| t == shows),
+            "{key}: {:?}",
+            till.texts()
+        );
+    }
+    till.keys(&["enter"]);
+    till.see("Sale completed");
+    assert_eq!(till.cart().lines.len(), 0);
+}
+
+#[test]
+fn the_sales_other_keys() {
+    let mut till = open(At::Till);
+    till.scan(TEA);
+    till.see("1 item");
+    till.keys(&["shift+f4"]);
+    till.see("Discount % (0 removes it)");
+    till.keys(&["escape"]);
+    till.settle();
+    till.keys(&["shift+f8"]);
+    till.see("New price for Ceylon tea 100 g");
+    till.keys(&["escape"]);
+    till.settle();
+    till.keys(&["f1"]);
+    till.see("role:dialog[Keys]");
+    till.see("Exact amount in cash");
+    till.keys(&["escape"]);
+    till.settle();
+    till.keys(&["f9"]);
+    till.settle();
+    till.keys(&["enter"]);
+    till.see("Sale completed");
+    till.settle();
+    till.keys(&["mod+p"]);
+    till.see("Printed.");
+    till.keys(&["enter"]);
+    till.settle();
+    // While selling it is the last receipt.
+    till.keys(&["mod+p"]);
+    till.until("a reprint", |t| {
+        t.dir
+            .path()
+            .join("virtual-printer/R01-000001-reprint.txt")
+            .exists()
+    });
+}
+
+#[test]
+fn money_that_was_taken_is_there_after_a_step_back_and_a_restart() {
+    let mut till = open(At::Till);
+    till.scan(TEA);
+    till.see("1 item");
+    till.keys(&["f9"]);
+    till.settle();
+    till.keys(&["f3"]);
+    till.settle();
+    till.app.type_text("label:/Amount \\(LKR\\)/", "100").unwrap();
+    till.keys(&["enter"]);
+    till.see("Still due");
+    // A scan does not get between the payments.
+    till.settle();
+    till.scan(TEA);
+    till.see("text:/^Money is already recorded/");
+    assert_eq!(till.cart().lines[0].quantity.milli(), 1000);
+    till.keys(&["escape"]);
+    till.see("Already paid");
+    till.settle();
+    // Now one more fits on the bill; the sale itself cannot be thrown away.
+    till.scan(TEA);
+    till.see("2 items");
+    till.keys(&["f5"]);
+    till.see("text:/^Money is recorded for this sale/");
+    let mut till = till.reopened();
+    till.see("Already paid");
+    till.keys(&["f9"]);
+    till.see("Still due");
+    till.see("400.00");
+    till.settle();
+    till.keys(&["enter"]);
+    till.see("Sale completed");
+    let sale = till.run(async {
+        let all = api::sale::sales_list(&till.services, Default::default(), None, None)
+            .await
+            .unwrap();
+        api::sale::sales_get(&till.services, all.rows[0].sale_id)
+            .await
+            .unwrap()
+    });
+    assert_eq!(sale.tenders.len(), 2);
 }
 
 #[test]

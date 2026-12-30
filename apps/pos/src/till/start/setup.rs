@@ -421,7 +421,7 @@ fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {
             ui::none,
             ui::text_input(label, value)
                 .auto_focus(first)
-                .on_submit(move |_: &str| next()),
+                .on_submit(ui::entered(move |_| next())),
         )
         .flex_1()
         .min_w(px(180.0))
@@ -488,7 +488,7 @@ fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {
                                 name_label,
                                 ui::none,
                                 ui::none,
-                                ui::text_input(name_label, name).on_submit(move |_: &str| next()),
+                                ui::text_input(name_label, name).on_submit(ui::entered(move |_| next())),
                             )
                             .flex_1(),
                         )
@@ -499,7 +499,7 @@ fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {
                                 ui::none,
                                 ui::number_text(rate_label, percent)
                                     .auto_focus(move || at.get() == 0)
-                                    .on_submit(move |_: &str| next()),
+                                    .on_submit(ui::entered(move |_| next())),
                             )
                             .w(px(120.0)),
                         )

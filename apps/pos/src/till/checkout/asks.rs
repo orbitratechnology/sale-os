@@ -5,7 +5,7 @@ use super::{layout, parked, practice, shelf, status, weigh};
 use crate::till::money;
 use crate::ui::{self, Kind, Tone, Width};
 use nsh_core::prelude::*;
-use pos_domain::CartLineId;
+use pos_domain::{CartId, CartLineId};
 use pos_runtime::api::sale::RecoveredCartDto;
 
 /// The dialog that is open.
@@ -25,7 +25,7 @@ fn dialog_for(c: Cart, what: Ask) -> AnyElement {
         Ask::Discount { line, ppm } => discount(c, line, ppm).into_element(),
         Ask::Price(line) => price(c, line).into_element(),
         Ask::Weigh(what) => weigh::weigh(what).into_element(),
-        Ask::Park => park(c).into_element(),
+        Ask::NameParked(parked) => name_parked(c, parked).into_element(),
         Ask::Parked => parked::parked().into_element(),
         Ask::Recovered(left) => recovered(c, &left).into_element(),
         Ask::Clear => clear(c).into_element(),
@@ -95,7 +95,7 @@ fn why_field(why: Signal<String>, submit: impl Fn() + 'static) -> WhyField {
             ui::text_input(|| t!("checkout.reason_kept_in_the_audit_log"), why)
                 .max_length(200)
                 .auto_focus(true)
-                .on_submit(move |_: &str| submit()),
+                .on_submit(ui::entered(move |_| submit())),
         )
         .into_element(),
     )
@@ -158,7 +158,7 @@ fn discount(c: Cart, line: Option<CartLineId>, ppm: Option<u32>) -> impl IntoEle
                 ui::number_text(|| t!("checkout.discount_percent_0_removes_it"), typed)
                     .auto_focus(ppm.is_none())
                     .select_text_on_focus(true)
-                    .on_submit(move |_: &str| submit()),
+                    .on_submit(ui::entered(move |_| submit())),
             ))
             .child(
                 ui::row()
@@ -218,7 +218,7 @@ fn price(c: Cart, line: CartLineId) -> impl IntoElement {
                 ui::number_text(label, typed)
                     .auto_focus(true)
                     .select_text_on_focus(true)
-                    .on_submit(move |_: &str| submit()),
+                    .on_submit(ui::entered(move |_| submit())),
             ))
             .child(ui::field(
                 || t!("checkout.reason_kept_in_the_audit_log"),
@@ -226,7 +226,7 @@ fn price(c: Cart, line: CartLineId) -> impl IntoElement {
                 ui::none,
                 ui::text_input(|| t!("checkout.reason_kept_in_the_audit_log"), why)
                     .max_length(200)
-                    .on_submit(move |_: &str| submit()),
+                    .on_submit(ui::entered(move |_| submit())),
             ))
             .child(ui::dialog_actions(
                 move || c.close(),
@@ -240,39 +240,27 @@ fn count(c: Cart) -> usize {
     c.read(|v| v.lines.len()).unwrap_or_default()
 }
 
-fn park(c: Cart) -> impl IntoElement {
-    let label = signal(String::new());
-    let n = count(c);
-    let submit = move || {
-        c.close();
-        c.park(Some(label.with_untracked(|l| l.trim().to_owned())).filter(|l| !l.is_empty()));
-    };
+fn name_parked(c: Cart, parked: CartId) -> impl IntoElement {
+    let name = signal(String::new());
+    let submit = move || c.name_parked(parked, name.with_untracked(|n| n.trim().to_owned()));
     ui::modal(
-        || t!("checkout.park_this_cart"),
+        || t!("checkout.name_the_parked_sale"),
         Width::Small,
         move || c.close(),
         view()
             .gap_4()
-            .child(ui::body(move || {
-                let first = if n == 1 {
-                    t!("checkout.the_1_line_is_set_aside")
-                } else {
-                    t!("checkout.the_n_lines_are_set_aside", n = n)
-                };
-                format!("{first} {}", t!("checkout.resume_it_from_parked_f5_prices"))
-            }))
             .child(ui::field(
-                || t!("checkout.label_to_find_it_again_optional"),
+                || t!("checkout.name_to_find_it_by"),
+                || Some(t!("checkout.name_to_find_it_by_help")),
                 ui::none,
-                ui::none,
-                ui::text_input(|| t!("checkout.label_to_find_it_again_optional"), label)
+                ui::text_input(|| t!("checkout.name_to_find_it_by"), name)
                     .max_length(40)
                     .auto_focus(true)
-                    .on_submit(move |_: &str| submit()),
+                    .on_submit(ui::entered(move |_| submit())),
             ))
             .child(ui::dialog_actions(
                 move || c.close(),
-                ui::button(Kind::Primary, || t!("checkout.park"), submit),
+                ui::button(Kind::Primary, || t!("common.save"), submit),
             )),
     )
 }
@@ -317,6 +305,7 @@ fn recovered(c: Cart, left: &RecoveredCartDto) -> impl IntoElement {
     let items = items(left.lines);
     let total = left.total;
     let repriced = left.repriced_lines;
+    let paid = left.paid;
     let go_on = element_ref();
     ui::focus_as_it_appears(go_on);
     ui::modal(
@@ -333,6 +322,14 @@ fn recovered(c: Cart, left: &RecoveredCartDto) -> impl IntoElement {
                 )
             }))
             .child(ui::body(|| t!("checkout.the_till_was_closed_during_a")))
+            .children((!paid.is_zero()).then(|| {
+                ui::banner(Tone::Warning, move || {
+                    t!(
+                        "checkout.amount_is_already_paid_for_it",
+                        amount = c.till.money(paid)
+                    )
+                })
+            }))
             .children((repriced > 0).then(|| {
                 ui::banner(Tone::Warning, move || {
                     if repriced == 1 {
@@ -346,11 +343,14 @@ fn recovered(c: Cart, left: &RecoveredCartDto) -> impl IntoElement {
                 ui::row()
                     .justify_end()
                     .gap_2()
-                    .child(ui::button(
-                        Kind::Ghost,
-                        || t!("checkout.discard"),
-                        move || c.discard_recovered(revision),
-                    ))
+                    // Money was taken for it: it can only go on.
+                    .children(paid.is_zero().then(|| {
+                        ui::button(
+                            Kind::Ghost,
+                            || t!("checkout.discard"),
+                            move || c.discard_recovered(revision),
+                        )
+                    }))
                     .child(
                         ui::button(
                             Kind::Primary,

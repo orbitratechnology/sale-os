@@ -46,6 +46,7 @@ use pos_application::setup::{CreateWorkspace, NewTaxRate, SetupService};
 use pos_application::stock::StockService;
 use pos_application::sync::{OsRandom, SyncTransport, SyncWorker, TransportError};
 use pos_application::{Counter, LocalStore, NumberSlot, WriteSet};
+use pos_domain::cart::RecordedPayment;
 use pos_domain::catalog::{ProductInput, ProductType, Unit, VariantInput};
 use pos_domain::returns::{Disposition, ReturnLineRequest, ReturnReason};
 use pos_domain::settlement::{TenderInput, TenderKind};
@@ -427,19 +428,42 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
                             .await
                             .map_err(|e| s(&e))?;
                     }
-                    let view = carts.current(&ctx).await.map_err(|e| s(&e))?;
-                    let paid = Money::from_minor(view.priced.total.minor() + 500);
+                    let mut view = carts.current(&ctx).await.map_err(|e| s(&e))?;
+                    // Some are paid in part by card first; one that a killed child took stays.
+                    if n.is_multiple_of(2) && view.cart.payments.is_empty() {
+                        let part = RecordedPayment {
+                            kind: TenderKind::CardExternal,
+                            amount: Money::from_minor(50),
+                            reference: Some(format!("H{n}")),
+                        };
+                        view = checkout
+                            .record_payments(&ctx, view.cart.id, view.cart.revision, vec![part])
+                            .await
+                            .map_err(|e| s(&e))?;
+                        acknowledge("P", &view.cart.id.to_string())?;
+                    }
+                    let mut tenders: Vec<TenderInput> = view
+                        .cart
+                        .payments
+                        .iter()
+                        .map(|p| TenderInput {
+                            kind: p.kind,
+                            amount: p.amount,
+                            external_reference: p.reference.clone(),
+                        })
+                        .collect();
+                    tenders.push(TenderInput {
+                        kind: TenderKind::Cash,
+                        amount: Money::from_minor(view.priced.total.minor() + 500),
+                        external_reference: None,
+                    });
                     let done = checkout
                         .complete_sale(
                             &ctx,
                             CompleteSale {
                                 cart_id: view.cart.id,
                                 revision: view.cart.revision,
-                                tenders: vec![TenderInput {
-                                    kind: TenderKind::Cash,
-                                    amount: paid,
-                                    external_reference: None,
-                                }],
+                                tenders,
                             },
                         )
                         .await
@@ -862,6 +886,11 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
                 "return",
             ),
             "D" => ("SELECT count(*) FROM inventory_documents WHERE document_no = ?", "stock document"),
+            "P" => (
+                "SELECT count(*) FROM carts c WHERE c.cart_id = ? AND (c.status = 'open' AND json_array_length(c.payments_json) = 1
+                   OR c.status = 'completed' AND EXISTS (SELECT 1 FROM tenders t WHERE t.sale_id = c.sale_id AND t.tender_type = 'card_external'))",
+                "payment for the cart",
+            ),
             "I" => ("SELECT count(*) FROM import_jobs WHERE job_id = ? AND status = 'committed'", "import"),
             "A" => {
                 max_ack = max_ack.max(what.parse().map_err(|_| format!("bad ack line {what}"))?);
@@ -916,11 +945,19 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
 
 // ------------------------------------------------------------ migration ---
 
-/// Undoes migrations 0022 down to 0014 on a database at head, so the real runner has a
+/// Undoes migrations 0025 down to 0014 on a database at head, so the real runner has a
 /// populated database to upgrade (0014 includes a data migration: the search index rows; 0020
 /// and 0022 rebuild tables that hold rows). Kept next to
 /// those files' contents; if a later edit breaks it, building the template fails loudly.
 const DOWN_TO_0013: &str = "
+DROP INDEX ix_print_jobs_receipt;
+DROP INDEX ix_print_jobs_waiting;
+ALTER TABLE carts DROP COLUMN payments_json;
+DROP TABLE product_photos;
+ALTER TABLE categories DROP COLUMN colour;
+ALTER TABLE categories DROP COLUMN icon;
+ALTER TABLE products DROP COLUMN colour;
+ALTER TABLE products DROP COLUMN icon;
 DROP TABLE devices;
 DROP TABLE payment_attempt_events;
 DROP TABLE payment_attempts;
@@ -939,7 +976,7 @@ ALTER TABLE sync_state DROP COLUMN link_progress;
 DROP TABLE search_index_rows;
 DROP INDEX ix_outbox_aggregate;
 ALTER TABLE sync_state DROP COLUMN bootstrap_page;
-DELETE FROM _sqlx_migrations WHERE version IN (14, 15, 16, 17, 18, 19, 20, 21, 22);
+DELETE FROM _sqlx_migrations WHERE version IN (14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25);
 ";
 
 /// Opens (and so upgrades) the database, says so, and waits to be killed.
@@ -1075,7 +1112,7 @@ fn migrate_campaign(args: &[String]) -> Result<(), String> {
         sqlx::raw_sql(DOWN_TO_0013)
             .execute(&mut c)
             .await
-            .map_err(|e| format!("undoing 0014-0019: {e}"))?;
+            .map_err(|e| format!("undoing 0014-0025: {e}"))?;
         sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
             .execute(&mut c)
             .await

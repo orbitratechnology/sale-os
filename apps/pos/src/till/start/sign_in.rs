@@ -368,6 +368,6 @@ pub fn pin_field(
             .masked(true)
             .keyboard_type(KeyboardType::Number)
             .auto_focus(first)
-            .on_submit(move |_: &str| submit()),
+            .on_submit(ui::entered(move |_| submit())),
     )
 }

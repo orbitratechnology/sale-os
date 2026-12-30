@@ -101,12 +101,20 @@ async fn park_serve_someone_else_then_resume_and_sell() {
     assert_eq!((parked[0].lines, parked[0].total), (1, Money::from_minor(500)));
     assert_eq!(parked[0].parked_by_name, "Ada");
 
+    assert_eq!(parked[0].items, ["Tea"]);
+
     // Customer B buys milk meanwhile.
     c.add_variant(&cashier, milk, None, AddVia::Search).await.unwrap();
     let b = c.current(&cashier).await.unwrap();
-    // Resuming while B's cart has lines is refused (park or finish it first).
-    let e = c.resume(&cashier, a_id).await.unwrap_err();
-    assert_eq!(e.error_code(), ErrorCode::ValidationFailed);
+    // A is back already: B's sale is parked for it, in one step, and the other way round again.
+    let a = c.resume(&cashier, a_id).await.unwrap();
+    assert_eq!(a.cart.id, a_id);
+    let parked = c.parked(&cashier).await.unwrap();
+    assert_eq!((parked.len(), parked[0].cart_id), (1, b.cart.id));
+    let b = c.resume(&cashier, b.cart.id).await.unwrap();
+    // Parked with one key, named afterwards.
+    let parked = c.label_parked(&cashier, a_id, " blue coat ").await.unwrap();
+    assert_eq!(parked[0].label.as_deref(), Some("blue coat"));
     let a_store = Arc::new(shop.store.clone());
     let checkout = CheckoutService {
         carts: c.clone(),
@@ -152,8 +160,8 @@ async fn park_serve_someone_else_then_resume_and_sell() {
         .unwrap();
     assert_eq!(sale.sale.total, Money::from_minor(600));
 
-    assert_eq!(audits(&shop, "cart.parked").await, 1);
-    assert_eq!(audits(&shop, "cart.resumed").await, 1);
+    assert_eq!(audits(&shop, "cart.parked").await, 3);
+    assert_eq!(audits(&shop, "cart.resumed").await, 3);
     let open: i64 = sqlx::query_scalar("SELECT count(*) FROM carts WHERE status IN ('open', 'parked')")
         .fetch_one(shop.store.db().readers())
         .await

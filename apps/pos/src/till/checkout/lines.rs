@@ -497,15 +497,16 @@ fn quantity_cell(c: Cart, line: Memo<CartLineDto>, on: Memo<bool>, id: CartLineI
 
 /// A number being changed in its place: Enter keeps it, Escape or going elsewhere does not.
 fn cell_input(c: Cart, label: impl Fn() -> String + 'static, now: String) -> impl IntoElement {
-    ui::text_box(label)
-        .default_value(now)
+    c.begin_draft(now);
+    let draft = c.draft();
+    ui::told_box(label, true, move || draft.get(), move |next| draft.set(next))
         .keyboard_type(KeyboardType::Decimal)
         .select_text_on_focus(true)
         .auto_focus(true)
-        .on_submit(move |typed: &str| {
+        .on_submit(ui::entered(move |typed| {
             c.finish_editing(typed);
             c.rest();
-        })
+        }))
         .on_blur(move || c.stop_editing())
         .w(px(108.0))
         .min_h(ui::snug_height)
@@ -559,7 +560,7 @@ fn tools(narrow: bool) -> impl IntoElement {
             .child(tool(
                 icons::TAG,
                 || t!("checkout.change_price"),
-                None,
+                Some("shift+f8"),
                 |c, id| c.ask(Ask::Price(id)),
             ))
             .child(when(

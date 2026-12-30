@@ -116,7 +116,7 @@ pub fn shelf_button(
             }
         });
     let b = nsh_base::button()
-        .on_press(act)
+        .on_press(super::button::by_hand(act))
         .role(AccessibilityRole::Tab)
         .accessibility_state(move || AccessibilityState {
             selected: on.get(),

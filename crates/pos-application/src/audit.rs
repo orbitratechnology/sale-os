@@ -55,6 +55,7 @@ actions! {
     CART_PARKED_DISCARDED = "cart.parked_discarded",
     CART_PRICE_OVERRIDDEN = "cart.price_overridden",
     CART_DISCOUNT_APPLIED = "cart.discount_applied",
+    CART_PAYMENTS_RECORDED = "cart.payments_recorded",
     CART_RECOVERED = "cart.recovered",
     CART_RECOVERY_DISCARDED = "cart.recovery_discarded",
     SALE_COMPLETED = "sale.completed",

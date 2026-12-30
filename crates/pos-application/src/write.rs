@@ -225,6 +225,12 @@ pub enum WriteOp {
         cart_id: pos_domain::CartId,
         reason: String,
     },
+    /// Gives a parked cart its label, or takes it away. Fails with `CartRevisionMismatch` if it is
+    /// no longer parked.
+    LabelParkedCart {
+        cart_id: pos_domain::CartId,
+        label: Option<String>,
+    },
     /// Closes the open cart a sale was made from. Fails with `CartRevisionMismatch` if the
     /// cart changed since `expected_revision`.
     CloseCart {
@@ -383,6 +389,7 @@ impl WriteOp {
             | WriteOp::ParkCart { .. }
             | WriteOp::ResumeCart { .. }
             | WriteOp::DiscardParkedCart { .. }
+            | WriteOp::LabelParkedCart { .. }
             | WriteOp::InsertReceipt { .. }
             | WriteOp::PutLoginThrottle(_)
             | WriteOp::SetDeviceIdentity(_)
@@ -889,6 +896,10 @@ impl WriteSetBuilder {
         self.ops.push(WriteOp::ResumeCart { cart_id });
         self
     }
+    pub fn label_parked_cart(mut self, cart_id: pos_domain::CartId, label: Option<String>) -> Self {
+        self.ops.push(WriteOp::LabelParkedCart { cart_id, label });
+        self
+    }
     pub fn discard_parked_cart(mut self, cart_id: pos_domain::CartId, reason: String) -> Self {
         self.ops.push(WriteOp::DiscardParkedCart { cart_id, reason });
         self
@@ -1143,6 +1154,7 @@ impl WriteSetBuilder {
             | WriteOp::ParkCart { .. }
             | WriteOp::ResumeCart { .. }
             | WriteOp::DiscardParkedCart { .. }
+            | WriteOp::LabelParkedCart { .. }
             | WriteOp::PutLoginThrottle(_)
             | WriteOp::PutCart { .. }
             | WriteOp::RecordScanEvent { .. }

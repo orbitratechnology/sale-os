@@ -19,6 +19,7 @@ use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
 use pos_domain::ProductId;
 use pos_runtime::api::device::PrinterStatusDto;
+use pos_runtime::api::sale::WaitingReceiptDto;
 use pos_runtime::api::sync::SyncStatusDto;
 use pos_runtime::{AppServices, api};
 use std::collections::HashSet;
@@ -80,6 +81,9 @@ pub struct Native {
     /// How the printer and the cloud are, while someone is signed in.
     pub printer: Signal<Option<PrinterStatusDto>>,
     pub sync: Signal<Option<SyncStatusDto>>,
+    /// Receipts that did not reach paper, or nobody knows.
+    pub waiting: Signal<Vec<WaitingReceiptDto>>,
+    printing: Stored<bool>,
     /// The name of a scanner that is not answering.
     pub scanner_down: Signal<Option<String>>,
     /// A phone's or tablet's camera, to scan with.
@@ -116,6 +120,8 @@ impl Native {
             front: stored(None),
             printer: signal(None),
             sync: signal(None),
+            waiting: signal(Vec::new()),
+            printing: stored(false),
             scanner_down: signal(None),
             camera: signal(false),
             customer: signal(Choice::CustomerScreen.on()),
@@ -170,6 +176,7 @@ impl Native {
         self.watch_printer();
         self.watch_sync();
         self.watch_scanners();
+        self.look_for_waiting();
         notify::watch(self, cart);
         spawn(async move { self.cart.set(Some(cart)) });
         cleanup(move || {
@@ -177,6 +184,7 @@ impl Native {
             batch(|| {
                 self.printer.try_set(None);
                 self.sync.try_set(None);
+                self.waiting.try_set(Vec::new());
                 self.scanner_down.try_set(None);
                 self.reports.try_set(false);
                 self.cart.try_set(None);
@@ -194,6 +202,7 @@ impl Native {
                     .await
                 {
                     self.printer.set(Some(now));
+                    self.print_fresh();
                 }
                 let tells = self
                     .printer
@@ -208,11 +217,80 @@ impl Native {
             use tokio::sync::broadcast::error::RecvError;
             loop {
                 match events.recv().await {
-                    Ok(now) => self.printer.set(Some(now)),
+                    Ok(now) => {
+                        self.printer.set(Some(now));
+                        self.print_fresh();
+                    }
                     Err(RecvError::Lagged(_)) => {}
                     Err(RecvError::Closed) => break,
                 }
             }
+        });
+    }
+
+    // ---- receipts that wait ----
+
+    /// Reads which receipts wait.
+    pub fn look_for_waiting(self) {
+        self.till.start(async move {
+            if let Ok(all) = self
+                .till
+                .ask(|s| async move { api::sale::receipts_waiting(&s).await })
+                .await
+            {
+                self.waiting.set(all);
+            }
+        });
+    }
+
+    /// The printer was asked for a receipt: with `worked`, those before it can follow.
+    pub fn printed(self, worked: bool) {
+        self.look_for_waiting();
+        if worked {
+            self.print_fresh();
+        }
+    }
+
+    /// Prints what waits since a moment ago, unless the printer says it cannot.
+    fn print_fresh(self) {
+        let can = untracked(|| {
+            self.printer
+                .with(|p| p.as_ref().is_some_and(|p| p.state != "offline"))
+        });
+        let any = self.waiting.with_untracked(|w| w.iter().any(|w| w.never_printed));
+        if can && any {
+            self.print_waiting(true);
+        }
+    }
+
+    /// Prints what waits, one after another; `fresh`: only what the customer may still wait for.
+    pub fn print_waiting(self, fresh: bool) {
+        if self.printing.with(|p| std::mem::replace(p, true)) {
+            return;
+        }
+        self.till.start(async move {
+            let answer = self
+                .till
+                .ask(move |s| async move { api::sale::receipts_print_waiting(&s, fresh).await })
+                .await;
+            self.printing.with(|p| *p = false);
+            match answer {
+                Ok(0) if fresh => {}
+                Ok(0) => self
+                    .till
+                    .notices
+                    .problem(t!("receipts.the_printer_refused_the_receipt_check")),
+                Ok(1) => self
+                    .till
+                    .notices
+                    .done(t!("receipts.a_waiting_receipt_was_printed")),
+                Ok(n) => self
+                    .till
+                    .notices
+                    .done(t!("receipts.n_waiting_receipts_were_printed", n = n)),
+                Err(e) => self.till.report(&e),
+            }
+            self.look_for_waiting();
         });
     }
 

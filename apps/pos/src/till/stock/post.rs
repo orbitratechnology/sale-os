@@ -421,26 +421,32 @@ fn line(p: Post, id: VariantId) -> impl IntoElement {
         .border_color(move || theme().border)
         .child(ui::strong(name).flex_1().min_w(px(160.0)))
         .child(
-            ui::text_box(move || t!("stock.quantity_name", name = asks))
-                .value(move || read(|l| &l.quantity))
-                .on_change(move |next: &str| write(&|l| l.quantity = next.to_owned()))
-                .keyboard_type(KeyboardType::Decimal)
-                .text_right()
-                .tabular_nums()
-                .w(px(100.0)),
+            ui::told_box(
+                move || t!("stock.quantity_name", name = asks),
+                true,
+                move || read(|l| &l.quantity),
+                move |next| write(&|l| l.quantity.clone_from(&next)),
+            )
+            .keyboard_type(KeyboardType::Decimal)
+            .text_right()
+            .tabular_nums()
+            .w(px(100.0)),
         )
         .child(when(
             move || p.costs(),
             move || {
                 let costs = costs.clone();
-                ui::text_box(move || t!("stock.unit_cost_name", name = costs))
-                    .value(move || read(|l| &l.cost))
-                    .on_change(move |next: &str| write(&|l| l.cost = next.to_owned()))
-                    .placeholder(|| t!("stock.unit_cost_optional"))
-                    .keyboard_type(KeyboardType::Decimal)
-                    .text_right()
-                    .tabular_nums()
-                    .w(px(150.0))
+                ui::told_box(
+                    move || t!("stock.unit_cost_name", name = costs),
+                    true,
+                    move || read(|l| &l.cost),
+                    move |next| write(&|l| l.cost.clone_from(&next)),
+                )
+                .placeholder(|| t!("stock.unit_cost_optional"))
+                .keyboard_type(KeyboardType::Decimal)
+                .text_right()
+                .tabular_nums()
+                .w(px(150.0))
             },
         ))
         .child(ui::tool_button(

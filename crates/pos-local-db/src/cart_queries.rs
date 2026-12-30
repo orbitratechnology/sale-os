@@ -22,8 +22,9 @@ fn q(e: impl std::fmt::Display) -> QueryError {
 #[async_trait::async_trait]
 impl CartQueries for SqliteStore {
     async fn open_cart(&self, register: RegisterId) -> Result<Option<StoredCart>, QueryError> {
-        let head: Option<(String, i64, String, Option<String>)> = sqlx::query_as(
-            "SELECT cart_id, revision, opened_by, order_discount_json FROM carts WHERE register_id = ? AND status = 'open'",
+        let head: Option<Head> = sqlx::query_as(
+            "SELECT cart_id, revision, opened_by, order_discount_json, payments_json
+             FROM carts WHERE register_id = ? AND status = 'open'",
         )
         .bind(register.to_string())
         .fetch_optional(self.db().readers())
@@ -59,7 +60,8 @@ impl CartQueries for SqliteStore {
         let mut out = Vec::with_capacity(rows.len());
         for (id, revision, opened_by, discount, label, parked_at, parked_by, name) in rows {
             out.push(ParkedCart {
-                cart: stored_cart(self, (id, revision, opened_by, discount)).await?,
+                // A cart with money on it cannot be parked.
+                cart: stored_cart(self, (id, revision, opened_by, discount, None)).await?,
                 label,
                 parked_at: Timestamp::from_millis(parked_at),
                 parked_by: parked_by.parse().map_err(q)?,
@@ -67,6 +69,31 @@ impl CartQueries for SqliteStore {
             });
         }
         Ok(out)
+    }
+
+    async fn sale_of_cart(
+        &self,
+        cart: pos_domain::CartId,
+    ) -> Result<Option<(serde_json::Value, String, u64)>, QueryError> {
+        let row: Option<(String, String, i64)> = sqlx::query_as(
+            "SELECT o.payload_json, s.receipt_number, o.local_sequence
+             FROM carts c JOIN sales s ON s.sale_id = c.sale_id
+             JOIN outbox_events o ON o.aggregate_type = 'sale' AND o.aggregate_id = s.sale_id
+               AND o.event_type = 'sale.completed'
+             WHERE c.cart_id = ? AND c.status = 'completed' LIMIT 1",
+        )
+        .bind(cart.to_string())
+        .fetch_optional(self.db().readers())
+        .await
+        .map_err(q)?;
+        row.map(|(payload, number, sequence)| {
+            Ok((
+                serde_json::from_str(&payload).map_err(q)?,
+                number,
+                u64::try_from(sequence).map_err(q)?,
+            ))
+        })
+        .transpose()
     }
 
     async fn sellable(
@@ -193,10 +220,13 @@ impl CartQueries for SqliteStore {
     }
 }
 
-/// A cart's lines, given its header row (`cart_id, revision, opened_by, order_discount_json`).
+/// `cart_id, revision, opened_by, order_discount_json, payments_json`.
+type Head = (String, i64, String, Option<String>, Option<String>);
+
+/// A cart's lines, given its header row.
 async fn stored_cart(
     store: &SqliteStore,
-    (cart_id, revision, opened_by, order_discount): (String, i64, String, Option<String>),
+    (cart_id, revision, opened_by, order_discount, payments): Head,
 ) -> Result<StoredCart, QueryError> {
     let r = store.db().readers();
     type LineRow = (
@@ -259,6 +289,11 @@ async fn stored_cart(
             .map(|d| serde_json::from_str(&d))
             .transpose()
             .map_err(q)?,
+        payments: payments
+            .map(|p| serde_json::from_str(&p))
+            .transpose()
+            .map_err(q)?
+            .unwrap_or_default(),
         lines,
     })
 }

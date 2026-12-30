@@ -61,6 +61,8 @@ pub struct RecoveredCart {
     pub total: Money,
     /// Lines whose price changed since they were added.
     pub repriced: usize,
+    /// Money already recorded for it.
+    pub paid: Money,
 }
 
 /// A cart as read from storage, with the revision a save must be based on.
@@ -184,6 +186,8 @@ impl CartService {
             lines: view.cart.lines.len(),
             total: view.priced.total,
             repriced,
+            paid: Money::checked_sum(view.cart.payments.iter().map(|p| p.amount))
+                .map_err(|e| AppError::Internal(e.to_string()))?,
         }))
     }
 
@@ -297,6 +301,7 @@ impl CartService {
             status: CartStatus::Open,
             lines,
             order_discount: stored.order_discount,
+            payments: stored.payments,
             revision: stored.revision,
             void_reason: None,
         };
@@ -593,9 +598,14 @@ pub struct ParkedSummary {
     pub parked_at: pos_domain::Timestamp,
     pub parked_by_name: String,
     pub lines: usize,
+    /// The names of its first items, to tell it by where it has no label.
+    pub items: Vec<String>,
     /// At today's prices.
     pub total: Money,
 }
+
+/// As many item names as tell one parked cart from another.
+const TOLD_BY: usize = 3;
 
 impl CartService {
     /// POS-012: sets the open cart aside with an optional label and starts an empty one.
@@ -608,16 +618,7 @@ impl CartService {
         ctx.authorize(Permission::SaleComplete)?;
         let guard = self.exclusive().await;
         let Loaded { mut cart, base, .. } = self.load(ctx).await?;
-        let label = label.map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned);
-        if label
-            .as_ref()
-            .is_some_and(|l| l.chars().count() > MAX_PARKED_LABEL)
-        {
-            return Err(AppError::Validation(
-                format!("a label is at most {MAX_PARKED_LABEL} characters"),
-                pos_domain::ErrorCode::ValidationFailed,
-            ));
-        }
+        let label = checked_label(label)?;
         cart.park(revision).map_err(cart_err)?;
         let base = base.ok_or_else(|| cart_err(pos_domain::cart::CartError::Empty))?;
         if self.carts.parked_carts(ctx.register.register_id).await?.len() >= MAX_PARKED {
@@ -662,14 +663,36 @@ impl CartService {
                 parked_at: p.parked_at,
                 parked_by_name: p.parked_by_name,
                 lines: cart.lines.len(),
+                items: cart
+                    .lines
+                    .iter()
+                    .take(TOLD_BY)
+                    .map(|l| l.variant.name.clone())
+                    .collect(),
                 total,
             });
         }
         Ok(out)
     }
 
-    /// POS-012: makes a parked cart the open one again, at today's prices. The current cart
-    /// must be empty (park or finish it first); an empty one is simply closed.
+    /// The label of a parked cart, given after it was parked. Empty takes it away.
+    pub async fn label_parked(
+        &self,
+        ctx: &CommandContext,
+        cart_id: pos_domain::CartId,
+        label: &str,
+    ) -> Result<Vec<ParkedSummary>, AppError> {
+        ctx.authorize(Permission::SaleComplete)?;
+        let label = checked_label(Some(label))?;
+        let set = WriteSet::builder(ctx.write_context())
+            .label_parked_cart(cart_id, label)
+            .build()?;
+        self.store.apply(set).await?;
+        self.parked(ctx).await
+    }
+
+    /// POS-012: makes a parked cart the open one again, at today's prices. A cart that is open
+    /// with items is parked in the same step; an empty one is simply closed.
     pub async fn resume(
         &self,
         ctx: &CommandContext,
@@ -694,18 +717,25 @@ impl CartService {
             base,
             ..
         } = self.load(ctx).await?;
-        if !current.lines.is_empty() {
-            return Err(AppError::Validation(
-                "park or finish the current sale before resuming another".into(),
-                pos_domain::ErrorCode::ValidationFailed,
-            ));
-        }
         let actor = ctx.actor()?.clone();
         let mut b = WriteSet::builder(ctx.write_context());
-        if let Some(base) = base {
-            // The empty open cart is closed, not kept: one open cart per register.
-            current.void(current.revision, "").map_err(cart_err)?;
-            b = b.put_cart(current, actor.user_id, Some(base));
+        match base {
+            // Someone else is being served: their sale takes the place of the one that comes back.
+            Some(base) if !current.lines.is_empty() => {
+                current.park(current.revision).map_err(cart_err)?;
+                let entry = AuditEntry::new(ctx.ids.as_ref(), audit::CART_PARKED, "cart", current.id)
+                    .with_metadata(serde_json::json!({
+                        "lines": current.lines.len(),
+                        "for": cart_id,
+                    }));
+                b = b.park_cart(current.id, base, None, actor.user_id).audit(entry);
+            }
+            Some(base) => {
+                // The empty open cart is closed, not kept: one open cart per register.
+                current.void(current.revision, "").map_err(cart_err)?;
+                b = b.put_cart(current, actor.user_id, Some(base));
+            }
+            None => {}
         }
         let entry = AuditEntry::new(ctx.ids.as_ref(), audit::CART_RESUMED, "cart", cart_id).with_metadata(
             serde_json::json!({
@@ -765,6 +795,20 @@ impl CartService {
         self.store.apply(set).await?;
         self.parked(ctx).await
     }
+}
+
+fn checked_label(label: Option<&str>) -> Result<Option<String>, AppError> {
+    let label = label.map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned);
+    if label
+        .as_ref()
+        .is_some_and(|l| l.chars().count() > MAX_PARKED_LABEL)
+    {
+        return Err(AppError::Validation(
+            format!("a label is at most {MAX_PARKED_LABEL} characters"),
+            pos_domain::ErrorCode::ValidationFailed,
+        ));
+    }
+    Ok(label)
 }
 
 /// An audit entry for a cart change.

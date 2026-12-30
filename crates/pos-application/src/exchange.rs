@@ -85,6 +85,7 @@ pub async fn complete(
     // Hold the cart lock: no scan or edit can slip in between pricing and commit.
     let _guard = checkout.carts.exclusive().await;
     let view = checkout.priced_cart(ctx, input.cart_id, input.revision).await?;
+    crate::checkout::takes_recorded(&view.cart, &input.tenders)?;
     if !input.tenders.is_empty() && credit >= view.priced.total {
         return Err(invalid(
             "the returned value already covers the new items; there is nothing more to pay",

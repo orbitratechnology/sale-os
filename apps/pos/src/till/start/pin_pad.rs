@@ -33,6 +33,7 @@ pub fn pin_pad(
         });
     };
     ui::focus_as_it_appears(pad);
+    ui::Typing::hold();
 
     let (off, enter) = (disabled.clone(), submit.clone());
     let digit = {

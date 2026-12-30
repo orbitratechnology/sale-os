@@ -4,6 +4,7 @@ use super::icons::icon;
 use super::tokens::{self, Pace};
 use super::touch::touch;
 use nsh_base::{ButtonElement, theme, tooltip};
+use nsh_core::platform::InputModality;
 use nsh_core::prelude::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -45,12 +46,22 @@ impl Kind {
     }
 }
 
+/// Not for the key a scanner ends a code with, whichever button has the keyboard.
+pub(super) fn by_hand(act: impl Fn() + 'static) -> impl Fn() + 'static {
+    move || {
+        let key = untracked(input_modality) == Some(InputModality::Keyboard);
+        if !(key && crate::scan::is_typing()) {
+            act();
+        }
+    }
+}
+
 /// The button's box, without content.
 /// Its height and corners follow the device and the theme, and so win over a plain value set later:
 /// another size is given as a closure.
 fn frame(kind: Kind, on_press: impl Fn() + 'static) -> ButtonElement {
     let b = nsh_base::button()
-        .on_press(on_press)
+        .on_press(by_hand(on_press))
         .flex_row()
         .items_center()
         .justify_center()
@@ -187,16 +198,18 @@ fn round<S: Styled + ParentElement>(s: S, look: Round, src: ImageAsset) -> S {
         .child(icon(src, ink))
 }
 
-/// One of a few ways, side by side: its picture, and under it a word. `name` says it in full.
+/// One of a few ways, side by side: its picture, and under it a word. `name` says it in full;
+/// `key` does the same as pressing it.
 pub fn way_button(
     mark: super::Mark,
     short: impl IntoReactive<SharedString>,
     name: impl Fn() -> String + 'static,
+    key: impl Fn() -> &'static str + 'static,
     on: Memo<bool>,
     on_press: impl Fn() + 'static,
 ) -> ButtonElement {
     let b = nsh_base::button()
-        .on_press(on_press)
+        .on_press(by_hand(on_press))
         .accessibility_label(move || Some(SharedString::from(name())))
         .flex_1()
         .w(px(0.0))
@@ -232,12 +245,28 @@ pub fn way_button(
                 .font_weight(FontWeight::SEMIBOLD)
                 .number_of_lines(1),
         )
+        // In its corner, out of the word's way. One with Shift has no room there; F1 tells it.
+        .children((!touch()).then(|| {
+            super::typography::caption(move || {
+                let key = key();
+                if key.contains('+') {
+                    String::new()
+                } else {
+                    key_label(key)
+                }
+            })
+            .text_size(px(10.0))
+            .line_height(px(12.0))
+            .absolute()
+            .top(px(5.0))
+            .right(px(6.0))
+        }))
 }
 
 /// Something to press that brings its own look, such as a picture.
 pub fn frameless(on_press: impl Fn() + 'static) -> ButtonElement {
     let b = nsh_base::button()
-        .on_press(on_press)
+        .on_press(by_hand(on_press))
         .rounded(px(14.0))
         .focus_visible(|s| {
             s.outline(px(2.0))
@@ -252,7 +281,7 @@ pub fn frameless(on_press: impl Fn() + 'static) -> ButtonElement {
 /// Words that open something, inside other text.
 pub fn link(label: impl IntoReactive<SharedString>, on_press: impl Fn() + 'static) -> ButtonElement {
     nsh_base::button()
-        .on_press(on_press)
+        .on_press(by_hand(on_press))
         .flex_row()
         .items_center()
         .gap_2()
@@ -394,7 +423,7 @@ pub fn tab_item(
     };
     let name = label.clone();
     nsh_base::button()
-        .on_press(on_press)
+        .on_press(by_hand(on_press))
         .accessibility_label(move || Some(SharedString::from(name())))
         .accessibility_state(is_here(current))
         .flex_1()
@@ -483,6 +512,16 @@ pub fn tip(label: impl Fn() -> String + 'static) -> nsh_base::TooltipElement {
 /// where there is no keyboard to press it on.
 pub fn hint(key: &str) -> Option<impl IntoElement + use<>> {
     (!touch()).then(|| text(key_label(key)).text_xs().opacity(0.75))
+}
+
+/// A key as it stands on the keyboard.
+pub fn key_cap(key: &str) -> View {
+    view()
+        .px_2()
+        .py(px(3.0))
+        .rounded(px(8.0))
+        .bg(move || theme().muted)
+        .child(super::strong(key_label(key)).text_size(px(13.0)))
 }
 
 /// The same outside a button, whose text colour it would take.

@@ -289,7 +289,7 @@ fn edit(shelf: Shelf, which: Option<CategoryDto>) -> impl IntoElement {
                             ui::text_input(|| t!("common.name"), name)
                                 .auto_focus(true)
                                 .max_length(LONGEST)
-                                .on_submit(move |_: &str| save()),
+                                .on_submit(ui::entered(move |_| save())),
                         )
                         .flex_1(),
                     ),

@@ -90,7 +90,7 @@ pub fn weigh(what: Weigh) -> impl IntoElement {
                         ui::none,
                         ui::number_text(label, typed)
                             .auto_focus(true)
-                            .on_submit(move |_: &str| submit()),
+                            .on_submit(ui::entered(move |_| submit())),
                     )
                 },
             ))

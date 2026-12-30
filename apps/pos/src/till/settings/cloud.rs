@@ -350,7 +350,7 @@ fn account(c: Cloud) -> impl IntoElement {
                 ui::none,
                 ui::text_input(|| t!("settings.cloud_account_email"), c.email)
                     .keyboard_type(KeyboardType::Email)
-                    .on_submit(move |_: &str| c.sign_in()),
+                    .on_submit(ui::entered(move |_| c.sign_in())),
             ))
             .child(ui::field(
                 || t!("settings.password"),
@@ -358,7 +358,7 @@ fn account(c: Cloud) -> impl IntoElement {
                 ui::none,
                 ui::text_input(|| t!("settings.password"), c.password)
                     .masked(true)
-                    .on_submit(move |_: &str| c.sign_in()),
+                    .on_submit(ui::entered(move |_| c.sign_in())),
             ))
             .child(
                 ui::row().child(

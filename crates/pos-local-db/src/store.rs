@@ -710,6 +710,10 @@ pub(crate) async fn run_ops(
                         .transpose()
                         .map_err(|e| WriteError::Io(e.to_string()))
                 };
+                let payments = (!cart.payments.is_empty())
+                    .then(|| serde_json::to_string(&cart.payments))
+                    .transpose()
+                    .map_err(|e| WriteError::Io(e.to_string()))?;
                 let now = ctx.occurred_at.as_millis();
                 let closed_at = (cart.status != CartStatus::Open).then_some(now);
                 let stale = WriteError::CartRevisionMismatch {
@@ -722,8 +726,8 @@ pub(crate) async fn run_ops(
                     None => {
                         sqlx::query(
                             "INSERT INTO carts (cart_id, business_id, register_id, status, opened_by, order_discount_json,
-                               revision, void_reason, opened_at, updated_at, closed_at)
-                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)",
+                               revision, void_reason, opened_at, updated_at, closed_at, payments_json)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11)",
                         )
                         .bind(cart.id.to_string())
                         .bind(ctx.business_id.to_string())
@@ -735,6 +739,7 @@ pub(crate) async fn run_ops(
                         .bind(&cart.void_reason)
                         .bind(now)
                         .bind(closed_at)
+                        .bind(&payments)
                         .execute(&mut *tx)
                         .await
                         .map_err(|e| match map_sqlx(e) {
@@ -746,7 +751,7 @@ pub(crate) async fn run_ops(
                     Some(base) => {
                         let done = sqlx::query(
                             "UPDATE carts SET status = ?1, order_discount_json = ?2, revision = ?3, void_reason = ?4,
-                               updated_at = ?5, closed_at = ?6
+                               updated_at = ?5, closed_at = ?6, payments_json = ?10
                              WHERE cart_id = ?7 AND register_id = ?8 AND revision = ?9 AND status = 'open'",
                         )
                         .bind(status)
@@ -758,6 +763,7 @@ pub(crate) async fn run_ops(
                         .bind(cart.id.to_string())
                         .bind(ctx.register_id.to_string())
                         .bind(as_i64(*base)?)
+                        .bind(&payments)
                         .execute(&mut *tx)
                         .await
                         .map_err(map_sqlx)?;
@@ -1563,6 +1569,21 @@ pub(crate) async fn run_ops(
                     WriteError::UniqueViolation { .. } => WriteError::CartRevisionMismatch { expected: None },
                     other => other,
                 })?;
+                if done.rows_affected() != 1 {
+                    return Err(WriteError::CartRevisionMismatch { expected: None });
+                }
+            }
+            WriteOp::LabelParkedCart { cart_id, label } => {
+                st.step()?;
+                let done = sqlx::query(
+                    "UPDATE carts SET parked_label = ?1 WHERE cart_id = ?2 AND register_id = ?3 AND status = 'parked'",
+                )
+                .bind(label)
+                .bind(cart_id.to_string())
+                .bind(ctx.register_id.to_string())
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
                 if done.rows_affected() != 1 {
                     return Err(WriteError::CartRevisionMismatch { expected: None });
                 }
