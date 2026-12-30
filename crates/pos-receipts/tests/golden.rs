@@ -45,6 +45,8 @@ fn item(
         sku: None,
         unit,
         price: Money::from_minor(price),
+        wholesale_price: None,
+        other_name: None,
         taxes,
         track_stock: true,
         product_type: ProductType::Stock,
@@ -54,6 +56,7 @@ fn item(
 
 fn context() -> ReceiptContext {
     ReceiptContext {
+        names: pos_receipts::Names::Both,
         business_name: "Corner Shop".into(),
         address_lines: vec!["1 High Street".into(), "Leeds LS1 1AA".into()],
         phone: Some("0113 496 0000".into()),
@@ -240,6 +243,43 @@ fn scenarios() -> Vec<(&'static str, ReceiptDocument)> {
         .unwrap();
     let sold = sale(&c, TaxMode::Inclusive, &[cash(999)], SaleMode::Live);
     out.push(("return", return_doc(&sold, &g)));
+
+    // Two names, a deal, the service charge and the levy, and whole amounts in cash.
+    let mut soap = item(&g, "Soap", "", 200, Unit::Ea, vec![rate(&g, "VAT 20%", 200_000)]);
+    soap.other_name = Some("සබන්".into());
+    let deal = pos_domain::deals::Deal {
+        id: pos_domain::DealId::generate(&g),
+        name: "3 for 5.00".into(),
+        offer: pos_domain::deals::Offer::ForPrice {
+            quantity: 3,
+            price: Money::from_minor(500),
+        },
+        items: vec![pos_domain::deals::DealItem {
+            product_id: soap.product_id,
+            quantity: 1,
+        }],
+        first_day: None,
+        last_day: None,
+        active: true,
+        version: 1,
+    };
+    let mut c = Cart::new(&g);
+    c.add(soap, Quantity::from_whole(4).unwrap(), AddVia::Search, &g)
+        .unwrap();
+    let mut policy = PricingPolicy::new(TaxMode::Inclusive);
+    policy.deals = vec![deal];
+    policy.charges = pos_domain::pricing::Charges {
+        service: RatePpm::new(100_000).unwrap(),
+        levy: RatePpm::new(25_000).unwrap(),
+    };
+    policy.cash_rounding_increment = Some(Money::from_minor(100));
+    let priced = price_cart(&c.pricing_lines(), None, &policy).unwrap();
+    let settlement = settle(priced.total, &[cash(1000)], &policy).unwrap();
+    let sold = SaleSnapshot::build(&c, &priced, settlement, header(SaleMode::Live, true), &g).unwrap();
+    out.push((
+        "charges",
+        sale_receipt(&sold, &context(), "R01-000006", CopyKind::Original),
+    ));
     out
 }
 
@@ -256,6 +296,8 @@ fn return_doc(sold: &SaleSnapshot, g: &dyn IdGenerator) -> ReceiptDocument {
         currency: sold.currency,
         lines: vec![ReturnableLine {
             look: pos_domain::catalog::Look::from_name("Item"),
+            service_charge: Money::ZERO,
+            levy: Money::ZERO,
             sale_line_id: l.id,
             line_no: 1,
             product_id: l.product_id,
@@ -284,6 +326,7 @@ fn return_doc(sold: &SaleSnapshot, g: &dyn IdGenerator) -> ReceiptDocument {
     let refunds = settle_refunds(plan.total, &[cash(plan.total.minor())]).unwrap();
     let ret = ReturnSnapshot {
         id: pos_domain::ReturnId::generate(g),
+        rounding: Money::ZERO,
         original_sale: sold.id,
         original_receipt_number: "R01-000001".into(),
         reason: ReturnReason::ChangedMind,
@@ -390,7 +433,8 @@ fn sums_on_the_receipt_match_the_sale() {
             .iter()
             .map(|l| l.gross.minor() - l.discount.minor())
             .sum::<i64>()
-            - doc.totals.order_discount.minor();
+            - doc.totals.order_discount.minor()
+            + doc.totals.charges.iter().map(|c| c.amount.minor()).sum::<i64>();
         let tax: i64 = if doc.totals.prices_include_tax {
             0
         } else {

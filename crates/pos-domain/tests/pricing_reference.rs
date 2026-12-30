@@ -8,6 +8,11 @@
 //! - Gross = round(unit price × quantity), or the label's price.
 //! - A line discount is on the rounded gross. The order discount is shared pro rata by the nets
 //!   before it: largest remainder, ties to the first line.
+//! - A deal takes its items at their dearest, each item once, and of all the ways to use the deals
+//!   the one that saves most. What it saves is shared by what the items cost; free items are the
+//!   cheapest of theirs. It is a line discount.
+//! - Service on the sum of the nets, then the levy on that with the service: rounded once each,
+//!   shared like the order discount, and part of the line's net from there on.
 //! - Tax per line and rate: exclusive round(net × r); inclusive round(net × R / (1 + R)), shared
 //!   between the rates by largest remainder.
 //! - Totals are sums of rounded lines and never rounded again.
@@ -81,6 +86,121 @@ fn written(minor: i128, exponent: usize) -> String {
 
 type Refused = &'static str;
 
+/// One item that a deal can take: its line, product and price.
+type Item = (usize, String, i128);
+
+/// What the deals take off each line, and the name it goes by.
+fn deals(sc: &Value) -> Vec<(i128, String)> {
+    let lines = sc["lines"].as_array().unwrap();
+    let mut items: Vec<Item> = vec![];
+    for (i, l) in lines.iter().enumerate() {
+        let set = l["priceSet"] == true || l.get("labelGross").is_some() || l.get("discount").is_some();
+        let (n, d) = fraction(&l["quantity"]);
+        for _ in 0..if set { 0 } else { n / d } {
+            let product = l.get("product").unwrap_or(&l["id"]);
+            items.push((i, product.as_str().unwrap().to_owned(), int(&l["unitPrice"])));
+        }
+    }
+    items.sort_by_key(|i| (-i.2, i.0));
+    let none = vec![(0, String::new()); lines.len()];
+    let Some(all) = sc["deals"].as_array() else {
+        return none;
+    };
+    most(&items, all, none)
+}
+
+/// Every way to use the deals one after another; the one that saves most.
+fn most(items: &[Item], deals: &[Value], off: Vec<(i128, String)>) -> Vec<(i128, String)> {
+    let saved = |off: &[(i128, String)]| off.iter().map(|o| o.0).sum::<i128>();
+    let mut best = off.clone();
+    for deal in deals {
+        let Some((taken, less)) = once(items, deal) else {
+            continue;
+        };
+        let mut next = off.clone();
+        for (at, less) in taken.iter().zip(less).filter(|(_, less)| *less > 0) {
+            let line = &mut next[items[*at].0];
+            line.0 += less;
+            let name = deal["name"].as_str().unwrap();
+            if !line.1.contains(name) {
+                line.1 = [line.1.as_str(), name].join(if line.1.is_empty() { "" } else { " + " });
+            }
+        }
+        let mut left = items.to_vec();
+        for at in taken.iter().rev() {
+            left.remove(*at);
+        }
+        let next = most(&left, deals, next);
+        if saved(&next) > saved(&best) {
+            best = next;
+        }
+    }
+    best
+}
+
+/// The items one use takes, in order, and what it saves on each.
+fn once(items: &[Item], deal: &Value) -> Option<(Vec<usize>, Vec<i128>)> {
+    let of: Vec<(&str, usize)> = deal["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            (
+                i["product"].as_str().unwrap(),
+                i["quantity"].as_u64().unwrap_or(1) as usize,
+            )
+        })
+        .collect();
+    let find = |n: usize, of: &[&str]| -> Option<Vec<usize>> {
+        let at: Vec<usize> = (0..items.len())
+            .filter(|i| of.contains(&items[*i].1.as_str()))
+            .take(n)
+            .collect();
+        (at.len() == n).then_some(at)
+    };
+    let any: Vec<&str> = of.iter().map(|o| o.0).collect();
+    if let Some(free) = deal["free"].as_u64() {
+        let taken = find((deal["buy"].as_u64().unwrap() + free) as usize, &any)?;
+        let paid = taken.len() - free as usize;
+        let less = taken
+            .iter()
+            .enumerate()
+            .map(|(i, at)| if i < paid { 0 } else { items[*at].2 })
+            .collect();
+        return Some((taken, less));
+    }
+    let taken = match deal["quantity"].as_u64() {
+        Some(n) => find(n as usize, &any)?,
+        None => {
+            let mut all = vec![];
+            for (product, n) in of {
+                all.extend(find(n, &[product])?);
+            }
+            all.sort_unstable();
+            all
+        }
+    };
+    // Shared between the lines, then between a line's own items.
+    let costs: Vec<i128> = taken.iter().map(|at| items[*at].2).collect();
+    let save = costs.iter().sum::<i128>() - int(&deal["price"]);
+    if save <= 0 {
+        return None;
+    }
+    let mut lines: Vec<(usize, i128)> = vec![];
+    for (at, cost) in taken.iter().zip(&costs) {
+        match lines.iter_mut().find(|l| l.0 == items[*at].0) {
+            Some(l) => l.1 += cost,
+            None => lines.push((items[*at].0, *cost)),
+        }
+    }
+    let parts = share(save, &lines.iter().map(|l| l.1).collect::<Vec<_>>());
+    let mut less = vec![0; taken.len()];
+    for ((line, _), part) in lines.iter().zip(parts) {
+        less[taken.iter().position(|at| items[*at].0 == *line).unwrap()] = part;
+    }
+    Some((taken, less))
+}
+
 fn discount(on: i128, d: &Value, even: bool) -> i128 {
     match (d.get("percentPpm"), d.get("fixed")) {
         (Some(ppm), _) => round(on * int(ppm), PPM, even),
@@ -94,15 +214,16 @@ fn cart(sc: &Value) -> Result<Value, Refused> {
     let lines = sc["lines"].as_array().unwrap();
     let ppm = |rate: &Value| int(&sc["rates"][rate.as_str().unwrap()]["ppm"]);
 
+    let deals = deals(sc);
     let (mut gross, mut off, mut net) = (vec![], vec![], vec![]);
-    for l in lines {
+    for (l, (less, _)) in lines.iter().zip(&deals) {
         let (n, d) = fraction(&l["quantity"]);
         let price = int(&l["unitPrice"]);
         if n <= 0 || price < 0 {
             return Err("VALIDATION_FAILED");
         }
         let g = l.get("labelGross").map_or_else(|| round(price * n, d, even), int);
-        let o = discount(g, &l["discount"], even);
+        let o = discount(g, &l["discount"], even) + less;
         if o < 0 {
             return Err("VALIDATION_FAILED");
         }
@@ -119,11 +240,21 @@ fn cart(sc: &Value) -> Result<Value, Refused> {
         return Err("PRICING_DISCOUNT_EXCEEDS");
     }
     let shares = share(order, &net);
+    let mut net: Vec<i128> = net.iter().zip(&shares).map(|(net, off)| net - off).collect();
+    let mut charges = vec![];
+    for of in ["serviceChargePpm", "levyPpm"] {
+        let whole = sc
+            .get(of)
+            .map_or(0, |ppm| round(net.iter().sum::<i128>() * int(ppm), PPM, even));
+        let parts = share(whole, &net);
+        net = net.iter().zip(&parts).map(|(net, part)| net + part).collect();
+        charges.push((whole, parts));
+    }
 
     let (mut out, mut per_rate) = (vec![], Vec::<(Value, i128, i128)>::new());
     let (mut taxes, mut total) = (0, 0);
     for (i, l) in lines.iter().enumerate() {
-        let net = net[i] - shares[i];
+        let net = net[i];
         let rates = l["taxes"].as_array().cloned().unwrap_or_default();
         let parts: Vec<i128> = if sc["taxMode"] == "exclusive" {
             rates.iter().map(|r| round(net * ppm(r), PPM, even)).collect()
@@ -149,11 +280,19 @@ fn cart(sc: &Value) -> Result<Value, Refused> {
             .zip(&parts)
             .map(|(rate, tax)| json!({"rate": rate, "taxable": amount(taxable), "tax": amount(*tax)}))
             .collect();
-        out.push(json!({
+        let mut line = json!({
             "id": l["id"], "gross": amount(gross[i]), "lineDiscount": amount(off[i]),
             "orderDiscount": amount(shares[i]), "taxLines": tax_lines, "tax": amount(tax),
             "total": amount(paid),
-        }));
+        });
+        if sc.get("deals").is_some() {
+            line["deal"] = Some(&deals[i].1).filter(|name| !name.is_empty()).cloned().into();
+        }
+        if sc.get("serviceChargePpm").or(sc.get("levyPpm")).is_some() {
+            line["serviceCharge"] = amount(charges[0].1[i]);
+            line["levy"] = amount(charges[1].1[i]);
+        }
+        out.push(line);
         taxes += tax;
         total += paid;
     }
@@ -170,6 +309,10 @@ fn cart(sc: &Value) -> Result<Value, Refused> {
         "taxBreakdown": breakdown,
         "total": amount(total),
     });
+    if sc.get("serviceChargePpm").or(sc.get("levyPpm")).is_some() {
+        expect["serviceChargeTotal"] = amount(charges[0].0);
+        expect["levyTotal"] = amount(charges[1].0);
+    }
     if let Some(tenders) = sc["tenders"].as_array() {
         expect["settlement"] = settle(total, tenders, sc, even)?;
     }
@@ -274,7 +417,7 @@ fn the_goldens_are_what_adr_004_says() {
             }
         }
     }
-    assert!(seen >= 58, "only {seen} scenarios");
+    assert!(seen >= 68, "only {seen} scenarios");
     assert!(
         wrong.is_empty(),
         "{} scenarios differ:\n{}",

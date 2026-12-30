@@ -38,6 +38,7 @@ async fn till() -> Till {
             .create(
                 &shop.owner,
                 ProductInput {
+                    other_name: None,
                     name: (*name).into(),
                     description: None,
                     category_id: None,

@@ -2,6 +2,7 @@
 //! them, returns made since, its receipt and its tax invoice.
 
 use super::tax_invoice;
+use crate::till::checkout::charge_rows;
 use crate::till::receipts::{self, Paper};
 use crate::till::record::{Record, Trail};
 use crate::till::records::load;
@@ -101,6 +102,7 @@ fn details(store: Till, trail: Trail, s: &SaleDetailDto) -> View {
             detail: words::joined([
                 format!("{} × {}", money::quantity(l.quantity), money(l.unit_price)),
                 l.sku.clone().unwrap_or_default(),
+                l.deal.clone().unwrap_or_default(),
                 if l.discount.is_zero() {
                     String::new()
                 } else {
@@ -132,6 +134,9 @@ fn details(store: Till, trail: Trail, s: &SaleDetailDto) -> View {
             words::less(&money(s.order_discount_total)),
         ));
     }
+    for (name, amount) in charge_rows(s.charges.as_ref(), &s.currency_code, money) {
+        totals.push(ui::fact(name, amount));
+    }
     for tax in &s.tax_breakdown {
         let name = if s.tax_mode == TaxMode::Inclusive {
             t!("common.tax_included", tax = tax.name)
@@ -161,6 +166,11 @@ fn details(store: Till, trail: Trail, s: &SaleDetailDto) -> View {
                         .as_ref()
                         .map(|n| t!("common.approved_by_name", name = n))
                         .unwrap_or_default(),
+                    if s.wholesale {
+                        t!("checkout.wholesale")
+                    } else {
+                        String::new()
+                    },
                 ])))
                 .child(sync_text::mark(store, s.sale_id, s.mode == "sandbox")),
         )

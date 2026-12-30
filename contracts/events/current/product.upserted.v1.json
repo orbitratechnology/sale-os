@@ -136,6 +136,14 @@
         },
         "trackStock": {
           "type": "boolean"
+        },
+        "wholesalePrice": {
+          "description": "In a wholesale sale; absent: the same price.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [
@@ -190,6 +198,13 @@
     },
     "name": {
       "type": "string"
+    },
+    "otherName": {
+      "description": "The name in the shop's second language.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "productType": {
       "$ref": "#/$defs/ProductType"

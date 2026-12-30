@@ -38,7 +38,6 @@ use crate::{LocalStore, OutboxDraft, WriteSet};
 use pos_domain::cart::RecordedPayment;
 use pos_domain::inventory::{NegativeStockFlag, StockMovement, check_negative};
 use pos_domain::payment::PaymentAttempt;
-use pos_domain::pricing::PricingPolicy;
 use pos_domain::sale::{SaleHeader, SaleMode, SaleSnapshot};
 use pos_domain::settlement::{TenderInput, settle_with_confirmed};
 use pos_domain::{CartId, ErrorCode, Permission};
@@ -156,7 +155,7 @@ impl CheckoutService {
             ));
         }
         takes_recorded(&view.cart, &input.tenders)?;
-        let policy = PricingPolicy::new(view.settings.tax_mode);
+        let policy = view.settings.policy();
         let settlement = settle_with_confirmed(view.priced.total, confirmed, &input.tenders, &policy)?;
         let (b, staged) = self
             .stage_sale(
@@ -494,5 +493,6 @@ pub(crate) fn receipt_context(info: &crate::queries::ReceiptInfo) -> pos_receipt
         register_name: info.register_name.clone(),
         register_code: info.register_code.clone(),
         cashier_name: info.cashier_name.clone(),
+        names: info.names,
     }
 }

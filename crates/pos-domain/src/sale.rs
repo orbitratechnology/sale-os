@@ -12,7 +12,7 @@ use crate::pricing::{Discount, PricedCart, TaxLine};
 use crate::settlement::{SettledTender, Settlement};
 use crate::{
     BusinessDate, CartId, Currency, ErrorCode, HasErrorCode, IdGenerator, LocationId, Money, MovementId,
-    ProductId, Quantity, SaleId, SaleLineId, TenderId, Timestamp, UserId, VariantId,
+    ProductId, Quantity, RatePpm, SaleId, SaleLineId, TenderId, Timestamp, UserId, VariantId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -57,6 +57,27 @@ pub struct SaleLine {
     pub discount: Option<Discount>,
     pub tax_lines: Vec<TaxLine>,
     pub unit_cost: Option<Money>,
+    /// The deals that gave the line discount, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deal: Option<String>,
+    /// Its parts of the service charge and the levy, in `total` already.
+    #[serde(default, skip_serializing_if = "Money::is_none")]
+    pub service_charge: Money,
+    #[serde(default, skip_serializing_if = "Money::is_none")]
+    pub levy: Money,
+    /// The product's name in the shop's second language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_name: Option<String>,
+}
+
+/// What was added to a bill for service and as a levy on turnover, and at which rates.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaleCharges {
+    pub service_rate: RatePpm,
+    pub service: Money,
+    pub levy_rate: RatePpm,
+    pub levy: Money,
 }
 
 pub use saletender_serde::SaleTender;
@@ -105,6 +126,19 @@ pub struct SaleSnapshot {
     pub occurred_at: Timestamp,
     pub business_date: BusinessDate,
     pub timezone: String,
+    /// Left out where there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charges: Option<SaleCharges>,
+    /// Sold at wholesale prices.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wholesale: bool,
+}
+
+impl SaleCharges {
+    /// What the levy is called on paper: Sri Lanka's has a name of its own.
+    pub fn levy_name(currency_code: &str) -> &'static str {
+        if currency_code == "LKR" { "SSCL" } else { "Levy" }
+    }
 }
 
 /// The parts of a sale that come from the till rather than the cart.
@@ -171,7 +205,7 @@ impl SaleSnapshot {
                 product_type: v.product_type,
                 track_stock: v.track_stock,
                 quantity: c.quantity,
-                unit_price: c.price_override.unwrap_or(v.price),
+                unit_price: cart.unit_price(c),
                 price_overridden: c.price_override.is_some(),
                 gross: p.gross,
                 line_discount: p.line_discount,
@@ -181,6 +215,10 @@ impl SaleSnapshot {
                 discount: c.line_discount.clone(),
                 tax_lines: p.tax_lines.clone(),
                 unit_cost: v.cost,
+                deal: p.deal.clone(),
+                service_charge: p.service_charge,
+                levy: p.levy,
+                other_name: v.other_name.clone(),
             });
         }
         let approver = cart
@@ -222,6 +260,15 @@ impl SaleSnapshot {
             occurred_at: header.occurred_at,
             business_date: header.business_date,
             timezone: header.timezone,
+            charges: (!priced.service_charge_total.is_zero() || !priced.levy_total.is_zero()).then_some(
+                SaleCharges {
+                    service_rate: priced.charges.service,
+                    service: priced.service_charge_total,
+                    levy_rate: priced.charges.levy,
+                    levy: priced.levy_total,
+                },
+            ),
+            wholesale: cart.wholesale,
         };
         sale.verify()?;
         Ok(sale)
@@ -239,6 +286,15 @@ impl SaleSnapshot {
             return Err(SaleError::Inconsistent(
                 "line totals plus rounding differ from the total",
             ));
+        }
+        let (service, levy) = self
+            .charges
+            .as_ref()
+            .map_or((Money::ZERO, Money::ZERO), |c| (c.service, c.levy));
+        if sum(self.lines.iter().map(|l| l.service_charge))? != service
+            || sum(self.lines.iter().map(|l| l.levy))? != levy
+        {
+            return Err(SaleError::Inconsistent("charges differ from the lines"));
         }
         if sum(self.tenders.iter().map(|t| t.tender.amount))? != self.total {
             return Err(SaleError::Inconsistent("tenders differ from the total"));
@@ -295,6 +351,8 @@ mod tests {
             sku: Some("TEA".into()),
             unit: Unit::Ea,
             price: Money::from_minor(price),
+            wholesale_price: None,
+            other_name: None,
             taxes: vec![],
             track_stock: track,
             product_type: if track {

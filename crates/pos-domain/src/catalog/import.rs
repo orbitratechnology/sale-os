@@ -218,11 +218,13 @@ pub fn read_csv(text: &str) -> Result<CsvFile, FileError> {
 #[serde(rename_all = "snake_case")]
 pub enum Column {
     Name,
+    OtherName,
     Variant,
     ParentSku,
     Sku,
     Barcode,
     Price,
+    WholesalePrice,
     Cost,
     Unit,
     TaxCategory,
@@ -237,11 +239,13 @@ impl Column {
     pub fn label(self) -> &'static str {
         match self {
             Column::Name => "name",
+            Column::OtherName => "second name",
             Column::Variant => "variant",
             Column::ParentSku => "parent SKU",
             Column::Sku => "SKU",
             Column::Barcode => "barcode",
             Column::Price => "price",
+            Column::WholesalePrice => "wholesale price",
             Column::Cost => "cost",
             Column::Unit => "unit",
             Column::TaxCategory => "tax category",
@@ -258,6 +262,13 @@ impl Column {
     fn synonyms(self) -> &'static [&'static str] {
         match self {
             Column::Name => &["name", "product", "product name", "item", "item name", "title"],
+            Column::OtherName => &[
+                "second name",
+                "other name",
+                "local name",
+                "name 2",
+                "name in second language",
+            ],
             Column::Variant => &["variant", "variant name", "variant label", "option", "options"],
             Column::ParentSku => &["parent sku", "parent", "group", "handle"],
             Column::Sku => &["sku", "code", "item code", "product code", "article number"],
@@ -269,6 +280,7 @@ impl Column {
                 "retail price",
                 "unit price",
             ],
+            Column::WholesalePrice => &["wholesale price", "wholesale", "trade price", "bulk price"],
             Column::Cost => &["cost", "cost price", "unit cost", "purchase price"],
             Column::Unit => &["unit", "uom", "unit of measure"],
             Column::TaxCategory => &["tax category", "tax", "vat", "tax class", "vat category"],
@@ -425,6 +437,10 @@ pub struct ParsedRow {
     /// Normalised barcode values, the first is the primary.
     pub barcodes: Vec<String>,
     pub price_minor: i64,
+    #[serde(default)]
+    pub wholesale_minor: Option<i64>,
+    #[serde(default)]
+    pub other_name: Option<String>,
     pub cost_minor: Option<i64>,
     pub unit: String,
     pub tax_category_id: TaxCategoryId,
@@ -558,13 +574,26 @@ pub fn parse_row(
             0
         }),
     };
-    let cost = match get(Column::Cost) {
+    let mut amount = |c: Column| match get(c) {
         "" => None,
-        c => decimal(c, exp).map(Some).unwrap_or_else(|k| {
-            err(Column::Cost, k);
+        v => decimal(v, exp).map(Some).unwrap_or_else(|k| {
+            err(c, k);
             None
         }),
     };
+    let (wholesale, cost) = (amount(Column::WholesalePrice), amount(Column::Cost));
+    let other_name = Some(get(Column::OtherName).to_owned()).filter(|n| !n.is_empty());
+    if other_name
+        .as_ref()
+        .is_some_and(|n| n.chars().count() > crate::catalog::product::MAX_NAME_LEN)
+    {
+        err(
+            Column::OtherName,
+            ErrorKind::TooLong {
+                max: crate::catalog::product::MAX_NAME_LEN,
+            },
+        );
+    }
     let mut quantity = |c: Column, allow_zero: bool| -> Option<i64> {
         let v = get(c);
         if v.is_empty() {
@@ -697,6 +726,8 @@ pub fn parse_row(
         sku,
         barcodes,
         price_minor: price,
+        wholesale_minor: wholesale,
+        other_name,
         cost_minor: cost,
         unit: unit.unwrap_or(ctx.default_unit).code().to_owned(),
         tax_category_id: tax,
@@ -838,6 +869,7 @@ pub fn product_input(rows: &[&ParsedRow], existing_ids: &[Option<crate::VariantI
                 sku: r.sku.clone(),
                 options,
                 price: Money::from_minor(r.price_minor),
+                wholesale_price: r.wholesale_minor.map(Money::from_minor),
                 cost: r.cost_minor.map(Money::from_minor),
                 track_stock: r.track_stock,
                 low_stock_threshold: r.low_stock_milli.map(Quantity::from_milli),
@@ -858,6 +890,7 @@ pub fn product_input(rows: &[&ParsedRow], existing_ids: &[Option<crate::VariantI
         })
         .collect();
     ProductInput {
+        other_name: rows.iter().find_map(|r| r.other_name.clone()),
         name: first.name.clone(),
         description: None,
         category_id: first.category_id,

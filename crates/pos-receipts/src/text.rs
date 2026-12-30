@@ -159,6 +159,9 @@ pub fn render(doc: &ReceiptDocument, width: usize) -> Vec<TextLine> {
         Style::Normal,
     );
     plain(&mut out, &format!("Served by {}", doc.meta.cashier_name));
+    if doc.wholesale {
+        plain(&mut out, "Wholesale prices");
+    }
     rule(&mut out);
 
     for l in &doc.lines {
@@ -168,6 +171,9 @@ pub fn render(doc: &ReceiptDocument, width: usize) -> Vec<TextLine> {
             format!("{} {}", l.name, l.variant_label)
         };
         plain(&mut out, &name);
+        if let Some(other) = &l.other_name {
+            plain(&mut out, &format!("  {other}"));
+        }
         if refund {
             pair(
                 &mut out,
@@ -184,13 +190,13 @@ pub fn render(doc: &ReceiptDocument, width: usize) -> Vec<TextLine> {
             if l.price_overridden { " *" } else { "" }
         );
         pair(&mut out, &each, &m(l.gross), Style::Normal);
-        if let Some(label) = &l.discount_label {
-            let what = if label.is_empty() {
-                "  Discount".to_owned()
-            } else {
-                format!("  Discount {label}")
-            };
-            pair(&mut out, &what, &format!("-{}", m(l.discount)), Style::Normal);
+        if let Some(what) = l.discount_name() {
+            pair(
+                &mut out,
+                &format!("  {what}"),
+                &format!("-{}", m(l.discount)),
+                Style::Normal,
+            );
         }
     }
     rule(&mut out);
@@ -214,6 +220,9 @@ pub fn render(doc: &ReceiptDocument, width: usize) -> Vec<TextLine> {
             &format!("-{}", m(doc.totals.order_discount)),
             Style::Normal,
         );
+    }
+    for c in &doc.totals.charges {
+        pair(&mut out, &c.name, &m(c.amount), Style::Normal);
     }
     if !doc.totals.prices_include_tax {
         for t in &doc.totals.tax {

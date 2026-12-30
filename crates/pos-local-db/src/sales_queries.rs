@@ -11,9 +11,9 @@ use pos_application::records::{
     SaleDetail, SaleDetailLine, SaleReturnRow, SaleRow, SaleTaxRow, SaleTenderRow, SalesCursor, SalesPage,
 };
 use pos_domain::catalog::Unit;
-use pos_domain::sale::SaleMode;
+use pos_domain::sale::{SaleCharges, SaleMode};
 use pos_domain::settlement::TenderKind;
-use pos_domain::{Currency, CurrencyCode, Money, Quantity, SaleId, Timestamp};
+use pos_domain::{Currency, CurrencyCode, Money, Quantity, RatePpm, SaleId, Timestamp};
 use sqlx::sqlite::SqliteArguments;
 use sqlx::{Arguments, Row};
 
@@ -152,7 +152,8 @@ impl SalesQueries for SqliteStore {
             "SELECT s.receipt_number, s.occurred_at, s.timezone, s.business_date, coalesce(u.display_name, ''),
                a.display_name, s.mode, s.currency_code, s.currency_exponent, s.prices_include_tax,
                s.subtotal_minor, s.line_discount_total_minor, s.order_discount_total_minor, s.tax_total_minor,
-               s.rounding_minor, s.total_minor, s.tendered_total_minor, s.change_minor, s.tax_breakdown_json
+               s.rounding_minor, s.total_minor, s.tendered_total_minor, s.change_minor, s.tax_breakdown_json,
+               s.service_ppm, s.service_charge_minor, s.levy_ppm, s.levy_minor, s.wholesale
              FROM sales s
              LEFT JOIN staff_users u ON u.user_id = s.cashier_user_id
              LEFT JOIN staff_users a ON a.user_id = s.approver_user_id
@@ -169,7 +170,7 @@ impl SalesQueries for SqliteStore {
         let lines = sqlx::query(
             concat!("SELECT l.line_no, l.name_snapshot, l.variant_label_snapshot, l.sku_snapshot, l.unit_code, l.quantity_milli,
                l.unit_price_minor, l.price_overridden, l.gross_minor, l.line_discount_minor + l.order_discount_alloc_minor,
-               l.tax_minor, l.total_minor,
+               l.tax_minor, l.total_minor, l.deal_name, l.other_name_snapshot, l.service_charge_minor, l.levy_minor,
                coalesce((SELECT sum(rl.quantity_milli) FROM return_lines rl WHERE rl.original_sale_line_id = l.sale_line_id), 0), ",
             crate::look::look_of_line!(),
             " FROM sale_lines l WHERE l.sale_id = ? ORDER BY l.line_no"),
@@ -183,7 +184,7 @@ impl SalesQueries for SqliteStore {
             let unit: String = l.try_get(4).map_err(q)?;
             let name: String = l.try_get(1).map_err(q)?;
             Ok(SaleDetailLine {
-                look: crate::look::look(&name, l.try_get::<Option<String>, _>(13).map_err(q)?.as_deref())?,
+                look: crate::look::look(&name, l.try_get::<Option<String>, _>(17).map_err(q)?.as_deref())?,
                 line_no: u32::try_from(l.try_get::<i64, _>(0).map_err(q)?).map_err(q)?,
                 name,
                 variant_label: l.try_get(2).map_err(q)?,
@@ -196,7 +197,11 @@ impl SalesQueries for SqliteStore {
                 discount: Money::from_minor(l.try_get(9).map_err(q)?),
                 tax: Money::from_minor(l.try_get(10).map_err(q)?),
                 total: Money::from_minor(l.try_get(11).map_err(q)?),
-                returned: Quantity::from_milli(l.try_get(12).map_err(q)?),
+                deal: l.try_get(12).map_err(q)?,
+                other_name: l.try_get(13).map_err(q)?,
+                service_charge: Money::from_minor(l.try_get(14).map_err(q)?),
+                levy: Money::from_minor(l.try_get(15).map_err(q)?),
+                returned: Quantity::from_milli(l.try_get(16).map_err(q)?),
             })
         })
         .collect::<Result<Vec<_>, QueryError>>()?;
@@ -280,6 +285,19 @@ impl SalesQueries for SqliteStore {
                     tax: Money::from_minor(t.tax),
                 })
                 .collect(),
+            charges: {
+                let rate = |i: usize| -> Result<RatePpm, QueryError> {
+                    RatePpm::new(u32::try_from(h.try_get::<i64, _>(i).map_err(q)?).map_err(q)?).map_err(q)
+                };
+                let charges = SaleCharges {
+                    service_rate: rate(19)?,
+                    service: m(20)?,
+                    levy_rate: rate(21)?,
+                    levy: m(22)?,
+                };
+                Some(charges).filter(|c| !c.service.is_zero() || !c.levy.is_zero())
+            },
+            wholesale: h.try_get(23).map_err(q)?,
             lines,
             tenders,
             returns,

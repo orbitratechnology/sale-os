@@ -153,6 +153,8 @@ impl TaxInvoiceService {
         let mut lines = Vec::new();
         let mut omitted = 0u32;
         let mut value = Money::ZERO;
+        // What the charges on the taxable lines come to without VAT, each on a line of its own.
+        let mut charged = [Money::ZERO; 2];
         for l in detail.lines.iter() {
             // Only VAT-taxable supplies (Gazette 2481/22, 4.2).
             if l.tax.minor() <= 0 {
@@ -166,6 +168,23 @@ impl TaxInvoiceService {
             value = value
                 .checked_add(amount)
                 .map_err(|e| AppError::Internal(e.to_string()))?;
+            let base = if detail.prices_include_tax {
+                l.total
+            } else {
+                amount
+            };
+            let own = base
+                .checked_sub(l.service_charge)
+                .and_then(|m| m.checked_sub(l.levy))
+                .map_err(|e| AppError::Internal(e.to_string()))?;
+            let parts = pos_domain::allocate(amount, &[own, l.service_charge, l.levy])
+                .map_err(|e| AppError::Internal(e.to_string()))?;
+            let amount = parts[0];
+            for (sum, part) in charged.iter_mut().zip(&parts[1..]) {
+                *sum = sum
+                    .checked_add(*part)
+                    .map_err(|e| AppError::Internal(e.to_string()))?;
+            }
             // The unit price after discounts, so quantity × unit price ≈ amount.
             let unit_price = unit_price(amount, l.quantity.milli());
             let description = if l.variant_label.is_empty() {
@@ -183,6 +202,21 @@ impl TaxInvoiceService {
                 unit_price,
                 amount,
             });
+        }
+        if let Some(c) = &detail.charges {
+            let net = pos_domain::sale::SaleCharges {
+                service: charged[0],
+                levy: charged[1],
+                ..c.clone()
+            };
+            for row in pos_receipts::charge_rows(Some(&net), detail.currency) {
+                lines.push(TaxInvoiceLine {
+                    description: row.name,
+                    quantity: "1".into(),
+                    unit_price: row.amount,
+                    amount: row.amount,
+                });
+            }
         }
         let vat: Vec<pos_receipts::document::TaxRow> = detail
             .tax_breakdown

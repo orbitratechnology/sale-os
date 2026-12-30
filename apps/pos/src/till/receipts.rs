@@ -305,11 +305,23 @@ pub fn preview(paper: Paper) -> impl IntoElement {
         }))
 }
 
-/// Paper: the columns stay columns, so the letters are all of one width and it scrolls sideways
-/// rather than wrapping.
+/// Around what is printed.
+const EDGE: f32 = 14.0;
+
+/// Paper: the columns stay columns, so the letters are all of one width. They are as small as the
+/// amounts at the right need to be in sight; on less room than that it scrolls sideways.
 fn sheet(r: &ReceiptDto) -> AnyElement {
     let name = format!("{} {}", t!("common.receipt"), r.receipt_number);
+    let columns = r.lines.iter().map(|l| l.text.chars().count()).max().unwrap_or(0);
+    let columns = f32::from(u8::try_from(columns).unwrap_or(48).max(32));
+    let room = signal(0.0_f32);
+    let size = computed(move || {
+        // A letter is this share of its height wide.
+        let fits = (room.get() - 2.0 * EDGE) / (columns * 0.605);
+        fits.clamp(9.0, 12.5)
+    });
     ui::scroller()
+        .on_layout(move |at: &Bounds<Points>| room.set(at.size.width.0))
         .horizontal()
         .rounded(px(8.0))
         .border_1()
@@ -317,12 +329,12 @@ fn sheet(r: &ReceiptDto) -> AnyElement {
         .bg(move || theme().card)
         .role(AccessibilityRole::Group)
         .label(SharedString::from(name))
-        .child(view().p_4().children(r.lines.iter().map(|l| {
+        .child(view().p(px(EDGE)).children(r.lines.iter().map(move |l| {
             let bold = l.bold;
             ui::body(isolated(&l.text))
                 .font_family("monospace")
-                .text_size(px(11.5))
-                .line_height(px(16.0))
+                .text_size(move || px(size.get()))
+                .line_height(move || px(size.get() * 1.4))
                 .whitespace_nowrap()
                 .font_weight(if bold {
                     FontWeight::BOLD

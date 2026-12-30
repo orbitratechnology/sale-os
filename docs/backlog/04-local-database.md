@@ -307,6 +307,9 @@ CREATE INDEX ix_products_category ON products(category_id) WHERE status = 'activ
 -- 0024 (CAT-010): products and categories gain `icon` and `colour`, chosen by code; NULL is picked
 -- from the name (`pos_domain::catalog::Look`). Photos are this till's own and do not sync yet:
 -- product_photos (product_id PRIMARY KEY, jpeg BLOB, taken_at INTEGER).
+-- 0027 (ADR-031): products gain `other_name`, variants `wholesale_price_minor`; `deals` holds the
+-- offers. carts gain `wholesale` and `no_service_charge`; sales, sale_lines, returns and return_lines
+-- keep the service charge, the levy, the deal's name and the rounding as they were on the bill.
 
 CREATE TABLE product_variants (
   variant_id                 TEXT PRIMARY KEY,

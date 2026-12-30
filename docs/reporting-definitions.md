@@ -24,9 +24,11 @@ minor units; nothing is converted to floating point.
 | Gross sales | Σ `sales.subtotal_minor` = Σ of each line's quantity × unit price charged, before discounts. Tax-inclusive when prices include tax, tax-exclusive when they do not (the till's tax mode is shown with the report) |
 | Line discounts | Σ `sales.line_discount_total_minor` |
 | Order discounts | Σ `sales.order_discount_total_minor` |
-| Discounts | Line discounts + order discounts |
+| Discounts | Line discounts + order discounts. Deals ("3 for 500") are line discounts |
+| Service charge | Σ `sales.service_charge_minor` − Σ `return_lines.service_charge_minor`; shown when there is any |
+| Levy (SSCL) | Σ `sales.levy_minor` − Σ `return_lines.levy_minor`; shown when there is any |
 | Tax | Σ `sales.tax_total_minor`: the tax captured on each sale snapshot |
-| Cash rounding | Σ `sales.rounding_minor` (cash rounding, ADR-004; not a sale) |
+| Cash rounding | Σ `sales.rounding_minor` − Σ `returns.rounding_minor` (ADR-004; not a sale) |
 | Sales total | Σ `sales.total_minor`: what customers were charged, including tax and rounding |
 | Returns | Number of live returns |
 | Refunds | Σ `refunds.amount_minor` (what was paid back, including tax) |
@@ -34,8 +36,9 @@ minor units; nothing is converted to floating point.
 | **Net sales (incl. tax)** | Sales total − cash rounding − refunds |
 | **Net sales (excl. tax)** | Net sales (incl. tax) − (tax − refunded tax) |
 
-So, with prices including tax: gross − discounts = sales total − rounding; with prices
-excluding tax: gross − discounts + tax = sales total − rounding.
+So, before any returns and with prices including tax: gross − discounts + service charge + levy =
+sales total − rounding; with prices excluding tax, tax is added on the left. The service charge
+and the levy are part of the sales total and of both net figures.
 
 ## Payment mix (tender totals)
 

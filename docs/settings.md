@@ -32,6 +32,7 @@ outbox event, and is refused with `CONFLICT_VERSION` if someone changed it meanw
 |---|---|---|---|
 | `cash.require_session_for_sale` | true / false | `true` | **Sales need an open drawer.** In live mode, a sale or a cash refund needs an open cash drawer session. Practice sales never do. |
 | `cash.blind_count` | true / false | `true` | **Count without seeing what should be there.** On: nobody sees the expected cash until the drawer is closed. Off: managers and owners see it meanwhile. |
+| `cash.rounding_increment` | one of 0, 5, 10, 25, 50, 100, 500, 1000 | `0` | **Round cash to the nearest.** In the smallest unit of the currency: 100 is a whole rupee. For sales and refunds paid all in cash. 0: no rounding. |
 | `drawer.open_on_cash_sale` | true / false | `true` | **Open the drawer after a cash sale.** Sends the opening pulse through the receipt printer when cash is taken. Never for card-only sales. |
 
 ## Security
@@ -39,6 +40,7 @@ outbox event, and is refused with `CONFLICT_VERSION` if someone changed it meanw
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `discount.cashier_max_ppm` | rate (ppm) | `100000` | **Largest discount a cashier may give.** Above this, a cashier needs a manager's approval and a reason. |
+| `prices.wholesale_needs_manager` | true / false | `true` | **Wholesale prices need a manager.** On: a cashier needs a manager's approval to sell at wholesale prices. Off: cashiers choose it on their own. |
 | `returns.cashier_requires_approval` | true / false | `true` | **Cashier returns need a manager.** On: a cashier's return asks for a manager's PIN. Off: cashiers make returns on their own. |
 | `payments.cashier_external_tender` | true / false | `true` | **Cashiers may record card and other external payments.** Off: only managers and owners can record a card, transfer or QR payment; cashiers take cash. |
 | `security.lock_timeout_secs` | whole number 0–3600 | `300` | **Lock the till after this many idle seconds.** 0 never locks. The cart is kept for the next sign-in. |
@@ -49,6 +51,7 @@ outbox event, and is refused with `CONFLICT_VERSION` if someone changed it meanw
 |---|---|---|---|
 | `receipt.paper_width_mm` | one of 58, 80 | `80` | **Paper width (mm).** 58 mm prints 32 characters a line, 80 mm prints 48. |
 | `receipt.auto_print` | true / false | `false` | **Print the receipt after every sale.** Off: the cashier prints when asked. |
+| `receipt.names` | one of "first", "both", "second" | `"both"` | **Item names on receipts.** For products with a name in a second language: the first name, both, or the second name only. |
 | `receipt.header_lines` | up to 5 lines × 48 chars | `[]` | **Extra lines at the top of receipts.** Up to 5 lines, e.g. opening hours. |
 | `receipt.footer_lines` | up to 5 lines × 48 chars | `[]` | **Lines at the bottom of receipts.** Up to 5 lines, e.g. the returns policy. |
 
@@ -66,3 +69,5 @@ outbox event, and is refused with `CONFLICT_VERSION` if someone changed it meanw
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `tax.registered` | true / false | `true` | **Registered for VAT.** Off: sales carry no tax and receipts show no tax and no tax number, whatever the rates below; no tax invoices. The rates are kept for when you register. Setup turns it off when no rates are entered. |
+| `charges.service_ppm` | rate (ppm) | `0` | **Service charge.** Added to every bill after its discounts and before tax. 0: none. It can be taken off a sale, such as for takeaway. |
+| `charges.levy_ppm` | rate (ppm) | `0` | **SSCL or another levy on sales.** Added to every bill after the service charge and before VAT, on a line of its own. 0: none. Ask your accountant first. |

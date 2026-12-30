@@ -17,6 +17,7 @@ use crate::ui::{self, Brief, Kind, Period, icons};
 use nsh_core::prelude::*;
 use pos_domain::Money;
 use pos_domain::catalog::Tint;
+use pos_domain::sale::SaleCharges;
 use pos_runtime::api;
 use pos_runtime::dto::{
     DateRangeDto, DayFiguresDto, ExportDatasetDto, ReportScopeDto, SalesFiguresDto, SalesSummaryDto,
@@ -371,7 +372,7 @@ fn daily(summary: Loaded<SalesSummaryDto>) -> AnyElement {
                     },
                     false,
                 ))
-                .child(totals(s, e))
+                .child(totals(s, &till().workspace().currency_code, e))
                 .child(scope(&s.scope))
         })
         .into_element()
@@ -382,7 +383,7 @@ fn sold(f: &SalesFiguresDto, exponent: u8) -> String {
 }
 
 /// How the net comes about, line by line.
-fn totals(s: &SalesSummaryDto, e: u8) -> View {
+fn totals(s: &SalesSummaryDto, currency: &str, e: u8) -> View {
     let t = &s.total;
     let gross = if s.prices_include_tax {
         t!("reports.gross_sales_incl_tax")
@@ -400,6 +401,16 @@ fn totals(s: &SalesSummaryDto, e: u8) -> View {
             || t!("reports.order_discounts"),
             off(t.order_discounts, e),
         ))
+        .children((!t.service_charge.is_zero()).then(|| {
+            ui::fact(
+                || t!("checkout.service_charge"),
+                money::amount(t.service_charge, e),
+            )
+        }))
+        .children((!t.levy.is_zero()).then(|| {
+            let name = SaleCharges::levy_name(currency);
+            ui::fact(name, money::amount(t.levy, e))
+        }))
         .child(ui::fact(|| t!("common.tax"), money::amount(t.tax, e)))
         .children(
             (!t.rounding.is_zero())

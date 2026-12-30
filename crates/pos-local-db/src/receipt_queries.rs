@@ -65,6 +65,11 @@ impl ReceiptQueries for SqliteStore {
             tax_registered: registered,
             header_lines: lines(setting("receipt.header_lines").await?),
             footer_lines: lines(setting("receipt.footer_lines").await?),
+            names: match setting("receipt.names").await?.as_deref().map(str::trim) {
+                Some("\"first\"") => pos_application::queries::Names::First,
+                Some("\"second\"") => pos_application::queries::Names::Second,
+                _ => pos_application::queries::Names::Both,
+            },
             register_name,
             register_code: code,
             cashier_name: cashier_name.unwrap_or_default(),

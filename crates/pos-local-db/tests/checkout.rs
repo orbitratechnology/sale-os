@@ -57,6 +57,7 @@ async fn product(t: &Till, name: &str, price: i64, code: &str, ptype: ProductTyp
         .create(
             &t.shop.owner,
             ProductInput {
+                other_name: None,
                 name: name.into(),
                 description: None,
                 category_id: None,
@@ -297,6 +298,7 @@ async fn the_sale_keeps_its_snapshot_when_the_product_changes() {
     scan(&t, "TEA").await;
     pay(&t, t.shop.store.clone(), vec![cash(250)]).await.unwrap();
     let mut input = ProductInput {
+        other_name: None,
         name: "Green tea".into(),
         description: None,
         category_id: None,

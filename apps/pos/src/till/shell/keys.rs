@@ -12,7 +12,7 @@ pub const KEY: &str = "f1";
 type Key = (&'static str, fn() -> String);
 
 /// What the keys do to the sale.
-const SALE: [Key; 12] = [
+const SALE: [Key; 13] = [
     ("f2", || t!("shell.search_products")),
     ("shift+f2", || t!("checkout.quick_items")),
     ("f3", || t!("common.quantity")),
@@ -20,6 +20,7 @@ const SALE: [Key; 12] = [
     ("f4", || t!("common.discount")),
     ("shift+f4", || t!("common.order_discount")),
     ("shift+f8", || t!("checkout.change_price")),
+    ("shift+f7", || t!("checkout.wholesale_prices")),
     ("delete", || t!("common.remove")),
     ("f5", || t!("checkout.park")),
     ("shift+f5", || t!("checkout.parked_carts")),

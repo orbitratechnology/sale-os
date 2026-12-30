@@ -140,6 +140,7 @@ async fn crisps(shop: &common::Shop) -> pos_domain::catalog::Product {
         .create(
             &shop.owner,
             ProductInput {
+                other_name: None,
                 name: "Crisps".into(),
                 description: Some("Kept".into()),
                 category_id: None,

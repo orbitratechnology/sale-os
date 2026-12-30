@@ -88,6 +88,7 @@ async fn master_data_and_audit_events_match_the_contract() {
     let mut big = VariantInput::simple(Money::from_minor(200));
     big.options.insert("Size".into(), "1L".into());
     let input = ProductInput {
+        other_name: None,
         name: "Cola".into(),
         description: Some("Fizzy".into()),
         category_id: Some(drinks.category_id),
@@ -187,6 +188,32 @@ async fn master_data_and_audit_events_match_the_contract() {
     let card = pos_domain::staff::StaffCard::parse("0012345678").unwrap();
     staff
         .set_card(owner, ada.user_id, ada.version, Some(card))
+        .await
+        .unwrap();
+
+    // A deal, and the same one switched off.
+    let config = pos_application::config::ConfigService {
+        store: Arc::new(s.clone()),
+        config: Arc::new(s.clone()),
+    };
+    let mut deal = pos_domain::deals::DealInput {
+        name: "3 for 5.00".into(),
+        offer: pos_domain::deals::Offer::ForPrice {
+            quantity: 3,
+            price: Money::from_minor(500),
+        },
+        items: vec![pos_domain::deals::DealItem {
+            product_id: cola.id,
+            quantity: 1,
+        }],
+        first_day: None,
+        last_day: Some("2030-12-31".parse().unwrap()),
+        active: true,
+    };
+    let saved = config.save_deal(owner, None, deal.clone(), None).await.unwrap();
+    deal.active = false;
+    config
+        .save_deal(owner, Some(saved.id), deal, Some(saved.version))
         .await
         .unwrap();
 

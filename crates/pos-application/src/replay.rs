@@ -124,6 +124,7 @@ fn aggregate_type(name: &str) -> Result<&'static str, AppError> {
         "tax_category",
         "category",
         "product",
+        "deal",
         "sale",
         "return",
         "inventory_document",

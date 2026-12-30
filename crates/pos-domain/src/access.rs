@@ -47,6 +47,9 @@ pub enum Permission {
     CartOrderDiscount,
     DiscountAboveThreshold,
     PriceOverride,
+    /// Sell at wholesale prices. Cashiers need approval while the shop asks for it
+    /// (`prices.wholesale_needs_manager`).
+    WholesalePrices,
     CartClear,
     CartVoid,
     ExternalTenderRecord,
@@ -106,6 +109,7 @@ const CASHIER: &[Permission] = &[
 const MANAGER_EXTRA: &[Permission] = &[
     DiscountAboveThreshold,
     PriceOverride,
+    WholesalePrices,
     CartVoid,
     ReturnCreate,
     ReturnApprove,
@@ -152,6 +156,7 @@ pub fn approvable(role: Role, permission: Permission) -> bool {
             permission,
             DiscountAboveThreshold
                 | PriceOverride
+                | WholesalePrices
                 | CartVoid
                 | ReturnCreate
                 | BarcodeCreateFromScan
@@ -198,6 +203,7 @@ mod tests {
         for p in [
             DiscountAboveThreshold,
             PriceOverride,
+            WholesalePrices,
             CartVoid,
             ReturnCreate,
             BarcodeCreateFromScan,

@@ -743,6 +743,7 @@ fn variant_input(v: &Variant) -> VariantInput {
         sku: v.sku.clone(),
         options: v.options.clone(),
         price: v.price,
+        wholesale_price: v.wholesale_price,
         cost: v.cost,
         track_stock: v.track_stock,
         low_stock_threshold: v.low_stock_threshold,
@@ -781,6 +782,9 @@ fn update_input(
         if has(Column::Sku) && row_input.sku.is_some() {
             v.sku = row_input.sku;
         }
+        if has(Column::WholesalePrice) && row_input.wholesale_price.is_some() {
+            v.wholesale_price = row_input.wholesale_price;
+        }
         if has(Column::Cost) && row_input.cost.is_some() {
             v.cost = row_input.cost;
         }
@@ -810,6 +814,11 @@ fn update_input(
     );
     pos_domain::catalog::product::ProductInput {
         name: product.name.clone(),
+        other_name: if has(Column::OtherName) && fresh.other_name.is_some() {
+            fresh.other_name.clone()
+        } else {
+            product.other_name.clone()
+        },
         description: product.description.clone(),
         category_id: if has(Column::Category) && fresh.category_id.is_some() {
             fresh.category_id

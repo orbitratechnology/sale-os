@@ -95,6 +95,10 @@ pub struct Variant {
     /// Option axes, e.g. `{"size": "M", "colour": "Red"}`. Empty for a simple product.
     pub options: BTreeMap<String, String>,
     pub price: Money,
+    /// The price in a wholesale sale; `None`: the same. Left out when there is none, so the
+    /// events of shops without wholesale do not change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wholesale_price: Option<Money>,
     pub cost: Option<Money>,
     pub track_stock: bool,
     pub low_stock_threshold: Option<Quantity>,
@@ -116,6 +120,9 @@ impl Variant {
 pub struct Product {
     pub id: ProductId,
     pub name: String,
+    /// The name in the shop's second language, found by search and printed on receipts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_name: Option<String>,
     pub description: Option<String>,
     pub category_id: Option<CategoryId>,
     pub product_type: ProductType,
@@ -161,6 +168,7 @@ pub struct VariantInput {
     pub sku: Option<String>,
     pub options: BTreeMap<String, String>,
     pub price: Money,
+    pub wholesale_price: Option<Money>,
     pub cost: Option<Money>,
     pub track_stock: bool,
     pub low_stock_threshold: Option<Quantity>,
@@ -175,6 +183,7 @@ impl VariantInput {
             sku: None,
             options: BTreeMap::new(),
             price,
+            wholesale_price: None,
             cost: None,
             track_stock: true,
             low_stock_threshold: None,
@@ -188,6 +197,7 @@ impl VariantInput {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProductInput {
     pub name: String,
+    pub other_name: Option<String>,
     pub description: Option<String>,
     pub category_id: Option<CategoryId>,
     pub product_type: ProductType,
@@ -288,6 +298,7 @@ impl Product {
         let mut p = Product {
             id: ProductId::generate(ids),
             name: String::new(),
+            other_name: None,
             description: None,
             category_id: None,
             product_type: input.product_type,
@@ -325,6 +336,10 @@ impl Product {
 
     fn apply(&mut self, input: ProductInput, ids: &dyn IdGenerator) -> Result<(), CatalogError> {
         let name = clean_name(&input.name)?;
+        let other_name = match input.other_name.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(other) => Some(clean_name(other)?),
+        };
         if input.variants.is_empty() {
             return Err(CatalogError::NoVariants);
         }
@@ -336,7 +351,10 @@ impl Product {
         let mut option_sets = HashSet::new();
         let mut kept: Vec<Variant> = Vec::with_capacity(input.variants.len());
         for (i, v) in input.variants.into_iter().enumerate() {
-            if v.price.is_negative() || v.cost.is_some_and(|c| c.is_negative()) {
+            if v.price.is_negative()
+                || v.wholesale_price.is_some_and(|p| p.is_negative())
+                || v.cost.is_some_and(|c| c.is_negative())
+            {
                 return Err(CatalogError::NegativePrice);
             }
             check_qty(v.scan_qty, "scan quantity", input.unit, whole)?;
@@ -402,6 +420,7 @@ impl Product {
                 sku,
                 options,
                 price: v.price,
+                wholesale_price: v.wholesale_price,
                 cost: v.cost,
                 // CAT-006: non-stock and service items never track stock.
                 track_stock: stock_possible && v.track_stock,
@@ -421,6 +440,7 @@ impl Product {
         }
 
         self.name = name;
+        self.other_name = other_name;
         self.description = input
             .description
             .map(|d| d.trim().to_owned())
@@ -450,6 +470,7 @@ mod tests {
     fn input(variants: Vec<VariantInput>) -> ProductInput {
         ProductInput {
             name: " Cola 330ml ".into(),
+            other_name: None,
             description: None,
             category_id: None,
             product_type: ProductType::Stock,

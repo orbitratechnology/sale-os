@@ -190,6 +190,7 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
                     .create(
                         &ctx,
                         ProductInput {
+                            other_name: None,
                             name: name.into(),
                             description: None,
                             category_id: None,
@@ -996,11 +997,28 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
 
 // ------------------------------------------------------------ migration ---
 
-/// Undoes migrations 0026 down to 0014 on a database at head, so the real runner has a
+/// Undoes migrations 0027 down to 0014 on a database at head, so the real runner has a
 /// populated database to upgrade (0014 includes a data migration: the search index rows; 0020
 /// and 0022 rebuild tables that hold rows). Kept next to
 /// those files' contents; if a later edit breaks it, building the template fails loudly.
 const DOWN_TO_0013: &str = "
+ALTER TABLE returns DROP COLUMN rounding_minor;
+ALTER TABLE return_lines DROP COLUMN levy_minor;
+ALTER TABLE return_lines DROP COLUMN service_charge_minor;
+ALTER TABLE sale_lines DROP COLUMN other_name_snapshot;
+ALTER TABLE sale_lines DROP COLUMN deal_name;
+ALTER TABLE sale_lines DROP COLUMN levy_minor;
+ALTER TABLE sale_lines DROP COLUMN service_charge_minor;
+ALTER TABLE sales DROP COLUMN levy_minor;
+ALTER TABLE sales DROP COLUMN levy_ppm;
+ALTER TABLE sales DROP COLUMN service_charge_minor;
+ALTER TABLE sales DROP COLUMN service_ppm;
+ALTER TABLE sales DROP COLUMN wholesale;
+ALTER TABLE carts DROP COLUMN no_service_charge;
+ALTER TABLE carts DROP COLUMN wholesale;
+DROP TABLE deals;
+ALTER TABLE product_variants DROP COLUMN wholesale_price_minor;
+ALTER TABLE products DROP COLUMN other_name;
 DROP TABLE cash_movements;
 ALTER TABLE staff_users DROP COLUMN card_hash;
 DROP INDEX ix_print_jobs_receipt;
@@ -1029,7 +1047,7 @@ ALTER TABLE sync_state DROP COLUMN link_progress;
 DROP TABLE search_index_rows;
 DROP INDEX ix_outbox_aggregate;
 ALTER TABLE sync_state DROP COLUMN bootstrap_page;
-DELETE FROM _sqlx_migrations WHERE version IN (14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26);
+DELETE FROM _sqlx_migrations WHERE version IN (14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27);
 ";
 
 /// Opens (and so upgrades) the database, says so, and waits to be killed.

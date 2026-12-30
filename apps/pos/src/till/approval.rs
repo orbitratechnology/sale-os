@@ -174,6 +174,7 @@ fn what(scope: &ApprovalScope) -> String {
             pct = super::money::ppm_to_percent(ppm)
         ),
         (Permission::PriceOverride, None) => t!("auth.a_price_change"),
+        (Permission::WholesalePrices, None) => t!("auth.wholesale_prices_for_this_sale"),
         (Permission::CartVoid, None) => t!("auth.voiding_this_sale"),
         (Permission::ReturnCreate, None) => t!("auth.a_return"),
         (Permission::CashPaidInOut, None) => t!("auth.cash_in_or_out_without_a"),

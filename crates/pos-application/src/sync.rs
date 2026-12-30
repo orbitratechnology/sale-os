@@ -255,6 +255,7 @@ pub fn master_table(aggregate_type: &str) -> Option<(&'static str, &'static str)
         "tax_category" => ("tax_categories", "tax_category_id"),
         "category" => ("categories", "category_id"),
         "product" => ("products", "product_id"),
+        "deal" => ("deals", "deal_id"),
         _ => return None,
     })
 }
@@ -372,6 +373,17 @@ pub fn inbound_master(
             (
                 WriteOp::PutProduct {
                     product,
+                    business_id: business,
+                    expected_version,
+                },
+                business,
+            )
+        }
+        "deal.upserted" => {
+            let deal: pos_domain::deals::Deal = de(value).map_err(|e| bad(&e))?;
+            (
+                WriteOp::PutDeal {
+                    deal,
                     business_id: business,
                     expected_version,
                 },

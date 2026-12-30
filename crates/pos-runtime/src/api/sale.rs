@@ -535,6 +535,38 @@ pub async fn cart_set_order_discount(
     res
 }
 
+/// Sells the cart at wholesale prices, or at retail again. While the shop asks for it
+/// (`prices.wholesale_needs_manager`), a cashier needs an approval to turn it on.
+pub async fn cart_set_wholesale(
+    services: &AppServices,
+    on: bool,
+    approval_token_id: Option<ApprovalId>,
+) -> Result<CartViewDto, ApiError> {
+    let (ctx, token) = services.context_with_approval(approval_token_id).await?;
+    let res = match services.app()?.carts.set_wholesale(&ctx, on).await {
+        Ok(view) => {
+            display_cart(services, &view, None);
+            CartViewDto::from_view(&view)
+        }
+        Err(e) => Err(err(e)),
+    };
+    services.settle(token, &res);
+    res
+}
+
+/// Takes the shop's service charge off this sale (takeaway), or puts it back. Audited.
+pub async fn cart_set_service_charge(services: &AppServices, on: bool) -> Result<CartViewDto, ApiError> {
+    let ctx = services.context().await?;
+    let view = services
+        .app()?
+        .carts
+        .set_service_charge(&ctx, on)
+        .await
+        .map_err(err)?;
+    display_cart(services, &view, None);
+    CartViewDto::from_view(&view)
+}
+
 /// A new unit price for a line, with a reason. A cashier needs an approval.
 pub async fn cart_override_price(
     services: &AppServices,
@@ -1001,7 +1033,12 @@ pub async fn return_preview(
         .preview(&ctx, sale_id, &lines)
         .await
         .map_err(err)?;
-    Ok(crate::dto::ReturnPlanDto::from_plan(&plan))
+    let settings = {
+        use pos_application::queries::CartQueries;
+        services.app()?.queries.pricing_settings().await
+    };
+    let cash_step = settings.map_err(|e| err(e.into()))?.cash_rounding;
+    Ok(crate::dto::ReturnPlanDto::from_plan(&plan, cash_step))
 }
 
 /// Makes the return (E12-T02): one transaction for the return, refunds, stock, refund

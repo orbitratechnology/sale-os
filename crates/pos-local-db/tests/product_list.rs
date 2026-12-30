@@ -18,6 +18,7 @@ fn service(shop: &common::Shop) -> CatalogService {
 
 fn input(shop: &common::Shop, name: &str, ptype: ProductType, variants: Vec<VariantInput>) -> ProductInput {
     ProductInput {
+        other_name: None,
         name: name.into(),
         description: None,
         category_id: None,

@@ -126,14 +126,15 @@ impl ExportQueries for SqliteStore {
             Dataset::Products => (
                 vec![
                     "name", "variant", "sku", "barcode", "price", "cost", "unit", "tax_category", "track_stock",
-                    "low_stock_threshold", "scan_quantity", "status",
+                    "low_stock_threshold", "scan_quantity", "status", "second_name", "wholesale_price",
                 ],
-                vec![Text, Text, OptText, OptText, Money, OptMoney, Text, Text, Bool, OptQty, Qty, Text],
+                vec![Text, Text, OptText, OptText, Money, OptMoney, Text, Text, Bool, OptQty, Qty, Text, OptText, OptMoney],
                 "SELECT p.name, v.label, v.sku,
                    (SELECT b.value_raw FROM product_barcodes b WHERE b.variant_id = v.variant_id
                     ORDER BY b.qualifier = 'primary' DESC, b.rowid LIMIT 1),
                    v.price_minor, v.cost_minor, p.unit_code, c.name, v.track_stock, v.low_stock_threshold_milli,
-                   v.scan_qty_milli, CASE WHEN p.status = 'active' AND v.status = 'active' THEN 'active' ELSE 'archived' END
+                   v.scan_qty_milli, CASE WHEN p.status = 'active' AND v.status = 'active' THEN 'active' ELSE 'archived' END,
+                   p.other_name, v.wholesale_price_minor
                  FROM product_variants v JOIN products p ON p.product_id = v.product_id
                  JOIN tax_categories c ON c.tax_category_id = p.tax_category_id
                  WHERE ?1 = ?2 ORDER BY p.name COLLATE NOCASE, v.label",

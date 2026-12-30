@@ -156,6 +156,10 @@
           "format": "uuid",
           "type": "string"
         },
+        "levy": {
+          "format": "int64",
+          "type": "integer"
+        },
         "name": {
           "type": "string"
         },
@@ -174,6 +178,11 @@
         "saleLineId": {
           "format": "uuid",
           "type": "string"
+        },
+        "serviceCharge": {
+          "description": "Its parts of the charges, in `refund` already; absent: none.",
+          "format": "int64",
+          "type": "integer"
         },
         "tax": {
           "format": "int64",
@@ -458,6 +467,11 @@
     "registerId": {
       "format": "uuid",
       "type": "string"
+    },
+    "rounding": {
+      "description": "What refunds all in cash were rounded by: they add up to `total` and this.",
+      "format": "int64",
+      "type": "integer"
     },
     "stockMovements": {
       "items": {

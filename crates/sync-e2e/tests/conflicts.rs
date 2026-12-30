@@ -37,6 +37,7 @@ async fn edit(r: &Register, id: ProductId, change: impl FnOnce(&mut ProductInput
     let catalog = r.catalog();
     let p = catalog.get(&r.owner, id).await.unwrap();
     let mut input = ProductInput {
+        other_name: None,
         name: p.name.clone(),
         description: p.description.clone(),
         category_id: p.category_id,
@@ -144,6 +145,7 @@ async fn a_barcode_two_registers_gave_two_products_moves_to_one_of_them() {
         let mut v = pos_domain::catalog::VariantInput::simple(Money::from_minor(price));
         v.barcodes = vec![BarcodeInput::alias(code)];
         ProductInput {
+            other_name: None,
             name: name.into(),
             description: None,
             category_id: None,

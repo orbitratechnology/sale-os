@@ -136,6 +136,8 @@ pub enum AppError {
     #[error(transparent)]
     Catalog(#[from] pos_domain::catalog::CatalogError),
     #[error(transparent)]
+    Deal(#[from] pos_domain::deals::DealError),
+    #[error(transparent)]
     Settlement(#[from] pos_domain::settlement::SettlementError),
     #[error(transparent)]
     Payment(#[from] pos_domain::payment::PaymentError),
@@ -183,6 +185,7 @@ impl HasErrorCode for AppError {
             AppError::Staff(e) => e.error_code(),
             AppError::Setup(e) => e.error_code(),
             AppError::Catalog(e) => e.error_code(),
+            AppError::Deal(e) => e.error_code(),
             AppError::Settlement(e) => e.error_code(),
             AppError::Payment(e) => e.error_code(),
             AppError::Inventory(e) => e.error_code(),

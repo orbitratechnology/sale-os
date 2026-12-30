@@ -46,6 +46,7 @@ async fn only_the_owner_with_their_pin_and_nothing_in_progress() {
     .create(
         owner,
         ProductInput {
+            other_name: None,
             name: "Tea".into(),
             description: None,
             category_id: None,

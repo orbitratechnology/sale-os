@@ -36,6 +36,7 @@ async fn a_full_disk_refuses_the_sale_keeps_the_cart_and_corrupts_nothing() {
         .create(
             &shop.owner,
             ProductInput {
+                other_name: None,
                 name: "Tea".into(),
                 description: None,
                 category_id: None,

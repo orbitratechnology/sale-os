@@ -1,6 +1,7 @@
 //! Products and the categories they are kept in.
 
 mod categories;
+mod deals;
 mod draft;
 mod editor;
 mod import;
@@ -9,6 +10,7 @@ mod many;
 mod products;
 
 pub use categories::categories;
+pub use deals::deals;
 pub use editor::{Opening, editor};
 pub use import::import;
 pub use products::products;

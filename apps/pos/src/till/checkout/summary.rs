@@ -7,7 +7,8 @@ use crate::ui::{self, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::Money;
-use pos_domain::pricing::TaxMode;
+use pos_domain::pricing::{TaxMode, in_cash as rounded};
+use pos_domain::sale::SaleCharges;
 
 /// `lines`: the lines stand in it too, because the items have the wide part of the window.
 pub fn summary(lines: bool) -> impl IntoElement {
@@ -69,8 +70,17 @@ fn head(c: Cart) -> impl IntoElement {
                 })
             },
         ))
+        .child(wholesale(c))
         .child(ui::spacer())
         .child(more(c))
+}
+
+/// Said beside what the sale comes to, for as long as it is so.
+fn wholesale(c: Cart) -> impl IntoElement {
+    when(
+        move || c.read(|c| c.wholesale).unwrap_or(false),
+        || ui::badge(Tone::Warning, || t!("checkout.wholesale")),
+    )
 }
 
 /// What can be done with the whole sale, large, where the lines are not in the way.
@@ -150,25 +160,42 @@ fn totals(c: Cart, empty: Memo<bool>, lines: bool) -> impl IntoElement {
                     .child(
                         ui::scroller()
                             .flex_grow(0.0)
-                            .max_h(px(112.0))
-                            .child(view().gap(px(6.0)).child(rows(c, lines))),
+                            // Six rows, half a one more to show that there are others.
+                            .max_h(px(150.0))
+                            .child(rows(c, lines)),
                     )
                     .child(ui::dashes())
             },
         ))
         .child(due(c, if lines { 40.0 } else { 48.0 }))
+        .child(when(
+            move || in_cash(c).is_some(),
+            move || {
+                pair(
+                    || t!("checkout.in_cash"),
+                    move || in_cash(c).map(|m| c.till.money(m)).unwrap_or_default(),
+                )
+            },
+        ))
         .child(when(move || !c.paid_so_far().is_zero(), move || paid_before(c)))
+}
+
+/// What cash comes to, where that is not the total.
+pub fn in_cash(c: Cart) -> Option<Money> {
+    c.read(|v| Some(rounded(v.total, v.cash_step)).filter(|m| *m != v.total))
+        .flatten()
+}
+
+fn pair(name: fn() -> String, amount: impl Fn() -> String + 'static) -> View {
+    ui::row()
+        .justify_between()
+        .gap_3()
+        .child(ui::muted(name).flex_shrink(1.0))
+        .child(ui::figure(amount).font_weight(FontWeight::SEMIBOLD))
 }
 
 /// Money that was taken before the cashier went back to the bill, and what is left.
 fn paid_before(c: Cart) -> impl IntoElement {
-    let row = |name: fn() -> String, amount: Box<dyn Fn() -> Money>| {
-        ui::row()
-            .justify_between()
-            .gap_3()
-            .child(ui::muted(name).flex_shrink(1.0))
-            .child(ui::figure(move || c.till.money(amount())).font_weight(FontWeight::SEMIBOLD))
-    };
     let left = move || {
         let total = c.read(|v| v.total).unwrap_or_default();
         total
@@ -178,11 +205,11 @@ fn paid_before(c: Cart) -> impl IntoElement {
     };
     view()
         .gap(px(6.0))
-        .child(row(
+        .child(pair(
             || t!("checkout.already_paid"),
-            Box::new(move || c.paid_so_far()),
+            move || c.till.money(c.paid_so_far()),
         ))
-        .child(row(|| t!("checkout.still_due"), Box::new(left)))
+        .child(pair(|| t!("checkout.still_due"), move || c.till.money(left())))
 }
 
 /// It changes at once, and pulses when it does.
@@ -261,6 +288,9 @@ fn rows(c: Cart, offers: bool) -> impl IntoElement {
                     format!("−{}", store.money(v.order_discount_total)),
                 ));
             }
+            rows.extend(charge_rows(v.charges.as_ref(), &v.currency_code, |m| {
+                store.money(m)
+            }));
             for tax in v.tax_breakdown.iter().filter(|t| !t.tax.is_zero()) {
                 let name = if v.tax_mode == TaxMode::Inclusive {
                     t!("common.tax_included", tax = tax.name.clone())
@@ -278,8 +308,10 @@ fn rows(c: Cart, offers: bool) -> impl IntoElement {
             .filter(|d| !d.is_zero())
             .map(|d| format!("−{}", store.money(d)))
     });
+    // Closer together once there are many, for the lines above them need the room too.
+    let many = computed(move || with_charges(c));
     view()
-        .gap(px(6.0))
+        .gap(move || px(if many.get() { 2.0 } else { 6.0 }))
         .child(each(
             list,
             |(name, _)| name.clone(),
@@ -319,6 +351,31 @@ fn rows(c: Cart, offers: bool) -> impl IntoElement {
         }))
 }
 
+fn with_charges(c: Cart) -> bool {
+    c.read(|v| v.charges.is_some()).unwrap_or(false)
+}
+
+/// The service charge and the levy as rows of a bill, named with their rates.
+pub fn charge_rows(
+    charges: Option<&SaleCharges>,
+    currency: &str,
+    money: impl Fn(Money) -> String,
+) -> Vec<(String, String)> {
+    let Some(c) = charges else { return Vec::new() };
+    let levy = SaleCharges::levy_name(currency);
+    [
+        (t!("checkout.service_charge"), c.service_rate, c.service),
+        (levy.to_owned(), c.levy_rate, c.levy),
+    ]
+    .into_iter()
+    .filter(|(_, _, amount)| !amount.is_zero())
+    .map(|(name, rate, amount)| {
+        let rate = crate::till::money::ppm_to_percent(rate.ppm());
+        (format!("{name} {rate}%"), money(amount))
+    })
+    .collect()
+}
+
 /// What is needed now and then.
 fn more(c: Cart) -> impl IntoElement {
     let empty = computed(move || c.empty());
@@ -335,6 +392,35 @@ fn more(c: Cart) -> impl IntoElement {
             || t!("checkout.open_drawer_no_sale"),
             || false,
             ask(Ask::NoSale),
+        ))
+        .child(ui::menu_action(
+            icons::WAREHOUSE,
+            move || {
+                if c.read(|c| c.wholesale).unwrap_or(false) {
+                    t!("checkout.back_to_retail_prices")
+                } else {
+                    t!("checkout.wholesale_prices")
+                }
+            },
+            || false,
+            move || c.toggle_wholesale(),
+        ))
+        .child(when(
+            move || c.read(|c| c.service_charge_offered).unwrap_or(false),
+            move || {
+                ui::menu_action(
+                    icons::CONCIERGE_BELL,
+                    move || {
+                        if c.read(|c| c.service_charge_on).unwrap_or(true) {
+                            t!("checkout.no_service_charge")
+                        } else {
+                            t!("checkout.add_the_service_charge")
+                        }
+                    },
+                    || false,
+                    move || c.toggle_service_charge(),
+                )
+            },
         ))
         .child(ui::menu_action(
             icons::TRASH_2,
@@ -367,11 +453,16 @@ pub fn bar() -> impl IntoElement {
             view()
                 .flex_1()
                 .min_w(px(0.0))
-                .child(ui::caption(move || match money::quantity(count.get()).as_str() {
-                    "0" => t!("common.total"),
-                    "1" => t!("checkout.1_item"),
-                    n => t!("checkout.n_items", n = n),
-                }))
+                .child(
+                    ui::row()
+                        .gap_2()
+                        .child(ui::caption(move || match money::quantity(count.get()).as_str() {
+                            "0" => t!("common.total"),
+                            "1" => t!("checkout.1_item"),
+                            n => t!("checkout.n_items", n = n),
+                        }))
+                        .child(wholesale(c)),
+                )
                 .child(ui::big(move || total(c), 26.0)),
         )
         .child(more(c))

@@ -137,9 +137,11 @@ impl Command {
             Screen::Returns { .. } => self == Command::Returns,
             Screen::Sales => self == Command::Sales,
             Screen::Drawer => self == Command::Drawer,
-            Screen::Products | Screen::Categories | Screen::Import | Screen::Editor { .. } => {
-                self == Command::Products
-            }
+            Screen::Products
+            | Screen::Categories
+            | Screen::Deals
+            | Screen::Import
+            | Screen::Editor { .. } => self == Command::Products,
             Screen::Stock => self == Command::Stock,
             Screen::Reports => self == Command::Reports,
             Screen::Audit => self == Command::Audit,

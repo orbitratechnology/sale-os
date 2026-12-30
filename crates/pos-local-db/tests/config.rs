@@ -226,6 +226,7 @@ async fn tax_rates_change_on_a_date_and_categories_keep_one_default() {
     .create(
         owner,
         ProductInput {
+            other_name: None,
             name: "Tea".into(),
             description: None,
             category_id: None,

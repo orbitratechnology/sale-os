@@ -76,6 +76,7 @@ async fn reprice(r: &Register, name: &str, price: i64) {
     let id = id.parse().unwrap();
     let p = r.catalog().get(&r.owner, id).await.unwrap();
     let mut input = ProductInput {
+        other_name: None,
         name: p.name.clone(),
         description: p.description.clone(),
         category_id: p.category_id,

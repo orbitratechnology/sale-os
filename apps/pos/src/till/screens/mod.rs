@@ -9,6 +9,7 @@ pub fn screen(at: Screen) -> AnyElement {
     match at {
         Screen::Products => catalog::products().into_element(),
         Screen::Categories => catalog::categories().into_element(),
+        Screen::Deals => catalog::deals().into_element(),
         Screen::Import => catalog::import().into_element(),
         Screen::Editor {
             product,

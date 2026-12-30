@@ -66,6 +66,20 @@ pub struct ReceiptDocument {
     /// The tax invoice's own particulars (kind `tax_invoice` only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tax_invoice: Option<TaxInvoiceSection>,
+    /// Sold at wholesale prices.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wholesale: bool,
+}
+
+/// Which of a product's two names a receipt gives.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Names {
+    First,
+    /// The first, and the second under it.
+    #[default]
+    Both,
+    /// Only the second, where there is one.
+    Second,
 }
 
 /// What a tax invoice states besides the shop's header (Gazette 2481/22, Annexure I). Amounts
@@ -166,6 +180,7 @@ pub fn z_summary(
             line_discounts: Money::ZERO,
             order_discount: Money::ZERO,
             order_discount_label: None,
+            charges: Vec::new(),
             tax: Vec::new(),
             prices_include_tax: true,
             rounding: Money::ZERO,
@@ -186,6 +201,7 @@ pub fn z_summary(
             variance: closed.variance,
             note: closed.note.clone(),
         }),
+        wholesale: false,
     }
 }
 
@@ -225,6 +241,24 @@ pub struct Line {
     pub discount_label: Option<String>,
     pub discount: Money,
     pub price_overridden: bool,
+    /// The name in the second language, printed under the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_name: Option<String>,
+    /// The deals that gave the discount, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deal: Option<String>,
+}
+
+impl Line {
+    /// What its discount is called, if it has one.
+    pub(crate) fn discount_name(&self) -> Option<String> {
+        match (&self.deal, &self.discount_label) {
+            (Some(deal), _) => Some(deal.clone()),
+            (None, Some(label)) if label.is_empty() => Some("Discount".into()),
+            (None, Some(label)) => Some(format!("Discount {label}")),
+            (None, None) => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,6 +268,9 @@ pub struct Totals {
     pub line_discounts: Money,
     pub order_discount: Money,
     pub order_discount_label: Option<String>,
+    /// The service charge and the levy, where there are any: after the discounts, before the tax.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub charges: Vec<TaxRow>,
     pub tax: Vec<TaxRow>,
     pub prices_include_tax: bool,
     pub rounding: Money,
@@ -271,6 +308,31 @@ pub struct ReceiptContext {
     pub register_name: String,
     pub register_code: String,
     pub cashier_name: String,
+    pub names: Names,
+}
+
+/// The rows a bill has for its charges.
+pub fn charge_rows(
+    charges: Option<&pos_domain::sale::SaleCharges>,
+    currency: pos_domain::Currency,
+) -> Vec<TaxRow> {
+    let Some(c) = charges else { return Vec::new() };
+    let rate = |r: pos_domain::RatePpm| percent_label(&pos_domain::pricing::DiscountValue::Percent(r));
+    [
+        (format!("Service charge {}", rate(c.service_rate)), c.service),
+        (
+            format!(
+                "{} {}",
+                pos_domain::sale::SaleCharges::levy_name(currency.code.as_str()),
+                rate(c.levy_rate)
+            ),
+            c.levy,
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, amount)| !amount.is_zero())
+    .map(|(name, amount)| TaxRow { name, amount })
+    .collect()
 }
 
 /// A tax invoice for a VAT-registered buyer, built from what the sale recorded. The number
@@ -305,6 +367,7 @@ pub fn tax_invoice(
             line_discounts: Money::ZERO,
             order_discount: Money::ZERO,
             order_discount_label: None,
+            charges: Vec::new(),
             tax: section.vat.clone(),
             prices_include_tax: false,
             rounding: Money::ZERO,
@@ -315,6 +378,7 @@ pub fn tax_invoice(
         footer: Vec::new(),
         z: None,
         tax_invoice: Some(section),
+        wholesale: false,
     }
 }
 
@@ -332,7 +396,12 @@ pub fn sale_receipt(
         .lines
         .iter()
         .map(|l| Line {
-            name: l.name.clone(),
+            name: match (&l.other_name, ctx.names) {
+                (Some(other), Names::Second) => other.clone(),
+                _ => l.name.clone(),
+            },
+            other_name: l.other_name.clone().filter(|_| ctx.names == Names::Both),
+            deal: l.deal.clone(),
             variant_label: l.variant_label.clone(),
             quantity: quantity(l.quantity, l.unit),
             unit_price: l.unit_price,
@@ -381,6 +450,7 @@ pub fn sale_receipt(
             line_discounts: sale.line_discount_total,
             order_discount: sale.order_discount_total,
             order_discount_label: sale.order_discount.as_ref().map(|d| percent_label(&d.value)),
+            charges: charge_rows(sale.charges.as_ref(), sale.currency),
             tax: sale
                 .tax_breakdown
                 .iter()
@@ -399,6 +469,7 @@ pub fn sale_receipt(
         barcode: receipt_number.into(),
         z: None,
         tax_invoice: None,
+        wholesale: sale.wholesale,
     }
 }
 
@@ -421,6 +492,8 @@ pub fn return_receipt(
             discount_label: None,
             discount: Money::ZERO,
             price_overridden: false,
+            other_name: None,
+            deal: None,
         })
         .collect();
     ReceiptDocument {
@@ -452,13 +525,15 @@ pub fn return_receipt(
             line_discounts: Money::ZERO,
             order_discount: Money::ZERO,
             order_discount_label: None,
+            charges: Vec::new(),
             tax: vec![TaxRow {
                 name: "Tax refunded".into(),
                 amount: ret.tax,
             }],
             prices_include_tax: true,
-            rounding: Money::ZERO,
-            total: ret.total,
+            rounding: ret.rounding,
+            // What was paid back: rounded where it was all cash.
+            total: Money::from_minor(ret.total.minor() + ret.rounding.minor()),
         },
         tenders: ret
             .refunds
@@ -476,6 +551,7 @@ pub fn return_receipt(
         barcode: return_number.into(),
         z: None,
         tax_invoice: None,
+        wholesale: false,
     }
 }
 

@@ -20,6 +20,6 @@ pub use codepage::CodePage;
 pub use printer::{CutMode, Dialect, DrawerPin, EncodeOptions, drawer_kick, encode, fit_line};
 
 pub use document::{
-    CONTENT_VERSION, CopyKind, DocumentKind, Meta, ReceiptContext, ReceiptDocument, TaxInvoiceLine,
-    TaxInvoiceSection, ZContext, ZSection, return_receipt, sale_receipt, tax_invoice, z_summary,
+    CONTENT_VERSION, CopyKind, DocumentKind, Meta, Names, ReceiptContext, ReceiptDocument, TaxInvoiceLine,
+    TaxInvoiceSection, ZContext, ZSection, charge_rows, return_receipt, sale_receipt, tax_invoice, z_summary,
 };

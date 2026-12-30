@@ -26,6 +26,7 @@ async fn the_owner_filters_and_pages_the_audit_log() {
     .create(
         owner,
         ProductInput {
+            other_name: None,
             name: "Tea".into(),
             description: None,
             category_id: None,

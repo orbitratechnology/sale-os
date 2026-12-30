@@ -28,6 +28,7 @@ async fn product(shop: &common::Shop, name: &str, price: i64, threshold: Option<
     .create(
         &shop.owner,
         ProductInput {
+            other_name: None,
             name: name.into(),
             description: None,
             category_id: None,

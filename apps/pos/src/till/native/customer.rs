@@ -2,8 +2,8 @@
 //! display. It shows only what the receipt will.
 
 use super::Native;
-use crate::till::checkout::amount;
 use crate::till::checkout::cart::{Cart, Paid};
+use crate::till::checkout::{amount, charge_rows};
 use crate::till::state::Till;
 use crate::till::words;
 use crate::ui::{self, Tone, icons};
@@ -11,6 +11,7 @@ use nsh_core::desktop::{WindowAttributes, WindowMode};
 use nsh_core::element::desktop::{current_window, displays, window as declare};
 use nsh_core::prelude::*;
 use pos_domain::catalog::{Look, Tint};
+use pos_domain::pricing::in_cash;
 use pos_domain::{CartLineId, Money};
 use pos_runtime::api;
 use pos_runtime::api::sale::ShelfDto;
@@ -31,7 +32,11 @@ pub(super) struct Bill {
     subtotal: String,
     /// What the discounts take off.
     saved: Option<String>,
+    /// The service charge and the levy.
+    charges: Vec<(String, String)>,
     total: String,
+    /// What cash comes to, where that is not the total.
+    in_cash: Option<String>,
     paying: bool,
 }
 
@@ -66,14 +71,21 @@ pub(super) fn face(till: Till, cart: Option<Cart>) -> Face {
                     id: l.line_id,
                     look: l.look,
                     name: words::item(&l.name, &l.label),
-                    detail: format!("{} × {}", amount(l), till.money(l.unit_price)),
+                    detail: words::joined([
+                        format!("{} × {}", amount(l), till.money(l.unit_price)),
+                        l.deal.clone().unwrap_or_default(),
+                    ]),
                     total: till.money(l.total),
                 })
                 .collect(),
             newest: newest.or_else(|| c.lines.last().map(|l| l.line_id)),
             subtotal: till.money(c.subtotal),
             saved: (saved > 0).then(|| till.money(Money::from_minor(saved))),
+            charges: charge_rows(c.charges.as_ref(), &c.currency_code, |m| till.money(m)),
             total: till.money(c.total),
+            in_cash: Some(in_cash(c.total, c.cash_step))
+                .filter(|m| *m != c.total)
+                .map(|m| till.money(m)),
             paying,
         })
     })
@@ -415,6 +427,7 @@ fn cart(d: Display, native: Native, face: Memo<Face>) -> AnyElement {
     let paying = computed(move || bill.with(|b| b.as_ref().is_some_and(|b| b.paying)));
     let read = move |f: fn(&Bill) -> String| move || bill.with(|b| b.as_ref().map(f).unwrap_or_default());
     let total = read(|b| b.total.clone());
+    let rounded = computed(move || bill.with(|b| b.as_ref().and_then(|b| b.in_cash.clone())));
     let left = view().flex_1().child(top(d, native)).child(
         when(paying, move || {
             view()
@@ -426,6 +439,21 @@ fn cart(d: Display, native: Native, face: Memo<Face>) -> AnyElement {
                 .child(ui::icon(icons::WALLET, ui::selected_ink).size(d.at(88.0)))
                 .child(d.words(ui::heading(|| t!("native.to_pay")), 34.0))
                 .child(d.fitting(total, 104.0, move || d.beside_bill()))
+                .child(when(
+                    move || rounded.with(Option::is_some),
+                    move || {
+                        d.words(
+                            ui::strong(move || {
+                                t!(
+                                    "native.amount_in_cash",
+                                    amount = rounded.get().unwrap_or_default()
+                                )
+                            }),
+                            30.0,
+                        )
+                        .tabular_nums()
+                    },
+                ))
         })
         .otherwise(move || dynamic(move || newest.get().map(|line| shown_large(d, line).into_element()))),
     );
@@ -476,6 +504,7 @@ fn order(d: Display, bill: Memo<Option<Bill>>, lines: Memo<Vec<Line>>) -> impl I
     });
     let read = move |f: fn(&Bill) -> String| move || bill.with(|b| b.as_ref().map(f).unwrap_or_default());
     let saved = computed(move || bill.with(|b| b.as_ref().and_then(|b| b.saved.clone())));
+    let charges = computed(move || bill.with(|b| b.as_ref().map(|b| b.charges.clone()).unwrap_or_default()));
     view()
         .w(move || {
             if d.upright() {
@@ -505,7 +534,7 @@ fn order(d: Display, bill: Memo<Option<Bill>>, lines: Memo<Vec<Line>>) -> impl I
                 .p(d.at(22.0))
                 .gap(d.at(12.0))
                 .child(when(
-                    move || saved.with(Option::is_some),
+                    move || saved.with(Option::is_some) || !charges.with(Vec::is_empty),
                     move || {
                         view()
                             .gap(d.at(8.0))
@@ -513,15 +542,30 @@ fn order(d: Display, bill: Memo<Option<Bill>>, lines: Memo<Vec<Line>>) -> impl I
                                 d.words(ui::muted(|| t!("common.subtotal")), 18.0),
                                 d.words(ui::figure(read(|b| b.subtotal.clone())), 18.0),
                             ))
-                            .child(pair(
-                                d.words(ui::toned(Tone::Good, || t!("native.you_save")), 18.0)
-                                    .font_weight(FontWeight::SEMIBOLD),
-                                d.words(
-                                    ui::toned(Tone::Good, move || saved.get().unwrap_or_default()),
-                                    18.0,
-                                )
-                                .tabular_nums()
-                                .font_weight(FontWeight::SEMIBOLD),
+                            .child(when(
+                                move || saved.with(Option::is_some),
+                                move || {
+                                    pair(
+                                        d.words(ui::toned(Tone::Good, || t!("native.you_save")), 18.0)
+                                            .font_weight(FontWeight::SEMIBOLD),
+                                        d.words(
+                                            ui::toned(Tone::Good, move || saved.get().unwrap_or_default()),
+                                            18.0,
+                                        )
+                                        .tabular_nums()
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                    )
+                                },
+                            ))
+                            .child(each(
+                                charges,
+                                |(name, _)| name.clone(),
+                                move |row, _| {
+                                    pair(
+                                        d.words(ui::muted(move || row.get().0), 18.0),
+                                        d.words(ui::figure(move || row.get().1), 18.0),
+                                    )
+                                },
                             ))
                             .child(ui::dashes())
                     },

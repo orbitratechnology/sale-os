@@ -21,11 +21,12 @@ pub enum Kind {
     TaxCategory,
     Category,
     Product,
+    Deal,
 }
 
 impl Kind {
     /// The order a bootstrap snapshot lists them in: what others refer to comes first.
-    pub const BOOTSTRAP_ORDER: [Kind; 9] = [
+    pub const BOOTSTRAP_ORDER: [Kind; 10] = [
         Kind::Business,
         Kind::Location,
         Kind::Register,
@@ -35,6 +36,7 @@ impl Kind {
         Kind::Setting,
         Kind::Staff,
         Kind::Product,
+        Kind::Deal,
     ];
 
     /// The aggregate type in envelopes and the change feed.
@@ -49,6 +51,7 @@ impl Kind {
             Kind::TaxCategory => "tax_category",
             Kind::Category => "category",
             Kind::Product => "product",
+            Kind::Deal => "deal",
         }
     }
 
@@ -64,6 +67,7 @@ impl Kind {
             Kind::TaxCategory => "tax_category.upserted",
             Kind::Category => "category.upserted",
             Kind::Product => "product.upserted",
+            Kind::Deal => "deal.upserted",
         }
     }
 }

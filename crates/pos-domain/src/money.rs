@@ -18,6 +18,11 @@ impl Money {
     pub const fn minor(self) -> i64 {
         self.0
     }
+    /// For amounts that records leave out where there are none.
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+    pub(crate) fn is_none(&self) -> bool {
+        self.is_zero()
+    }
     pub const fn is_zero(self) -> bool {
         self.0 == 0
     }

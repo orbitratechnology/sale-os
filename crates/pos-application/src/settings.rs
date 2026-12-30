@@ -110,6 +110,14 @@ pub const REGISTRY: &[SettingDef] = &[
         help: "On: nobody sees the expected cash until the drawer is closed. Off: managers and owners see it meanwhile.",
     },
     SettingDef {
+        key: "cash.rounding_increment",
+        kind: SettingKind::Choice(&["0", "5", "10", "25", "50", "100", "500", "1000"]),
+        default: "0",
+        group: "Cash drawer",
+        label: "Round cash to the nearest",
+        help: "In the smallest unit of the currency: 100 is a whole rupee. For sales and refunds paid all in cash. 0: no rounding.",
+    },
+    SettingDef {
         key: "drawer.open_on_cash_sale",
         kind: SettingKind::Bool,
         default: "true",
@@ -124,6 +132,14 @@ pub const REGISTRY: &[SettingDef] = &[
         group: "Security",
         label: "Largest discount a cashier may give",
         help: "Above this, a cashier needs a manager's approval and a reason.",
+    },
+    SettingDef {
+        key: "prices.wholesale_needs_manager",
+        kind: SettingKind::Bool,
+        default: "true",
+        group: "Security",
+        label: "Wholesale prices need a manager",
+        help: "On: a cashier needs a manager's approval to sell at wholesale prices. Off: cashiers choose it on their own.",
     },
     SettingDef {
         key: "returns.cashier_requires_approval",
@@ -164,6 +180,14 @@ pub const REGISTRY: &[SettingDef] = &[
         group: "Receipts",
         label: "Print the receipt after every sale",
         help: "Off: the cashier prints when asked.",
+    },
+    SettingDef {
+        key: "receipt.names",
+        kind: SettingKind::Choice(&["\"first\"", "\"both\"", "\"second\""]),
+        default: "\"both\"",
+        group: "Receipts",
+        label: "Item names on receipts",
+        help: "For products with a name in a second language: the first name, both, or the second name only.",
     },
     SettingDef {
         key: "receipt.header_lines",
@@ -229,6 +253,22 @@ pub const REGISTRY: &[SettingDef] = &[
         group: "Taxes",
         label: "Registered for VAT",
         help: "Off: sales carry no tax and receipts show no tax and no tax number, whatever the rates below; no tax invoices. The rates are kept for when you register. Setup turns it off when no rates are entered.",
+    },
+    SettingDef {
+        key: "charges.service_ppm",
+        kind: SettingKind::Ppm,
+        default: "0",
+        group: "Taxes",
+        label: "Service charge",
+        help: "Added to every bill after its discounts and before tax. 0: none. It can be taken off a sale, such as for takeaway.",
+    },
+    SettingDef {
+        key: "charges.levy_ppm",
+        kind: SettingKind::Ppm,
+        default: "0",
+        group: "Taxes",
+        label: "SSCL or another levy on sales",
+        help: "Added to every bill after the service charge and before VAT, on a line of its own. 0: none. Ask your accountant first.",
     },
 ];
 

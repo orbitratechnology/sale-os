@@ -203,9 +203,49 @@
       ],
       "type": "object"
     },
+    "SaleChargesV1": {
+      "additionalProperties": false,
+      "description": "What was added to a bill after its discounts and before its tax, and at which rates.",
+      "properties": {
+        "levy": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "levyRate": {
+          "description": "A levy on turnover, such as SSCL.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "service": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "serviceRate": {
+          "description": "Parts per million.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "serviceRate",
+        "service",
+        "levyRate",
+        "levy"
+      ],
+      "type": "object"
+    },
     "SaleLineV1": {
       "additionalProperties": false,
       "properties": {
+        "deal": {
+          "description": "The deals that gave `lineDiscount`, by name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "discount": {
           "anyOf": [
             {
@@ -224,6 +264,10 @@
           "format": "uuid",
           "type": "string"
         },
+        "levy": {
+          "format": "int64",
+          "type": "integer"
+        },
         "lineDiscount": {
           "format": "int64",
           "type": "integer"
@@ -240,6 +284,12 @@
           "format": "int64",
           "type": "integer"
         },
+        "otherName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "priceOverridden": {
           "type": "boolean"
         },
@@ -251,6 +301,11 @@
           "$ref": "#/$defs/ProductType"
         },
         "quantity": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "serviceCharge": {
+          "description": "Its parts of the service charge and the levy, in `total` already; absent: none.",
           "format": "int64",
           "type": "integer"
         },
@@ -549,6 +604,16 @@
       "format": "int64",
       "type": "integer"
     },
+    "charges": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SaleChargesV1"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "currency": {
       "$ref": "#/$defs/Currency"
     },
@@ -646,6 +711,10 @@
     "total": {
       "format": "int64",
       "type": "integer"
+    },
+    "wholesale": {
+      "description": "Sold at wholesale prices; absent: retail.",
+      "type": "boolean"
     }
   },
   "required": [

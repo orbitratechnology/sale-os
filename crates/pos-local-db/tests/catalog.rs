@@ -93,6 +93,7 @@ async fn env() -> Env {
 
 fn product(e: &Env, name: &str, variants: Vec<VariantInput>) -> ProductInput {
     ProductInput {
+        other_name: None,
         name: name.into(),
         description: None,
         category_id: None,

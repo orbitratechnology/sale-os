@@ -2,10 +2,43 @@
 //! (owner, E04-T03).
 
 use crate::api::app::err;
-use crate::dto::{CategoryDto, TaxCategoryConfigDto, TaxConfigDto, TaxRateConfigDto, opt_date, rate_in};
+use crate::dto::{
+    CategoryDto, DealDto, TaxCategoryConfigDto, TaxConfigDto, TaxRateConfigDto, opt_date, rate_in,
+};
 use crate::{ApiError, AppServices, card_guard};
 use pos_domain::{CategoryId, TaxCategoryId, TaxRateId};
 use serde_json::json;
+
+/// Every deal, those switched on first.
+pub async fn deals_list(services: &AppServices) -> Result<Vec<DealDto>, ApiError> {
+    let ctx = services.context().await?;
+    let config = &services.app()?.config;
+    let deals = config.deals(&ctx).await.map_err(err)?;
+    let products = config.deal_products(&ctx, &deals).await.map_err(err)?;
+    deals.iter().map(|d| DealDto::from_deal(d, &products)).collect()
+}
+
+/// Creates (`dealId: null`) or changes a deal. It holds from the next price on, on every till once
+/// they have it.
+pub async fn deal_save(
+    services: &AppServices,
+    deal_id: Option<pos_domain::DealId>,
+    deal: crate::dto::DealInputDto,
+    base_version: Option<u32>,
+) -> Result<DealDto, ApiError> {
+    card_guard::check("deal_save", &json!({"deal": {"name": &deal.name}}))?;
+    let ctx = services.context().await?;
+    let config = &services.app()?.config;
+    let deal = config
+        .save_deal(&ctx, deal_id, deal.into_domain(), base_version.map(u64::from))
+        .await
+        .map_err(err)?;
+    let products = config
+        .deal_products(&ctx, std::slice::from_ref(&deal))
+        .await
+        .map_err(err)?;
+    DealDto::from_deal(&deal, &products)
+}
 
 /// Every category, archived ones included (flagged).
 pub async fn categories_list(services: &AppServices) -> Result<Vec<CategoryDto>, ApiError> {

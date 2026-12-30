@@ -447,6 +447,7 @@ fn product(
     variants: Vec<VariantInput>,
 ) -> ProductInput {
     ProductInput {
+        other_name: None,
         name: name.into(),
         description: None,
         category_id: category,

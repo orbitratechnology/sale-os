@@ -66,6 +66,7 @@ pub enum Screen {
     Till,
     Products,
     Categories,
+    Deals,
     Import,
     Editor {
         /// `None`: a new product.
@@ -94,7 +95,7 @@ impl Screen {
     fn above(&self) -> Option<Screen> {
         match self {
             Screen::Till => None,
-            Screen::Categories | Screen::Import => Some(Screen::Products),
+            Screen::Categories | Screen::Deals | Screen::Import => Some(Screen::Products),
             Screen::Conflicts => Some(Screen::Settings { group: None }),
             Screen::Editor { back, .. } => Some(back.screen()),
             _ => Some(Screen::Till),
@@ -107,6 +108,7 @@ impl Screen {
             Screen::Till => t!("common.till"),
             Screen::Products => t!("common.products"),
             Screen::Categories => t!("common.categories"),
+            Screen::Deals => t!("common.deals"),
             Screen::Import => t!("common.import_products"),
             Screen::Editor { .. } => t!("common.product"),
             Screen::Returns { .. } => t!("common.returns"),

@@ -36,6 +36,7 @@ async fn after_a_sale() -> Shop {
     .create(
         &shop.owner,
         ProductInput {
+            other_name: None,
             name: "Tea".into(),
             description: None,
             category_id: None,

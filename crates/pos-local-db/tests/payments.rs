@@ -65,6 +65,7 @@ async fn till_on(shop: common::Shop) -> Till {
             .create(
                 &t.shop.owner,
                 ProductInput {
+                    other_name: None,
                     name: name.into(),
                     description: None,
                     category_id: None,

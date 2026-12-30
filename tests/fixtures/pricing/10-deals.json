@@ -1,0 +1,624 @@
+{
+  "rule": "Deals: some for one price, some free with others, a set for one price. Each item in one at most, the best for the customer, as a line discount.",
+  "scenarios": [
+    {
+      "id": "three-for",
+      "description": "3 for 500.00, seven bought: twice",
+      "taxMode": "inclusive",
+      "lines": [
+        {
+          "id": "soap",
+          "unitPrice": 20000,
+          "quantity": "7",
+          "taxes": [
+            "vat"
+          ]
+        }
+      ],
+      "currency": {
+        "code": "LKR",
+        "exponent": 2
+      },
+      "kind": "cart",
+      "rates": {
+        "vat": {
+          "name": "VAT 18%",
+          "ppm": 180000
+        }
+      },
+      "deals": [
+        {
+          "name": "3 for 500",
+          "items": [
+            {
+              "product": "soap"
+            }
+          ],
+          "quantity": 3,
+          "price": 50000
+        }
+      ],
+      "expect": {
+        "display": {
+          "lineDiscountTotal": "200.00",
+          "lineTotals": [
+            "1,200.00"
+          ],
+          "orderDiscountTotal": "0.00",
+          "subtotal": "1,400.00",
+          "taxTotal": "183.05",
+          "total": "1,200.00"
+        },
+        "lineDiscountTotal": 20000,
+        "lines": [
+          {
+            "deal": "3 for 500",
+            "gross": 140000,
+            "id": "soap",
+            "lineDiscount": 20000,
+            "orderDiscount": 0,
+            "tax": 18305,
+            "taxLines": [
+              {
+                "rate": "vat",
+                "tax": 18305,
+                "taxable": 101695
+              }
+            ],
+            "total": 120000
+          }
+        ],
+        "orderDiscountTotal": 0,
+        "subtotal": 140000,
+        "taxBreakdown": [
+          {
+            "rate": "vat",
+            "tax": 18305,
+            "taxable": 101695
+          }
+        ],
+        "taxTotal": 18305,
+        "total": 120000
+      }
+    },
+    {
+      "id": "any-three-shared",
+      "description": "Any three of two products: the saving is shared by what they cost",
+      "taxMode": "exclusive",
+      "lines": [
+        {
+          "id": "a",
+          "unitPrice": 30000,
+          "quantity": "2",
+          "taxes": [
+            "vat"
+          ]
+        },
+        {
+          "id": "b",
+          "unitPrice": 10000,
+          "quantity": "1"
+        }
+      ],
+      "currency": {
+        "code": "LKR",
+        "exponent": 2
+      },
+      "kind": "cart",
+      "rates": {
+        "vat": {
+          "name": "VAT 18%",
+          "ppm": 180000
+        }
+      },
+      "deals": [
+        {
+          "name": "Any 3 for 500",
+          "items": [
+            {
+              "product": "a"
+            },
+            {
+              "product": "b"
+            }
+          ],
+          "quantity": 3,
+          "price": 50000
+        }
+      ],
+      "expect": {
+        "display": {
+          "lineDiscountTotal": "200.00",
+          "lineTotals": [
+            "505.71",
+            "71.43"
+          ],
+          "orderDiscountTotal": "0.00",
+          "subtotal": "700.00",
+          "taxTotal": "77.14",
+          "total": "577.14"
+        },
+        "lineDiscountTotal": 20000,
+        "lines": [
+          {
+            "deal": "Any 3 for 500",
+            "gross": 60000,
+            "id": "a",
+            "lineDiscount": 17143,
+            "orderDiscount": 0,
+            "tax": 7714,
+            "taxLines": [
+              {
+                "rate": "vat",
+                "tax": 7714,
+                "taxable": 42857
+              }
+            ],
+            "total": 50571
+          },
+          {
+            "deal": "Any 3 for 500",
+            "gross": 10000,
+            "id": "b",
+            "lineDiscount": 2857,
+            "orderDiscount": 0,
+            "tax": 0,
+            "taxLines": [],
+            "total": 7143
+          }
+        ],
+        "orderDiscountTotal": 0,
+        "subtotal": 70000,
+        "taxBreakdown": [
+          {
+            "rate": "vat",
+            "tax": 7714,
+            "taxable": 42857
+          }
+        ],
+        "taxTotal": 7714,
+        "total": 57714
+      }
+    },
+    {
+      "id": "buy-two-get-one",
+      "description": "The cheapest of three is free",
+      "taxMode": "inclusive",
+      "lines": [
+        {
+          "id": "shirt",
+          "unitPrice": 150000,
+          "quantity": "2"
+        },
+        {
+          "id": "cap",
+          "unitPrice": 90000,
+          "quantity": "2"
+        }
+      ],
+      "currency": {
+        "code": "LKR",
+        "exponent": 2
+      },
+      "kind": "cart",
+      "deals": [
+        {
+          "name": "Buy 2 get 1",
+          "items": [
+            {
+              "product": "shirt"
+            },
+            {
+              "product": "cap"
+            }
+          ],
+          "buy": 2,
+          "free": 1
+        }
+      ],
+      "expect": {
+        "display": {
+          "lineDiscountTotal": "900.00",
+          "lineTotals": [
+            "3,000.00",
+            "900.00"
+          ],
+          "orderDiscountTotal": "0.00",
+          "subtotal": "4,800.00",
+          "taxTotal": "0.00",
+          "total": "3,900.00"
+        },
+        "lineDiscountTotal": 90000,
+        "lines": [
+          {
+            "deal": null,
+            "gross": 300000,
+            "id": "shirt",
+            "lineDiscount": 0,
+            "orderDiscount": 0,
+            "tax": 0,
+            "taxLines": [],
+            "total": 300000
+          },
+          {
+            "deal": "Buy 2 get 1",
+            "gross": 180000,
+            "id": "cap",
+            "lineDiscount": 90000,
+            "orderDiscount": 0,
+            "tax": 0,
+            "taxLines": [],
+            "total": 90000
+          }
+        ],
+        "orderDiscountTotal": 0,
+        "subtotal": 480000,
+        "taxBreakdown": [],
+        "taxTotal": 0,
+        "total": 390000
+      }
+    },
+    {
+      "id": "a-set",
+      "description": "A set needs all of it: two teas and three cups make one",
+      "taxMode": "inclusive",
+      "lines": [
+        {
+          "id": "tea",
+          "unitPrice": 60000,
+          "quantity": "2"
+        },
+        {
+          "id": "cup",
+          "unitPrice": 30000,
+          "quantity": "3"
+        }
+      ],
+      "currency": {
+        "code": "LKR",
+        "exponent": 2
+      },
+      "kind": "cart",
+      "deals": [
+        {
+          "name": "Tea for two",
+          "items": [
+            {
+              "product": "tea"
+            },
+            {
+              "product": "cup",
+              "quantity": 2
+            }
+          ],
+          "price": 100000
+        }
+      ],
+      "expect": {
+        "display": {
+          "lineDiscountTotal": "200.00",
+          "lineTotals": [
+            "1,100.00",
+            "800.00"
+          ],
+          "orderDiscountTotal": "0.00",
+          "subtotal": "2,100.00",
+          "taxTotal": "0.00",
+          "total": "1,900.00"
+        },
+        "lineDiscountTotal": 20000,
+        "lines": [
+          {
+            "deal": "Tea for two",
+            "gross": 120000,
+            "id": "tea",
+            "lineDiscount": 10000,
+            "orderDiscount": 0,
+            "tax": 0,
+            "taxLines": [],
+            "total": 110000
+          },
+          {
+            "deal": "Tea for two",
+            "gross": 90000,
+            "id": "cup",
+            "lineDiscount": 10000,
+            "orderDiscount": 0,
+            "tax": 0,
+            "taxLines": [],
+            "total": 80000
+          }
+        ],
+        "orderDiscountTotal": 0,
+        "subtotal": 210000,
+        "taxBreakdown": [],
+        "taxTotal": 0,
+        "total": 190000
+      }
+    },
+    {
+      "id": "the-best-of-two",
+      "description": "Five of an item with two deals: three and two",
+      "taxMode": "inclusive",
+      "lines": [
+        {
+          "id": "soap",
+          "unitPrice": 20000,
+          "quantity": "5"
+        }
+      ],
+      "currency": {
+        "code": "LKR",
+        "exponent": 2
+      },
+      "kind": "cart",
+      "deals": [
+        {
+          "name": "2 for 350",
+          "items": [
+            {
+              "product": "soap"
+            }
+          ],
+          "quantity": 2,
+          "price": 35000
+        },
+        {
+          "name": "3 for 480",
+          "items": [
+            {
+              "product": "soap"
+            }
+          ],
+          "quantity": 3,
+          "price": 48000
+        }
+      ],
+      "expect": {
+        "display": {
+          "lineDiscountTotal": "170.00",
+          "lineTotals": [
+            "830.00"
+          ],
+          "orderDiscountTotal": "0.00",
+          "subtotal": "1,000.00",
+          "taxTotal": "0.00",
+          "total": "830.00"
+        },
+        "lineDiscountTotal": 17000,
+        "lines": [
+          {
+            "deal": "2 for 350 + 3 for 480",
+            "gross": 100000,
+            "id": "soap",
+            "lineDiscount": 17000,
+            "orderDiscount": 0,
+            "tax": 0,
+            "taxLines": [],
+            "total": 83000
+          }
+        ],
+        "orderDiscountTotal": 0,
+        "subtotal": 100000,
+        "taxBreakdown": [],
+        "taxTotal": 0,
+        "total": 83000
+      }
+    },
+    {
+      "id": "priced-by-hand",
+      "description": "A line with a price or a discount of its own is left alone",
+      "taxMode": "inclusive",
+      "lines": [
+        {
+          "id": "a",
+          "unitPrice": 20000,
+          "quantity": "3",
+          "product": "soap",
+          "priceSet": true
+        },
+        {
+          "id": "b",
+          "unitPrice": 20000,
+          "quantity": "3",
+          "product": "soap",
+          "discount": {
+            "percentPpm": 100000
+          }
+        },
+        {
+          "id": "c",
+          "unitPrice": 20000,
+          "quantity": "3",
+          "product": "soap"
+        }
+      ],
+      "currency": {
+        "code": "LKR",
+        "exponent": 2
+      },
+      "kind": "cart",
+      "deals": [
+        {
+          "name": "3 for 500",
+          "items": [
+            {
+              "product": "soap"
+            }
+          ],
+          "quantity": 3,
+          "price": 50000
+        }
+      ],
+      "expect": {
+        "display": {
+          "lineDiscountTotal": "160.00",
+          "lineTotals": [
+            "600.00",
+            "540.00",
+            "500.00"
+          ],
+          "orderDiscountTotal": "0.00",
+          "subtotal": "1,800.00",
+          "taxTotal": "0.00",
+          "total": "1,640.00"
+        },
+        "lineDiscountTotal": 16000,
+        "lines": [
+          {
+            "deal": null,
+            "gross": 60000,
+            "id": "a",
+            "lineDiscount": 0,
+            "orderDiscount": 0,
+            "tax": 0,
+            "taxLines": [],
+            "total": 60000
+          },
+          {
+            "deal": null,
+            "gross": 60000,
+            "id": "b",
+            "lineDiscount": 6000,
+            "orderDiscount": 0,
+            "tax": 0,
+            "taxLines": [],
+            "total": 54000
+          },
+          {
+            "deal": "3 for 500",
+            "gross": 60000,
+            "id": "c",
+            "lineDiscount": 10000,
+            "orderDiscount": 0,
+            "tax": 0,
+            "taxLines": [],
+            "total": 50000
+          }
+        ],
+        "orderDiscountTotal": 0,
+        "subtotal": 180000,
+        "taxBreakdown": [],
+        "taxTotal": 0,
+        "total": 164000
+      }
+    },
+    {
+      "id": "deal-discount-service",
+      "description": "A deal, then a discount on all of it, then service and VAT",
+      "taxMode": "exclusive",
+      "lines": [
+        {
+          "id": "a",
+          "unitPrice": 20000,
+          "quantity": "3",
+          "taxes": [
+            "vat"
+          ]
+        },
+        {
+          "id": "b",
+          "unitPrice": 15000,
+          "quantity": "1",
+          "taxes": [
+            "vat"
+          ]
+        }
+      ],
+      "currency": {
+        "code": "LKR",
+        "exponent": 2
+      },
+      "kind": "cart",
+      "rates": {
+        "vat": {
+          "name": "VAT 18%",
+          "ppm": 180000
+        }
+      },
+      "deals": [
+        {
+          "name": "3 for 500",
+          "items": [
+            {
+              "product": "a"
+            }
+          ],
+          "quantity": 3,
+          "price": 50000
+        }
+      ],
+      "orderDiscount": {
+        "percentPpm": 100000
+      },
+      "serviceChargePpm": 100000,
+      "expect": {
+        "display": {
+          "levyTotal": "0.00",
+          "lineDiscountTotal": "100.00",
+          "lineTotals": [
+            "584.10",
+            "175.23"
+          ],
+          "orderDiscountTotal": "65.00",
+          "serviceChargeTotal": "58.50",
+          "subtotal": "750.00",
+          "taxTotal": "115.83",
+          "total": "759.33"
+        },
+        "levyTotal": 0,
+        "lineDiscountTotal": 10000,
+        "lines": [
+          {
+            "deal": "3 for 500",
+            "gross": 60000,
+            "id": "a",
+            "levy": 0,
+            "lineDiscount": 10000,
+            "orderDiscount": 5000,
+            "serviceCharge": 4500,
+            "tax": 8910,
+            "taxLines": [
+              {
+                "rate": "vat",
+                "tax": 8910,
+                "taxable": 49500
+              }
+            ],
+            "total": 58410
+          },
+          {
+            "deal": null,
+            "gross": 15000,
+            "id": "b",
+            "levy": 0,
+            "lineDiscount": 0,
+            "orderDiscount": 1500,
+            "serviceCharge": 1350,
+            "tax": 2673,
+            "taxLines": [
+              {
+                "rate": "vat",
+                "tax": 2673,
+                "taxable": 14850
+              }
+            ],
+            "total": 17523
+          }
+        ],
+        "orderDiscountTotal": 6500,
+        "serviceChargeTotal": 5850,
+        "subtotal": 75000,
+        "taxBreakdown": [
+          {
+            "rate": "vat",
+            "tax": 11583,
+            "taxable": 64350
+          }
+        ],
+        "taxTotal": 11583,
+        "total": 75933
+      }
+    }
+  ]
+}

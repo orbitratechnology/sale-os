@@ -104,6 +104,7 @@ fn describe(p: &Payload) -> Option<(Kind, String, u64, bool, Option<Uuid>)> {
             Some(x.business_id),
         ),
         Payload::ProductUpsertedV1(x) => (Kind::Product, x.id.to_string(), x.version, x.archived, None),
+        Payload::DealUpsertedV1(x) => (Kind::Deal, x.id.to_string(), x.version, !x.active, None),
         _ => return None,
     })
 }

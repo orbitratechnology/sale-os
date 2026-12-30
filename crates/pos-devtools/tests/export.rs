@@ -69,11 +69,32 @@ async fn an_export_reads_back_as_the_database_was() {
     assert!(products[0].starts_with("{\"product_id\": "), "{}", products[0]);
     back.close().await.unwrap();
 
-    // One damaged byte is noticed.
-    let mut bytes = std::fs::read(&zip).unwrap();
-    let middle = bytes.len() / 2;
-    bytes[middle] ^= 0xff;
-    std::fs::write(&zip, bytes).unwrap();
-    let e = Export::open(&zip).unwrap_err();
-    assert!(format!("{e:#}").contains("damaged"), "{e:#}");
+    // One damaged byte is noticed, wherever it is: or it is in what an archive only repeats, and
+    // everything reads back as it was.
+    let bytes = std::fs::read(&zip).unwrap();
+    let mut noticed = 0;
+    for part in 0..64 {
+        let mut bad = bytes.clone();
+        let at = bytes.len() * part / 64;
+        bad[at] ^= 0xff;
+        std::fs::write(&zip, bad).unwrap();
+        match Export::open(&zip) {
+            Err(e) => {
+                let said = format!("{e:#}");
+                assert!(
+                    said.contains("damaged") || said.contains("not a whole ZIP file"),
+                    "byte {at}: {said}"
+                );
+                noticed += 1;
+            }
+            Ok(read) => {
+                assert_eq!(read.tables().count(), export.tables().count(), "byte {at}");
+                for (t, _) in export.tables() {
+                    let rows = |e: &Export| e.json_lines(&t.name).unwrap();
+                    assert!(rows(&read) == rows(&export), "byte {at}: {}", t.name);
+                }
+            }
+        }
+    }
+    assert!(noticed > 32, "only {noticed} of 64 were noticed");
 }

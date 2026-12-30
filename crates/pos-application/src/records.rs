@@ -442,6 +442,8 @@ pub struct SaleDetail {
     pub tendered: pos_domain::Money,
     pub change: pos_domain::Money,
     pub tax_breakdown: Vec<SaleTaxRow>,
+    pub charges: Option<pos_domain::sale::SaleCharges>,
+    pub wholesale: bool,
     pub lines: Vec<SaleDetailLine>,
     pub tenders: Vec<SaleTenderRow>,
     pub returns: Vec<SaleReturnRow>,
@@ -470,6 +472,13 @@ pub struct SaleDetailLine {
     pub gross: pos_domain::Money,
     /// The line's own discount plus its share of the order discount.
     pub discount: pos_domain::Money,
+    /// The deals in that discount, by name.
+    pub deal: Option<String>,
+    /// The product's name in the shop's second language.
+    pub other_name: Option<String>,
+    /// Its parts of the service charge and the levy, in `total` already.
+    pub service_charge: pos_domain::Money,
+    pub levy: pos_domain::Money,
     pub tax: pos_domain::Money,
     pub total: pos_domain::Money,
     pub returned: pos_domain::Quantity,

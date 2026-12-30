@@ -23,9 +23,8 @@ use crate::WriteSet;
 use crate::checkout::{CheckoutService, CompletedSale};
 use crate::context::{AppError, CommandContext};
 use crate::returns::{CompletedReturn, CreateReturn, ReturnService};
-use pos_domain::pricing::PricingPolicy;
-use pos_domain::returns::settle_refunds;
-use pos_domain::settlement::{TenderInput, TenderKind, settle};
+use pos_domain::returns::{refund_rounding, settle_refunds};
+use pos_domain::settlement::{TenderInput, TenderKind, settle_with_credit};
 use pos_domain::{CartId, ErrorCode, Money};
 
 /// `exchange_complete`'s input.
@@ -67,10 +66,26 @@ pub async fn complete(
         .iter()
         .try_fold(Money::ZERO, |a, r| a.checked_add(r.amount))
         .map_err(|_| invalid("the refund amounts are too large"))?;
+    // Hold the cart lock: no scan or edit can slip in between pricing and commit.
+    let _guard = checkout.carts.exclusive().await;
+    let view = checkout.priced_cart(ctx, input.cart_id, input.revision).await?;
+    crate::checkout::takes_recorded(&view.cart, &input.tenders)?;
+    let policy = view.settings.policy();
+    let too_large = |_| invalid("the refund amounts are too large");
+
+    // Cash that goes back is rounded like any cash the shop pays or takes. The value that stays in
+    // the shop is not: it never changes hands.
+    let due_back = returned.checked_sub(view.priced.total).map_err(too_large)?;
+    let rounding = if due_back.minor() > 0 {
+        refund_rounding(due_back, &input.ret.refunds, &policy)?
+    } else {
+        Money::ZERO
+    };
     // The returned value spent on the new items.
     let credit = returned
-        .checked_sub(paid_back)
-        .map_err(|_| invalid("the refund amounts are too large"))?;
+        .checked_add(rounding)
+        .and_then(|r| r.checked_sub(paid_back))
+        .map_err(too_large)?;
     if credit.minor() <= 0 {
         return Err(invalid(
             "nothing of the returned value is left for the new items; make a return instead",
@@ -81,25 +96,20 @@ pub async fn complete(
         amount: credit,
         external_reference: None,
     };
-
-    // Hold the cart lock: no scan or edit can slip in between pricing and commit.
-    let _guard = checkout.carts.exclusive().await;
-    let view = checkout.priced_cart(ctx, input.cart_id, input.revision).await?;
-    crate::checkout::takes_recorded(&view.cart, &input.tenders)?;
     if !input.tenders.is_empty() && credit >= view.priced.total {
         return Err(invalid(
             "the returned value already covers the new items; there is nothing more to pay",
         ));
     }
-    let policy = PricingPolicy::new(view.settings.tax_mode);
     // The credit goes first, so a customer's cash on top gives the change.
     let mut tenders = vec![credit_tender.clone()];
     tenders.extend(input.tenders.iter().cloned());
-    let settlement = settle(view.priced.total, &tenders, &policy)?;
+    let settlement = settle_with_credit(view.priced.total, credit, &tenders, &policy)?;
 
     let mut refund_inputs = vec![credit_tender];
     refund_inputs.extend(input.ret.refunds.iter().cloned());
-    let refunds = settle_refunds(returned, &refund_inputs)?;
+    let due = returned.checked_add(rounding).map_err(too_large)?;
+    let refunds = (settle_refunds(due, &refund_inputs)?, rounding);
 
     // Each record names the other in its audit row.
     let return_id = planned.id;

@@ -27,6 +27,12 @@ pub struct SellableVariant {
     pub sku: Option<String>,
     pub unit: Unit,
     pub price: Money,
+    /// What it costs in a wholesale sale; `None`: the same.
+    #[serde(default)]
+    pub wholesale_price: Option<Money>,
+    /// Its name in the shop's second language.
+    #[serde(default)]
+    pub other_name: Option<String>,
     pub taxes: Vec<TaxRateSnapshot>,
     pub track_stock: bool,
     /// Copied onto the sale line (POS-010).
@@ -34,6 +40,16 @@ pub struct SellableVariant {
     /// Cost at the time of sale, for margin reports later (REP-007).
     pub cost: Option<Money>,
     pub look: crate::catalog::Look,
+}
+
+impl SellableVariant {
+    /// The catalogue's price for this kind of sale.
+    pub fn catalogue_price(&self, wholesale: bool) -> Money {
+        match self.wholesale_price {
+            Some(price) if wholesale => price,
+            _ => self.price,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +116,12 @@ pub struct Cart {
     pub status: CartStatus,
     pub lines: Vec<CartLine>,
     pub order_discount: Option<Discount>,
+    /// Sold at wholesale prices, where a product has one. Deals are for retail sales.
+    #[serde(default)]
+    pub wholesale: bool,
+    /// Without the shop's service charge, such as for takeaway.
+    #[serde(default)]
+    pub no_service_charge: bool,
     #[serde(default)]
     pub payments: Vec<RecordedPayment>,
     pub revision: u64,
@@ -175,6 +197,8 @@ impl Cart {
             status: CartStatus::Open,
             lines: Vec::new(),
             order_discount: None,
+            wholesale: false,
+            no_service_charge: false,
             payments: Vec::new(),
             revision: 0,
             void_reason: None,
@@ -378,6 +402,22 @@ impl Cart {
         Ok(CartChange::PriceOverridden(line))
     }
 
+    /// Sells at wholesale prices, or at retail again. Prices somebody set stay.
+    pub fn set_wholesale(&mut self, on: bool) -> Result<(), CartError> {
+        self.ensure_open()?;
+        self.wholesale = on;
+        self.touch();
+        Ok(())
+    }
+
+    /// Takes the service charge off this sale, or puts it back.
+    pub fn set_service_charge(&mut self, on: bool) -> Result<(), CartError> {
+        self.ensure_open()?;
+        self.no_service_charge = !on;
+        self.touch();
+        Ok(())
+    }
+
     /// POS-003: removes every line and the order discount; the cart stays open.
     pub fn clear(&mut self, expected_revision: u64) -> Result<CartChange, CartError> {
         self.ensure_open()?;
@@ -386,6 +426,8 @@ impl Cart {
         let lines = self.lines.len();
         self.lines.clear();
         self.order_discount = None;
+        self.wholesale = false;
+        self.no_service_charge = false;
         self.touch();
         Ok(CartChange::Cleared { lines })
     }
@@ -418,14 +460,22 @@ impl Cart {
         Ok(CartChange::Voided)
     }
 
+    /// What one of a line costs: the price somebody set, else the catalogue's for this sale.
+    pub fn unit_price(&self, line: &CartLine) -> Money {
+        line.price_override
+            .unwrap_or_else(|| line.variant.catalogue_price(self.wholesale))
+    }
+
     /// Input for `pricing::price_cart`.
     pub fn pricing_lines(&self) -> Vec<PricingLine> {
         self.lines
             .iter()
             .map(|l| PricingLine {
                 line_id: l.id,
+                product_id: l.variant.product_id,
                 quantity: l.quantity,
-                unit_price: l.price_override.unwrap_or(l.variant.price),
+                unit_price: self.unit_price(l),
+                price_overridden: l.price_override.is_some(),
                 line_discount: l.line_discount.clone(),
                 taxes: l.variant.taxes.clone(),
                 fixed_gross: match l.label {
@@ -457,6 +507,8 @@ mod tests {
             sku: None,
             unit,
             price: Money::from_minor(price),
+            wholesale_price: None,
+            other_name: None,
             taxes: vec![],
             track_stock: true,
             product_type: crate::catalog::ProductType::Stock,
@@ -504,6 +556,37 @@ mod tests {
         assert_eq!(
             c.lines.iter().map(|l| l.quantity.milli()).collect::<Vec<_>>(),
             vec![1000, 2000]
+        );
+    }
+
+    #[test]
+    fn a_wholesale_sale_takes_the_second_price_where_there_is_one() {
+        let mut c = Cart::new(&ids());
+        let mut rice = sellable(300, Unit::Ea);
+        rice.wholesale_price = Some(Money::from_minor(250));
+        for v in [rice, sellable(100, Unit::Ea)] {
+            c.add(v, Quantity::ONE, scan(), &ids()).unwrap();
+        }
+        c.set_wholesale(true).unwrap();
+        let prices = |c: &Cart| {
+            c.pricing_lines()
+                .iter()
+                .map(|l| l.unit_price.minor())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(prices(&c), [250, 100]);
+        // A price somebody set stands either way.
+        let first = c.lines[0].id;
+        c.override_price(first, Money::from_minor(200)).unwrap();
+        assert_eq!(prices(&c), [200, 100]);
+        c.set_wholesale(false).unwrap();
+        assert_eq!(prices(&c), [200, 100]);
+        c.set_wholesale(true).unwrap();
+        c.set_service_charge(false).unwrap();
+        c.clear(c.revision).unwrap();
+        assert!(
+            !c.wholesale && !c.no_service_charge,
+            "the next customer starts afresh"
         );
     }
 

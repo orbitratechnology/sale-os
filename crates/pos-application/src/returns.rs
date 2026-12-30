@@ -15,7 +15,7 @@ use crate::write::{Counter, NumberSlot, return_aggregate};
 use crate::{LocalStore, OutboxDraft, WriteSet};
 use pos_domain::returns::{
     RefundSnapshot, ReturnLineRequest, ReturnLineSnapshot, ReturnPlan, ReturnReason, ReturnSnapshot,
-    ReturnableSale, plan_return, settle_refunds,
+    ReturnableSale, plan_return, refund_rounding, settle_refunds,
 };
 use pos_domain::sale::SaleMode;
 use pos_domain::settlement::TenderInput;
@@ -145,14 +145,14 @@ impl ReturnService {
     }
 
     /// Adds the return's writes to `set`: the return with its lines and `refunds` (already
-    /// settled to the return's total), stock movements, the refund receipt, the audit rows and
+    /// settled to the return's total and what that was rounded by), stock movements, the refund receipt, the audit rows and
     /// `return.completed`. `exchange` links the audit row to the sale it was exchanged for.
     pub(crate) async fn stage(
         &self,
         ctx: &CommandContext,
         planned: PlannedReturn,
         input: CreateReturn,
-        refunds: Vec<pos_domain::settlement::SettledTender>,
+        (refunds, rounding): (Vec<pos_domain::settlement::SettledTender>, pos_domain::Money),
         set: crate::write::WriteSetBuilder,
         exchange: Option<SaleId>,
     ) -> Result<(crate::write::WriteSetBuilder, ReturnSnapshot), AppError> {
@@ -207,6 +207,7 @@ impl ReturnService {
             occurred_at: ctx.now(),
             business_date,
             timezone,
+            rounding,
         };
         let movements = ret.movements(ctx.register.location_id, ids);
         let info = self
@@ -279,7 +280,14 @@ impl ReturnService {
         input: CreateReturn,
     ) -> Result<CompletedReturn, AppError> {
         let planned = self.plan(ctx, &input).await?;
-        let refunds = settle_refunds(planned.plan.total, &input.refunds)?;
+        let policy = self.pricing.pricing_settings().await?.policy();
+        let rounding = refund_rounding(planned.plan.total, &input.refunds, &policy)?;
+        let due = planned
+            .plan
+            .total
+            .checked_add(rounding)
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+        let refunds = (settle_refunds(due, &input.refunds)?, rounding);
         let (set, ret) = self
             .stage(
                 ctx,

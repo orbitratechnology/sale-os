@@ -702,6 +702,9 @@ fn a4_invoice(doc: &ReceiptDocument, logo: Option<&crate::logo::Logo>) -> Layout
         BODY,
     ));
     info.push((format!("Served by {}", doc.meta.cashier_name), FontId::Sans, BODY));
+    if doc.wholesale {
+        info.push(("Wholesale prices".into(), FontId::Sans, BODY));
+    }
     if doc.copy == CopyKind::Reprint {
         info.push(("REPRINT".into(), FontId::SansBold, BODY));
     }
@@ -760,13 +763,8 @@ fn a4_invoice(doc: &ReceiptDocument, logo: Option<&crate::logo::Logo>) -> Layout
             format!("{} {}", l.name, l.variant_label)
         };
         let mut rows = wrap_width(&name, FontId::Sans, BODY, item_w);
-        if let Some(label) = &l.discount_label {
-            rows.push(if label.is_empty() {
-                "Discount".into()
-            } else {
-                format!("Discount {label}")
-            });
-        }
+        rows.extend(l.other_name.clone());
+        rows.extend(l.discount_name());
         if p.room(rows.len() as f32 * LINE) {
             p.y += LINE;
             head(&mut p);
@@ -788,7 +786,7 @@ fn a4_invoice(doc: &ReceiptDocument, logo: Option<&crate::logo::Logo>) -> Layout
                 if l.price_overridden { " *" } else { "" }
             );
             p.text(col_unit, &unit, FontId::Sans, BODY, Align::Right);
-            if l.discount_label.is_some() {
+            if l.discount_name().is_some() {
                 p.text(
                     col_disc,
                     &format!("-{}", m(l.discount)),
@@ -828,6 +826,12 @@ fn a4_invoice(doc: &ReceiptDocument, logo: Option<&crate::logo::Logo>) -> Layout
         };
         rows.push((label, format!("-{}", m(doc.totals.order_discount)), false));
     }
+    rows.extend(
+        doc.totals
+            .charges
+            .iter()
+            .map(|c| (c.name.clone(), m(c.amount), false)),
+    );
     if !doc.totals.prices_include_tax {
         rows.extend(
             doc.totals

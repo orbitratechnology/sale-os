@@ -499,6 +499,7 @@ impl TestTill {
 pub fn edited(p: &pos_runtime::dto::ProductDto) -> ProductInputDto {
     ProductInputDto {
         name: p.name.clone(),
+        other_name: p.other_name.clone(),
         description: p.description.clone(),
         category_id: p.category_id,
         product_type: p.product_type,
@@ -515,6 +516,7 @@ pub fn edited(p: &pos_runtime::dto::ProductDto) -> ProductInputDto {
                 sku: v.sku.clone(),
                 options: v.options.clone(),
                 price: v.price,
+                wholesale_price: v.wholesale_price,
                 cost: v.cost,
                 track_stock: v.track_stock,
                 low_stock_threshold: v.low_stock_threshold,
@@ -556,6 +558,7 @@ async fn product(
     let taxes = api::sale::tax_list(s).await.unwrap();
     ProductInputDto {
         name: name.into(),
+        other_name: None,
         description: None,
         category_id: None,
         product_type: ProductType::Stock,
@@ -569,6 +572,7 @@ async fn product(
             sku: Some(sku.into()),
             options: std::collections::BTreeMap::new(),
             price: Money::from_minor(price),
+            wholesale_price: None,
             cost: None,
             track_stock: true,
             low_stock_threshold: None,

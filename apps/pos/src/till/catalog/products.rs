@@ -290,6 +290,11 @@ fn actions(store: Till, adding: Signal<bool>) -> impl IntoElement {
                     move || store.go(Screen::Categories),
                 ))
                 .child(ui::minor_button(
+                    icons::BADGE_PERCENT,
+                    || t!("common.deals"),
+                    move || store.go(Screen::Deals),
+                ))
+                .child(ui::minor_button(
                     icons::IMAGES,
                     || t!("catalog.add_photos"),
                     move || adding.set(true),

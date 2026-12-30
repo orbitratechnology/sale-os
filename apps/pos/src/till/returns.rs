@@ -14,6 +14,7 @@ use crate::till::shell::Command;
 use crate::ui::{self, Brief, Kind, Tone, icons};
 use nsh_core::LiveRegion;
 use nsh_core::prelude::*;
+use pos_domain::pricing::in_cash;
 use pos_domain::returns::{Disposition, ReturnReason};
 use pos_domain::settlement::TenderKind;
 use pos_domain::{ErrorCode, Money, Quantity, ReturnId, SaleLineId};
@@ -231,6 +232,15 @@ impl Returning {
         });
     }
 
+    /// What is given back: cash is rounded, anything else is not.
+    fn gives(self, plan: &ReturnPlanDto) -> Money {
+        if self.method.get() == TenderKind::Cash {
+            in_cash(plan.total, plan.cash_step)
+        } else {
+            plan.total
+        }
+    }
+
     fn refund(self) {
         let ready = untracked(|| {
             Some((
@@ -256,7 +266,7 @@ impl Returning {
         });
         let refund = TenderInputDto {
             kind: method,
-            amount: plan.total,
+            amount: untracked(|| self.gives(&plan)),
             reference: reference.filter(|_| method != TenderKind::Cash),
         };
         self.till.approved(
@@ -618,7 +628,9 @@ fn refund(r: Returning, exponent: u8) -> View {
     let planned = computed(move || r.planned());
     let shown =
         move |part: fn(&ReturnPlanDto) -> Money| planned.with(|p| p.as_ref().map_or(Money::ZERO, part));
-    let total = move || money::amount(shown(|p| p.total), exponent);
+    let gives = move || planned.with(|p| p.as_ref().map_or(Money::ZERO, |p| r.gives(p)));
+    let total = move || money::amount(gives(), exponent);
+    let rounded = computed(move || shown(|p| p.total) != gives());
     let external = move || r.method.get() != TenderKind::Cash;
     let currency = untracked(|| r.till.workspace().currency_code);
     ui::card()
@@ -686,6 +698,12 @@ fn refund(r: Returning, exponent: u8) -> View {
                     || t!("returns.tax_refunded_included"),
                     move || money::amount(shown(|p| p.tax), exponent),
                 ))
+                .child(when(rounded, move || {
+                    ui::fact(
+                        || t!("returns.before_rounding"),
+                        move || money::amount(shown(|p| p.total), exponent),
+                    )
+                }))
                 .child(
                     ui::row()
                         .justify_between()

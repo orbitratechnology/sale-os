@@ -23,6 +23,8 @@ type LineRow = (
     i64,
     i64,
     Option<i64>,
+    i64,
+    i64,
     bool,
     i64,
     Option<String>,
@@ -45,7 +47,8 @@ impl ReturnQueries for SqliteStore {
         // A line moves stock on return only if it moved stock when sold.
         let rows: Vec<LineRow> = sqlx::query_as(
             concat!("SELECT l.sale_line_id, l.line_no, l.product_id, l.variant_id, l.name_snapshot, l.variant_label_snapshot,
-               l.unit_code, l.quantity_milli, l.total_minor, l.tax_minor, l.unit_cost_minor,
+               l.unit_code, l.quantity_milli, l.total_minor, l.tax_minor, l.unit_cost_minor, l.service_charge_minor,
+               l.levy_minor,
                EXISTS (SELECT 1 FROM stock_movements m WHERE m.source_type = 'sale' AND m.source_line_id = l.sale_line_id),
                coalesce((SELECT sum(rl.quantity_milli) FROM return_lines rl WHERE rl.original_sale_line_id = l.sale_line_id), 0), ",
             crate::look::look_of_line!(),
@@ -70,6 +73,8 @@ impl ReturnQueries for SqliteStore {
                     total,
                     tax,
                     cost,
+                    service,
+                    levy,
                     tracked,
                     returned,
                     look,
@@ -88,6 +93,8 @@ impl ReturnQueries for SqliteStore {
                         quantity: Quantity::from_milli(qty),
                         total: Money::from_minor(total),
                         tax: Money::from_minor(tax),
+                        service_charge: Money::from_minor(service),
+                        levy: Money::from_minor(levy),
                         unit_cost: cost.map(Money::from_minor),
                         returned: Quantity::from_milli(returned),
                     })

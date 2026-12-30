@@ -1,0 +1,30 @@
+          Corner Shop
+         1 High Street
+         Leeds LS1 1AA
+       Tel 0113 496 0000
+      Tax no. GB123456789
+--------------------------------
+Receipt R01-000006
+2026-11-07 14:03             R01
+Served by Olu
+--------------------------------
+Soap
+  සබන්
+  4 x 2.00                  8.00
+  3 for 5.00               -1.00
+--------------------------------
+Subtotal                    8.00
+Item discounts             -1.00
+Service charge 10%          0.70
+Levy 2.5%                   0.19
+Rounding                    0.11
+TOTAL                       8.00
+  incl. VAT 20%             1.32
+--------------------------------
+Cash                       10.00
+Change                      2.00
+--------------------------------
+           Thank you!
+Returns within 30 days with this
+            receipt.
+           R01-000006

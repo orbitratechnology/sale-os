@@ -39,6 +39,8 @@ pub struct Variant {
     pub id: Option<VariantId>,
     pub options: BTreeMap<String, String>,
     pub price: String,
+    /// In a wholesale sale; empty: the same.
+    pub wholesale: String,
     pub cost: String,
     pub sku: String,
     pub codes: Vec<Code>,
@@ -52,6 +54,7 @@ impl Default for Variant {
             id: None,
             options: BTreeMap::new(),
             price: String::new(),
+            wholesale: String::new(),
             cost: String::new(),
             sku: String::new(),
             codes: Vec::new(),
@@ -66,6 +69,8 @@ pub struct Draft {
     /// The stored product and the version the edit started from.
     pub stored: Option<(ProductId, u32)>,
     pub name: String,
+    /// The name in the shop's second language.
+    pub other_name: String,
     pub description: String,
     pub kind: ProductType,
     pub unit: Unit,
@@ -86,6 +91,7 @@ pub enum Place {
     Name,
     Options,
     Price(usize),
+    Wholesale(usize),
     Cost(usize),
     Sku(usize),
     Codes(usize),
@@ -113,6 +119,7 @@ impl Draft {
         Self {
             stored: None,
             name: String::new(),
+            other_name: String::new(),
             description: String::new(),
             kind: if track {
                 ProductType::Stock
@@ -155,6 +162,7 @@ impl Draft {
         Self {
             stored: Some((p.product_id, p.version)),
             name: p.name.clone(),
+            other_name: p.other_name.clone().unwrap_or_default(),
             description: p.description.clone().unwrap_or_default(),
             kind: p.product_type,
             unit: p.unit,
@@ -178,6 +186,7 @@ impl Draft {
                     id: Some(v.variant_id),
                     options: v.options.clone(),
                     price: plain(v.price),
+                    wholesale: v.wholesale_price.map(plain).unwrap_or_default(),
                     cost: v.cost.map(plain).unwrap_or_default(),
                     sku: v.sku.clone().unwrap_or_default(),
                     codes: v
@@ -323,7 +332,7 @@ impl Draft {
             }
             Place::Name => t!("catalog.enter_the_product_name"),
             Place::Options => t!("catalog.two_variants_have_the_same_options"),
-            Place::Price(_) => t!("common.enter_a_price_like_1_20"),
+            Place::Price(_) | Place::Wholesale(_) => t!("common.enter_a_price_like_1_20"),
             Place::Cost(_) => t!("catalog.enter_a_cost_like_0_80"),
             Place::Low(_) | Place::Sku(_) => t!("catalog.enter_a_number_e_g_5"),
             Place::PerScan(_) => t!("catalog.enter_how_many_one_scan_adds"),
@@ -353,6 +362,10 @@ impl Draft {
         for (i, v) in self.variants.iter().enumerate() {
             let Some(price) = money::typed_amount(&v.price, exponent) else {
                 return Err(Place::Price(i));
+            };
+            let Some(wholesale_price) = optional(&v.wholesale, |text| money::typed_amount(text, exponent))
+            else {
+                return Err(Place::Wholesale(i));
             };
             let Some(cost) = optional(&v.cost, |text| money::typed_amount(text, exponent)) else {
                 return Err(Place::Cost(i));
@@ -390,6 +403,7 @@ impl Draft {
                 sku: Some(v.sku.trim().to_owned()).filter(|s| !s.is_empty()),
                 options: v.options.clone(),
                 price,
+                wholesale_price,
                 cost,
                 track_stock: self.kind == ProductType::Stock,
                 low_stock_threshold,
@@ -399,6 +413,7 @@ impl Draft {
         }
         Ok(ProductInputDto {
             name: name.to_owned(),
+            other_name: Some(self.other_name.trim().to_owned()).filter(|n| !n.is_empty()),
             description: Some(self.description.trim().to_owned()).filter(|d| !d.is_empty()),
             category_id: self.category,
             product_type: self.kind,
@@ -596,6 +611,7 @@ mod tests {
             sku: Some(format!("T-{size}")),
             options: BTreeMap::from([("size".to_owned(), size.to_owned())]),
             price: Money::from_minor(price),
+            wholesale_price: Some(Money::from_minor(price / 2)),
             cost: cost.map(Money::from_minor),
             track_stock: true,
             low_stock_threshold: low.map(Quantity::from_milli),
@@ -614,6 +630,7 @@ mod tests {
             icon: None,
             colour: None,
             product_id: ProductId::generate(&ids),
+            other_name: Some("ටී".into()),
             name: "Tee".into(),
             description: None,
             category_id: None,
@@ -633,6 +650,10 @@ mod tests {
         assert_eq!(d.variants[0].price, "1500.00");
         assert_eq!(d.variants[0].codes[0].pack, "6");
         assert_eq!(d.variants[1].low, "5");
+        assert_eq!(
+            (d.other_name.as_str(), d.variants[1].wholesale.as_str()),
+            ("ටී", "8.00")
+        );
         let input = d.input(2).unwrap();
         for (v, was) in input.variants.iter().zip(&p.variants) {
             assert_eq!(v.variant_id, Some(was.variant_id));

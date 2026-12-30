@@ -87,6 +87,8 @@ commands! {
     app_info();
     categories_list();
     category_save(category_id: Option<CategoryId>, name: String, parent_id: Option<CategoryId>, icon: Option<pos_domain::catalog::Glyph>, colour: Option<pos_domain::catalog::Tint>, base_version: Option<u32>);
+    deals_list();
+    deal_save(deal_id: Option<pos_domain::DealId>, deal: DealInputDto, base_version: Option<u32>);
     category_archive(category_id: CategoryId, base_version: u32);
     tax_config_get();
     tax_rate_save(tax_rate_id: Option<TaxRateId>, name: String, rate_ppm: u32, from: Option<String>, to: Option<String>, base_version: Option<u32>);
@@ -150,6 +152,8 @@ commands! {
     cart_remove_line(line_id: CartLineId);
     cart_set_line_discount(line_id: CartLineId, discount: Option<DiscountDto>, approval_token_id: Option<ApprovalId>);
     cart_set_order_discount(discount: Option<DiscountDto>, approval_token_id: Option<ApprovalId>);
+    cart_set_wholesale(on: bool, approval_token_id: Option<ApprovalId>);
+    cart_set_service_charge(on: bool);
     cart_override_price(line_id: CartLineId, unit_price: pos_domain::Money, reason: String, approval_token_id: Option<ApprovalId>);
     cart_clear(revision: u32);
     cart_void(revision: u32, reason: String, approval_token_id: Option<ApprovalId>);

@@ -15,7 +15,7 @@ use pos_runtime::dto::{
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-const COLUMNS: [Column; 14] = [
+const COLUMNS: [Column; 16] = [
     Column::Name,
     Column::Price,
     Column::Variant,
@@ -30,6 +30,8 @@ const COLUMNS: [Column; 14] = [
     Column::LowStockThreshold,
     Column::ScanQuantity,
     Column::Status,
+    Column::OtherName,
+    Column::WholesalePrice,
 ];
 
 fn needed(c: Column) -> bool {
@@ -40,6 +42,8 @@ fn column_name(c: Column) -> String {
     match c {
         Column::Name => t!("catalog.product_name"),
         Column::Price => t!("common.price"),
+        Column::OtherName => t!("catalog.second_name"),
+        Column::WholesalePrice => t!("catalog.wholesale_price"),
         Column::Variant => t!("catalog.variant"),
         Column::ParentSku => t!("catalog.parent_sku"),
         Column::Sku => t!("common.sku"),

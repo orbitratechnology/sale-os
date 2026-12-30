@@ -6,7 +6,10 @@ use pos_application::queries::QueryError;
 use pos_application::records::{
     BusinessRecord, CategoryRecord, RegisterRecord, TaxCategoryRecord, TaxRateRecord,
 };
-use pos_domain::Timestamp;
+use pos_domain::catalog::Look;
+use pos_domain::deals::Deal;
+use pos_domain::{ProductId, Timestamp};
+use std::collections::BTreeMap;
 
 fn q(e: impl std::fmt::Display) -> QueryError {
     QueryError(e.to_string())
@@ -208,6 +211,32 @@ impl ConfigQueries for SqliteStore {
             .collect()
     }
 
+    async fn product_names(
+        &self,
+        products: &[ProductId],
+    ) -> Result<BTreeMap<ProductId, (String, Look)>, QueryError> {
+        let ids: Vec<String> = products.iter().map(ToString::to_string).collect();
+        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(concat!(
+            "SELECT p.product_id, p.name, ",
+            crate::look::look_column!(),
+            " FROM products p WHERE p.product_id IN (SELECT value FROM json_each(?))",
+        ))
+        .bind(serde_json::to_string(&ids).map_err(q)?)
+        .fetch_all(self.db().readers())
+        .await
+        .map_err(q)?;
+        rows.into_iter()
+            .map(|(id, name, look)| {
+                let look = crate::look::look(&name, look.as_deref())?;
+                Ok((id.parse().map_err(q)?, (name, look)))
+            })
+            .collect()
+    }
+
+    async fn all_deals(&self) -> Result<Vec<Deal>, QueryError> {
+        deals(self, false).await
+    }
+
     async fn all_tax_categories(&self) -> Result<Vec<TaxCategoryRecord>, QueryError> {
         type Row = (
             String,
@@ -253,4 +282,40 @@ impl ConfigQueries for SqliteStore {
             )
             .collect()
     }
+}
+
+/// The deals, those switched on first and then by name; `active`: only those.
+pub(crate) async fn deals(store: &SqliteStore, active: bool) -> Result<Vec<Deal>, QueryError> {
+    type Row = (
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        bool,
+        i64,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT deal_id, name, offer_json, items_json, first_day, last_day, active, version FROM deals
+         WHERE active >= ? ORDER BY active DESC, name COLLATE NOCASE, deal_id",
+    )
+    .bind(active)
+    .fetch_all(store.db().readers())
+    .await
+    .map_err(q)?;
+    rows.into_iter()
+        .map(|(id, name, offer, items, first, last, active, version)| {
+            Ok(Deal {
+                id: id.parse().map_err(q)?,
+                name,
+                offer: serde_json::from_str(&offer).map_err(q)?,
+                items: serde_json::from_str(&items).map_err(q)?,
+                first_day: first.map(|d| d.parse()).transpose().map_err(q)?,
+                last_day: last.map(|d| d.parse()).transpose().map_err(q)?,
+                active,
+                version: u64::try_from(version).map_err(q)?,
+            })
+        })
+        .collect()
 }

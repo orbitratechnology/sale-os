@@ -91,6 +91,7 @@ async fn item(t: &Till, name: &str, price_minor: i64) -> VariantId {
         .create(
             &t.shop.owner,
             ProductInput {
+                other_name: None,
                 name: name.into(),
                 description: None,
                 category_id: None,
@@ -512,6 +513,7 @@ async fn a_cashier_creates_a_product_for_an_unknown_barcode_with_a_manager_appro
         let mut v = VariantInput::simple(Money::from_minor(250));
         v.barcodes = vec![BarcodeInput::alias(code)];
         ProductInput {
+            other_name: None,
             name: format!("Item {code}"),
             description: None,
             category_id: None,

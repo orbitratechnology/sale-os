@@ -14,6 +14,7 @@ use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::{LiveRegion, prelude::*};
 use pos_domain::catalog::Tint;
+use pos_domain::pricing::in_cash as rounded;
 use pos_domain::settlement::TenderKind;
 use pos_domain::{ErrorCode, Money, PaymentAttemptId};
 use pos_runtime::api;
@@ -51,6 +52,9 @@ fn method_name(kind: TenderKind) -> String {
         TenderKind::OtherExternal => t!("common.other"),
     }
 }
+
+/// Whether the cash field takes the keyboard by itself: a tablet's own would cover the number pad.
+const TYPES_CASH: bool = !cfg!(any(target_os = "android", target_os = "ios"));
 
 /// Notes people pay with, in whole units.
 const NOTES: [i64; 10] = [1, 5, 10, 20, 50, 100, 500, 1000, 2000, 5000];
@@ -93,6 +97,8 @@ struct Pay {
     exchange: Stored<Option<Exchange>>,
     /// Minor units from here on: a screen counts what is still due.
     total: i64,
+    /// What cash is rounded to, or zero.
+    step: i64,
     credit: i64,
     exponent: u8,
     tenders: Signal<Vec<Tender>>,
@@ -104,6 +110,7 @@ struct Pay {
     /// The terminal has an attempt that has not ended.
     running: Signal<bool>,
     cash: Signal<String>,
+    cash_field: ElementRef,
     problem: Signal<Option<String>>,
     busy: Signal<bool>,
     done: Signal<Option<Done>>,
@@ -119,8 +126,26 @@ impl Pay {
             .with(|t| t.iter().fold(0_i64, |sum, t| sum.saturating_add(t.amount)))
     }
 
+    /// What it comes to when all of it is cash.
+    fn in_cash(self, minor: i64) -> i64 {
+        rounded(Money::from_minor(minor), Money::from_minor(self.step)).minor()
+    }
+
+    /// Cash that is given or taken for all of it is rounded; anything else is to the last unit.
+    fn all_cash(self) -> bool {
+        self.method.with(Option::is_none)
+            && self
+                .tenders
+                .with(|t| t.iter().all(|t| t.kind == TenderKind::Cash))
+    }
+
     fn due(self) -> i64 {
-        (self.total - self.paid()).max(0)
+        let total = if self.all_cash() {
+            self.in_cash(self.total)
+        } else {
+            self.total
+        };
+        (total - self.paid()).max(0)
     }
 
     /// What was typed as cash, where it is an amount.
@@ -278,7 +303,12 @@ impl Pay {
     fn remove(self, id: u32) {
         let mut list = self.tenders.get_untracked();
         list.retain(|t| t.id != id);
-        self.record(list, || ());
+        self.record(list, move || {
+            // The button that had the keyboard is gone with the payment.
+            if TYPES_CASH && self.method.get_untracked().is_none() {
+                self.cash_field.focus();
+            }
+        });
     }
 
     fn choose(self, way: PayWay) {
@@ -493,6 +523,7 @@ pub fn pay() -> impl IntoElement {
         cart: c,
         till: c.till,
         exponent: view_now.currency_exponent,
+        step: view_now.cash_step.minor(),
         total: (items - credit).max(0),
         credit,
         view: stored(view_now),
@@ -504,6 +535,7 @@ pub fn pay() -> impl IntoElement {
         has_terminal: signal(false),
         running: signal(false),
         cash: signal(String::new()),
+        cash_field: element_ref(),
         problem: signal(None),
         busy: signal(false),
         done: signal(None),
@@ -629,7 +661,7 @@ fn phone_bar(content: View) -> impl IntoElement {
 fn due(p: Pay) -> impl IntoElement {
     let left = computed(move || p.due());
     let items = p.view.with(|v| v.total);
-    let give_back = (p.credit - items.minor()).max(0);
+    let give_back = p.in_cash((p.credit - items.minor()).max(0));
     let receipt = p.exchange.with(|e| e.as_ref().map(|e| e.receipt_number.clone()));
     let row = |name: String, amount: String| {
         ui::row()
@@ -677,6 +709,13 @@ fn due(p: Pay) -> impl IntoElement {
                     48.0,
                 )),
         )
+        .child(when(
+            move || p.all_cash() && p.in_cash(p.total) != p.total,
+            move || {
+                ui::caption(move || t!("checkout.rounded_from_amount", amount = p.money(p.total)))
+                    .text_center()
+            },
+        ))
         .child(each(move || p.tenders.get(), |t| t.id, move |t, _| taken(p, t)))
 }
 
@@ -878,8 +917,8 @@ fn cash(p: Pay) -> impl IntoElement {
             ui::none,
             ui::told_box(label, true, move || p.cash.get(), move |next| p.cash.set(next))
                 .keyboard_type(KeyboardType::Decimal)
-                // A tablet's own keyboard would cover the number pad.
-                .auto_focus(!cfg!(any(target_os = "android", target_os = "ios")))
+                .element_ref(&p.cash_field)
+                .auto_focus(TYPES_CASH)
                 .on_submit(ui::entered(move |_| p.add_cash()))
                 .disabled(move || p.busy.get())
                 .min_h(|| px(56.0))

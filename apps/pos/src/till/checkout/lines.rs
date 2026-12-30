@@ -288,7 +288,7 @@ fn stacked(c: Cart, line: Memo<CartLineDto>, on: Memo<bool>, id: CartLineId, edi
     let store = c.till;
     let made_of = computed(move || {
         line.with(|l| {
-            let off = off(&l.line_discount, &store.money(l.discount));
+            let off = off(&l.line_discount, &store.money(l.own_discount));
             if off.is_empty() {
                 store.money(l.unit_price)
             } else {
@@ -373,7 +373,7 @@ fn columns(
         .child(when(reduced, move || {
             view().w(px(DISCOUNT)).items_end().child(
                 when(discount, move || discount_input(c, line)).otherwise(move || {
-                    ui::figure(move || line.with(|l| off(&l.line_discount, &store.money(l.discount))))
+                    ui::figure(move || line.with(|l| off(&l.line_discount, &store.money(l.own_discount))))
                         .text_color(move || Tone::Good.ink())
                 }),
             )
@@ -421,6 +421,13 @@ fn name(c: Cart, line: Memo<CartLineDto>, id: CartLineId) -> impl IntoElement {
             )
             .child(when(repriced, || {
                 ui::badge(Tone::Warning, || t!("checkout.price_changed"))
+            }))
+            .child(dynamic(move || {
+                let says = line.with(|l| {
+                    let off = c.till.money(l.own_discount);
+                    l.deal.as_ref().map(|deal| format!("{deal} · −{off}"))
+                })?;
+                Some(ui::badge(Tone::Good, says).into_element())
             }))
             .child(when(
                 move || line.with(|l| l.price_overridden),

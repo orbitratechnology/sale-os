@@ -130,17 +130,31 @@ impl CatalogQueries for SqliteStore {
             i64,
             Option<String>,
             Option<String>,
+            Option<String>,
         );
         let row: Option<Row> = sqlx::query_as(
             "SELECT name, description, category_id, product_type, unit_code, tax_category_id, quick_select, status, version,
-               icon, colour
+               icon, colour, other_name
              FROM products WHERE product_id = ?",
         )
         .bind(id.to_string())
         .fetch_optional(r)
         .await
         .map_err(q)?;
-        let Some((name, description, category, ptype, unit, tax, quick, status, version, icon, colour)) = row
+        let Some((
+            name,
+            description,
+            category,
+            ptype,
+            unit,
+            tax,
+            quick,
+            status,
+            version,
+            icon,
+            colour,
+            other_name,
+        )) = row
         else {
             return Ok(None);
         };
@@ -155,10 +169,11 @@ impl CatalogQueries for SqliteStore {
             Option<i64>,
             i64,
             String,
+            Option<i64>,
         );
         let vrows: Vec<VariantRow> = sqlx::query_as(
             "SELECT variant_id, is_default, sku, options_json, price_minor, cost_minor, track_stock,
-                    low_stock_threshold_milli, scan_qty_milli, status
+                    low_stock_threshold_milli, scan_qty_milli, status, wholesale_price_minor
              FROM product_variants WHERE product_id = ? ORDER BY is_default DESC, sort_order",
         )
         .bind(id.to_string())
@@ -174,7 +189,7 @@ impl CatalogQueries for SqliteStore {
         .await
         .map_err(q)?;
         let mut variants = Vec::with_capacity(vrows.len());
-        for (vid, is_default, sku, options, price, cost, track, low, scan, vstatus) in vrows {
+        for (vid, is_default, sku, options, price, cost, track, low, scan, vstatus, wholesale) in vrows {
             let options: BTreeMap<String, String> = serde_json::from_str(&options).map_err(q)?;
             let barcodes = brows
                 .iter()
@@ -197,6 +212,7 @@ impl CatalogQueries for SqliteStore {
                 sku,
                 options,
                 price: Money::from_minor(price),
+                wholesale_price: wholesale.map(Money::from_minor),
                 cost: cost.map(Money::from_minor),
                 track_stock: track,
                 low_stock_threshold: low.map(Quantity::from_milli),
@@ -208,6 +224,7 @@ impl CatalogQueries for SqliteStore {
         Ok(Some(Product {
             id,
             name,
+            other_name,
             description,
             category_id: category.map(|c| c.parse()).transpose().map_err(q)?,
             product_type: ProductType::from_code(&ptype).ok_or_else(|| corrupt("product type", &ptype))?,

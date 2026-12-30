@@ -1,0 +1,494 @@
+{
+  "rule": "Service is charged on the bill after its discounts, and a levy (SSCL) on that with the service, before VAT; each is rounded once and shared between the lines.",
+  "scenarios": [
+    {
+      "id": "service-excl",
+      "description": "A restaurant bill: 10% service, then 18% VAT on top",
+      "taxMode": "exclusive",
+      "lines": [
+        {
+          "id": "a",
+          "unitPrice": 120000,
+          "quantity": "2",
+          "taxes": [
+            "vat"
+          ]
+        },
+        {
+          "id": "b",
+          "unitPrice": 45000,
+          "quantity": "1",
+          "taxes": [
+            "vat"
+          ]
+        }
+      ],
+      "currency": {
+        "code": "LKR",
+        "exponent": 2
+      },
+      "kind": "cart",
+      "rates": {
+        "vat": {
+          "name": "VAT 18%",
+          "ppm": 180000
+        }
+      },
+      "serviceChargePpm": 100000,
+      "expect": {
+        "display": {
+          "levyTotal": "0.00",
+          "lineDiscountTotal": "0.00",
+          "lineTotals": [
+            "3,115.20",
+            "584.10"
+          ],
+          "orderDiscountTotal": "0.00",
+          "serviceChargeTotal": "285.00",
+          "subtotal": "2,850.00",
+          "taxTotal": "564.30",
+          "total": "3,699.30"
+        },
+        "levyTotal": 0,
+        "lineDiscountTotal": 0,
+        "lines": [
+          {
+            "gross": 240000,
+            "id": "a",
+            "levy": 0,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
+            "serviceCharge": 24000,
+            "tax": 47520,
+            "taxLines": [
+              {
+                "rate": "vat",
+                "tax": 47520,
+                "taxable": 264000
+              }
+            ],
+            "total": 311520
+          },
+          {
+            "gross": 45000,
+            "id": "b",
+            "levy": 0,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
+            "serviceCharge": 4500,
+            "tax": 8910,
+            "taxLines": [
+              {
+                "rate": "vat",
+                "tax": 8910,
+                "taxable": 49500
+              }
+            ],
+            "total": 58410
+          }
+        ],
+        "orderDiscountTotal": 0,
+        "serviceChargeTotal": 28500,
+        "subtotal": 285000,
+        "taxBreakdown": [
+          {
+            "rate": "vat",
+            "tax": 56430,
+            "taxable": 313500
+          }
+        ],
+        "taxTotal": 56430,
+        "total": 369930
+      }
+    },
+    {
+      "id": "service-and-sscl-excl",
+      "description": "Service 10%, SSCL 2.5% of the bill with the service, then VAT",
+      "taxMode": "exclusive",
+      "lines": [
+        {
+          "id": "a",
+          "unitPrice": 120000,
+          "quantity": "2",
+          "taxes": [
+            "vat"
+          ]
+        },
+        {
+          "id": "b",
+          "unitPrice": 45000,
+          "quantity": "1",
+          "taxes": [
+            "vat"
+          ]
+        }
+      ],
+      "currency": {
+        "code": "LKR",
+        "exponent": 2
+      },
+      "kind": "cart",
+      "rates": {
+        "vat": {
+          "name": "VAT 18%",
+          "ppm": 180000
+        }
+      },
+      "serviceChargePpm": 100000,
+      "levyPpm": 25000,
+      "expect": {
+        "display": {
+          "levyTotal": "78.38",
+          "lineDiscountTotal": "0.00",
+          "lineTotals": [
+            "3,193.08",
+            "598.71"
+          ],
+          "orderDiscountTotal": "0.00",
+          "serviceChargeTotal": "285.00",
+          "subtotal": "2,850.00",
+          "taxTotal": "578.41",
+          "total": "3,791.79"
+        },
+        "levyTotal": 7838,
+        "lineDiscountTotal": 0,
+        "lines": [
+          {
+            "gross": 240000,
+            "id": "a",
+            "levy": 6600,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
+            "serviceCharge": 24000,
+            "tax": 48708,
+            "taxLines": [
+              {
+                "rate": "vat",
+                "tax": 48708,
+                "taxable": 270600
+              }
+            ],
+            "total": 319308
+          },
+          {
+            "gross": 45000,
+            "id": "b",
+            "levy": 1238,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
+            "serviceCharge": 4500,
+            "tax": 9133,
+            "taxLines": [
+              {
+                "rate": "vat",
+                "tax": 9133,
+                "taxable": 50738
+              }
+            ],
+            "total": 59871
+          }
+        ],
+        "orderDiscountTotal": 0,
+        "serviceChargeTotal": 28500,
+        "subtotal": 285000,
+        "taxBreakdown": [
+          {
+            "rate": "vat",
+            "tax": 57841,
+            "taxable": 321338
+          }
+        ],
+        "taxTotal": 57841,
+        "total": 379179
+      }
+    },
+    {
+      "id": "service-incl",
+      "description": "Prices with VAT: the service has VAT in it too",
+      "taxMode": "inclusive",
+      "lines": [
+        {
+          "id": "a",
+          "unitPrice": 99900,
+          "quantity": "1",
+          "taxes": [
+            "vat"
+          ]
+        },
+        {
+          "id": "b",
+          "unitPrice": 12550,
+          "quantity": "3",
+          "taxes": [
+            "vat"
+          ]
+        }
+      ],
+      "currency": {
+        "code": "LKR",
+        "exponent": 2
+      },
+      "kind": "cart",
+      "rates": {
+        "vat": {
+          "name": "VAT 18%",
+          "ppm": 180000
+        }
+      },
+      "serviceChargePpm": 100000,
+      "levyPpm": 25000,
+      "expect": {
+        "display": {
+          "levyTotal": "37.83",
+          "lineDiscountTotal": "0.00",
+          "lineTotals": [
+            "1,126.38",
+            "424.50"
+          ],
+          "orderDiscountTotal": "0.00",
+          "serviceChargeTotal": "137.55",
+          "subtotal": "1,375.50",
+          "taxTotal": "236.57",
+          "total": "1,550.88"
+        },
+        "levyTotal": 3783,
+        "lineDiscountTotal": 0,
+        "lines": [
+          {
+            "gross": 99900,
+            "id": "a",
+            "levy": 2748,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
+            "serviceCharge": 9990,
+            "tax": 17182,
+            "taxLines": [
+              {
+                "rate": "vat",
+                "tax": 17182,
+                "taxable": 95456
+              }
+            ],
+            "total": 112638
+          },
+          {
+            "gross": 37650,
+            "id": "b",
+            "levy": 1035,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
+            "serviceCharge": 3765,
+            "tax": 6475,
+            "taxLines": [
+              {
+                "rate": "vat",
+                "tax": 6475,
+                "taxable": 35975
+              }
+            ],
+            "total": 42450
+          }
+        ],
+        "orderDiscountTotal": 0,
+        "serviceChargeTotal": 13755,
+        "subtotal": 137550,
+        "taxBreakdown": [
+          {
+            "rate": "vat",
+            "tax": 23657,
+            "taxable": 131431
+          }
+        ],
+        "taxTotal": 23657,
+        "total": 155088
+      }
+    },
+    {
+      "id": "charges-after-discounts",
+      "description": "Both discounts come first; an exempt line is charged too",
+      "taxMode": "exclusive",
+      "lines": [
+        {
+          "id": "a",
+          "unitPrice": 33333,
+          "quantity": "3",
+          "taxes": [
+            "vat"
+          ],
+          "discount": {
+            "percentPpm": 50000
+          }
+        },
+        {
+          "id": "b",
+          "unitPrice": 10001,
+          "quantity": "1"
+        }
+      ],
+      "currency": {
+        "code": "LKR",
+        "exponent": 2
+      },
+      "kind": "cart",
+      "rates": {
+        "vat": {
+          "name": "VAT 18%",
+          "ppm": 180000
+        }
+      },
+      "orderDiscount": {
+        "fixed": 5000
+      },
+      "serviceChargePpm": 100000,
+      "levyPpm": 25641,
+      "expect": {
+        "display": {
+          "levyTotal": "28.21",
+          "lineDiscountTotal": "50.00",
+          "lineTotals": [
+            "1,204.49",
+            "107.46"
+          ],
+          "orderDiscountTotal": "50.00",
+          "serviceChargeTotal": "100.00",
+          "subtotal": "1,100.00",
+          "taxTotal": "183.74",
+          "total": "1,311.95"
+        },
+        "levyTotal": 2821,
+        "lineDiscountTotal": 5000,
+        "lines": [
+          {
+            "gross": 99999,
+            "id": "a",
+            "levy": 2552,
+            "lineDiscount": 5000,
+            "orderDiscount": 4524,
+            "serviceCharge": 9048,
+            "tax": 18374,
+            "taxLines": [
+              {
+                "rate": "vat",
+                "tax": 18374,
+                "taxable": 102075
+              }
+            ],
+            "total": 120449
+          },
+          {
+            "gross": 10001,
+            "id": "b",
+            "levy": 269,
+            "lineDiscount": 0,
+            "orderDiscount": 476,
+            "serviceCharge": 952,
+            "tax": 0,
+            "taxLines": [],
+            "total": 10746
+          }
+        ],
+        "orderDiscountTotal": 5000,
+        "serviceChargeTotal": 10000,
+        "subtotal": 110000,
+        "taxBreakdown": [
+          {
+            "rate": "vat",
+            "tax": 18374,
+            "taxable": 102075
+          }
+        ],
+        "taxTotal": 18374,
+        "total": 131195
+      }
+    },
+    {
+      "id": "charges-and-whole-rupees",
+      "description": "Paid all in cash, to the whole rupee",
+      "taxMode": "inclusive",
+      "lines": [
+        {
+          "id": "a",
+          "unitPrice": 33355,
+          "quantity": "3",
+          "taxes": [
+            "vat"
+          ]
+        }
+      ],
+      "currency": {
+        "code": "LKR",
+        "exponent": 2
+      },
+      "kind": "cart",
+      "rates": {
+        "vat": {
+          "name": "VAT 18%",
+          "ppm": 180000
+        }
+      },
+      "serviceChargePpm": 100000,
+      "cashIncrement": 100,
+      "tenders": [
+        {
+          "kind": "cash",
+          "amount": 120000
+        }
+      ],
+      "expect": {
+        "display": {
+          "change": "99.00",
+          "levyTotal": "0.00",
+          "lineDiscountTotal": "0.00",
+          "lineTotals": [
+            "1,100.72"
+          ],
+          "orderDiscountTotal": "0.00",
+          "rounding": "0.28",
+          "serviceChargeTotal": "100.07",
+          "subtotal": "1,000.65",
+          "taxTotal": "167.91",
+          "total": "1,100.72",
+          "totalDue": "1,101.00"
+        },
+        "levyTotal": 0,
+        "lineDiscountTotal": 0,
+        "lines": [
+          {
+            "gross": 100065,
+            "id": "a",
+            "levy": 0,
+            "lineDiscount": 0,
+            "orderDiscount": 0,
+            "serviceCharge": 10007,
+            "tax": 16791,
+            "taxLines": [
+              {
+                "rate": "vat",
+                "tax": 16791,
+                "taxable": 93281
+              }
+            ],
+            "total": 110072
+          }
+        ],
+        "orderDiscountTotal": 0,
+        "serviceChargeTotal": 10007,
+        "settlement": {
+          "change": 9900,
+          "rounding": 28,
+          "totalDue": 110100
+        },
+        "subtotal": 100065,
+        "taxBreakdown": [
+          {
+            "rate": "vat",
+            "tax": 16791,
+            "taxable": 93281
+          }
+        ],
+        "taxTotal": 16791,
+        "total": 110072
+      }
+    }
+  ]
+}

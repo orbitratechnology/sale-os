@@ -573,6 +573,7 @@ async fn the_customer_display_follows_a_sale() {
         .create(
             owner,
             ProductInput {
+                other_name: None,
                 name: "Café crème, large cup".into(),
                 description: None,
                 category_id: None,

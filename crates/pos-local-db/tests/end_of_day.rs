@@ -30,6 +30,7 @@ use pos_application::cart::CartService;
 use pos_application::cash::CashService;
 use pos_application::catalog::CatalogService;
 use pos_application::checkout::{CheckoutService, CompleteSale, CompletedSale};
+use pos_application::config::ConfigService;
 use pos_application::context::CommandContext;
 use pos_application::printing::PrintService;
 use pos_application::records::PrintStatus;
@@ -39,6 +40,7 @@ use pos_device_virtual::printer::{Scenario, VirtualPrinter};
 use pos_domain::cart::AddVia;
 use pos_domain::cash::MovementKind;
 use pos_domain::catalog::{ProductInput, ProductType, Unit, VariantInput};
+use pos_domain::deals::{DealInput, DealItem, Offer};
 use pos_domain::pricing::Discount;
 use pos_domain::returns::{Disposition, ReturnLineRequest, ReturnReason};
 use pos_domain::settlement::{TenderInput, TenderKind};
@@ -216,6 +218,7 @@ async fn the_stage_2_end_of_day_reconciles() {
         catalog: Arc::new(s.clone()),
     };
     let mut items = BTreeMap::new();
+    let mut products = Vec::new();
     for (name, price, unit) in [
         ("Cola", 120, Unit::Ea),
         ("Bread", 250, Unit::Ea),
@@ -226,6 +229,7 @@ async fn the_stage_2_end_of_day_reconciles() {
             .create(
                 &shop.owner,
                 ProductInput {
+                    other_name: (name == "Cola").then(|| "කෝලා".into()),
                     name: name.into(),
                     description: None,
                     category_id: None,
@@ -235,13 +239,45 @@ async fn the_stage_2_end_of_day_reconciles() {
                     quick_select: false,
                     icon: None,
                     colour: None,
-                    variants: vec![VariantInput::simple(Money::from_minor(price))],
+                    variants: vec![VariantInput {
+                        wholesale_price: (name == "Cola").then(|| Money::from_minor(100)),
+                        ..VariantInput::simple(Money::from_minor(price))
+                    }],
                 },
             )
             .await
             .unwrap();
         items.insert(name, p.variants[0].id);
+        products.push(p.id);
     }
+    // A deal for another day: every till has to hear of it, and today's prices stay.
+    ConfigService {
+        store: Arc::new(s.clone()),
+        config: Arc::new(s.clone()),
+    }
+    .save_deal(
+        &shop.owner,
+        None,
+        DealInput {
+            name: "Lunch".into(),
+            offer: Offer::Set {
+                price: Money::from_minor(300),
+            },
+            items: products[..2]
+                .iter()
+                .map(|p| DealItem {
+                    product_id: *p,
+                    quantity: 1,
+                })
+                .collect(),
+            first_day: Some("2030-01-01".parse().unwrap()),
+            last_day: None,
+            active: true,
+        },
+        None,
+    )
+    .await
+    .unwrap();
     sqlx::query("UPDATE device_identity SET mode = 'live'")
         .execute(s.db().writer())
         .await

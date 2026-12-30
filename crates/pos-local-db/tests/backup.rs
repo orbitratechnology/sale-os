@@ -24,6 +24,7 @@ async fn product(shop: &common::Shop) -> VariantId {
     .create(
         &shop.owner,
         ProductInput {
+            other_name: None,
             name: "Tea".into(),
             description: None,
             category_id: None,

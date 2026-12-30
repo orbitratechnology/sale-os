@@ -13,14 +13,25 @@ use pos_domain::catalog::config::{
     BusinessProfile, CategoryNode, ConfigError, RatePeriod, check_category_parent, check_rate_archivable,
     check_rate_period, clean_name, clean_profile,
 };
+use pos_domain::deals::{Deal, DealError, DealInput};
 use pos_domain::time::BusinessDate;
-use pos_domain::{CategoryId, ErrorCode, Permission, RatePpm, TaxCategoryId, TaxRateId};
+use pos_domain::{CategoryId, DealId, ErrorCode, Permission, RatePpm, TaxCategoryId, TaxRateId};
 use std::sync::Arc;
 
 #[async_trait::async_trait]
 pub trait ConfigQueries: Send + Sync {
     async fn all_categories(&self) -> Result<Vec<CategoryRecord>, QueryError>;
     async fn all_tax_rates(&self) -> Result<Vec<TaxRateRecord>, QueryError>;
+    /// Those switched on first, then by name.
+    async fn all_deals(&self) -> Result<Vec<Deal>, QueryError>;
+    /// The names and the pictures of products; one that is not here is left out.
+    async fn product_names(
+        &self,
+        products: &[pos_domain::ProductId],
+    ) -> Result<
+        std::collections::BTreeMap<pos_domain::ProductId, (String, pos_domain::catalog::Look)>,
+        QueryError,
+    >;
     async fn all_tax_categories(&self) -> Result<Vec<TaxCategoryRecord>, QueryError>;
     /// The business this installation belongs to, `None` before setup.
     async fn business(&self) -> Result<Option<BusinessRecord>, QueryError>;
@@ -334,6 +345,75 @@ impl ConfigService {
             .build()?;
         self.store.apply(set).await?;
         Ok(())
+    }
+
+    // ---------- deals ----------
+
+    /// Every deal: those switched on first, by name.
+    pub async fn deals(&self, ctx: &CommandContext) -> Result<Vec<Deal>, AppError> {
+        ctx.authorize(Permission::CatalogView)?;
+        Ok(self.config.all_deals().await?)
+    }
+
+    /// What the products of these deals are called and look like.
+    pub async fn deal_products(
+        &self,
+        ctx: &CommandContext,
+        deals: &[Deal],
+    ) -> Result<
+        std::collections::BTreeMap<pos_domain::ProductId, (String, pos_domain::catalog::Look)>,
+        AppError,
+    > {
+        ctx.authorize(Permission::CatalogView)?;
+        let mut products: Vec<_> = deals
+            .iter()
+            .flat_map(|d| d.items.iter().map(|i| i.product_id))
+            .collect();
+        products.sort_unstable();
+        products.dedup();
+        Ok(self.config.product_names(&products).await?)
+    }
+
+    /// Creates (`id: None`) or changes a deal; `base_version` must be current for a change.
+    pub async fn save_deal(
+        &self,
+        ctx: &CommandContext,
+        id: Option<DealId>,
+        input: DealInput,
+        base_version: Option<u64>,
+    ) -> Result<Deal, AppError> {
+        ctx.authorize(Permission::CatalogEdit)?;
+        let input = input.checked()?;
+        let ids = ctx.ids.as_ref();
+        let expected = match id {
+            None => None,
+            Some(id) => {
+                let all = self.config.all_deals().await?;
+                let old = all.iter().find(|d| d.id == id).ok_or(DealError::NotFound)?;
+                stale(base_version.unwrap_or(0), old.version)?;
+                Some(old.version)
+            }
+        };
+        let deal = Deal {
+            id: id.unwrap_or_else(|| DealId::generate(ids)),
+            name: input.name,
+            offer: input.offer,
+            items: input.items,
+            first_day: input.first_day,
+            last_day: input.last_day,
+            active: input.active,
+            version: expected.unwrap_or(0) + 1,
+        };
+        let entry = AuditEntry::new(ids, audit::CATALOG_DEAL_SAVED, "deal", deal.id).with_metadata(
+            serde_json::json!({ "name": deal.name, "offer": deal.offer, "active": deal.active }),
+        );
+        let set = WriteSet::builder(ctx.write_context())
+            .outbox(OutboxDraft::deal_upserted(ids, &deal)?)
+            .put_deal(deal.clone(), expected)
+            .audit(entry)
+            .build()?;
+        self.store.apply(set).await?;
+        Ok(deal)
     }
 
     // ---------- tax ----------

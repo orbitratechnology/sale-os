@@ -1138,6 +1138,26 @@ impl Cart {
         );
     }
 
+    /// Wholesale prices for the whole sale, or retail again. A manager may have to allow it.
+    pub fn toggle_wholesale(self) {
+        let on = !untracked(|| self.read(|c| c.wholesale)).unwrap_or_default();
+        self.change(
+            None,
+            move |s, token| async move { api::sale::cart_set_wholesale(&s, on, token).await },
+            |_| (),
+        );
+    }
+
+    /// Takes the service charge off this sale, or puts it back.
+    pub fn toggle_service_charge(self) {
+        let on = !untracked(|| self.read(|c| c.service_charge_on)).unwrap_or(true);
+        self.change(
+            None,
+            move |s, _| async move { api::sale::cart_set_service_charge(&s, on).await },
+            |_| (),
+        );
+    }
+
     pub fn override_price(self, line: CartLineId, price: Money, reason: String) {
         self.change(
             Some(line),

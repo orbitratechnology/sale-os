@@ -17,7 +17,12 @@ pub struct SalesFigures {
     pub gross: Money,
     pub line_discounts: Money,
     pub order_discounts: Money,
+    /// The service charge and the levy on turnover, less what returns gave back of them. Both are
+    /// part of the sales total and of the net.
+    pub service_charge: Money,
+    pub levy: Money,
     pub tax: Money,
+    /// Of sales, less that of refunds.
     pub rounding: Money,
     pub sales_total: Money,
     pub returns_count: u32,
@@ -44,6 +49,8 @@ impl SalesFigures {
         m(&mut self.gross, o.gross);
         m(&mut self.line_discounts, o.line_discounts);
         m(&mut self.order_discounts, o.order_discounts);
+        m(&mut self.service_charge, o.service_charge);
+        m(&mut self.levy, o.levy);
         m(&mut self.tax, o.tax);
         m(&mut self.rounding, o.rounding);
         m(&mut self.sales_total, o.sales_total);

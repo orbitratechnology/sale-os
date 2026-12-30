@@ -6,7 +6,7 @@ use crate::queries::{CartQueries, CatalogQueries, PricingSettings};
 use crate::{LocalStore, WriteSet};
 use pos_domain::cart::{AddVia, Cart, CartChange, CartLine, CartStatus, SellableVariant};
 use pos_domain::catalog::CatalogError;
-use pos_domain::pricing::{Discount, PricedCart, PricedLine, PricingPolicy, price_cart};
+use pos_domain::pricing::{Discount, PricedCart, PricedLine, price_cart};
 use pos_domain::time::{business_date, parse_time_zone};
 use pos_domain::{BusinessDate, CartLineId, Money, Permission, Quantity, ScanEventId, UserId, VariantId};
 use std::sync::Arc;
@@ -283,7 +283,10 @@ impl CartService {
                 .ok_or(CatalogError::NotFound)?;
             let fixed = l.price_override.is_some()
                 || matches!(l.label, Some(pos_domain::cart::CartLabel::Price { .. }));
-            if !fixed && l.price_seen.is_some_and(|seen| seen != variant.price) {
+            if !fixed
+                && l.price_seen
+                    .is_some_and(|seen| seen != variant.catalogue_price(stored.wholesale))
+            {
                 repriced.push(l.line_id);
             }
             lines.push(CartLine {
@@ -301,6 +304,8 @@ impl CartService {
             status: CartStatus::Open,
             lines,
             order_discount: stored.order_discount,
+            wholesale: stored.wholesale,
+            no_service_charge: stored.no_service_charge,
             payments: stored.payments,
             revision: stored.revision,
             void_reason: None,
@@ -315,7 +320,7 @@ impl CartService {
         repriced: Vec<CartLineId>,
     ) -> Result<CartView, AppError> {
         let settings = self.carts.pricing_settings().await?;
-        let policy = PricingPolicy::new(settings.tax_mode);
+        let policy = settings.policy_for(&cart, self.today(ctx, &settings)?);
         let priced = price_cart(&cart.pricing_lines(), cart.order_discount.as_ref(), &policy)
             .map_err(|e| AppError::Validation(e.to_string(), pos_domain::HasErrorCode::error_code(&e)))?;
         let mut short_stock = std::collections::BTreeMap::new();
@@ -430,7 +435,11 @@ impl CartService {
         cart.set_line_discount(line, discount.clone()).map_err(cart_err)?;
         let after = self.view(ctx, cart.clone(), Vec::new()).await?;
         let (old, new) = (line_priced(&before, line)?, line_priced(&after, line)?);
-        let rate = effective_ppm(new.line_discount, new.gross);
+        // A deal that takes the place of the discount is the shop's own, not the cashier's.
+        let rate = match discount {
+            Some(_) => effective_ppm(new.line_discount, new.gross),
+            None => 0,
+        };
         let approver = discount_approval(ctx, &after, rate, discount.as_ref())?;
         if let Some(d) = cart
             .lines
@@ -512,7 +521,7 @@ impl CartService {
             .lines
             .iter()
             .find(|l| l.id == line)
-            .map(|l| l.price_override.unwrap_or(l.variant.price));
+            .map(|l| cart.unit_price(l));
         cart.override_price(line, price).map_err(cart_err)?;
         let metadata = serde_json::json!({
             "line": line,
@@ -525,6 +534,59 @@ impl CartService {
             cart,
             base,
             Some(Audited::new(audit::CART_PRICE_OVERRIDDEN, metadata, approver)),
+            None,
+        )
+        .await
+    }
+
+    /// Sells this cart at wholesale prices, or at retail again. While the shop asks for it, a
+    /// cashier needs a manager to turn it on.
+    pub async fn set_wholesale(&self, ctx: &CommandContext, on: bool) -> Result<CartView, AppError> {
+        ctx.authorize(Permission::SaleComplete)?;
+        let _guard = self.exclusive().await;
+        let Loaded { mut cart, base, .. } = self.load(ctx).await?;
+        let before = self.view(ctx, cart.clone(), Vec::new()).await?;
+        let approver = if on && before.settings.wholesale_needs_manager {
+            ctx.authorize_with_approval(Permission::WholesalePrices, cart.id, None)?
+        } else {
+            None
+        };
+        if cart.wholesale == on {
+            return Ok(before);
+        }
+        cart.set_wholesale(on).map_err(cart_err)?;
+        let after = self.view(ctx, cart.clone(), Vec::new()).await?;
+        let metadata = serde_json::json!({
+            "on": on,
+            "beforeMinor": before.priced.total.minor().to_string(),
+            "afterMinor": after.priced.total.minor().to_string(),
+        });
+        self.save(
+            ctx,
+            cart,
+            base,
+            Some(Audited::new(audit::CART_WHOLESALE_SET, metadata, approver)),
+            None,
+        )
+        .await
+    }
+
+    /// Takes the shop's service charge off this sale, such as for takeaway, or puts it back.
+    pub async fn set_service_charge(&self, ctx: &CommandContext, on: bool) -> Result<CartView, AppError> {
+        ctx.authorize(Permission::SaleComplete)?;
+        let _guard = self.exclusive().await;
+        let Loaded { mut cart, base, .. } = self.load(ctx).await?;
+        let before = self.view(ctx, cart.clone(), Vec::new()).await?;
+        cart.set_service_charge(on).map_err(cart_err)?;
+        let metadata = serde_json::json!({
+            "on": on,
+            "beforeMinor": before.priced.service_charge_total.minor().to_string(),
+        });
+        self.save(
+            ctx,
+            cart,
+            base,
+            Some(Audited::new(audit::CART_SERVICE_CHARGE_SET, metadata, None)),
             None,
         )
         .await
@@ -650,10 +712,10 @@ impl CartService {
         ctx.authorize(Permission::SaleComplete)?;
         let settings = self.carts.pricing_settings().await?;
         let date = self.today(ctx, &settings)?;
-        let policy = PricingPolicy::new(settings.tax_mode);
         let mut out = Vec::new();
         for p in self.carts.parked_carts(ctx.register.register_id).await? {
             let (cart, _) = self.to_cart(p.cart, date).await?;
+            let policy = settings.policy_for(&cart, date);
             let total = price_cart(&cart.pricing_lines(), cart.order_discount.as_ref(), &policy)
                 .map_err(|e| AppError::Validation(e.to_string(), pos_domain::HasErrorCode::error_code(&e)))?
                 .total;

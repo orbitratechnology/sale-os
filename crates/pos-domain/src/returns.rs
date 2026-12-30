@@ -6,10 +6,13 @@
 //! a line therefore adds up to exactly what the customer paid for it: three single returns
 //! of a 10.00 line of 3 give 3.33, 3.34 and 3.33. The line total is the customer-facing
 //! total, after its discount and its share of any order discount. Tax is refunded with the
-//! same rule. Cash rounding on the original sale is not refunded.
+//! same rule, and so is its part of the service charge and the levy. Cash rounding on the original
+//! sale is not refunded; a refund paid all in cash is rounded like a sale is, so that a bill of
+//! 102.40 paid with 102.00 gives 102.00 back.
 
 use crate::catalog::Unit;
 use crate::inventory::{MovementSource, MovementType, StockBucket, StockMovement};
+use crate::pricing::{PricingPolicy, cash_rounding};
 use crate::sale::SaleMode;
 use crate::settlement::{ConfirmationSource, SettledTender, TenderInput, TenderStatus};
 use crate::{
@@ -80,6 +83,9 @@ pub struct ReturnableLine {
     /// Customer-facing line total (after discounts, including tax).
     pub total: Money,
     pub tax: Money,
+    /// Its parts of the service charge and the levy, in `total` already.
+    pub service_charge: Money,
+    pub levy: Money,
     pub unit_cost: Option<Money>,
     pub returned: Quantity,
 }
@@ -122,6 +128,10 @@ pub struct PlannedReturnLine {
     pub disposition: Disposition,
     pub track_stock: bool,
     pub unit_cost: Option<Money>,
+    #[serde(default, skip_serializing_if = "Money::is_none")]
+    pub service_charge: Money,
+    #[serde(default, skip_serializing_if = "Money::is_none")]
+    pub levy: Money,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -254,6 +264,8 @@ pub fn plan_return(
             quantity: r.quantity,
             refund: cumulative(line.total, line, before, r.quantity)?,
             tax: cumulative(line.tax, line, before, r.quantity)?,
+            service_charge: cumulative(line.service_charge, line, before, r.quantity)?,
+            levy: cumulative(line.levy, line, before, r.quantity)?,
             // A service or non-stock item never moves stock, whatever was chosen.
             disposition: if line.track_stock {
                 r.disposition
@@ -281,7 +293,20 @@ pub fn plan_return(
     })
 }
 
-/// Refund tenders must add up to the return exactly: no change is given on a refund.
+/// What a refund that is paid all in cash is rounded by, as a sale would be.
+pub fn refund_rounding(
+    total: Money,
+    refunds: &[TenderInput],
+    policy: &PricingPolicy,
+) -> Result<Money, ReturnError> {
+    if refunds.is_empty() || !refunds.iter().all(|r| r.kind.is_cash()) {
+        return Ok(Money::ZERO);
+    }
+    cash_rounding(total, policy).map_err(|_| ReturnError::Overflow)
+}
+
+/// Refund tenders must add up to the return exactly (`total`, rounded for cash): no change is given
+/// on a refund.
 pub fn settle_refunds(total: Money, refunds: &[TenderInput]) -> Result<Vec<SettledTender>, ReturnError> {
     let mut out = Vec::with_capacity(refunds.len());
     let mut sum = Money::ZERO;
@@ -368,6 +393,9 @@ pub struct ReturnSnapshot {
     pub occurred_at: Timestamp,
     pub business_date: BusinessDate,
     pub timezone: String,
+    /// What the refunds were rounded by, all in cash: refunds = total + rounding.
+    #[serde(default, skip_serializing_if = "Money::is_none")]
+    pub rounding: Money,
 }
 
 impl ReturnSnapshot {
@@ -422,6 +450,8 @@ mod tests {
             quantity: Quantity::from_whole(qty).unwrap(),
             total: Money::from_minor(total),
             tax: Money::from_minor(tax),
+            service_charge: Money::ZERO,
+            levy: Money::ZERO,
             unit_cost: None,
             returned: Quantity::from_whole(returned).unwrap(),
         }

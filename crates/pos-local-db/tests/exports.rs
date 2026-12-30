@@ -41,11 +41,13 @@ async fn exports_are_exact_quoted_and_audited() {
         if sku == "TEA" {
             v.barcodes = vec![BarcodeInput::alias("4006381333931")];
             v.low_stock_threshold = Some(Quantity::from_milli(5_000));
+            v.wholesale_price = Some(Money::from_minor(210));
         }
         catalog
             .create(
                 owner,
                 ProductInput {
+                    other_name: (sku == "TEA").then(|| "green tea".into()),
                     name: name.into(),
                     description: None,
                     category_id: None,
@@ -178,13 +180,13 @@ async fn exports_are_exact_quoted_and_audited() {
 
     let products = exports.build(owner, Dataset::Products, None).await.unwrap();
     let csv = text(&products.bytes);
-    assert!(csv.starts_with("name,variant,sku,barcode,price,cost,unit,tax_category,track_stock,low_stock_threshold,scan_quantity,status\r\n"));
+    assert!(csv.starts_with("name,variant,sku,barcode,price,cost,unit,tax_category,track_stock,low_stock_threshold,scan_quantity,status,second_name,wholesale_price\r\n"));
     assert!(csv.contains("Flour,,FLOUR,,1.80,0.90,kg,"), "{csv}");
     assert!(
         csv.contains("\"Tea, green\",,TEA,4006381333931,2.50,1.25,ea,"),
         "{csv}"
     );
-    assert!(csv.contains(",yes,5,1,active\r\n"), "{csv}");
+    assert!(csv.contains(",yes,5,1,active,green tea,2.10\r\n"), "{csv}");
 
     let csv = text(&exports.build(owner, Dataset::Stock, None).await.unwrap().bytes);
     assert!(

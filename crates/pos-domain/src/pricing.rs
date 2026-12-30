@@ -3,11 +3,14 @@
 //! from zero by default. Totals are sums of rounded line values and are never re-rounded.
 //!
 //! 1. `gross = round(unit_price × qty)`, or the price on the item's label (BAR-009)
-//! 2. line discount: percent → `round(gross × p)`; fixed → the value (≤ gross)
+//! 2. line discount: percent → `round(gross × p)`; fixed → the value (≤ gross). A line without
+//!    one, whose price nobody set, takes what deals take off it ([`crate::deals`])
 //! 3. `net1 = gross − line_discount`
 //! 4. order discount: percent → `round(Σ net1 × p)`; fixed → the value (≤ Σ net1)
 //! 5. allocate the order discount to lines by `net1`, largest remainder (exact)
-//! 6. `net2 = net1 − allocation`
+//! 6. `net2 = net1 − allocation`. Where the shop charges for service, `round(Σ net2 × s)` is
+//!    added, and then a levy on turnover, `round(Σ (net2 + service) × l)`; each is allocated to
+//!    the lines like the order discount, so tax, returns and reports see it as part of them
 //! 7. tax per line: inclusive `T = round(net2 × R / (1 + R))`; exclusive
 //!    `tax_r = round(net2 × r)`, where `R = Σ r`. With several inclusive rates, T is split
 //!    across them in proportion to the rates by largest remainder, so the split is exact.
@@ -17,8 +20,9 @@
 //!
 //! The UI never re-computes any of this (ADR-025); it displays `PricedCart`.
 
+use crate::deals::{Deal, work_out};
 use crate::{
-    ArithmeticError, BusinessDate, CartLineId, ErrorCode, HasErrorCode, Money, Quantity, RatePpm,
+    ArithmeticError, BusinessDate, CartLineId, ErrorCode, HasErrorCode, Money, ProductId, Quantity, RatePpm,
     RoundingMode, TaxRateId, UserId, allocate, round_to_minor,
 };
 use rust_decimal::Decimal;
@@ -103,9 +107,12 @@ impl Discount {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PricingLine {
     pub line_id: CartLineId,
+    pub product_id: ProductId,
     pub quantity: Quantity,
     /// Shelf price per unit, including or excluding tax per [`TaxMode`].
     pub unit_price: Money,
+    /// Somebody set this price for this sale: no deal touches it.
+    pub price_overridden: bool,
     pub line_discount: Option<Discount>,
     /// Rates already resolved for the business date. Empty = exempt.
     pub taxes: Vec<TaxRateSnapshot>,
@@ -120,6 +127,25 @@ pub struct PricingPolicy {
     pub rounding: RoundingMode,
     /// Cash rounding increment, e.g. 5 minor units. Applied only to all-cash tenders.
     pub cash_rounding_increment: Option<Money>,
+    pub charges: Charges,
+    /// The deals that hold today.
+    pub deals: Vec<Deal>,
+}
+
+/// What is added to every bill after its discounts and before its tax: a charge for service, and
+/// a levy on turnover such as Sri Lanka's SSCL. Zero: there is none.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Charges {
+    pub service: RatePpm,
+    pub levy: RatePpm,
+}
+
+impl Charges {
+    pub const NONE: Charges = Charges {
+        service: RatePpm::ZERO,
+        levy: RatePpm::ZERO,
+    };
 }
 
 impl PricingPolicy {
@@ -128,6 +154,8 @@ impl PricingPolicy {
             tax_mode,
             rounding: RoundingMode::HalfAwayFromZero,
             cash_rounding_increment: None,
+            charges: Charges::NONE,
+            deals: Vec::new(),
         }
     }
 }
@@ -147,11 +175,18 @@ pub struct PricedLine {
     pub line_id: CartLineId,
     pub gross: Money,
     pub line_discount: Money,
+    /// The deals that gave the line discount, by name.
+    pub deal: Option<String>,
     pub order_discount_alloc: Money,
+    /// This line's part of the service charge and of the levy.
+    pub service_charge: Money,
+    pub levy: Money,
     pub tax_lines: Vec<TaxLine>,
     pub tax: Money,
     /// Customer-facing line total.
     pub total: Money,
+    /// `total` without its part of the charges: what the bill shows beside the item.
+    pub own_total: Money,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -161,6 +196,9 @@ pub struct PricedCart {
     pub subtotal: Money,
     pub line_discount_total: Money,
     pub order_discount_total: Money,
+    pub charges: Charges,
+    pub service_charge_total: Money,
+    pub levy_total: Money,
     pub tax_total: Money,
     /// Aggregated by tax rate, in first-seen order.
     pub tax_breakdown: Vec<TaxLine>,
@@ -217,10 +255,11 @@ pub fn price_cart(
     let mode = policy.rounding;
 
     // Steps 1–3.
+    let deals = work_out(lines, &policy.deals)?;
     let mut gross = Vec::with_capacity(lines.len());
     let mut line_discount = Vec::with_capacity(lines.len());
     let mut net1 = Vec::with_capacity(lines.len());
-    for l in lines {
+    for (l, deal) in lines.iter().zip(&deals) {
         if !l.quantity.is_positive() {
             return Err(PricingError::NonPositiveQuantity { line: l.line_id });
         }
@@ -232,9 +271,10 @@ pub fn price_cart(
             Some(f) => f,
             None => round_to_minor(dec(l.unit_price) * Decimal::new(l.quantity.milli(), 3), mode)?,
         };
-        let ld = match &l.line_discount {
-            Some(d) => discount_amount(g, d, mode)?,
-            None => Money::ZERO,
+        let ld = match (&l.line_discount, deal) {
+            (Some(d), _) => discount_amount(g, d, mode)?,
+            (None, Some(deal)) => deal.amount,
+            (None, None) => Money::ZERO,
         };
         if ld.is_negative() {
             return Err(PricingError::Negative { line: l.line_id });
@@ -262,19 +302,36 @@ pub fn price_cart(
         allocate(order_total, &net1)?
     };
 
+    let charged = policy.charges != Charges::NONE;
+    let mut net2 = Vec::with_capacity(lines.len());
+    for (net, off) in net1.iter().zip(&alloc) {
+        net2.push(net.checked_sub(*off)?);
+    }
+    let own = net2.clone();
+    let (service, service_total) = charge(&mut net2, policy.charges.service, mode)?;
+    let (levy, levy_total) = charge(&mut net2, policy.charges.levy, mode)?;
+
     // Steps 7–8.
     let mut priced = Vec::with_capacity(lines.len());
-    for (i, l) in lines.iter().enumerate() {
-        let net2 = net1[i].checked_sub(alloc[i])?;
-        let (tax_lines, tax, total) = tax_line(net2, &l.taxes, policy)?;
+    for ((i, l), deal) in lines.iter().enumerate().zip(deals) {
+        let (tax_lines, tax, total) = tax_line(net2[i], &l.taxes, policy)?;
+        let own_total = if charged {
+            tax_line(own[i], &l.taxes, policy)?.2
+        } else {
+            total
+        };
         priced.push(PricedLine {
             line_id: l.line_id,
             gross: gross[i],
             line_discount: line_discount[i],
+            deal: deal.map(|d| d.name),
             order_discount_alloc: alloc[i],
+            service_charge: service[i],
+            levy: levy[i],
             tax_lines,
             tax,
             total,
+            own_total,
         });
     }
 
@@ -297,11 +354,32 @@ pub fn price_cart(
         subtotal: Money::checked_sum(gross.iter().copied())?,
         line_discount_total: Money::checked_sum(line_discount.iter().copied())?,
         order_discount_total: order_total,
+        charges: policy.charges,
+        service_charge_total: service_total,
+        levy_total,
         tax_total: Money::checked_sum(priced.iter().map(|l| l.tax))?,
         tax_breakdown: breakdown,
         total: Money::checked_sum(priced.iter().map(|l| l.total))?,
         lines: priced,
     })
+}
+
+/// Adds a charge of `rate` on all of the lines to each of them. Returns each line's part and the
+/// whole.
+fn charge(
+    nets: &mut [Money],
+    rate: RatePpm,
+    mode: RoundingMode,
+) -> Result<(Vec<Money>, Money), PricingError> {
+    if rate == RatePpm::ZERO || nets.is_empty() {
+        return Ok((vec![Money::ZERO; nets.len()], Money::ZERO));
+    }
+    let total = percent_of(Money::checked_sum(nets.iter().copied())?, rate, mode)?;
+    let parts = allocate(total, nets)?;
+    for (net, part) in nets.iter_mut().zip(&parts) {
+        *net = net.checked_add(*part)?;
+    }
+    Ok((parts, total))
 }
 
 /// Tax for one line's discounted amount `net` (step 7) and the line total (step 8).
@@ -360,7 +438,8 @@ fn tax_line(
 }
 
 /// Cash rounding delta for an all-cash tender (ADR-004), e.g. total 1.02 with increment 0.05
-/// gives -0.02. Recorded as `rounding_minor` on the sale, never folded into lines.
+/// gives -0.02. Recorded as `rounding_minor` on the sale, never folded into lines. What would round
+/// to nothing is taken as it is: nothing cannot be paid.
 pub fn cash_rounding(total: Money, policy: &PricingPolicy) -> Result<Money, ArithmeticError> {
     let Some(inc) = policy.cash_rounding_increment.filter(|i| i.minor() > 0) else {
         return Ok(Money::ZERO);
@@ -372,7 +451,19 @@ pub fn cash_rounding(total: Money, policy: &PricingPolicy) -> Result<Money, Arit
             .checked_mul(inc.minor())
             .ok_or(ArithmeticError::Overflow)?,
     );
+    if rounded.is_zero() {
+        return Ok(Money::ZERO);
+    }
     rounded.checked_sub(total)
+}
+
+/// `amount` as it is paid in cash, where cash is rounded to `step` (zero: it is not).
+pub fn in_cash(amount: Money, step: Money) -> Money {
+    let mut policy = PricingPolicy::new(TaxMode::Inclusive);
+    policy.cash_rounding_increment = Some(step);
+    cash_rounding(amount, &policy)
+        .and_then(|by| amount.checked_add(by))
+        .unwrap_or(amount)
 }
 
 #[cfg(test)]
@@ -392,8 +483,10 @@ mod tests {
     fn line(price: i64, qty_milli: i64, taxes: Vec<TaxRateSnapshot>) -> PricingLine {
         PricingLine {
             line_id: CartLineId::generate(&UuidV7Generator),
+            product_id: ProductId::generate(&UuidV7Generator),
             quantity: Quantity::from_milli(qty_milli),
             unit_price: Money::from_minor(price),
+            price_overridden: false,
             line_discount: None,
             taxes,
             fixed_gross: None,
@@ -561,6 +654,36 @@ mod tests {
     }
 
     #[test]
+    fn service_and_the_levy_come_before_tax() {
+        let vat = || vec![rate("VAT 18%", 180_000)];
+        // 1,000.00 less 10% = 900.00; service 10% = 90.00; SSCL 2.5% of 990.00 = 24.75.
+        let mut p = excl();
+        p.charges = Charges {
+            service: RatePpm::new(100_000).unwrap(),
+            levy: RatePpm::new(25_000).unwrap(),
+        };
+        let off = Discount::percent(RatePpm::new(100_000).unwrap());
+        let c = price_cart(
+            &[line(60_000, 1000, vat()), line(40_000, 1000, vat())],
+            Some(&off),
+            &p,
+        )
+        .unwrap();
+        assert_eq!((c.service_charge_total, c.levy_total), (m(9_000), m(2_475)));
+        // VAT on 1,014.75, in each line's part.
+        assert_eq!(c.tax_total, m(10_959 + 7_306));
+        assert_eq!(c.total, m(101_475 + 18_265));
+        assert_eq!(c.lines[0].service_charge, m(5_400));
+        // Beside the item: 540.00 and its own VAT.
+        assert_eq!(c.lines[0].own_total, m(54_000 + 9_720));
+        // With the tax in the prices it is in the charges too.
+        p.tax_mode = TaxMode::Inclusive;
+        let c = price_cart(&[line(100_000, 1000, vat())], None, &p).unwrap();
+        assert_eq!((c.service_charge_total, c.levy_total), (m(10_000), m(2_750)));
+        assert_eq!((c.total, c.tax_total), (m(112_750), m(17_199)));
+    }
+
+    #[test]
     fn cash_rounding_to_five() {
         let mut p = excl();
         p.cash_rounding_increment = Some(m(5));
@@ -568,6 +691,12 @@ mod tests {
         assert_eq!(cash_rounding(m(103), &p).unwrap(), m(2));
         assert_eq!(cash_rounding(m(105), &p).unwrap(), m(0));
         assert_eq!(cash_rounding(m(102), &excl()).unwrap(), m(0));
+        // Two of a five would be nothing, which nobody can pay.
+        assert_eq!(cash_rounding(m(2), &p).unwrap(), m(0));
+        assert_eq!(in_cash(m(1_128), m(100)), m(1_100));
+        assert_eq!(in_cash(m(-368), m(100)), m(-400));
+        assert_eq!(in_cash(m(30), m(100)), m(30));
+        assert_eq!(in_cash(m(1_128), m(0)), m(1_128));
     }
 
     fn arb_line() -> impl Strategy<Value = PricingLine> {
@@ -608,6 +737,28 @@ mod tests {
             }
             prop_assert_eq!(c.lines.iter().map(|l| l.total.minor()).sum::<i64>(), c.total.minor());
             prop_assert_eq!(c.tax_breakdown.iter().map(|t| t.tax.minor()).sum::<i64>(), c.tax_total.minor());
+        }
+
+        /// Charges are what they say of the whole bill, to the last unit, and in the lines.
+        #[test]
+        fn charges_add_up(
+            lines in proptest::collection::vec(arb_line(), 1..8),
+            s in 0u32..200_000,
+            l in 0u32..50_000,
+            inclusive in any::<bool>(),
+        ) {
+            let mut p = if inclusive { incl() } else { excl() };
+            p.charges = Charges { service: RatePpm::new(s).unwrap(), levy: RatePpm::new(l).unwrap() };
+            let c = price_cart(&lines, None, &p).unwrap();
+            let net = c.subtotal.minor() - c.line_discount_total.minor();
+            let charges = c.service_charge_total.minor() + c.levy_total.minor();
+            let tax = if inclusive { 0 } else { c.tax_total.minor() };
+            prop_assert_eq!(c.total.minor(), net + charges + tax);
+            prop_assert!((c.service_charge_total.minor() * 1_000_000 - net * i64::from(s)).abs() <= 500_000);
+            let part = |f: fn(&PricedLine) -> Money| c.lines.iter().map(|l| f(l).minor()).sum::<i64>();
+            prop_assert_eq!(part(|l| l.service_charge), c.service_charge_total.minor());
+            prop_assert_eq!(part(|l| l.levy), c.levy_total.minor());
+            prop_assert_eq!(part(|l| l.total), c.total.minor());
         }
 
         /// Exclusive: total = net + tax, and allocations are exact.

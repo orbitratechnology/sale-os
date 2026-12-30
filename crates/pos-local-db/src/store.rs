@@ -457,6 +457,43 @@ pub(crate) async fn run_ops(
                 .await
                 .map_err(map_sqlx)?;
             }
+            WriteOp::PutDeal {
+                deal: d,
+                business_id,
+                expected_version,
+            } => {
+                st.step()?;
+                check_version(
+                    tx,
+                    "deals",
+                    "deal_id",
+                    &d.id.to_string(),
+                    *expected_version,
+                    pos_application::write::deal_aggregate(d),
+                )
+                .await?;
+                st.step()?;
+                sqlx::query(
+                    "INSERT INTO deals (deal_id, business_id, name, offer_json, items_json, first_day, last_day, active,
+                       version, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
+                     ON CONFLICT (deal_id) DO UPDATE SET name = ?3, offer_json = ?4, items_json = ?5, first_day = ?6,
+                       last_day = ?7, active = ?8, version = ?9, updated_at = ?10",
+                )
+                .bind(d.id.to_string())
+                .bind(business_id.to_string())
+                .bind(&d.name)
+                .bind(json(&d.offer)?)
+                .bind(json(&d.items)?)
+                .bind(d.first_day.map(|x| x.to_string()))
+                .bind(d.last_day.map(|x| x.to_string()))
+                .bind(d.active)
+                .bind(as_i64(d.version)?)
+                .bind(ctx.occurred_at.as_millis())
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
+            }
             WriteOp::PutTaxCategory {
                 record: r,
                 expected_version,
@@ -546,11 +583,11 @@ pub(crate) async fn run_ops(
                 sqlx::query(
                     "INSERT INTO products (product_id, business_id, name, description, category_id, product_type, unit_code,
                        tax_category_id, quick_select, status, version, icon, colour, sync_status, created_at,
-                       updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?13, ?14, 'pending', ?12, ?12)
+                       updated_at, other_name)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?13, ?14, 'pending', ?12, ?12, ?15)
                      ON CONFLICT (product_id) DO UPDATE SET name = ?3, description = ?4, category_id = ?5,
                        product_type = ?6, unit_code = ?7, tax_category_id = ?8, quick_select = ?9, status = ?10,
-                       version = ?11, icon = ?13, colour = ?14, sync_status = 'pending', updated_at = ?12",
+                       version = ?11, icon = ?13, colour = ?14, sync_status = 'pending', updated_at = ?12, other_name = ?15",
                 )
                 .bind(&pid)
                 .bind(&bid)
@@ -566,6 +603,7 @@ pub(crate) async fn run_ops(
                 .bind(ctx.occurred_at.as_millis())
                 .bind(p.icon.map(|i| i.code()))
                 .bind(p.colour.map(|c| c.code()))
+                .bind(&p.other_name)
                 .execute(&mut *tx)
                 .await
                 .map_err(map_sqlx)?;
@@ -622,11 +660,12 @@ pub(crate) async fn run_ops(
                     sqlx::query(
                         "INSERT INTO product_variants (variant_id, business_id, product_id, is_default, sku, options_json,
                            label, price_minor, cost_minor, track_stock, low_stock_threshold_milli, scan_qty_milli,
-                           sort_order, status, created_at, updated_at)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15)
+                           sort_order, status, created_at, updated_at, wholesale_price_minor)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15, ?16)
                          ON CONFLICT (variant_id) DO UPDATE SET is_default = ?4, sku = ?5, options_json = ?6, label = ?7,
                            price_minor = ?8, cost_minor = ?9, track_stock = ?10, low_stock_threshold_milli = ?11,
-                           scan_qty_milli = ?12, sort_order = ?13, status = ?14, updated_at = ?15",
+                           scan_qty_milli = ?12, sort_order = ?13, status = ?14, updated_at = ?15,
+                           wholesale_price_minor = ?16",
                     )
                     .bind(v.id.to_string())
                     .bind(&bid)
@@ -643,6 +682,7 @@ pub(crate) async fn run_ops(
                     .bind(i64::try_from(pos).unwrap_or(i64::MAX))
                     .bind(if variant_active { "active" } else { "archived" })
                     .bind(ctx.occurred_at.as_millis())
+                    .bind(v.wholesale_price.map(|p| p.minor()))
                     .execute(&mut *tx)
                     .await
                     .map_err(map_sqlx)?;
@@ -677,7 +717,8 @@ pub(crate) async fn run_ops(
                         )
                         .bind(v.id.to_string())
                         .bind(&p.name)
-                        .bind(v.label())
+                        // Found by its second name too.
+                        .bind(format!("{} {}", v.label(), p.other_name.as_deref().unwrap_or_default()))
                         .bind(v.sku.clone().unwrap_or_default())
                         .bind(codes.join(" "))
                         .bind(category.clone().unwrap_or_default())
@@ -727,8 +768,9 @@ pub(crate) async fn run_ops(
                     None => {
                         sqlx::query(
                             "INSERT INTO carts (cart_id, business_id, register_id, status, opened_by, order_discount_json,
-                               revision, void_reason, opened_at, updated_at, closed_at, payments_json)
-                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11)",
+                               revision, void_reason, opened_at, updated_at, closed_at, payments_json,
+                               wholesale, no_service_charge)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13)",
                         )
                         .bind(cart.id.to_string())
                         .bind(ctx.business_id.to_string())
@@ -741,6 +783,8 @@ pub(crate) async fn run_ops(
                         .bind(now)
                         .bind(closed_at)
                         .bind(&payments)
+                        .bind(cart.wholesale)
+                        .bind(cart.no_service_charge)
                         .execute(&mut *tx)
                         .await
                         .map_err(|e| match map_sqlx(e) {
@@ -752,7 +796,8 @@ pub(crate) async fn run_ops(
                     Some(base) => {
                         let done = sqlx::query(
                             "UPDATE carts SET status = ?1, order_discount_json = ?2, revision = ?3, void_reason = ?4,
-                               updated_at = ?5, closed_at = ?6, payments_json = ?10
+                               updated_at = ?5, closed_at = ?6, payments_json = ?10,
+                               wholesale = ?11, no_service_charge = ?12
                              WHERE cart_id = ?7 AND register_id = ?8 AND revision = ?9 AND status = 'open'",
                         )
                         .bind(status)
@@ -765,6 +810,8 @@ pub(crate) async fn run_ops(
                         .bind(ctx.register_id.to_string())
                         .bind(as_i64(*base)?)
                         .bind(&payments)
+                        .bind(cart.wholesale)
+                        .bind(cart.no_service_charge)
                         .execute(&mut *tx)
                         .await
                         .map_err(map_sqlx)?;
@@ -813,7 +860,7 @@ pub(crate) async fn run_ops(
                         Some(pos_domain::cart::CartLabel::Price { price }) => Some(price.minor()),
                         _ => None,
                     })
-                    .bind(l.variant.price.minor())
+                    .bind(l.variant.catalogue_price(cart.wholesale).minor())
                     .execute(&mut *tx)
                     .await
                     .map_err(map_sqlx)?;
@@ -917,8 +964,10 @@ pub(crate) async fn run_ops(
                        receipt_number, status, mode, currency_code, currency_exponent, prices_include_tax, subtotal_minor,
                        line_discount_total_minor, order_discount_total_minor, tax_total_minor, rounding_minor, total_minor,
                        tendered_total_minor, change_minor, order_discount_json, tax_breakdown_json, cashier_user_id,
-                       approver_user_id, occurred_at, business_date, timezone, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       approver_user_id, occurred_at, business_date, timezone, created_at, wholesale, service_ppm,
+                       service_charge_minor, levy_ppm, levy_minor)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                       ?, ?, ?, ?, ?)",
                 )
                 .bind(sale.id.to_string())
                 .bind(ctx.business_id.to_string())
@@ -948,6 +997,11 @@ pub(crate) async fn run_ops(
                 .bind(sale.business_date.to_string())
                 .bind(&sale.timezone)
                 .bind(ctx.occurred_at.as_millis())
+                .bind(sale.wholesale)
+                .bind(sale.charges.as_ref().map_or(0, |c| i64::from(c.service_rate.ppm())))
+                .bind(sale.charges.as_ref().map_or(0, |c| c.service.minor()))
+                .bind(sale.charges.as_ref().map_or(0, |c| i64::from(c.levy_rate.ppm())))
+                .bind(sale.charges.as_ref().map_or(0, |c| c.levy.minor()))
                 .execute(&mut *tx)
                 .await
                 .map_err(map_sqlx)?;
@@ -957,8 +1011,9 @@ pub(crate) async fn run_ops(
                         "INSERT INTO sale_lines (sale_line_id, sale_id, business_id, line_no, product_id, variant_id,
                            name_snapshot, variant_label_snapshot, sku_snapshot, barcode_snapshot, unit_code, product_type,
                            quantity_milli, unit_price_minor, price_overridden, gross_minor, line_discount_minor,
-                           order_discount_alloc_minor, tax_minor, total_minor, discount_json, tax_lines_json, unit_cost_minor)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           order_discount_alloc_minor, tax_minor, total_minor, discount_json, tax_lines_json, unit_cost_minor,
+                           service_charge_minor, levy_minor, deal_name, other_name_snapshot)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     )
                     .bind(l.id.to_string())
                     .bind(sale.id.to_string())
@@ -982,6 +1037,10 @@ pub(crate) async fn run_ops(
                     .bind(l.discount.as_ref().map(json).transpose()?)
                     .bind(json(&l.tax_lines)?)
                     .bind(l.unit_cost.map(|c| c.minor()))
+                    .bind(l.service_charge.minor())
+                    .bind(l.levy.minor())
+                    .bind(&l.deal)
+                    .bind(&l.other_name)
                     .execute(&mut *tx)
                     .await
                     .map_err(map_sqlx)?;
@@ -1306,8 +1365,8 @@ pub(crate) async fn run_ops(
                 sqlx::query(
                     "INSERT INTO returns (return_id, business_id, location_id, register_id, original_sale_id, return_seq,
                        return_number, reason_code, note, subtotal_minor, tax_minor, total_minor, actor_user_id,
-                       approver_user_id, occurred_at, business_date, created_at, cash_session_id)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       approver_user_id, occurred_at, business_date, created_at, cash_session_id, rounding_minor)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 )
                 .bind(ret.id.to_string())
                 .bind(ctx.business_id.to_string())
@@ -1327,6 +1386,7 @@ pub(crate) async fn run_ops(
                 .bind(ret.business_date.to_string())
                 .bind(ctx.occurred_at.as_millis())
                 .bind(&session)
+                .bind(ret.rounding.minor())
                 .execute(&mut *tx)
                 .await
                 .map_err(map_sqlx)?;
@@ -1334,7 +1394,8 @@ pub(crate) async fn run_ops(
                     st.step()?;
                     sqlx::query(
                         "INSERT INTO return_lines (return_line_id, return_id, original_sale_line_id, quantity_milli,
-                           refund_minor, tax_minor, disposition) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                           refund_minor, tax_minor, disposition, service_charge_minor, levy_minor)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     )
                     .bind(l.id.to_string())
                     .bind(ret.id.to_string())
@@ -1343,6 +1404,8 @@ pub(crate) async fn run_ops(
                     .bind(l.line.refund.minor())
                     .bind(l.line.tax.minor())
                     .bind(l.line.disposition.as_str())
+                    .bind(l.line.service_charge.minor())
+                    .bind(l.line.levy.minor())
                     .execute(&mut *tx)
                     .await
                     .map_err(map_sqlx)?;

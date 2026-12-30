@@ -23,6 +23,7 @@ pub const CATALOGUE: &[(&str, u32)] = &[
     ("tax_category.upserted", 1),
     ("category.upserted", 1),
     ("product.upserted", 1),
+    ("deal.upserted", 1),
     ("sale.completed", 1),
     ("return.completed", 1),
     ("inventory.document_posted", 1),
@@ -45,6 +46,7 @@ pub fn is_master(event_type: &str) -> bool {
             | "tax_category.upserted"
             | "category.upserted"
             | "product.upserted"
+            | "deal.upserted"
     )
 }
 
@@ -262,6 +264,9 @@ pub struct VariantV1 {
     pub sku: Option<String>,
     pub options: BTreeMap<String, String>,
     pub price: i64,
+    /// In a wholesale sale; absent: the same price.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wholesale_price: Option<i64>,
     pub cost: Option<i64>,
     pub track_stock: bool,
     pub low_stock_threshold: Option<i64>,
@@ -276,6 +281,9 @@ pub struct VariantV1 {
 pub struct ProductUpsertedV1 {
     pub id: Uuid,
     pub name: String,
+    /// The name in the shop's second language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_name: Option<String>,
     pub description: Option<String>,
     pub category_id: Option<Uuid>,
     pub product_type: ProductType,
@@ -290,6 +298,40 @@ pub struct ProductUpsertedV1 {
     pub colour: Option<String>,
     pub archived: bool,
     pub variants: Vec<VariantV1>,
+    pub version: u64,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DealItemV1 {
+    pub product_id: Uuid,
+    /// How many a set holds; 1 in the other deals.
+    pub quantity: u32,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum OfferV1 {
+    /// Any `quantity` of the products for `price`.
+    ForPrice { quantity: u32, price: i64 },
+    /// With every `buy`, `free` more; the cheapest are free.
+    BuyGet { buy: u32, free: u32 },
+    /// All of the products together for `price`.
+    Set { price: i64 },
+}
+
+/// A deal. One that is switched off is an upsert with `active: false`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DealUpsertedV1 {
+    pub id: Uuid,
+    pub name: String,
+    pub offer: OfferV1,
+    pub items: Vec<DealItemV1>,
+    /// Business dates, both included; absent: no limit.
+    pub first_day: Option<String>,
+    pub last_day: Option<String>,
+    pub active: bool,
     pub version: u64,
 }
 
@@ -393,6 +435,33 @@ pub struct SaleLineV1 {
     pub tax: i64,
     pub tax_lines: Vec<TaxLineV1>,
     pub total: i64,
+    /// The deals that gave `lineDiscount`, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deal: Option<String>,
+    /// Its parts of the service charge and the levy, in `total` already; absent: none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub service_charge: i64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub levy: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_name: Option<String>,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_zero(amount: &i64) -> bool {
+    *amount == 0
+}
+
+/// What was added to a bill after its discounts and before its tax, and at which rates.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SaleChargesV1 {
+    /// Parts per million.
+    pub service_rate: u32,
+    pub service: i64,
+    /// A levy on turnover, such as SSCL.
+    pub levy_rate: u32,
+    pub levy: i64,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -484,6 +553,11 @@ pub struct SaleCompletedV1 {
     pub change: i64,
     pub tenders: Vec<TenderV1>,
     pub stock_movements: Vec<StockMovementV1>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charges: Option<SaleChargesV1>,
+    /// Sold at wholesale prices; absent: retail.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wholesale: bool,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -520,6 +594,11 @@ pub struct ReturnLineV1 {
     pub refund: i64,
     pub tax: i64,
     pub unit_cost: Option<i64>,
+    /// Its parts of the charges, in `refund` already; absent: none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub service_charge: i64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub levy: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -546,6 +625,9 @@ pub struct ReturnCompletedV1 {
     pub total: i64,
     pub refunds: Vec<TenderV1>,
     pub stock_movements: Vec<StockMovementV1>,
+    /// What refunds all in cash were rounded by: they add up to `total` and this.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rounding: i64,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -726,6 +808,7 @@ pub enum Payload {
     TaxCategoryUpsertedV1(TaxCategoryUpsertedV1),
     CategoryUpsertedV1(CategoryUpsertedV1),
     ProductUpsertedV1(ProductUpsertedV1),
+    DealUpsertedV1(DealUpsertedV1),
     SaleCompletedV1(Box<SaleCompletedV1>),
     ReturnCompletedV1(Box<ReturnCompletedV1>),
     DocumentPostedV1(Box<DocumentPostedV1>),
@@ -796,6 +879,7 @@ pub fn parse_payload(
         ("tax_category.upserted", 1) => Payload::TaxCategoryUpsertedV1(p(value).map_err(invalid)?),
         ("category.upserted", 1) => Payload::CategoryUpsertedV1(p(value).map_err(invalid)?),
         ("product.upserted", 1) => Payload::ProductUpsertedV1(p(value).map_err(invalid)?),
+        ("deal.upserted", 1) => Payload::DealUpsertedV1(p(value).map_err(invalid)?),
         ("sale.completed", 1) => Payload::SaleCompletedV1(Box::new(p(value).map_err(invalid)?)),
         ("return.completed", 1) => Payload::ReturnCompletedV1(Box::new(p(value).map_err(invalid)?)),
         ("inventory.document_posted", 1) => Payload::DocumentPostedV1(Box::new(p(value).map_err(invalid)?)),
@@ -826,6 +910,7 @@ pub fn json_schema(event_type: &str, version: u32) -> Option<serde_json::Value> 
         ("tax_category.upserted", 1) => schema_for!(TaxCategoryUpsertedV1),
         ("category.upserted", 1) => schema_for!(CategoryUpsertedV1),
         ("product.upserted", 1) => schema_for!(ProductUpsertedV1),
+        ("deal.upserted", 1) => schema_for!(DealUpsertedV1),
         ("sale.completed", 1) => schema_for!(SaleCompletedV1),
         ("return.completed", 1) => schema_for!(ReturnCompletedV1),
         ("inventory.document_posted", 1) => schema_for!(DocumentPostedV1),

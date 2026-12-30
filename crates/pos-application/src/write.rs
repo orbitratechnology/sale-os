@@ -102,6 +102,11 @@ pub enum WriteOp {
         business_id: BusinessId,
         expected_version: Option<u64>,
     },
+    PutDeal {
+        deal: pos_domain::deals::Deal,
+        business_id: BusinessId,
+        expected_version: Option<u64>,
+    },
     PutTaxCategory {
         record: TaxCategoryRecord,
         expected_version: Option<u64>,
@@ -360,6 +365,11 @@ impl WriteOp {
                 expected_version,
                 ..
             } => master(product_aggregate(product), product.version, *expected_version),
+            WriteOp::PutDeal {
+                deal,
+                expected_version,
+                ..
+            } => master(deal_aggregate(deal), deal.version, *expected_version),
             WriteOp::PutTaxCategory {
                 record,
                 expected_version,
@@ -420,6 +430,14 @@ pub fn inventory_document_aggregate(id: pos_domain::InventoryDocumentId) -> Aggr
     AggregateRef {
         aggregate_type: "inventory_document",
         aggregate_id: id.to_string(),
+    }
+}
+
+/// Aggregate identity of a deal.
+pub fn deal_aggregate(deal: &pos_domain::deals::Deal) -> AggregateRef {
+    AggregateRef {
+        aggregate_type: "deal",
+        aggregate_id: deal.id.to_string(),
     }
 }
 
@@ -551,6 +569,12 @@ impl OutboxDraft {
     }
     pub fn tax_rate_upserted(ids: &dyn IdGenerator, r: &TaxRateRecord) -> Result<Self, WriteSetError> {
         Self::master(ids, "tax_rate.upserted", r.aggregate(), r.version, r)
+    }
+    pub fn deal_upserted(
+        ids: &dyn IdGenerator,
+        deal: &pos_domain::deals::Deal,
+    ) -> Result<Self, WriteSetError> {
+        Self::master(ids, "deal.upserted", deal_aggregate(deal), deal.version, deal)
     }
     pub fn tax_category_upserted(
         ids: &dyn IdGenerator,
@@ -731,6 +755,15 @@ impl WriteSetBuilder {
         let business_id = self.context.business_id;
         self.ops.push(WriteOp::PutProduct {
             product,
+            business_id,
+            expected_version,
+        });
+        self
+    }
+    pub fn put_deal(mut self, deal: pos_domain::deals::Deal, expected_version: Option<u64>) -> Self {
+        let business_id = self.context.business_id;
+        self.ops.push(WriteOp::PutDeal {
+            deal,
             business_id,
             expected_version,
         });
@@ -1144,7 +1177,7 @@ impl WriteSetBuilder {
             WriteOp::PutStaff { record, .. } => record.business_id,
             WriteOp::PutTaxRate { record, .. } => record.business_id,
             WriteOp::PutCategory { record, .. } => record.business_id,
-            WriteOp::PutProduct { business_id, .. } => *business_id,
+            WriteOp::PutProduct { business_id, .. } | WriteOp::PutDeal { business_id, .. } => *business_id,
             WriteOp::PutTaxCategory { record, .. } => record.business_id,
             WriteOp::SetDeviceIdentity(d) => d.business_id,
             WriteOp::AllocateNumber { .. }

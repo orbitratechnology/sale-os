@@ -141,6 +141,14 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         ("catalog_new_product_defaults", Perm(CatalogView), json!({})),
         ("categories_list", Perm(CatalogView), json!({})),
         // An empty name: permitted roles get VALIDATION_FAILED and nothing is written.
+        ("deals_list", Perm(CatalogView), json!({})),
+        // No name: permitted roles get VALIDATION_FAILED and nothing is written.
+        (
+            "deal_save",
+            Perm(CatalogEdit),
+            json!({"dealId": null, "deal": {"name": " ", "offer": {"kind": "set", "price": 100}, "items": [],
+                   "firstDay": null, "lastDay": null, "active": true}, "baseVersion": null}),
+        ),
         (
             "category_save",
             Perm(CatalogEdit),
@@ -308,6 +316,13 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             Perm(CartOrderDiscount),
             json!({"discount": null, "approvalTokenId": null}),
         ),
+        // The owner's and the manager's to choose; a cashier needs an approval.
+        (
+            "cart_set_wholesale",
+            Perm(WholesalePrices),
+            json!({"on": true, "approvalTokenId": null}),
+        ),
+        ("cart_set_service_charge", Perm(SaleComplete), json!({"on": true})),
         (
             "cart_override_price",
             Perm(PriceOverride),

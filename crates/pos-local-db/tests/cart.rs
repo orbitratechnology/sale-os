@@ -52,6 +52,7 @@ async fn cola(t: &Till) -> Product {
         },
     ];
     let input = ProductInput {
+        other_name: None,
         name: "Cola 330ml".into(),
         description: None,
         category_id: None,

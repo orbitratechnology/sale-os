@@ -28,9 +28,10 @@ impl ReportQueries for SqliteStore {
         to: BusinessDate,
     ) -> Result<Vec<DayFigures>, QueryError> {
         let r = self.db().readers();
-        let sales: Vec<(String, i64, i64, i64, i64, i64, i64, i64)> = sqlx::query_as(
+        let sales: Vec<(String, i64, i64, i64, i64, i64, i64, i64, i64, i64)> = sqlx::query_as(
             "SELECT business_date, count(*), sum(subtotal_minor), sum(line_discount_total_minor),
-               sum(order_discount_total_minor), sum(tax_total_minor), sum(rounding_minor), sum(total_minor)
+               sum(order_discount_total_minor), sum(tax_total_minor), sum(rounding_minor), sum(total_minor),
+               sum(service_charge_minor), sum(levy_minor)
              FROM sales WHERE mode = 'live' AND business_date BETWEEN ? AND ?
              GROUP BY business_date",
         )
@@ -40,10 +41,12 @@ impl ReportQueries for SqliteStore {
         .await
         .map_err(q)?;
         // Returns count on their own business date; a return of a sandbox sale is sandbox too.
-        let returns: Vec<(String, i64, i64, i64)> = sqlx::query_as(
+        let returns: Vec<(String, i64, i64, i64, i64, i64, i64)> = sqlx::query_as(
             "SELECT r.business_date, count(*),
                coalesce(sum((SELECT sum(f.amount_minor) FROM refunds f WHERE f.return_id = r.return_id)), 0),
-               sum(r.tax_minor)
+               sum(r.tax_minor), sum(r.rounding_minor),
+               coalesce(sum((SELECT sum(l.service_charge_minor) FROM return_lines l WHERE l.return_id = r.return_id)), 0),
+               coalesce(sum((SELECT sum(l.levy_minor) FROM return_lines l WHERE l.return_id = r.return_id)), 0)
              FROM returns r JOIN sales s ON s.sale_id = r.original_sale_id
              WHERE s.mode = 'live' AND r.business_date BETWEEN ? AND ?
              GROUP BY r.business_date",
@@ -54,7 +57,7 @@ impl ReportQueries for SqliteStore {
         .await
         .map_err(q)?;
         let mut days: BTreeMap<String, SalesFigures> = BTreeMap::new();
-        for (date, n, gross, line, order, tax, rounding, total) in sales {
+        for (date, n, gross, line, order, tax, rounding, total, service, levy) in sales {
             let f = days.entry(date).or_default();
             f.sales_count = count(n)?;
             f.gross = Money::from_minor(gross);
@@ -63,12 +66,21 @@ impl ReportQueries for SqliteStore {
             f.tax = Money::from_minor(tax);
             f.rounding = Money::from_minor(rounding);
             f.sales_total = Money::from_minor(total);
+            f.service_charge = Money::from_minor(service);
+            f.levy = Money::from_minor(levy);
         }
-        for (date, n, refunds, tax) in returns {
+        for (date, n, refunds, tax, rounding, service, levy) in returns {
             let f = days.entry(date).or_default();
             f.returns_count = count(n)?;
             f.refunds = Money::from_minor(refunds);
             f.refunded_tax = Money::from_minor(tax);
+            for (figure, back) in [
+                (&mut f.rounding, rounding),
+                (&mut f.service_charge, service),
+                (&mut f.levy, levy),
+            ] {
+                *figure = Money::from_minor(figure.minor() - back);
+            }
         }
         days.into_iter()
             .map(|(date, figures)| {

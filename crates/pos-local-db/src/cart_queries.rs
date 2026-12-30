@@ -7,7 +7,7 @@ use pos_application::queries::{
 };
 use pos_domain::cart::{AddVia, SellableVariant};
 use pos_domain::catalog::Unit;
-use pos_domain::pricing::{TaxMode, TaxRate, resolve_rates};
+use pos_domain::pricing::{Charges, TaxMode, TaxRate, resolve_rates};
 use pos_domain::{
     BusinessDate, Currency, CurrencyCode, Money, Quantity, RatePpm, RegisterId, Timestamp, VariantId,
 };
@@ -23,7 +23,7 @@ fn q(e: impl std::fmt::Display) -> QueryError {
 impl CartQueries for SqliteStore {
     async fn open_cart(&self, register: RegisterId) -> Result<Option<StoredCart>, QueryError> {
         let head: Option<Head> = sqlx::query_as(
-            "SELECT cart_id, revision, opened_by, order_discount_json, payments_json
+            "SELECT cart_id, revision, opened_by, order_discount_json, payments_json, wholesale, no_service_charge
              FROM carts WHERE register_id = ? AND status = 'open'",
         )
         .bind(register.to_string())
@@ -46,10 +46,12 @@ impl CartQueries for SqliteStore {
             i64,
             String,
             String,
+            bool,
+            bool,
         );
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT c.cart_id, c.revision, c.opened_by, c.order_discount_json, c.parked_label, c.parked_at,
-                    c.parked_by, coalesce(u.display_name, '')
+                    c.parked_by, coalesce(u.display_name, ''), c.wholesale, c.no_service_charge
              FROM carts c LEFT JOIN staff_users u ON u.user_id = c.parked_by
              WHERE c.register_id = ? AND c.status = 'parked' ORDER BY c.parked_at, c.cart_id",
         )
@@ -58,10 +60,16 @@ impl CartQueries for SqliteStore {
         .await
         .map_err(q)?;
         let mut out = Vec::with_capacity(rows.len());
-        for (id, revision, opened_by, discount, label, parked_at, parked_by, name) in rows {
+        for (id, revision, opened_by, discount, label, parked_at, parked_by, name, wholesale, no_service) in
+            rows
+        {
             out.push(ParkedCart {
                 // A cart with money on it cannot be parked.
-                cart: stored_cart(self, (id, revision, opened_by, discount, None)).await?,
+                cart: stored_cart(
+                    self,
+                    (id, revision, opened_by, discount, None, wholesale, no_service),
+                )
+                .await?,
                 label,
                 parked_at: Timestamp::from_millis(parked_at),
                 parked_by: parked_by.parse().map_err(q)?,
@@ -113,11 +121,13 @@ impl CartQueries for SqliteStore {
             String,
             String,
             Option<i64>,
+            Option<i64>,
+            Option<String>,
             Option<String>,
         );
         let row: Option<Row> = sqlx::query_as(concat!(
             "SELECT p.product_id, p.name, v.label, v.sku, p.unit_code, v.price_minor, v.track_stock, p.tax_category_id,
-               p.product_type, v.cost_minor, ",
+               p.product_type, v.cost_minor, v.wholesale_price_minor, p.other_name, ",
             crate::look::look_column!(),
             " FROM product_variants v JOIN products p USING (product_id) WHERE v.variant_id = ?",
         ))
@@ -125,8 +135,21 @@ impl CartQueries for SqliteStore {
         .fetch_optional(r)
         .await
         .map_err(q)?;
-        let Some((product, name, label, sku, unit, price, track, tax_category, product_type, cost, look)) =
-            row
+        let Some((
+            product,
+            name,
+            label,
+            sku,
+            unit,
+            price,
+            track,
+            tax_category,
+            product_type,
+            cost,
+            wholesale,
+            other_name,
+            look,
+        )) = row
         else {
             return Ok(None);
         };
@@ -163,6 +186,8 @@ impl CartQueries for SqliteStore {
             sku,
             unit: Unit::from_code(&unit).ok_or_else(|| QueryError(format!("unknown unit {unit:?}")))?,
             price: Money::from_minor(price),
+            wholesale_price: wholesale.map(Money::from_minor),
+            other_name,
             taxes: resolve_rates(&rates, date),
             track_stock: track,
             product_type: pos_domain::catalog::ProductType::from_code(&product_type)
@@ -190,21 +215,41 @@ impl CartQueries for SqliteStore {
         .await
         .map_err(q)?
         .ok_or_else(|| QueryError("no business set up yet".into()))?;
-        let limit: Option<String> = sqlx::query_scalar(
-            "SELECT value_json FROM business_settings WHERE key = 'discount.cashier_max_ppm' LIMIT 1",
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT key, value_json FROM business_settings
+             WHERE key IN ('discount.cashier_max_ppm', 'charges.service_ppm', 'charges.levy_ppm',
+                           'cash.rounding_increment', 'prices.wholesale_needs_manager')",
         )
-        .fetch_optional(self.db().readers())
+        .fetch_all(self.db().readers())
         .await
         .map_err(q)?;
-        let discount_limit_ppm = match limit {
-            Some(v) => serde_json::from_str::<u32>(&v)
+        let setting = |key: &str| rows.iter().find(|(k, _)| k == key).map(|(_, v)| v.trim());
+        let rate = |key: &str, default: u32| match setting(key) {
+            Some(v) => serde_json::from_str::<u32>(v)
                 .ok()
-                .filter(|p| *p <= 1_000_000)
-                .ok_or_else(|| QueryError(format!("discount.cashier_max_ppm is not a rate: {v}")))?,
-            None => DEFAULT_DISCOUNT_LIMIT_PPM,
+                .and_then(|ppm| RatePpm::new(ppm).ok())
+                .ok_or_else(|| QueryError(format!("{key} is not a rate: {v}"))),
+            None => RatePpm::new(default).map_err(q),
         };
+        let discount_limit_ppm = rate("discount.cashier_max_ppm", DEFAULT_DISCOUNT_LIMIT_PPM)?.ppm();
+        let charges = Charges {
+            service: rate("charges.service_ppm", 0)?,
+            levy: rate("charges.levy_ppm", 0)?,
+        };
+        let cash_rounding = match setting("cash.rounding_increment") {
+            Some(v) => serde_json::from_str::<i64>(v)
+                .map(Money::from_minor)
+                .map_err(|_| QueryError(format!("cash.rounding_increment is not an amount: {v}")))
+                .map(|m| Some(m).filter(|m| m.minor() > 0))?,
+            None => None,
+        };
+        let deals = crate::config_queries::deals(self, true).await?;
         Ok(PricingSettings {
             discount_limit_ppm,
+            charges,
+            cash_rounding,
+            wholesale_needs_manager: setting("prices.wholesale_needs_manager") != Some("false"),
+            deals,
             tax_mode: if inclusive {
                 TaxMode::Inclusive
             } else {
@@ -220,13 +265,13 @@ impl CartQueries for SqliteStore {
     }
 }
 
-/// `cart_id, revision, opened_by, order_discount_json, payments_json`.
-type Head = (String, i64, String, Option<String>, Option<String>);
+/// `cart_id, revision, opened_by, order_discount_json, payments_json, wholesale, no_service_charge`.
+type Head = (String, i64, String, Option<String>, Option<String>, bool, bool);
 
 /// A cart's lines, given its header row.
 async fn stored_cart(
     store: &SqliteStore,
-    (cart_id, revision, opened_by, order_discount, payments): Head,
+    (cart_id, revision, opened_by, order_discount, payments, wholesale, no_service_charge): Head,
 ) -> Result<StoredCart, QueryError> {
     let r = store.db().readers();
     type LineRow = (
@@ -294,6 +339,8 @@ async fn stored_cart(
             .transpose()
             .map_err(q)?
             .unwrap_or_default(),
+        wholesale,
+        no_service_charge,
         lines,
     })
 }

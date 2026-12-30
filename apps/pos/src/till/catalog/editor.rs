@@ -499,13 +499,39 @@ fn face(e: Editor) -> impl IntoElement {
                 .flex_1()
                 .min_w(px(0.0))
                 .gap_3()
-                .child(ui::field(
-                    || t!("common.name"),
-                    ui::none,
-                    move || e.says(Place::Name),
-                    typed(e, || t!("common.name"), |d| d.name.clone(), |d, v| d.name = v)
-                        .auto_focus(!e.fixed && e.opening.with(|o| o.product.is_none())),
-                ))
+                .child(
+                    ui::row()
+                        .items_start()
+                        .flex_wrap()
+                        .gap_4()
+                        .child(
+                            ui::field(
+                                || t!("common.name"),
+                                ui::none,
+                                move || e.says(Place::Name),
+                                typed(e, || t!("common.name"), |d| d.name.clone(), |d, v| d.name = v)
+                                    .auto_focus(!e.fixed && e.opening.with(|o| o.product.is_none())),
+                            )
+                            .flex_grow(2.0)
+                            .basis(px(240.0)),
+                        )
+                        .child(
+                            ui::field(
+                                || t!("catalog.second_name"),
+                                ui::none,
+                                ui::none,
+                                typed(
+                                    e,
+                                    || t!("catalog.second_name"),
+                                    |d| d.other_name.clone(),
+                                    |d, v| d.other_name = v,
+                                )
+                                .placeholder(|| t!("catalog.in_another_language")),
+                            )
+                            .flex_1()
+                            .basis(px(160.0)),
+                        ),
+                )
                 .children((!e.fixed).then(|| {
                     photos::buttons(e.photo).child(ui::icon_button(
                         Kind::Secondary,
@@ -680,7 +706,7 @@ fn variants(e: Editor) -> impl IntoElement {
 fn variant(e: Editor, many: Memo<bool>, i: usize) -> impl IntoElement {
     let chosen = move || many.get() && e.chosen.get() == i;
     let currency = untracked(|| e.till.workspace().currency_code);
-    let cost = currency.clone();
+    let (cost, wholesale) = (currency.clone(), currency.clone());
     let called = move || e.read(|d| d.called(i));
     let get = move |f: fn(&super::draft::Variant) -> &String| {
         move |d: &Draft| d.variants.get(i).map(|v| f(v).clone()).unwrap_or_default()
@@ -733,6 +759,21 @@ fn variant(e: Editor, many: Memo<bool>, i: usize) -> impl IntoElement {
                     )
                     .on_focus(choose),
                 ))
+                .children((!e.fixed).then(|| {
+                    ui::field(
+                        move || t!("catalog.wholesale_price_currency", currency = wholesale.clone()),
+                        ui::none,
+                        move || e.says(Place::Wholesale(i)),
+                        number(
+                            e,
+                            move || t!("catalog.wholesale_price_for_name", name = called()),
+                            get(|v| &v.wholesale),
+                            set(|v| &mut v.wholesale),
+                        )
+                        .placeholder(|| t!("catalog.same_price"))
+                        .on_focus(choose),
+                    )
+                }))
                 .children((!e.fixed).then(|| {
                     ui::field(
                         move || t!("catalog.cost_currency", currency = cost.clone()),

@@ -200,6 +200,17 @@ pub fn settle(
     settle_with_confirmed(total, Vec::new(), tenders, policy)
 }
 
+/// Like [`settle`], where `credit` of the tenders is value the customer brought back in an exchange:
+/// only what they pay on top is money, and only that is rounded for cash.
+pub fn settle_with_credit(
+    total: Money,
+    credit: Money,
+    tenders: &[TenderInput],
+    policy: &PricingPolicy,
+) -> Result<Settlement, SettlementError> {
+    settle_all(total, Vec::new(), tenders, policy, credit)
+}
+
 /// Like [`settle`], with tenders that were already confirmed elsewhere applied first: card
 /// payments a terminal approved (E10-T02, from
 /// [`crate::payment::PaymentAttempt::sale_tender`]). They are never cash and never give
@@ -211,12 +222,22 @@ pub fn settle_with_confirmed(
     tenders: &[TenderInput],
     policy: &PricingPolicy,
 ) -> Result<Settlement, SettlementError> {
+    settle_all(total, confirmed, tenders, policy, Money::ZERO)
+}
+
+fn settle_all(
+    total: Money,
+    confirmed: Vec<SettledTender>,
+    tenders: &[TenderInput],
+    policy: &PricingPolicy,
+    credit: Money,
+) -> Result<Settlement, SettlementError> {
     if tenders.is_empty() && confirmed.is_empty() {
         return Err(SettlementError::NoTenders);
     }
     let all_cash = confirmed.is_empty() && tenders.iter().all(|t| t.kind.is_cash());
     let rounding = if all_cash {
-        cash_rounding(total, policy)?
+        cash_rounding(total.checked_sub(credit)?, policy)?
     } else {
         Money::ZERO
     };

@@ -29,6 +29,7 @@ pub use cart::Exchange;
 pub use find::full_name;
 pub use layout::shop_look;
 pub use lines::amount;
+pub use summary::charge_rows;
 
 /// Checkout, which stays under the other screens.
 pub fn checkout() -> impl IntoElement {
@@ -428,6 +429,7 @@ fn bind_till_keys(c: Cart) {
             }
         }),
     );
+    bind("shift+f7", once, when_selling(Cart::toggle_wholesale));
     bind("mod+p", anywhere, Box::new(move || c.print()));
     bind("f9", once, when_selling(Cart::pay));
     bind(

@@ -6,9 +6,10 @@ use crate::till::checkout::layout;
 use crate::till::errors::describe;
 use crate::till::money;
 use crate::till::records::{self, Loaded};
+use crate::till::state::till;
 use crate::ui::{self, Kind, stack};
 use nsh_core::prelude::*;
-use pos_domain::ErrorCode;
+use pos_domain::{ErrorCode, Money};
 use pos_runtime::api::app;
 use pos_runtime::dto::{SettingDto, SettingKindDto};
 use serde_json::Value;
@@ -165,6 +166,7 @@ fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
 }
 
 const SHOP_KIND: &str = "business.kind";
+const ROUNDING: &str = "cash.rounding_increment";
 const LOCK: &str = "security.lock_timeout_secs";
 const LOCKS: [u64; 8] = [0, 60, 120, 300, 600, 900, 1800, 3600];
 
@@ -213,6 +215,14 @@ fn option(key: &str, value: &Value) -> String {
             _ => t!("settings.after_n_seconds", n = value),
         };
     }
+    if key == ROUNDING {
+        let step = Money::from_minor(value.as_i64().unwrap_or_default());
+        return if step.is_zero() {
+            t!("settings.no_rounding")
+        } else {
+            till().money(step)
+        };
+    }
     let plain = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
     match plain.as_str() {
         "ea" => t!("common.each_ea"),
@@ -224,6 +234,9 @@ fn option(key: &str, value: &Value) -> String {
         "cm" => t!("common.centimetre_cm"),
         "box" => t!("common.box"),
         "pack" => t!("common.pack"),
+        "first" => t!("settings.the_first_name"),
+        "second" => t!("settings.the_second_name"),
+        "both" => t!("settings.both_names"),
         "none" => t!("settings.nothing_a_short_pause_ends_the"),
         "58" => t!("settings.58_mm_narrow"),
         "80" => t!("settings.80_mm_standard"),
@@ -420,6 +433,17 @@ fn says(key: &str) -> Option<(&'static str, &'static str)> {
         "scanner.error_sound" => (
             "server.beep_when_a_code_is_not",
             "server.a_short_low_tone_the_message",
+        ),
+        "charges.service_ppm" => ("server.service_charge", "server.added_to_every_sale_after_the"),
+        "charges.levy_ppm" => ("server.levy_on_turnover_sscl", "server.a_line_of_its_own_before"),
+        "cash.rounding_increment" => ("server.round_cash_payments_to", "server.only_what_is_paid_all_in"),
+        "prices.wholesale_needs_manager" => (
+            "server.wholesale_prices_need_a_manager",
+            "server.off_cashiers_can_switch_a_sale",
+        ),
+        "receipt.names" => (
+            "server.product_names_on_receipts",
+            "server.for_products_that_have_a_second",
         ),
         "tax.registered" => ("settings.registered_for_vat", "server.off_sales_carry_no_tax_and"),
         _ => return None,

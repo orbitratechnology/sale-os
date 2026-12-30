@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "copy": "original",
+  "sandbox": false,
+  "header": {
+    "businessName": "Corner Shop",
+    "addressLines": [
+      "1 High Street",
+      "Leeds LS1 1AA"
+    ],
+    "phone": "0113 496 0000",
+    "taxRegistrationNo": "GB123456789",
+    "lines": []
+  },
+  "meta": {
+    "receiptNumber": "R01-000006",
+    "localTime": "2026-11-07 14:03",
+    "registerName": "Till 1",
+    "registerCode": "R01",
+    "cashierName": "Olu"
+  },
+  "currencyExponent": 2,
+  "lines": [
+    {
+      "name": "Soap",
+      "variantLabel": "",
+      "quantity": "4",
+      "unitPrice": 200,
+      "gross": 800,
+      "discountLabel": null,
+      "discount": 100,
+      "priceOverridden": false,
+      "otherName": "සබන්",
+      "deal": "3 for 5.00"
+    }
+  ],
+  "totals": {
+    "subtotal": 800,
+    "lineDiscounts": 100,
+    "orderDiscount": 0,
+    "orderDiscountLabel": null,
+    "charges": [
+      {
+        "name": "Service charge 10%",
+        "amount": 70
+      },
+      {
+        "name": "Levy 2.5%",
+        "amount": 19
+      }
+    ],
+    "tax": [
+      {
+        "name": "VAT 20%",
+        "amount": 132
+      }
+    ],
+    "pricesIncludeTax": true,
+    "rounding": 11,
+    "total": 800
+  },
+  "tenders": [
+    {
+      "label": "Cash",
+      "amount": 800,
+      "received": 1000,
+      "external": false,
+      "reference": null
+    }
+  ],
+  "change": 200,
+  "footer": [
+    "Thank you!",
+    "Returns within 30 days with this receipt."
+  ],
+  "barcode": "R01-000006"
+}

@@ -261,6 +261,8 @@ pub struct StoredCart {
     pub revision: u64,
     pub opened_by: pos_domain::UserId,
     pub order_discount: Option<pos_domain::pricing::Discount>,
+    pub wholesale: bool,
+    pub no_service_charge: bool,
     pub payments: Vec<pos_domain::cart::RecordedPayment>,
     pub lines: Vec<StoredCartLine>,
 }
@@ -284,6 +286,41 @@ pub struct PricingSettings {
     /// `discount.cashier_max_ppm`: above this, a discount needs `DiscountAboveThreshold`
     /// (E08-T02). Default 10%.
     pub discount_limit_ppm: u32,
+    /// `charges.service_ppm` and `charges.levy_ppm`.
+    pub charges: pos_domain::pricing::Charges,
+    /// `cash.rounding_increment`; `None`: cash is not rounded.
+    pub cash_rounding: Option<pos_domain::Money>,
+    /// `prices.wholesale_needs_manager`.
+    pub wholesale_needs_manager: bool,
+    /// Every deal that is switched on, of any day.
+    pub deals: Vec<pos_domain::deals::Deal>,
+}
+
+impl PricingSettings {
+    /// How a payment is settled: the tax mode and what cash is rounded to.
+    pub fn policy(&self) -> pos_domain::pricing::PricingPolicy {
+        let mut policy = pos_domain::pricing::PricingPolicy::new(self.tax_mode);
+        policy.cash_rounding_increment = self.cash_rounding;
+        policy
+    }
+
+    /// How `cart` is priced on `day`: with the shop's charges, and the deals of that day unless it
+    /// is sold at wholesale prices.
+    pub fn policy_for(
+        &self,
+        cart: &pos_domain::cart::Cart,
+        day: pos_domain::BusinessDate,
+    ) -> pos_domain::pricing::PricingPolicy {
+        let mut policy = self.policy();
+        policy.charges = self.charges;
+        if cart.no_service_charge {
+            policy.charges.service = pos_domain::RatePpm::ZERO;
+        }
+        if !cart.wholesale {
+            policy.deals = self.deals.iter().filter(|d| d.holds(day)).cloned().collect();
+        }
+        policy
+    }
 }
 
 #[async_trait::async_trait]
@@ -342,6 +379,8 @@ pub trait StockQueries: Send + Sync {
     ) -> Result<std::collections::BTreeMap<pos_domain::VariantId, pos_domain::Quantity>, QueryError>;
 }
 
+pub use pos_receipts::Names;
+
 /// What a receipt says about the shop, the till and who served (E13-T02).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReceiptInfo {
@@ -355,6 +394,8 @@ pub struct ReceiptInfo {
     /// `receipt.header_lines` / `receipt.footer_lines` settings.
     pub header_lines: Vec<String>,
     pub footer_lines: Vec<String>,
+    /// `receipt.names`: which of a product's two names are printed.
+    pub names: Names,
     pub register_name: String,
     pub register_code: String,
     pub cashier_name: String,

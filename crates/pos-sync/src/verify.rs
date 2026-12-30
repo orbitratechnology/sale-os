@@ -85,7 +85,10 @@ pub fn sale(s: &SaleCompletedV1) -> Result<(), Refusal> {
             l.line_discount >= 0 && l.order_discount_alloc >= 0 && l.tax >= 0,
             || invalid(format!("line {} has a negative discount or tax", l.line_no)),
         )?;
-        let net = l.gross - l.line_discount - l.order_discount_alloc;
+        check(l.service_charge >= 0 && l.levy >= 0, || {
+            invalid(format!("line {} has a negative charge", l.line_no))
+        })?;
+        let net = l.gross - l.line_discount - l.order_discount_alloc + l.service_charge + l.levy;
         let expected = if s.prices_include_tax { net } else { net + l.tax };
         check(l.total == expected, || {
             mismatch(format!(
@@ -101,7 +104,14 @@ pub fn sale(s: &SaleCompletedV1) -> Result<(), Refusal> {
             ))
         })?;
     }
+    let (service, levy) = s.charges.as_ref().map_or((0, 0), |c| (c.service, c.levy));
     let parts = [
+        (
+            "service charge",
+            service,
+            sum(s.lines.iter().map(|l| l.service_charge))?,
+        ),
+        ("levy", levy, sum(s.lines.iter().map(|l| l.levy))?),
         ("subtotal", s.subtotal, sum(s.lines.iter().map(|l| l.gross))?),
         (
             "line discounts",
@@ -166,7 +176,7 @@ pub fn return_(r: &ReturnCompletedV1) -> Result<(), Refusal> {
     check(r.subtotal == total - tax, || {
         mismatch("subtotal is not total less tax")
     })?;
-    tenders(&r.refunds, r.total, "refund")?;
+    tenders(&r.refunds, r.total + r.rounding, "refund")?;
     let line_ids: Vec<Uuid> = r.lines.iter().map(|l| l.id).collect();
     movements(
         &r.stock_movements,
@@ -257,6 +267,30 @@ mod tests {
             let r = sale(&parse(v)).unwrap_err();
             assert_eq!(r.code, codes::SNAPSHOT_MISMATCH, "{path}: {}", r.detail);
         }
+    }
+
+    #[test]
+    fn charges_are_part_of_the_lines_and_of_the_total() {
+        let mut v = sale_json();
+        for (path, amount) in [
+            ("/lines/0/total", 264),
+            ("/total", 264),
+            ("/tenders/0/amount", 264),
+            ("/change", 236),
+        ] {
+            *v.pointer_mut(path).unwrap() = json!(amount);
+        }
+        v["tenders"][0]["change"] = json!(236);
+        v["lines"][0]["serviceCharge"] = json!(24);
+        // Charged on a line, but not said of the bill.
+        assert_eq!(
+            sale(&parse(v.clone())).unwrap_err().code,
+            codes::SNAPSHOT_MISMATCH
+        );
+        v["charges"] = json!({"serviceRate": 100000, "service": 24, "levyRate": 0, "levy": 0});
+        assert_eq!(sale(&parse(v.clone())), Ok(()));
+        v["charges"]["service"] = json!(20);
+        assert_eq!(sale(&parse(v)).unwrap_err().code, codes::SNAPSHOT_MISMATCH);
     }
 
     #[test]

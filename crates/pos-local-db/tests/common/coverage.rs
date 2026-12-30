@@ -19,6 +19,7 @@ pub const SYNCABLE: &[(&str, &str, &str)] = &[
     ("tax_category_rates", "'tax_category'", "NEW.tax_category_id"),
     ("categories", "'category'", "NEW.category_id"),
     ("products", "'product'", "NEW.product_id"),
+    ("deals", "'deal'", "NEW.deal_id"),
     ("product_variants", "'product'", "NEW.product_id"),
     (
         "product_barcodes",
@@ -110,6 +111,7 @@ const SYNCED_AGGREGATES: &[&str] = &[
     "tax_rate",
     "tax_category",
     "category",
+    "deal",
     "product",
     "sale",
     "return",

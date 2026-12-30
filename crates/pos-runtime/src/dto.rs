@@ -214,6 +214,8 @@ impl From<TaxCategorySummary> for TaxCategoryDto {
 pub struct ProductDto {
     pub product_id: ProductId,
     pub name: String,
+    /// The name in the shop's second language.
+    pub other_name: Option<String>,
     pub description: Option<String>,
     pub category_id: Option<CategoryId>,
     pub product_type: ProductType,
@@ -236,6 +238,8 @@ pub struct VariantDto {
     pub sku: Option<String>,
     pub options: BTreeMap<String, String>,
     pub price: Money,
+    /// In a wholesale sale; `None`: the same.
+    pub wholesale_price: Option<Money>,
     pub cost: Option<Money>,
     pub track_stock: bool,
     pub low_stock_threshold: Option<Quantity>,
@@ -261,6 +265,7 @@ impl ProductDto {
         Ok(Self {
             product_id: p.id,
             name: p.name.clone(),
+            other_name: p.other_name.clone(),
             description: p.description.clone(),
             category_id: p.category_id,
             product_type: p.product_type,
@@ -284,6 +289,7 @@ impl VariantDto {
             sku: v.sku.clone(),
             options: v.options.clone(),
             price: v.price,
+            wholesale_price: v.wholesale_price,
             cost: v.cost,
             track_stock: v.track_stock,
             low_stock_threshold: v.low_stock_threshold,
@@ -310,6 +316,8 @@ impl BarcodeDto {
 #[serde(rename_all = "camelCase")]
 pub struct ProductInputDto {
     pub name: String,
+    #[serde(default)]
+    pub other_name: Option<String>,
     pub description: Option<String>,
     pub category_id: Option<CategoryId>,
     pub product_type: ProductType,
@@ -333,6 +341,8 @@ pub struct VariantInputDto {
     pub sku: Option<String>,
     pub options: BTreeMap<String, String>,
     pub price: Money,
+    #[serde(default)]
+    pub wholesale_price: Option<Money>,
     pub cost: Option<Money>,
     pub track_stock: bool,
     pub low_stock_threshold: Option<Quantity>,
@@ -374,6 +384,7 @@ impl ProductInputDto {
                     sku: v.sku,
                     options: v.options,
                     price: v.price,
+                    wholesale_price: v.wholesale_price,
                     cost: v.cost,
                     track_stock: v.track_stock,
                     low_stock_threshold: v.low_stock_threshold,
@@ -384,6 +395,7 @@ impl ProductInputDto {
             .collect::<Result<_, ApiError>>()?;
         Ok(ProductInput {
             name: self.name,
+            other_name: self.other_name,
             description: self.description,
             category_id: self.category_id,
             product_type: self.product_type,
@@ -566,15 +578,24 @@ pub struct CartViewDto {
     pub tax_mode: TaxMode,
     /// Discounts above this rate need a reason, and a cashier needs an approval (E08-T02).
     pub discount_limit_ppm: u32,
+    /// Sold at wholesale prices.
+    pub wholesale: bool,
+    /// The shop charges for service, and whether this sale does.
+    pub service_charge_offered: bool,
+    pub service_charge_on: bool,
     pub lines: Vec<CartLineDto>,
     pub order_discount: Option<DiscountDto>,
     pub subtotal: Money,
     pub line_discount_total: Money,
     pub order_discount_total: Money,
+    /// The service charge and the levy on turnover, where there are any.
+    pub charges: Option<pos_domain::sale::SaleCharges>,
     pub tax_total: Money,
     pub tax_breakdown: Vec<TaxLineDto>,
     /// What the customer pays, before cash rounding.
     pub total: Money,
+    /// What cash is rounded to; zero: it is not.
+    pub cash_step: Money,
     pub item_count: Quantity,
     /// Lines whose catalogue price changed since they were added (POS-011).
     pub repriced_lines: Vec<CartLineId>,
@@ -598,10 +619,15 @@ pub struct CartLineDto {
     pub unit_price: Money,
     pub price_overridden: bool,
     pub line_discount: Option<DiscountDto>,
+    /// The deals that discount this line, by name.
+    pub deal: Option<String>,
     pub gross: Money,
     /// This line's discount plus its share of the order discount.
     pub discount: Money,
+    /// What its own discount, or its deal, takes off.
+    pub own_discount: Money,
     pub tax: Money,
+    /// After its discounts, with its tax, without its part of the charges.
     pub total: Money,
     /// `"scan"`, `"search"`, `"quick_select"` or `"manual_code"`.
     pub added_via: String,
@@ -703,7 +729,7 @@ impl CartViewDto {
                     sku: l.variant.sku.clone(),
                     unit: l.variant.unit,
                     quantity: l.quantity,
-                    unit_price: l.price_override.unwrap_or(l.variant.price),
+                    unit_price: v.cart.unit_price(l),
                     price_overridden: l.price_override.is_some(),
                     scale_label: l.label.map(|x| {
                         match x {
@@ -713,10 +739,12 @@ impl CartViewDto {
                         .to_owned()
                     }),
                     line_discount: l.line_discount.as_ref().map(DiscountDto::from_domain),
+                    deal: p.deal.clone(),
                     gross: p.gross,
                     discount,
+                    own_discount: p.line_discount,
                     tax: p.tax,
-                    total: p.total,
+                    total: p.own_total,
                     added_via: via(&l.added_via).into(),
                     only_in_stock: v.short_stock.get(&l.variant.variant_id).copied(),
                 })
@@ -728,6 +756,12 @@ impl CartViewDto {
             .iter()
             .try_fold(Quantity::ZERO, |acc, l| acc.checked_add(l.quantity))
             .map_err(|e| ApiError::from_error(&e))?;
+        let charges = pos_domain::sale::SaleCharges {
+            service_rate: v.priced.charges.service,
+            service: v.priced.service_charge_total,
+            levy_rate: v.priced.charges.levy,
+            levy: v.priced.levy_total,
+        };
         Ok(Self {
             cart_id: v.cart.id,
             revision: version_out(v.cart.revision)?,
@@ -735,14 +769,19 @@ impl CartViewDto {
             currency_exponent: v.settings.currency.exponent,
             tax_mode: v.settings.tax_mode,
             discount_limit_ppm: v.settings.discount_limit_ppm,
+            wholesale: v.cart.wholesale,
+            service_charge_offered: v.settings.charges.service.ppm() > 0,
+            service_charge_on: !v.cart.no_service_charge,
             lines,
             order_discount: v.cart.order_discount.as_ref().map(DiscountDto::from_domain),
             subtotal: v.priced.subtotal,
             line_discount_total: v.priced.line_discount_total,
             order_discount_total: v.priced.order_discount_total,
+            charges: Some(charges).filter(|c| !c.service.is_zero() || !c.levy.is_zero()),
             tax_total: v.priced.tax_total,
             tax_breakdown: v.priced.tax_breakdown.iter().map(tax_line).collect(),
             total: v.priced.total,
+            cash_step: v.settings.cash_rounding.unwrap_or(Money::ZERO),
             item_count: items,
             repriced_lines: v.repriced_lines.clone(),
             payments: v
@@ -1055,6 +1094,8 @@ pub struct ReturnPlanDto {
     pub subtotal: Money,
     pub tax: Money,
     pub total: Money,
+    /// What cash is rounded to; zero: it is not.
+    pub cash_step: Money,
     pub lines: Vec<PlannedReturnLineDto>,
 }
 
@@ -1070,11 +1111,12 @@ pub struct PlannedReturnLineDto {
 }
 
 impl ReturnPlanDto {
-    pub fn from_plan(p: &pos_domain::returns::ReturnPlan) -> Self {
+    pub fn from_plan(p: &pos_domain::returns::ReturnPlan, cash_step: Option<Money>) -> Self {
         Self {
             subtotal: p.subtotal,
             tax: p.tax,
             total: p.total,
+            cash_step: cash_step.unwrap_or(Money::ZERO),
             lines: p
                 .lines
                 .iter()
@@ -1105,6 +1147,7 @@ pub struct CompletedReturnDto {
     pub return_id: pos_domain::ReturnId,
     pub return_number: String,
     pub original_receipt_number: String,
+    /// What was given back: rounded, where it was all cash.
     pub total: Money,
     pub currency_exponent: u8,
     /// Whether a manager approved it.
@@ -1117,7 +1160,7 @@ impl CompletedReturnDto {
             return_id: c.ret.id,
             return_number: c.return_number.clone(),
             original_receipt_number: c.ret.original_receipt_number.clone(),
-            total: c.ret.total,
+            total: Money::from_minor(c.ret.total.minor() + c.ret.rounding.minor()),
             currency_exponent: c.ret.currency.exponent,
             approved: c.ret.approver.is_some(),
         }
@@ -1223,6 +1266,8 @@ pub struct SaleDetailDto {
     pub subtotal: Money,
     pub line_discount_total: Money,
     pub order_discount_total: Money,
+    pub charges: Option<pos_domain::sale::SaleCharges>,
+    pub wholesale: bool,
     pub tax_total: Money,
     pub rounding: Money,
     pub total: Money,
@@ -1240,6 +1285,8 @@ pub struct SaleDetailLineDto {
     pub look: Look,
     pub line_no: u32,
     pub name: String,
+    /// The name in the shop's second language.
+    pub other_name: Option<String>,
     pub label: String,
     pub sku: Option<String>,
     pub unit: Unit,
@@ -1249,6 +1296,8 @@ pub struct SaleDetailLineDto {
     pub gross: Money,
     /// The line's discount plus its share of the order discount.
     pub discount: Money,
+    /// The deals in that discount, by name.
+    pub deal: Option<String>,
     pub tax: Money,
     pub total: Money,
     pub returned: Quantity,
@@ -1298,6 +1347,8 @@ impl SaleDetailDto {
             subtotal: d.subtotal,
             line_discount_total: d.line_discounts,
             order_discount_total: d.order_discount,
+            charges: d.charges.clone(),
+            wholesale: d.wholesale,
             tax_total: d.tax_total,
             rounding: d.rounding,
             total: d.total,
@@ -1320,6 +1371,8 @@ impl SaleDetailDto {
                     look: l.look,
                     line_no: l.line_no,
                     name: l.name.clone(),
+                    other_name: l.other_name.clone(),
+                    deal: l.deal.clone(),
                     label: l.variant_label.clone(),
                     sku: l.sku.clone(),
                     unit: l.unit,
@@ -1329,7 +1382,8 @@ impl SaleDetailDto {
                     gross: l.gross,
                     discount: l.discount,
                     tax: l.tax,
-                    total: l.total,
+                    // Beside the item, without its part of the charges, which have rows of their own.
+                    total: Money::from_minor(l.total.minor() - l.service_charge.minor() - l.levy.minor()),
                     returned: l.returned,
                 })
                 .collect(),
@@ -1677,6 +1731,9 @@ pub struct SalesFiguresDto {
     pub line_discounts: Money,
     pub order_discounts: Money,
     pub discounts: Money,
+    /// Less what returns gave back of them; part of the sales total and of the net.
+    pub service_charge: Money,
+    pub levy: Money,
     pub tax: Money,
     pub rounding: Money,
     pub sales_total: Money,
@@ -1695,6 +1752,8 @@ impl SalesFiguresDto {
             line_discounts: f.line_discounts,
             order_discounts: f.order_discounts,
             discounts: f.discounts(),
+            service_charge: f.service_charge,
+            levy: f.levy,
             tax: f.tax,
             rounding: f.rounding,
             sales_total: f.sales_total,
@@ -2657,5 +2716,89 @@ impl CloudSalesReportDto {
                 })
                 .collect(),
         }
+    }
+}
+
+// ---------- deals ----------
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DealDto {
+    pub deal_id: pos_domain::DealId,
+    pub name: String,
+    pub offer: pos_domain::deals::Offer,
+    pub items: Vec<DealItemDto>,
+    pub first_day: Option<pos_domain::BusinessDate>,
+    pub last_day: Option<pos_domain::BusinessDate>,
+    pub active: bool,
+    pub version: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DealItemDto {
+    pub product_id: ProductId,
+    /// How many a set holds; 1 in the other deals.
+    pub quantity: u32,
+    /// Empty when the product is not on this till.
+    pub name: String,
+    pub look: Look,
+}
+
+/// What a deal shall be. `items`: any of the products, or what a set holds.
+#[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DealInputDto {
+    pub name: String,
+    pub offer: pos_domain::deals::Offer,
+    pub items: Vec<pos_domain::deals::DealItem>,
+    pub first_day: Option<pos_domain::BusinessDate>,
+    pub last_day: Option<pos_domain::BusinessDate>,
+    pub active: bool,
+}
+
+impl DealInputDto {
+    pub fn into_domain(self) -> pos_domain::deals::DealInput {
+        pos_domain::deals::DealInput {
+            name: self.name,
+            offer: self.offer,
+            items: self.items,
+            first_day: self.first_day,
+            last_day: self.last_day,
+            active: self.active,
+        }
+    }
+}
+
+impl DealDto {
+    pub fn from_deal(
+        d: &pos_domain::deals::Deal,
+        products: &BTreeMap<ProductId, (String, Look)>,
+    ) -> Result<Self, ApiError> {
+        Ok(Self {
+            deal_id: d.id,
+            name: d.name.clone(),
+            offer: d.offer,
+            items: d
+                .items
+                .iter()
+                .map(|i| {
+                    let (name, look) = products
+                        .get(&i.product_id)
+                        .cloned()
+                        .unwrap_or_else(|| (String::new(), Look::from_name("")));
+                    DealItemDto {
+                        product_id: i.product_id,
+                        quantity: i.quantity,
+                        name,
+                        look,
+                    }
+                })
+                .collect(),
+            first_day: d.first_day,
+            last_day: d.last_day,
+            active: d.active,
+            version: version_out(d.version)?,
+        })
     }
 }

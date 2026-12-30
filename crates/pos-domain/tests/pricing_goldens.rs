@@ -7,15 +7,16 @@
 //! in `apps/pos/src/money.rs`).
 
 use pos_domain::catalog::Unit;
+use pos_domain::deals::{Deal, DealItem, Offer};
 use pos_domain::pricing::{
-    Discount, PricedCart, PricingLine, PricingPolicy, TaxMode, TaxRateSnapshot, price_cart,
+    Charges, Discount, PricedCart, PricingLine, PricingPolicy, TaxMode, TaxRateSnapshot, price_cart,
 };
 use pos_domain::returns::{Disposition, ReturnLineRequest, ReturnableLine, ReturnableSale, plan_return};
 use pos_domain::sale::SaleMode;
 use pos_domain::settlement::{Settlement, TenderInput, TenderKind, settle};
 use pos_domain::{
-    CartLineId, Currency, CurrencyCode, HasErrorCode, Money, NumberFormat, ProductId, Quantity, RatePpm,
-    RoundingMode, SaleId, SaleLineId, TaxRateId, UuidV7Generator, VariantId,
+    CartLineId, Currency, CurrencyCode, DealId, HasErrorCode, Money, NumberFormat, ProductId, Quantity,
+    RatePpm, RoundingMode, SaleId, SaleLineId, TaxRateId, UuidV7Generator, VariantId,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -84,7 +85,51 @@ fn policy(sc: &Value) -> PricingPolicy {
         Some(other) => panic!("rounding {other}"),
     };
     p.cash_rounding_increment = sc.get("cashIncrement").map(money);
+    let ppm = |key: &str| RatePpm::new(u32::try_from(sc[key].as_u64().unwrap_or(0)).unwrap()).unwrap();
+    p.charges = Charges {
+        service: ppm("serviceChargePpm"),
+        levy: ppm("levyPpm"),
+    };
     p
+}
+
+fn deals(sc: &Value, products: &BTreeMap<&str, ProductId>) -> Vec<Deal> {
+    let count = |v: &Value| u32::try_from(v.as_u64().unwrap()).unwrap();
+    let all = sc["deals"].as_array().map(Vec::as_slice).unwrap_or_default();
+    all.iter()
+        .map(|d| Deal {
+            id: DealId::generate(&UuidV7Generator),
+            name: d["name"].as_str().unwrap().to_owned(),
+            offer: if d.get("free").is_some() {
+                Offer::BuyGet {
+                    buy: count(&d["buy"]),
+                    free: count(&d["free"]),
+                }
+            } else if d.get("quantity").is_some() {
+                Offer::ForPrice {
+                    quantity: count(&d["quantity"]),
+                    price: money(&d["price"]),
+                }
+            } else {
+                Offer::Set {
+                    price: money(&d["price"]),
+                }
+            },
+            items: d["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|i| DealItem {
+                    product_id: products[i["product"].as_str().unwrap()],
+                    quantity: i.get("quantity").map_or(1, count),
+                })
+                .collect(),
+            first_day: None,
+            last_day: None,
+            active: true,
+            version: 1,
+        })
+        .collect()
 }
 
 fn tender_kind(k: &str) -> TenderKind {
@@ -118,14 +163,26 @@ fn run_cart(sc: &Value) -> Result<CartRun, String> {
         }
     }
     let keys = rates.iter().map(|(k, r)| (r.id, k.clone())).collect();
+    // Lines are of the same product where they say so.
+    let products: BTreeMap<&str, ProductId> = sc["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            let name = l["product"].as_str().or(l["id"].as_str()).unwrap();
+            (name, ProductId::generate(&ids))
+        })
+        .collect();
     let lines: Vec<PricingLine> = sc["lines"]
         .as_array()
         .unwrap()
         .iter()
         .map(|l| PricingLine {
             line_id: CartLineId::generate(&ids),
+            product_id: products[l["product"].as_str().or(l["id"].as_str()).unwrap()],
             quantity: quantity(&l["quantity"]),
             unit_price: money(&l["unitPrice"]),
+            price_overridden: l["priceSet"].as_bool().unwrap_or_default(),
             line_discount: discount(&l["discount"]),
             taxes: l["taxes"]
                 .as_array()
@@ -134,7 +191,8 @@ fn run_cart(sc: &Value) -> Result<CartRun, String> {
             fixed_gross: l.get("labelGross").map(money),
         })
         .collect();
-    let policy = policy(sc);
+    let mut policy = policy(sc);
+    policy.deals = deals(sc, &products);
     let order = discount(&sc["orderDiscount"]);
     let priced =
         price_cart(&lines, order.as_ref(), &policy).map_err(|e| e.error_code().as_str().to_owned())?;
@@ -167,12 +225,13 @@ fn actual_cart(
             .map(|t| serde_json::json!({"rate": keys[&t.tax_rate_id], "taxable": s(t.taxable), "tax": s(t.tax)}))
             .collect()
     };
+    let charged = sc.get("serviceChargePpm").or(sc.get("levyPpm")).is_some();
     let lines: Vec<Value> = priced
         .lines
         .iter()
         .zip(sc["lines"].as_array().unwrap())
         .map(|(l, input)| {
-            serde_json::json!({
+            let mut line = serde_json::json!({
                 "id": input["id"],
                 "gross": s(l.gross),
                 "lineDiscount": s(l.line_discount),
@@ -180,7 +239,15 @@ fn actual_cart(
                 "taxLines": tax_lines(&l.tax_lines),
                 "tax": s(l.tax),
                 "total": s(l.total),
-            })
+            });
+            if sc.get("deals").is_some() {
+                line["deal"] = l.deal.clone().into();
+            }
+            if charged {
+                line["serviceCharge"] = s(l.service_charge).into();
+                line["levy"] = s(l.levy).into();
+            }
+            line
         })
         .collect();
     let mut v = serde_json::json!({
@@ -192,6 +259,10 @@ fn actual_cart(
         "taxBreakdown": tax_lines(&priced.tax_breakdown),
         "total": s(priced.total),
     });
+    if charged {
+        v["serviceChargeTotal"] = s(priced.service_charge_total).into();
+        v["levyTotal"] = s(priced.levy_total).into();
+    }
     if let Some(st) = settlement {
         v["settlement"] = serde_json::json!({
             "rounding": s(st.rounding),
@@ -224,6 +295,8 @@ fn actual_returns(sc: &Value) -> Value {
         quantity: qty,
         total: money(&sold["total"]),
         tax: money(&sold["tax"]),
+        service_charge: Money::ZERO,
+        levy: Money::ZERO,
         unit_cost: None,
         returned: Quantity::from_milli(0),
     };
@@ -267,6 +340,8 @@ fn actual_display(sc: &Value, expect: &Value) -> Value {
         "lineDiscountTotal",
         "orderDiscountTotal",
         "taxTotal",
+        "serviceChargeTotal",
+        "levyTotal",
         "total",
     ] {
         if let Some(v) = expect.get(k) {

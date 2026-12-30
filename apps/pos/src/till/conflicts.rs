@@ -78,7 +78,9 @@ struct Field {
 }
 
 fn is_money(field: &str) -> bool {
-    field.ends_with("/price") || field.ends_with("/cost")
+    ["price", "wholesalePrice", "cost"]
+        .into_iter()
+        .any(|f| field.strip_suffix(f).is_some_and(|at| at.ends_with('/')))
 }
 
 /// How another value would be typed; `None` for what can only come from one side.
@@ -164,6 +166,12 @@ fn field_name(d: &FieldDiffDto) -> String {
             "receiptPrefix" => t!("sync.receipt_prefix"),
             "sku" => t!("common.sku"),
             "price" => t!("common.price"),
+            "wholesalePrice" => t!("catalog.wholesale_price"),
+            "otherName" => t!("catalog.second_name"),
+            "offer" => t!("deals.what_the_customer_gets"),
+            "items" => t!("common.products"),
+            "firstDay" => t!("common.from"),
+            "lastDay" => t!("common.to"),
             "cost" => t!("catalog.cost"),
             "lowStockThreshold" => t!("common.low_at"),
             "trackStock" => t!("catalog.track_stock"),

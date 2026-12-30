@@ -84,6 +84,7 @@ pub struct FieldChoice {
 fn event_type(aggregate_type: &str) -> Option<(&'static str, &'static str)> {
     Some(match aggregate_type {
         "product" => ("product", "product.upserted"),
+        "deal" => ("deal", "deal.upserted"),
         "category" => ("category", "category.upserted"),
         "tax_rate" => ("tax_rate", "tax_rate.upserted"),
         "tax_category" => ("tax_category", "tax_category.upserted"),
@@ -101,6 +102,7 @@ fn fields(aggregate_type: &str) -> &'static [(&'static str, &'static str)] {
     match aggregate_type {
         "product" => &[
             ("name", "Name"),
+            ("otherName", "Second name"),
             ("description", "Description"),
             ("categoryId", "Category"),
             ("taxCategoryId", "Tax category"),
@@ -108,6 +110,14 @@ fn fields(aggregate_type: &str) -> &'static [(&'static str, &'static str)] {
             ("icon", "Icon"),
             ("colour", "Colour"),
             ("archived", "Archived"),
+        ],
+        "deal" => &[
+            ("name", "Name"),
+            ("offer", "Offer"),
+            ("items", "Products"),
+            ("firstDay", "First day"),
+            ("lastDay", "Last day"),
+            ("active", "Active"),
         ],
         "category" => &[
             ("name", "Name"),
@@ -160,6 +170,7 @@ fn fields(aggregate_type: &str) -> &'static [(&'static str, &'static str)] {
 const VARIANT_FIELDS: &[(&str, &str)] = &[
     ("sku", "SKU"),
     ("price", "Price"),
+    ("wholesalePrice", "Wholesale price"),
     ("cost", "Cost"),
     ("lowStockThreshold", "Low-stock alert"),
     ("trackStock", "Track stock"),

@@ -316,6 +316,7 @@ e.g. `ORIGINAL_SALE_PENDING`) is added beside the five listed below.
 | `tax_category.upserted` v1 | tax_category | Snapshot including `rateIds` |
 | `category.upserted` v1 | category | Snapshot |
 | `product.upserted` v1 | product | Full aggregate: product, variants[], barcodes[], status. An archive is an upsert with `status = archived`. |
+| `deal.upserted` v1 | deal | Name, offer (`for_price`, `buy_get` or `set`), products, first and last day, `active`. A deal that is switched off is an upsert with `active = false`. |
 
 ### Fact events (immutable, never conflict; validated, may be `rejected`)
 
@@ -347,9 +348,9 @@ Server-side validation for facts (they are `rejected` if any check fails):
 auth.login, auth.login_failed, auth.locked_out, auth.logout, auth.session_locked, auth.approval_granted,
 staff.created, staff.updated, staff.deactivated, staff.reactivated, staff.pin_reset, staff.card_given, staff.card_removed,
 settings.updated, business.created, business.updated, location.upserted, register.updated, mode.changed,
-catalog.product_created, catalog.product_updated, catalog.product_archived, catalog.product_photo, catalog.import_committed, catalog.category_saved,
+catalog.product_created, catalog.product_updated, catalog.product_archived, catalog.product_photo, catalog.import_committed, catalog.category_saved, catalog.deal_saved,
 tax.config_updated,
-cart.cleared, cart.voided, cart.parked, cart.resumed, cart.parked_discarded, cart.price_overridden, cart.discount_applied, cart.payments_recorded, cart.recovered, cart.recovery_discarded,
+cart.cleared, cart.voided, cart.parked, cart.resumed, cart.parked_discarded, cart.price_overridden, cart.discount_applied, cart.wholesale_set, cart.service_charge_set, cart.payments_recorded, cart.recovered, cart.recovery_discarded,
 sale.completed, tender.recorded_external, tender.status_changed,
 return.completed, refund.recorded, tax_invoice.issued,
 inventory.opening_posted, inventory.receipt_posted, inventory.adjustment_posted, inventory.write_off_posted, inventory.negative_flagged, inventory.projection_rebuilt,

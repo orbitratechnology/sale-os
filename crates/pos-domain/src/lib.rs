@@ -10,6 +10,7 @@ pub mod access;
 pub mod cart;
 pub mod cash;
 pub mod catalog;
+pub mod deals;
 pub mod error;
 pub mod geo;
 pub mod ids;

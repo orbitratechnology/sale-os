@@ -13,6 +13,7 @@ Every checkout action works from the keyboard. The screen is never left to do an
 | `F4` | Discount on the selected line (%) | Empty removes it |
 | `Shift+F4` | Discount on the whole sale | |
 | `Shift+F8` | Change the price of the selected line | With a reason; a cashier needs a manager |
+| `Shift+F7` | Wholesale prices for the whole sale, or retail again | A cashier needs a manager to turn them on, unless the shop switched that off |
 | `Del` | Remove the selected line | |
 | `↑` / `↓` | Select the previous or next line | |
 | `Numpad +` / `Numpad −` | One more or one fewer of the selected line | Whole-unit items only, never below one |

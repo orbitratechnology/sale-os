@@ -54,6 +54,7 @@ async fn every_table_every_row_and_no_pin_hashes() {
     .create(
         &shop.owner,
         ProductInput {
+            other_name: None,
             // A name a spreadsheet would run, with a comma and quotes.
             name: "=Tea, \"English\"".into(),
             description: None,
