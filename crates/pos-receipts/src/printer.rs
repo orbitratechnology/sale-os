@@ -142,6 +142,10 @@ pub fn encode(lines: &[TextLine], opts: &EncodeOptions) -> Vec<u8> {
         }
         let twice = l.style == Style::Large;
         let columns = if twice { columns / 2 } else { columns };
+        if l.style == Style::Qr {
+            w.qr(&l.text, opts, columns);
+            continue;
+        }
         if l.style == Style::Barcode && w.symbol(l.text.trim(), opts, columns) == Symbol::Barcode {
             // The barcode prints the number below itself.
             continue;
@@ -542,6 +546,28 @@ impl Writer {
     }
 
     /// Prints `data` as a centred barcode or QR code if the options and the printer allow.
+    /// A QR code, as a picture where the printer takes one, else with its own command.
+    fn qr(&mut self, data: &str, opts: &EncodeOptions, columns: usize) {
+        if opts.raster
+            && matches!(self, Writer::EscPos(_))
+            && let Some(picture) = crate::raster::render_qr(data, columns)
+        {
+            self.raster(&picture);
+            return;
+        }
+        let Some(size) = qr_size(data.len(), paper_dots(columns)) else {
+            return;
+        };
+        self.align(Align::Center);
+        match self {
+            Writer::EscPos(p) => p.qr(data.as_bytes(), size),
+            Writer::Star(p) => p.qr(data.as_bytes(), size),
+            Writer::Plain(_) => false,
+        };
+        self.align(Align::Left);
+        self.lf();
+    }
+
     fn symbol(&mut self, data: &str, opts: &EncodeOptions, columns: usize) -> Symbol {
         if matches!(self, Writer::Plain(_)) || data.is_empty() {
             return Symbol::None;

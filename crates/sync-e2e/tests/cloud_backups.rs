@@ -204,7 +204,7 @@ async fn a_till_comes_back_from_a_running_cloud() {
     println!("sent: {:?}", started.elapsed());
     till.sell().await;
     till.synced().await;
-    let recovery = till.get("security_recovery_key", json!({})).await;
+    let recovery = till.get("security_recovery_key", json!({})).await["text"].clone();
 
     let new = Device::new(&url);
     let empty = new.start().await;
@@ -246,7 +246,7 @@ async fn a_till_comes_back_on_a_new_device_with_every_sale() {
     let status = till.get("backup_send_to_cloud", json!({})).await;
     assert!(status["cloud"]["lastAt"].is_string(), "{status}");
     assert_eq!(status["cloud"]["problem"], Value::Null);
-    let recovery = till.get("security_recovery_key", json!({})).await;
+    let recovery = till.get("security_recovery_key", json!({})).await["text"].clone();
     // What the cloud keeps cannot be read there.
     let keys = cloud.local.vault().keys();
     assert_eq!(keys.len(), 1);

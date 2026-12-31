@@ -105,7 +105,7 @@ async fn every_table_every_row_and_no_pin_hashes() {
     let db = shop.store.db();
     let dir = tempfile::TempDir::new().unwrap();
     let path = dir.path().join("export.zip");
-    let manifest = full_export::write(db, &path, "0.1.0-test", 1_800_000_000_000)
+    let manifest = full_export::write(db, &path, "0.1.0-test", 1_800_000_000_000, None)
         .await
         .unwrap();
     assert!(!path.with_extension("zip.partial").exists());

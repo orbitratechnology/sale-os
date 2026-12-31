@@ -8,11 +8,14 @@ mod categories;
 mod cloud;
 mod device;
 mod devices;
+mod export;
 mod general;
+mod owners_key;
 mod payments;
 mod selling;
 mod staff;
 mod taxes;
+mod your_data;
 
 use super::errors::describe;
 use super::shell::phone;
@@ -39,6 +42,7 @@ pub enum Place {
     Scanner,
     Device,
     Backups,
+    Data,
     Cloud,
     About,
 }
@@ -52,11 +56,12 @@ const SELLING: [Place; 5] = [
     Place::Receipts,
     Place::Security,
 ];
-const TILL: [Place; 6] = [
+const TILL: [Place; 7] = [
     Place::Devices,
     Place::Scanner,
     Place::Device,
     Place::Backups,
+    Place::Data,
     Place::Cloud,
     Place::About,
 ];
@@ -77,6 +82,7 @@ impl Place {
             Place::Scanner => "scanner",
             Place::Device => "device",
             Place::Backups => "backups",
+            Place::Data => "data",
             Place::Cloud => "cloud",
             Place::About => "about",
         }
@@ -104,6 +110,7 @@ impl Place {
             Place::Scanner => t!("settings.scanner"),
             Place::Device => t!("settings.this_device"),
             Place::Backups => t!("settings.backups"),
+            Place::Data => t!("data.your_data"),
             Place::Cloud => t!("common.cloud"),
             Place::About => t!("settings.about"),
         }
@@ -123,6 +130,7 @@ impl Place {
             Place::Scanner => t!("settings.how_the_till_recognises_your_barcode"),
             Place::Device => t!("settings.how_sale_os_looks_and_tells"),
             Place::Backups => t!("settings.automatic_copies_of_this_tills_data"),
+            Place::Data => t!("data.where_it_is_and_who_can_read_it"),
             Place::Cloud => t!("settings.link_this_till_to_your_online"),
             Place::About => t!("settings.the_version_and_a_report_for"),
         }
@@ -153,6 +161,7 @@ impl Place {
             Place::Scanner => icons::SCAN_BARCODE,
             Place::Device => icons::MONITOR,
             Place::Backups => icons::DATABASE,
+            Place::Data => icons::LOCK,
             Place::Cloud => icons::CLOUD,
             Place::About => icons::INFO,
         }
@@ -392,6 +401,7 @@ fn sheet(place: Place, business: Option<business::Business>) -> View {
         (Place::Devices, _) => devices::devices().into_element(),
         (Place::Device, _) => device::device().into_element(),
         (Place::Backups, _) => backups::backups().into_element(),
+        (Place::Data, _) => your_data::your_data().into_element(),
         (Place::Cloud, _) => cloud::cloud().into_element(),
         (Place::About, _) => about::about().into_element(),
     };

@@ -5,7 +5,7 @@
 //! cargo xtask db-reset [--dir DIR] --yes
 //! cargo xtask seed --profile demo20|month|shop5k|bench50k [--seed N] [--dir DIR] [--yes]
 //! cargo run -p pos-devtools --bin pos-dev -- sales [--dir DIR]   how many there are
-//! cargo xtask export check|sqlite|rows EXPORT.zip [OUT.db|TABLE]
+//! cargo xtask export check|sqlite|rows EXPORT.zip [OUT.db|TABLE]   (POS_EXPORT_PASSWORD: of a locked one)
 //! ```
 //!
 //! `DIR` defaults to the desktop app's own data folder on this computer. Close the app first.
@@ -109,10 +109,11 @@ async fn main() -> Result<()> {
 }
 
 async fn export(args: &[String]) -> Result<()> {
+    let password = std::env::var("POS_EXPORT_PASSWORD").ok();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args[..] {
         ["check", zip] => {
-            let e = Export::open(Path::new(zip))?;
+            let e = Export::open(Path::new(zip), password.as_deref())?;
             println!(
                 "whole: {} tables, {} rows, schema {}, app {}",
                 e.manifest.tables.len(),
@@ -122,12 +123,12 @@ async fn export(args: &[String]) -> Result<()> {
             );
         }
         ["sqlite", zip, out] => {
-            let e = Export::open(Path::new(zip))?;
+            let e = Export::open(Path::new(zip), password.as_deref())?;
             e.to_sqlite(Path::new(out)).await?;
             println!("wrote {out}: {} tables", e.manifest.tables.len());
         }
         ["rows", zip, table] => {
-            for line in Export::open(Path::new(zip))?.json_lines(table)? {
+            for line in Export::open(Path::new(zip), password.as_deref())?.json_lines(table)? {
                 println!("{line}");
             }
         }

@@ -112,9 +112,15 @@ reached differently from here, and choose the second folder again.
 The database and every backup are encrypted. The key is in this computer's keychain, under the
 Windows account that runs Sale OS.
 
-- **At install, and again at go-live:** the owner opens Settings → Backups → Show recovery key,
-  writes it on paper, keeps it away from the till (with the shop's other important papers), and
-  presses "I have written it down". Do not photograph it or email it.
+- **At install, and again at go-live:** the owner opens Settings → Backups → Show recovery key, prints the sheet
+  or writes the key down, keeps the paper away from the till (with the shop's other important papers), and types two
+  groups back from it. Do not photograph it or email it. Receipt paper fades: copy the groups by hand as well, or print
+  the sheet again each year.
+- **Which paper is which:** the four characters after "Key" stand on the sheet, beside the key in the settings, and
+  where a backup asks for its key.
+- **The paper was lost, or someone may have seen it:** Settings → Backups → New key…, with the owner's PIN. Sale OS
+  restarts; print the new sheet then. Copies on sticks and drives from before still open with the old key: keep the old
+  paper until newer copies took their place, or delete those copies if someone has seen it.
 - The Windows account that runs the till must have a password. Without one, the keychain (and
   so the data) is protected only by physical access to the PC.
 - **A new PC, a reinstalled Windows, or a backup brought from another till:** Sale OS opens on

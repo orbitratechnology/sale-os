@@ -250,6 +250,7 @@ pulled forward because they cost little:
 | BAK-002 | E19-T03 ([ADR-037](../adr/0037-a-till-comes-back-without-a-cloud.md)) |
 | BAK-003 | E19-T03 ([ADR-037](../adr/0037-a-till-comes-back-without-a-cloud.md)) |
 | BAK-004 | E19-T03 ([ADR-038](../adr/0038-copies-go-to-several-places.md)) |
+| BAK-007 | E19-T03, E19-T05 ([ADR-039](../adr/0039-the-owners-key-on-paper.md)) |
 
 ### Universal device support (P1, PRD §12.7)
 

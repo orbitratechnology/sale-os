@@ -47,13 +47,14 @@ pub struct Export {
 }
 
 impl Export {
-    pub fn open(path: &Path) -> Result<Self> {
+    /// `password`: for an export that was locked.
+    pub fn open(path: &Path, password: Option<&str>) -> Result<Self> {
         let zip = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-        Self::read(&zip).with_context(|| path.display().to_string())
+        Self::read(&zip, password).with_context(|| path.display().to_string())
     }
 
-    fn read(zip: &[u8]) -> Result<Self> {
-        let files = unzip(zip).context("not a whole ZIP file")?;
+    fn read(zip: &[u8], password: Option<&str>) -> Result<Self> {
+        let files = unzip(zip, password).context("not a whole ZIP file")?;
         let file = |name: &str| files.get(name).with_context(|| format!("{name} is missing"));
         let manifest: Manifest = serde_json::from_slice(file("manifest.json")?).context("manifest.json")?;
         ensure!(manifest.format == "sale-os-export", "not a Sale OS export");
@@ -184,8 +185,50 @@ async fn load(db: &mut SqliteConnection, t: &Table, rows: &[Row]) -> Result<()> 
     Ok(())
 }
 
-/// The files of a ZIP, found through its central directory, each checked against its CRC.
-fn unzip(zip: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
+/// Opens an entry locked with a password: AES-256 in counter mode under HMAC-SHA1 (WinZip's "AE-2").
+fn unlock(entry: &[u8], extra: &[u8], password: &str) -> Result<Vec<u8>> {
+    use aes::cipher::{BlockEncrypt, KeyInit, generic_array::GenericArray};
+    use hmac::{Hmac, Mac};
+    type Seal = Hmac<sha1::Sha1>;
+    ensure!(
+        extra == [0x01, 0x99, 7, 0, 2, 0, b'A', b'E', 3, 8, 0],
+        "locked in a way that is not supported"
+    );
+    ensure!(entry.len() >= 28, "cut short");
+    let (head, rest) = entry.split_at(18);
+    let (sealed, seal) = rest.split_at(rest.len() - 10);
+    let mac = |key: &[u8]| <Seal as Mac>::new_from_slice(key).context("a key of the wrong length");
+    // PBKDF2 with 1,000 rounds: 32 bytes for the cipher, 32 for the seal, 2 to tell a wrong password.
+    let mut keys = Vec::new();
+    for block in 1_u32..=4 {
+        let mut u = mac(password.as_bytes())?
+            .chain_update(&head[..16])
+            .chain_update(block.to_be_bytes())
+            .finalize()
+            .into_bytes();
+        let mut t = u;
+        for _ in 1..1000 {
+            u = mac(password.as_bytes())?.chain_update(u).finalize().into_bytes();
+            t.iter_mut().zip(u).for_each(|(t, u)| *t ^= u);
+        }
+        keys.extend_from_slice(&t);
+    }
+    ensure!(keys[64..66] == head[16..], "not the right password");
+    let whole = mac(&keys[32..64])?.chain_update(sealed).finalize().into_bytes();
+    ensure!(whole[..10] == *seal, "damaged");
+    let cipher = aes::Aes256::new(GenericArray::from_slice(&keys[..32]));
+    let mut out = sealed.to_vec();
+    for (block, counter) in out.chunks_mut(16).zip(1_u128..) {
+        let mut pad = GenericArray::from(counter.to_le_bytes());
+        cipher.encrypt_block(&mut pad);
+        block.iter_mut().zip(pad).for_each(|(b, p)| *b ^= p);
+    }
+    Ok(out)
+}
+
+/// The files of a ZIP, found through its central directory, each checked against its CRC or, when
+/// it is locked, its seal.
+fn unzip(zip: &[u8], password: Option<&str>) -> Result<BTreeMap<String, Vec<u8>>> {
     let bytes = |at: usize, n: usize| zip.get(at..at + n).context("cut short");
     let u16_at = |at| Ok::<_, anyhow::Error>(usize::from(u16::from_le_bytes(bytes(at, 2)?.try_into()?)));
     let u32_at = |at| Ok::<_, anyhow::Error>(u32::from_le_bytes(bytes(at, 4)?.try_into()?));
@@ -206,9 +249,17 @@ fn unzip(zip: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
         let label = std::str::from_utf8(bytes(at + 46, name)?)?.to_owned();
         let start = local + 30 + u16_at(local + 26)? + u16_at(local + 28)?;
         let data = bytes(start, packed)?;
+        let locked = method == 99;
+        let data = if locked {
+            let password = password.context("it is locked with a password")?;
+            let extra = bytes(at + 46 + name, extra)?;
+            &unlock(data, extra, password).with_context(|| format!("{label}: could not be unlocked"))?
+        } else {
+            data
+        };
         let data = match method {
             0 => data.to_vec(),
-            8 => {
+            8 | 99 => {
                 let mut out = Vec::new();
                 flate2::read::DeflateDecoder::new(data)
                     .take(size as u64 + 1)
@@ -219,7 +270,7 @@ fn unzip(zip: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
             _ => bail!("{label}: compression {method} is not supported"),
         };
         ensure!(
-            data.len() == size && crc32fast::hash(&data) == crc,
+            data.len() == size && (locked || crc32fast::hash(&data) == crc),
             "{label} is damaged"
         );
         files.insert(label, data);
@@ -298,7 +349,7 @@ mod tests {
     #[test]
     fn what_is_no_export_is_refused() {
         for bytes in [&b""[..], b"PK\x05\x06", b"not a zip at all"] {
-            assert!(Export::read(bytes).is_err());
+            assert!(Export::read(bytes, None).is_err());
         }
     }
 }

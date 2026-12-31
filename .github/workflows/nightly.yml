@@ -26,6 +26,10 @@ jobs:
           POS_APPLY_STRESS: "1250"
       - name: Kills during a database upgrade (E19-T02)
         run: cargo run --quiet --release -p pos-local-db --bin crash-harness -- migrate --kills 50 --report migrate-report.txt
+      - name: Kills while the recovery key changes (ADR-039)
+        run: cargo test -p pos-runtime --release --test keys a_till_that_is_killed -- --nocapture
+        env:
+          KEY_KILLS: "100"
       - name: A full disk (E19-T02, on a 24 MB tmpfs)
         run: |
           mkdir -p "$RUNNER_TEMP/smalldisk"

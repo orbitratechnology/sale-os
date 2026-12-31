@@ -583,7 +583,7 @@ impl AppServices {
         // E19-T03: hourly (when something changed), daily and on shutdown.
         let backups = db.as_ref().ok().map(|db| {
             let b = crate::backups::Backups::new(db.clone(), data_dir, copies, damaged.clone());
-            b.start();
+            b.start(db_keys.clone());
             b
         });
         let services = Self {
@@ -630,6 +630,14 @@ impl AppServices {
     /// (`backup_status`).
     pub fn backup_notice(&self) -> Option<crate::BackupNotice> {
         self.backups.as_ref().and_then(|b| b.notice())
+    }
+
+    /// What follows a new recovery key once the till has started with it (tests; the till does it by
+    /// itself a minute after it started).
+    pub async fn settle_keys(&self) {
+        if let Some(b) = &self.backups {
+            b.settle_keys(self.db_keys.as_ref()).await;
+        }
     }
 
     /// One round of what the backups do by themselves every few minutes (tests).

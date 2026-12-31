@@ -2,6 +2,7 @@
 //! the owner signs in, chooses one of a till's backups and types the recovery key.
 
 use super::centred;
+use super::key::{key_field, typed};
 use crate::clock;
 use crate::till::errors::describe;
 use crate::till::state::{Till, till};
@@ -213,21 +214,6 @@ pub(super) fn account(
         )
 }
 
-/// The recovery key, as it was written down.
-pub(super) fn key_field(key: Signal<String>) -> impl IntoElement {
-    ui::field(
-        || t!("shell.recovery_key"),
-        ui::none,
-        ui::none,
-        ui::text_input(|| t!("shell.recovery_key"), key)
-            .font_family("monospace")
-            .multiline(true)
-            .auto_focus(true)
-            .auto_correct(false)
-            .min_h(|| px(64.0)),
-    )
-}
-
 fn choice(r: Restore, tills: Vec<CloudTillDto>, back: impl Fn() + 'static) -> View {
     let body = view().gap_5();
     let body = if tills.is_empty() {
@@ -276,6 +262,7 @@ fn choice(r: Restore, tills: Vec<CloudTillDto>, back: impl Fn() + 'static) -> Vi
 fn with_key(r: Restore, of: Chosen, back: impl Fn() + 'static) -> View {
     let made = clock::moment(&of.backup.created_at);
     let name = of.till.clone();
+    let typed = typed(r.key);
     ui::card()
         .p_6()
         .gap_4()
@@ -290,7 +277,7 @@ fn with_key(r: Restore, of: Chosen, back: impl Fn() + 'static) -> View {
         .child(ui::banner(Tone::Warning, || {
             t!("setup.the_old_device_is_disconnected")
         }))
-        .child(key_field(r.key))
+        .child(key_field(r.key, ui::none))
         .child(when(r.busy, || ui::muted(|| t!("setup.bringing_the_till_back"))))
         .child(
             ui::row()
@@ -304,7 +291,7 @@ fn with_key(r: Restore, of: Chosen, back: impl Fn() + 'static) -> View {
                         || t!("setup.restore_here"),
                         move || r.restore(of.clone()),
                     )
-                    .disabled(move || r.busy.get() || r.key.with(|k| k.trim().is_empty())),
+                    .disabled(move || r.busy.get() || !typed.get().whole),
                 ),
         )
 }

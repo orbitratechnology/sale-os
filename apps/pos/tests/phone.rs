@@ -75,9 +75,11 @@ impl Phone {
     }
 }
 
+/// There is one camera in the process.
+static CAMERA: Mutex<()> = Mutex::new(());
+
 fn device(width: f32, height: f32, language: &str) -> Phone {
-    // There is one camera in the process, whatever a test that failed left of it.
-    static CAMERA: Mutex<()> = Mutex::new(());
+    // Whatever a test that failed left of it.
     let camera = CAMERA.lock().unwrap_or_else(PoisonError::into_inner);
     let till = TestTill::stocked_with(At::Till, configured(width, height, language));
     Phone {
@@ -397,7 +399,10 @@ fn bringing_a_till_back_fits_in_every_language() {
     let key = old.run(async {
         api::backup::backup_add_folder(&old.services).await.unwrap();
         api::backup::backup_now(&old.services).await.unwrap();
-        api::backup::security_recovery_key(&old.services).await.unwrap()
+        api::backup::security_recovery_key(&old.services)
+            .await
+            .unwrap()
+            .text
     });
     let old = old.gone();
     let mut damaged = std::fs::read(old.path().join("pos.db")).unwrap();
@@ -522,6 +527,97 @@ fn the_places_of_backups_fit_in_every_language() {
         }
     }
     assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
+}
+
+/// The recovery key, the two groups typed back, a new key, the export and where the data is.
+#[test]
+fn the_owners_key_and_data_fit_in_every_language() {
+    let keys = Arc::new(MemoryDbKey::default());
+    let first = TestTill::keyed(tempfile::tempdir().unwrap(), keys.clone());
+    first.set_up();
+    let mut dir = first.gone();
+    let mut problems = Vec::new();
+    for (width, height) in [(360.0, 740.0), (820.0, 1180.0), (1180.0, 820.0)] {
+        for language in ["en-LK", "si-LK", "ta-LK"] {
+            let mut till = TestTill::keyed_owner(dir, keys.clone(), configured(width, height, language));
+            let mut look = |till: &TestTill, what: &str| {
+                for p in misplaced(till, width, height).into_iter().chain(small(till)) {
+                    problems.push(format!("{width}×{height} {language} {what}: {p}"));
+                }
+            };
+            let button = |group: &str, key: &str| format!("role:button[{}]", says(language, group, key));
+            till.keys(&["ctrl+,"]);
+            till.settle();
+            till.press(&format!("text:{} >> nth=0", says(language, "data", "your_data")));
+            till.see(&says(language, "data", "it_stays_with_you"));
+            till.settle();
+            look(&till, "where the data is");
+            // In the list beside it; on a phone the page's own button leads there.
+            till.press(&format!(
+                "text:{} >> nth=0",
+                says(language, "settings", "backups")
+            ));
+            till.settle();
+            look(&till, "the backups");
+            till.press(&button("settings", "show_recovery_key"));
+            till.settle();
+            look(&till, "the key");
+            till.press(&button("keys", "i_have_it_on_paper"));
+            till.settle();
+            look(&till, "two groups typed back");
+            till.keys(&["escape"]);
+            till.settle();
+            till.press(&button("keys", "new_key"));
+            till.settle();
+            look(&till, "a new key");
+            till.keys(&["escape"]);
+            till.settle();
+            till.press(&button("settings", "export_all_data_2"));
+            till.settle();
+            look(&till, "the export");
+            dir = till.gone();
+        }
+    }
+    assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
+}
+
+/// The code on the sheet, held before the camera of a new phone, is the whole key.
+#[test]
+fn the_sheet_is_scanned_where_the_key_is_asked_for() {
+    let key = pos_local_db::crypto::DbKey::from_bytes([0x3f; 32]);
+    let keys = Arc::new(MemoryDbKey::default());
+    let runtime_dir = tempfile::tempdir().unwrap();
+    let old = TestTill::keyed(runtime_dir, keys);
+    old.set_up();
+    let shown = old
+        .run(api::backup::security_recovery_key(&old.services))
+        .unwrap()
+        .text;
+    let own = pos_local_db::crypto::DbKey::from_recovery_key(&shown).unwrap();
+    let dir = old.gone();
+
+    let camera = CAMERA.lock().unwrap_or_else(PoisonError::into_inner);
+    let till = TestTill::keyed_with(
+        dir,
+        Arc::new(MemoryDbKey::default()),
+        configured(390.0, 844.0, "en-LK"),
+    );
+    let mut phone = Phone {
+        till,
+        _camera: camera,
+    };
+    phone.see("This till's data is locked");
+    phone.open_camera();
+    phone.see("Point the camera at the square code on the sheet.");
+    phone.show(&[("qr_code", &key.recovery_code())]);
+    // Another till's key is whole, but it does not open this one.
+    phone.see("All of it is there.");
+    phone.press("Unlock");
+    phone.see("text:/.*(does not|not).*/s");
+    phone.open_camera();
+    phone.show(&[("qr_code", &own.recovery_code())]);
+    phone.press("Unlock");
+    phone.see("text:/^Unlocked/");
 }
 
 /// Labels, the order of the quick items, and a barcode nobody knows, on every device.

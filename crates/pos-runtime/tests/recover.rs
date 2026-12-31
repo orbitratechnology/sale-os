@@ -208,7 +208,7 @@ async fn a_lost_till_comes_back_from_a_stick_with_its_recovery_key() {
     old.pick(stick.path().join("Sale OS"));
     api::backup::backup_add_folder(&s).await.unwrap();
     api::backup::backup_now(&s).await.unwrap();
-    let key = api::backup::security_recovery_key(&s).await.unwrap();
+    let key = api::backup::security_recovery_key(&s).await.unwrap().text;
     let sold = receipts(&s).await;
     closed(s).await;
     drop(old);
@@ -223,10 +223,10 @@ async fn a_lost_till_comes_back_from_a_stick_with_its_recovery_key() {
     assert_eq!(found[0].sales, Some(2));
     let id = found[0].id.clone();
     // Nothing without the key, nor with another one or half of it.
-    let other = "0123ABCD-0123ABCD-0123ABCD-0123ABCD-0123ABCD-0123ABCD-0123ABCD-0123ABCD";
+    let other = pos_local_db::crypto::DbKey::from_bytes([1; 32]).recovery_key();
     for (wrong, code) in [
         (None, ErrorCode::StoreLocked),
-        (Some(other.to_owned()), ErrorCode::StoreLocked),
+        (Some(other), ErrorCode::StoreLocked),
         (Some(key[..20].to_owned()), ErrorCode::ValidationFailed),
     ] {
         let e = api::recover::recover_here(&s, id.clone(), wrong)
@@ -254,7 +254,7 @@ async fn a_lost_till_comes_back_from_a_stick_with_its_recovery_key() {
     sign_in(&s).await;
     let next = sell(&s).await;
     assert!(next.ends_with("000003"), "{next}");
-    assert_eq!(api::backup::security_recovery_key(&s).await.unwrap(), key);
+    assert_eq!(api::backup::security_recovery_key(&s).await.unwrap().text, key);
     let told = "SELECT metadata_json FROM audit_events WHERE action = 'backup.restored'";
     assert!(text(&s, told).await[0].contains("\"newDevice\":true"));
     // The shop is there: nothing more can be put in its place without signing in.
@@ -437,7 +437,7 @@ async fn a_till_that_forgot_where_copies_go_says_so() {
     assert!(now.places.is_empty() && now.places_forgotten);
     assert!(s.backup_notice().is_some(), "the owner is told");
     // Something else is kept there meanwhile: it does not hide the loss.
-    api::backup::security_recovery_key_confirmed(&s).await.unwrap();
+    api::backup::backup_remind_after(&s, 3).await.unwrap();
     assert!(api::backup::backup_status(&s).await.unwrap().places_forgotten);
     till.pick(stick.path());
     let now = api::backup::backup_add_folder(&s).await.unwrap();

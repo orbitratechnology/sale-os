@@ -30,6 +30,8 @@ pub enum Style {
     /// The receipt number, centred. Printers that can print it as a CODE128 barcode (or a
     /// QR code) do; otherwise it prints as the centred text.
     Barcode,
+    /// A QR code of the text, centred. A printer that draws nothing leaves it out.
+    Qr,
 }
 
 pub fn render(doc: &ReceiptDocument, width: usize) -> Vec<TextLine> {

@@ -169,7 +169,8 @@ fn a_lost_till_comes_back_from_the_cloud_on_a_new_device() {
     old.see("text:/The newest there was made /");
     let key = old
         .run(pos_runtime::api::backup::security_recovery_key(&old.services))
-        .unwrap();
+        .unwrap()
+        .text;
 
     let mut new = old.new_device(&cloud);
     new.see("Set up Sale OS");
@@ -184,7 +185,7 @@ fn a_lost_till_comes_back_from_the_cloud_on_a_new_device() {
     new.see("Nuwan Stores · Till 1 (R01)");
     new.press("label:/Choose the backup of .*/");
     new.see("text:/The device this till was on is disconnected from the cloud/");
-    new.fill("label:Recovery key", "1234");
+    new.fill("label:Recovery key", &another_key());
     new.press("Restore on this device");
     new.see("text:/That recovery key does not open this backup/");
     new.fill("label:Recovery key", &key);
@@ -210,6 +211,11 @@ fn a_new_shop_can_still_be_set_up_after_looking_in_the_cloud() {
     new.see("Set up Sale OS");
 }
 
+/// Whole, and of another till.
+fn another_key() -> String {
+    pos_local_db::crypto::DbKey::from_bytes([0x2a; 32]).recovery_key()
+}
+
 #[test]
 fn a_lost_till_comes_back_from_a_stick() {
     let keys = Arc::new(MemoryDbKey::default());
@@ -220,7 +226,7 @@ fn a_lost_till_comes_back_from_a_stick() {
     let key = old.run(async {
         backup::backup_add_folder(&old.services).await.unwrap();
         backup::backup_now(&old.services).await.unwrap();
-        backup::security_recovery_key(&old.services).await.unwrap()
+        backup::security_recovery_key(&old.services).await.unwrap().text
     });
     old.gone();
 
@@ -235,7 +241,17 @@ fn a_lost_till_comes_back_from_a_stick() {
     new.press("USB stick or folder");
     new.press("label:/Choose the backup of .*/");
     new.see("text:/It is encrypted. Type the recovery key/");
-    new.fill("label:Recovery key", "0123ABCD");
+    // It says where the slip is while it is typed, and goes no further with it.
+    new.fill("label:Recovery key", &key[..20]);
+    new.see("1 of 8 groups are right.");
+    let last = key.chars().last().unwrap();
+    let slip = if last == '0' { '1' } else { '0' };
+    new.fill("label:Recovery key", &format!("{}{slip}", &key[..key.len() - 1]));
+    new.see("Group 8 is not right. Look at it once more.");
+    let refused = new.app.press("Next").unwrap_err();
+    assert!(refused.to_string().contains("is disabled"));
+    new.fill("label:Recovery key", &another_key());
+    new.see("All of it is there.");
     new.press("Next");
     new.see("text:/That recovery key does not open this backup/");
     new.fill("label:Recovery key", &key);

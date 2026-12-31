@@ -13,15 +13,18 @@ name = "pos-dev"
 path = "src/main.rs"
 
 [dependencies]
+aes = "0.8"
 anyhow.workspace = true
 argon2.workspace = true
 crc32fast.workspace = true
 flate2.workspace = true
+hmac = "0.12"
 pos-application.workspace = true
 pos-domain.workspace = true
 pos-local-db.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha1 = "0.10"
 sqlx = { workspace = true, features = ["sqlite"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 uuid.workspace = true

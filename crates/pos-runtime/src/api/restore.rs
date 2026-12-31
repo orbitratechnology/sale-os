@@ -141,7 +141,7 @@ pub async fn cloud_restore(
     if services.encryption != Encryption::On {
         return Err(refused("This device cannot keep the key."));
     }
-    let key = DbKey::from_recovery_key(&recovery_key).map_err(|e| refused(&e.to_string()))?;
+    let key = super::recover::typed_key(&recovery_key)?;
     let business: Uuid = business_id.parse().map_err(|_| refused("no such business"))?;
     let mut restoring = cloud.restoring.lock().await;
     let owner = restoring

@@ -3,7 +3,7 @@
 //! when the till still runs.
 
 use super::back::{Asking, facts};
-use super::restore::key_field;
+use super::key::{key_field, number, typed};
 use crate::clock;
 use crate::till::errors::describe;
 use crate::till::words::restored;
@@ -183,19 +183,21 @@ fn choosing(r: Repair, found: Vec<FoundBackupDto>) -> View {
 }
 
 fn with_key(r: Repair, of: FoundBackupDto) -> View {
+    let typed = typed(r.key);
     view()
         .gap_4()
         .child(ui::body(|| {
             t!("recover.type_the_key", key = t!("common.recovery_key"))
         }))
-        .child(key_field(r.key))
+        .children(number(of.key.as_ref()))
+        .child(key_field(r.key, ui::none))
         .child(
             ui::button(
                 Kind::Primary,
                 || t!("common.next"),
                 move || r.check(of.clone(), true),
             )
-            .disabled(move || r.asking.busy.get() || r.key.with(|k| k.trim().is_empty()))
+            .disabled(move || r.asking.busy.get() || !typed.get().whole)
             .self_end(),
         )
 }

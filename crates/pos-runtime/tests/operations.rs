@@ -667,10 +667,25 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             Public,
             json!({"businessId": UNKNOWN_ID, "backupId": "none", "recoveryKey": "none"}),
         ),
-        ("data_export_full", Perm(SettingsEdit), json!({})),
+        ("data_export_full", Perm(SettingsEdit), json!({"password": null})),
         ("security_recovery_key", Perm(SettingsEdit), json!({})),
+        // Neither encrypted nor with a printer in these tests: refused after the role is.
+        (
+            "security_key_sheet_print",
+            Perm(SettingsEdit),
+            json!({"words": {"title": "Recovery key", "about": "Key 7C41", "steps": ["Keep it safe"]}}),
+        ),
+        (
+            "security_recovery_key_change",
+            Perm(SettingsEdit),
+            json!({"pin": "0000"}),
+        ),
         ("diagnostics_export", Session, json!({})),
-        ("security_recovery_key_confirmed", Perm(SettingsEdit), json!({})),
+        (
+            "security_recovery_key_confirmed",
+            Perm(SettingsEdit),
+            json!({"parts": [{"group": 1, "typed": "0000 0000 0"}]}),
+        ),
         // Only acts on a locked database; refused (as a validation error) otherwise.
         (
             "db_unlock",
@@ -2114,7 +2129,7 @@ fn the_owner_exports_all_data_and_it_is_audited() {
         .unwrap();
         let owner = created["ownerUserId"].as_str().unwrap().to_owned();
         invoke(&w, "auth_login", json!({"userId": owner, "pin": "1234"})).unwrap();
-        let done = invoke(&w, "data_export_full", json!({})).unwrap();
+        let done = invoke(&w, "data_export_full", json!({"password": null})).unwrap();
         let audited = invoke(
             &w,
             "audit_list",
@@ -2341,14 +2356,33 @@ fn encrypted_till_recovery_key_and_unlock() {
         let status = invoke(&w, "backup_status", json!({})).unwrap();
         assert_eq!(status["encrypted"], true, "{status}");
         assert_eq!(status["recoveryKeyConfirmed"], false);
-        recovery = invoke(&w, "security_recovery_key", json!({}))
-            .unwrap()
-            .as_str()
-            .unwrap()
-            .to_owned();
+        let key = invoke(&w, "security_recovery_key", json!({})).unwrap();
+        recovery = key["text"].as_str().unwrap().to_owned();
         assert_eq!(recovery.split('-').count(), 8);
-        let status = invoke(&w, "security_recovery_key_confirmed", json!({})).unwrap();
+        // "I have it on paper" is not taken on trust: two groups are typed back from there.
+        let part = |n: usize| json!({"group": n, "typed": key["groups"][n - 1]});
+        for (parts, group) in [
+            (json!([]), None),
+            (json!([part(3), part(3)]), None),
+            (json!([part(3), {"group": 7, "typed": "0000 0000 0"}]), Some("7")),
+            (json!([part(3), {"group": 9, "typed": "0000 0000 0"}]), Some("9")),
+        ] {
+            let e = invoke(&w, "security_recovery_key_confirmed", json!({"parts": parts})).unwrap_err();
+            assert_eq!(e["code"], "VALIDATION_FAILED");
+            assert_eq!(e["details"]["value"].as_str(), group, "{e}");
+        }
+        let status = invoke(
+            &w,
+            "security_recovery_key_confirmed",
+            json!({"parts": [part(3), part(7)]}),
+        )
+        .unwrap();
         assert_eq!(status["recoveryKeyConfirmed"], true);
+        // No printer: nothing is printed, and nothing stands in a file instead.
+        let words = json!({"title": "Recovery key", "about": "", "steps": []});
+        let e = invoke(&w, "security_key_sheet_print", json!({"words": words})).unwrap_err();
+        assert_eq!(e["code"], "DEVICE_UNAVAILABLE");
+        assert!(!dir.path().join("virtual-printer").exists());
         let audited = invoke(
             &w,
             "audit_list",
@@ -2379,7 +2413,10 @@ fn encrypted_till_recovery_key_and_unlock() {
         assert_eq!(e["code"], "STORE_LOCKED");
         let e = invoke(&w, "db_unlock", json!({"recoveryKey": "too short"})).unwrap_err();
         assert_eq!(e["code"], "VALIDATION_FAILED");
-        assert!(empty.0.lock().unwrap().is_none(), "nothing kept from a wrong key");
+        assert!(
+            empty.0.lock().unwrap().is_empty(),
+            "nothing kept from a wrong key"
+        );
         invoke(&w, "db_unlock", json!({"recoveryKey": recovery.to_lowercase()})).unwrap();
     }
     // After the restart it opens.

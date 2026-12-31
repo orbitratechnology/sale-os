@@ -23,6 +23,7 @@ mod import_queries;
 mod kitchen_queries;
 mod label_queries;
 mod link_store;
+pub mod locked_zip;
 mod look;
 mod migrate;
 mod payment_queries;

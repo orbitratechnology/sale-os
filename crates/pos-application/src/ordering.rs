@@ -4,7 +4,7 @@
 use crate::audit::{self, AuditEntry};
 use crate::context::{AppError, CommandContext};
 use crate::export::{Cell, Table, decimal, quantity};
-use crate::printing::{columns_for, encode_for};
+use crate::printing::print_slip;
 use crate::queries::{CartQueries, ReceiptQueries};
 use crate::reports::{OrderFor, OrderRow, ReportService};
 use crate::{LocalStore, OutboxDraft, WriteSet};
@@ -13,7 +13,6 @@ use pos_domain::{BusinessDate, Money, Permission};
 use pos_receipts::order_list::{self, OrderLine, OrderList};
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::time::Duration;
 
 pub struct OrderingService {
     pub store: Arc<dyn LocalStore>,
@@ -60,7 +59,7 @@ impl OrderingService {
     }
 
     /// As it is printed: together what comes from the same place, in the order of the shelves.
-    async fn on_paper(&self, ctx: &CommandContext, what: &OrderFor) -> Result<(OrderList, usize), AppError> {
+    async fn on_paper(&self, ctx: &CommandContext, what: &OrderFor) -> Result<OrderList, AppError> {
         let list = self.list(ctx, what).await?;
         let info = self
             .receipts
@@ -84,7 +83,7 @@ impl OrderingService {
                 format!("{n} weeks")
             }
         };
-        let paper = OrderList {
+        Ok(OrderList {
             shop: info.business_name.clone(),
             about: format!(
                 "For {}, from what sold in {}",
@@ -97,31 +96,25 @@ impl OrderingService {
                 let amount = decimal(c.minor(), u32::from(list.currency_exponent));
                 format!("Costs about {amount}, where the cost is known")
             }),
-        };
-        let mm = usize::try_from(info.paper_width_mm).unwrap_or(80);
-        Ok((paper, mm))
+        })
     }
 
     pub async fn pdf(&self, ctx: &CommandContext, what: &OrderFor) -> Result<Vec<u8>, AppError> {
         ctx.authorize(Permission::ReportsExport)?;
-        let (paper, _) = self.on_paper(ctx, what).await?;
+        let paper = self.on_paper(ctx, what).await?;
         order_list::pdf(&paper).map_err(|e| AppError::Internal(e.to_string()))
     }
 
     pub async fn print(&self, ctx: &CommandContext, what: &OrderFor) -> Result<PrintResult, AppError> {
-        let (paper, mm) = self.on_paper(ctx, what).await?;
-        let caps = self.printer.capabilities();
-        let columns = columns_for(&caps, u16::try_from(mm).unwrap_or(80));
-        let lines = order_list::lines(&paper, columns);
-        let bytes = encode_for(&caps, &lines, columns);
-        // A slow printer needs about a tenth of a second for each line.
-        let timeout = crate::printing::DEFAULT_PRINT_TIMEOUT
-            + Duration::from_millis(100) * u32::try_from(lines.len()).unwrap_or(0);
-        Ok(
-            tokio::time::timeout(timeout, self.printer.submit("to-order", &bytes))
-                .await
-                .unwrap_or_else(|_| PrintResult::Uncertain("the printer did not answer".into())),
+        let paper = self.on_paper(ctx, what).await?;
+        print_slip(
+            self.printer.as_ref(),
+            self.receipts.as_ref(),
+            ctx,
+            "to-order",
+            |columns| order_list::lines(&paper, columns),
         )
+        .await
     }
 
     pub async fn csv(&self, ctx: &CommandContext, what: &OrderFor) -> Result<Vec<u8>, AppError> {

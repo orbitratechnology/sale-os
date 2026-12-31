@@ -2,10 +2,13 @@
 //! elsewhere, and everything the till holds as a file.
 
 use super::Desk;
+use super::export::export_dialog;
+use super::owners_key::{key_dialog, new_key_dialog};
 use crate::clock;
 use crate::till::errors::{describe, describe_code};
 use crate::till::records::{self, Loaded};
-use crate::till::words::{file_size, restored, sales, without_a_copy};
+use crate::till::start::key::{key_field, typed};
+use crate::till::words::{file_size, key_changed, restored, sales, without_a_copy};
 use crate::ui::{self, Kind, Tone, Width, icons, part, setting, stack};
 use nsh_core::platform::Os;
 use nsh_core::prelude::*;
@@ -13,15 +16,24 @@ use pos_domain::ErrorCode;
 use pos_domain::catalog::Tint;
 use pos_runtime::ApiError;
 use pos_runtime::api::backup;
-use pos_runtime::api::backup::{BackupCheckDto, BackupDto, BackupPlaceDto, BackupStatusDto};
+use pos_runtime::api::backup::{BackupCheckDto, BackupDto, BackupPlaceDto, BackupStatusDto, RecoveryKeyDto};
 
 /// How many are listed before "Show more".
 const FIRST: usize = 8;
 
 #[derive(Clone, PartialEq)]
 enum Open {
-    Key(String),
+    Key(RecoveryKeyDto),
+    NewKey,
+    Export,
     Restore(BackupDto),
+}
+
+/// Why the app starts again.
+#[derive(Clone, Copy, PartialEq)]
+enum Again {
+    Restored,
+    NewKey,
 }
 
 #[derive(Clone, Copy)]
@@ -30,8 +42,7 @@ struct Safe {
     now: Loaded<BackupStatusDto>,
     open: Signal<Option<Open>>,
     checks: Signal<Vec<(String, BackupCheckDto)>>,
-    /// Restored: the app starts again.
-    restarting: Signal<bool>,
+    restarting: Signal<Option<Again>>,
 }
 
 fn why(kind: &str) -> String {
@@ -184,6 +195,13 @@ impl Safe {
         );
     }
 
+    fn ask(self, what: Open) {
+        batch(|| {
+            self.desk.problem.set(None);
+            self.open.set(Some(what));
+        });
+    }
+
     fn key(self) {
         self.desk.run(
             |s| async move { backup::security_recovery_key(&s).await },
@@ -194,30 +212,19 @@ impl Safe {
         );
     }
 
-    fn export(self) {
+    fn restore(self, id: String, sure: bool, key: Option<String>) {
         self.desk.run(
-            |s| async move { backup::data_export_full(&s).await },
-            move |answer| match answer {
-                Ok(Some(f)) => self.desk.till.notices.done(t!(
-                    "settings.exported_rows_rows_from_tables_tables",
-                    rows = f.rows,
-                    tables = f.tables,
-                    path = f.path
-                )),
-                Ok(None) => {}
-                Err(e) => self.desk.failed(&e),
-            },
-        );
-    }
-
-    fn restore(self, id: String, sure: bool) {
-        self.desk.run(
-            move |s| async move { backup::backup_restore(&s, id, sure).await },
+            move |s| async move { backup::backup_restore(&s, id, sure, key).await },
             move |answer| match answer {
                 Ok(()) => batch(|| {
                     self.open.set(None);
-                    self.restarting.set(true);
+                    self.restarting.set(Some(Again::Restored));
                 }),
+                Err(e) if e.code == ErrorCode::StoreLocked => {
+                    self.desk
+                        .problem
+                        .set(Some(t!("setup.that_key_does_not_open_this_backup")));
+                }
                 Err(e) => self.desk.problem.set(Some(describe(&e))),
             },
         );
@@ -235,10 +242,17 @@ pub(super) fn backups() -> impl IntoElement {
         ),
         open: signal(None),
         checks: signal(Vec::new()),
-        restarting: signal(false),
+        restarting: signal(None),
     };
     safe.look_in_cloud();
-    when(move || safe.restarting.get(), || ui::banner(Tone::Good, restored)).otherwise(move || {
+    let again = move || {
+        ui::banner(Tone::Good, move || match safe.restarting.get() {
+            Some(Again::NewKey) => key_changed(),
+            _ => restored(),
+        })
+    };
+    when(move || safe.restarting.get().is_some(), again).otherwise(move || {
+        let close = move || safe.open.set(None);
         view()
             .gap_5()
             .child(when(
@@ -249,7 +263,19 @@ pub(super) fn backups() -> impl IntoElement {
             .child(dynamic(move || {
                 let what = safe.open.get()?;
                 Some(untracked(|| match what {
-                    Open::Key(key) => key_dialog(safe, key).into_element(),
+                    Open::Key(key) => key_dialog(desk, key, close, move || {
+                        close();
+                        safe.now.again();
+                    })
+                    .into_element(),
+                    Open::NewKey => new_key_dialog(desk, close, move || {
+                        batch(|| {
+                            close();
+                            safe.restarting.set(Some(Again::NewKey));
+                        });
+                    })
+                    .into_element(),
+                    Open::Export => export_dialog(desk, close).into_element(),
                     Open::Restore(b) => restore_dialog(safe, &b).into_element(),
                 }))
             }))
@@ -276,9 +302,7 @@ fn panels(safe: Safe, now: &BackupStatusDto) -> View {
             }
         }));
     } else if !now.recovery_key_confirmed {
-        warnings.push(ui::banner(Tone::Warning, || {
-            t!("settings.write_the_recovery_key_down_and")
-        }));
+        warnings.push(ui::banner(Tone::Warning, || t!("keys.put_the_key_on_paper")));
     }
     if now.places_forgotten {
         warnings.push(ui::banner(Tone::Danger, || {
@@ -353,13 +377,17 @@ fn panels(safe: Safe, now: &BackupStatusDto) -> View {
                                 key = t!("common.recovery_key")
                             )
                         },
-                        press(|| t!("settings.show_recovery_key"), Safe::key),
+                        ui::row()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(press(|| t!("settings.show_recovery_key"), Safe::key))
+                            .child(press(|| t!("keys.new_key"), |s| s.ask(Open::NewKey))),
                     )
                 }),
                 Some(setting(
                     || t!("settings.export_all_data"),
                     || t!("settings.everything_this_till_holds_sales_returns"),
-                    press(|| t!("settings.export_all_data_2"), Safe::export),
+                    press(|| t!("settings.export_all_data_2"), |s| s.ask(Open::Export)),
                 )),
             ]
             .into_iter()
@@ -623,6 +651,9 @@ fn line(safe: Safe, b: BackupDto) -> AnyElement {
             if b.cloud_only {
                 all.push(t!("settings.in_the_cloud_only"));
             }
+            if b.old_key {
+                all.push(t!("keys.needs_the_old_key"));
+            }
             all.join(" · ")
         }
     };
@@ -662,62 +693,19 @@ fn line(safe: Safe, b: BackupDto) -> AnyElement {
                     icons::HISTORY,
                     || t!("settings.restore_2"),
                     move || safe.desk.busy.get(),
-                    move || {
-                        safe.desk.problem.set(None);
-                        safe.open.set(Some(Open::Restore(b.clone())));
-                    },
+                    move || safe.ask(Open::Restore(b.clone())),
                 )),
         )
         .into_element()
 }
 
-fn key_dialog(safe: Safe, key: String) -> impl IntoElement {
-    ui::modal(
-        || t!("shell.recovery_key"),
-        Width::Medium,
-        move || safe.open.set(None),
-        view()
-            .gap_4()
-            .child(safe.desk.trouble())
-            .child(
-                ui::card().p_4().child(
-                    ui::figure(key)
-                        .selectable(true)
-                        .text_center()
-                        .font_weight(FontWeight::SEMIBOLD),
-                ),
-            )
-            .child(ui::body(|| t!("settings.write_the_recovery_key_down_and")))
-            .child(ui::muted(|| t!("settings.anyone_with_this_key_and_a")))
-            .child(
-                ui::row()
-                    .justify_end()
-                    .gap_2()
-                    .child(ui::button(
-                        Kind::Secondary,
-                        || t!("settings.hide"),
-                        move || safe.open.set(None),
-                    ))
-                    .child(
-                        ui::button(
-                            Kind::Primary,
-                            || t!("settings.i_have_written_it_down"),
-                            move || {
-                                safe.change(
-                                    |s| async move { backup::security_recovery_key_confirmed(&s).await },
-                                    || None,
-                                );
-                            },
-                        )
-                        .disabled(move || safe.desk.busy.get()),
-                    ),
-            ),
-    )
-}
-
 fn restore_dialog(safe: Safe, b: &BackupDto) -> impl IntoElement + use<> {
     let linked = untracked(|| safe.now.get()).is_some_and(|n| n.linked);
     let sure = signal(false);
+    // From before the till got a new key.
+    let old = b.old_key;
+    let key = signal(String::new());
+    let typed = typed(key);
     let (when_made, n, id) = (clock::moment(&b.created_at), b.sales.unwrap_or(0), b.id.clone());
     let lost = when_made.clone();
     ui::modal(
@@ -748,14 +736,25 @@ fn restore_dialog(safe: Safe, b: &BackupDto) -> impl IntoElement + use<> {
                 )
                 .into_element()
             })
+            .children(old.then(|| {
+                view()
+                    .gap_4()
+                    .child(ui::body(|| t!("keys.made_with_the_old_key")))
+                    .child(key_field(key, ui::none))
+            }))
             .child(ui::dialog_actions(
                 move || safe.open.set(None),
                 ui::button(
                     Kind::Danger,
                     || t!("settings.restore_and_restart"),
-                    move || safe.restore(id.clone(), sure.get_untracked()),
+                    move || {
+                        let key = old.then(|| key.get_untracked());
+                        safe.restore(id.clone(), sure.get_untracked(), key);
+                    },
                 )
-                .disabled(move || safe.desk.busy.get() || !linked && !sure.get()),
+                .disabled(move || {
+                    safe.desk.busy.get() || !linked && !sure.get() || old && !typed.get().whole
+                }),
             )),
     )
 }

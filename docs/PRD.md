@@ -780,6 +780,10 @@ Known gaps by design: USB HID-POS scanners (most can be switched to keyboard or 
 | BAK-004 | P0 | Copy the backups to up to five places the owner chooses: sticks, disks, network folders, a phone's folders, the folder of a drive on the web. A place that is away or slow holds up nothing else, and gets what it missed when it is back. |
 | BAK-005 | P1 | Read copies back once a week and say when one is damaged. Remind owners and managers when no copy has left the device's own disk for a number of days they choose. |
 | BAK-006 | P1 | Take one backup away as a file, or on a phone hand it to another app. |
+| BAK-007 | P0 | Give the owner the recovery key as a printed sheet or to write down, find a slip in it by its group while it is typed, read it from the sheet's QR code, and take it as kept only once two groups were typed back from the paper. |
+| BAK-008 | P1 | Replace the recovery key by a new one with the owner's PIN. A till that is switched off at any moment of it opens again. |
+| BAK-009 | P1 | Lock the export of all data with a password unless the owner decides otherwise, in a form that common programs open. |
+| BAK-010 | P1 | Say on one page where the shop's data is, what leaves the device and who can read it, as it is on that till. |
 
 # 14. Non-functional requirements and quality targets
 

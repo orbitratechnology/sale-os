@@ -26,11 +26,11 @@ async fn an_export_reads_back_as_the_database_was() {
     seed(&till, Profile::Demo20, 7).await.unwrap();
     let db = LocalDb::open(&DbOptions::in_dir(&till)).await.unwrap();
     let (zip, loaded) = (dir.path().join("export.zip"), dir.path().join("loaded.db"));
-    full_export::write(&db, &zip, "0.1.0-test", 1_800_000_000_000)
+    full_export::write(&db, &zip, "0.1.0-test", 1_800_000_000_000, None)
         .await
         .unwrap();
 
-    let export = Export::open(&zip).unwrap();
+    let export = Export::open(&zip, None).unwrap();
     export.to_sqlite(&loaded).await.unwrap();
     assert!(
         export.to_sqlite(&loaded).await.is_err(),
@@ -78,7 +78,7 @@ async fn an_export_reads_back_as_the_database_was() {
         let at = bytes.len() * part / 64;
         bad[at] ^= 0xff;
         std::fs::write(&zip, bad).unwrap();
-        match Export::open(&zip) {
+        match Export::open(&zip, None) {
             Err(e) => {
                 let said = format!("{e:#}");
                 assert!(
@@ -97,4 +97,55 @@ async fn an_export_reads_back_as_the_database_was() {
         }
     }
     assert!(noticed > 32, "only {noticed} of 64 were noticed");
+}
+
+/// Locked with a password, the names of the tables are all that can be read without it.
+#[tokio::test]
+async fn a_locked_export_opens_with_its_password_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let till = dir.path().join("till");
+    seed(&till, Profile::Demo20, 7).await.unwrap();
+    let db = LocalDb::open(&DbOptions::in_dir(&till)).await.unwrap();
+    let (open, locked) = (dir.path().join("open.zip"), dir.path().join("locked.zip"));
+    let password = pos_local_db::locked_zip::suggested_password().unwrap();
+    for (zip, password) in [(&open, None), (&locked, Some(password.as_str()))] {
+        full_export::write(&db, zip, "0.1.0-test", 1_800_000_000_000, password)
+            .await
+            .unwrap();
+    }
+    if let Some(keep) = std::env::var_os("KEEP_LOCKED_EXPORT") {
+        // To try it with 7-Zip.
+        std::fs::copy(&locked, &keep).unwrap();
+        std::fs::write(std::path::Path::new(&keep).with_extension("txt"), &password).unwrap();
+    }
+    let all = |e: &Export| -> Vec<Vec<String>> {
+        e.tables().map(|(t, _)| e.json_lines(&t.name).unwrap()).collect()
+    };
+    let was = Export::open(&open, None).unwrap();
+    assert_eq!(all(&Export::open(&locked, Some(&password)).unwrap()), all(&was));
+
+    let told = |password| format!("{:#}", Export::open(&locked, password).unwrap_err());
+    assert!(told(None).contains("locked with a password"), "{}", told(None));
+    assert!(told(Some("ABCD-EFGH-2345-6789")).contains("not the right password"));
+    let bytes = std::fs::read(&locked).unwrap();
+    let product = was.json_lines("products").unwrap().remove(0);
+    let name = product
+        .split("\"name\": \"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    assert!(!bytes.windows(name.len()).any(|w| w == name.as_bytes()), "{name}");
+
+    // One damaged byte in what is sealed.
+    let mut bad = bytes.clone();
+    let mid = bad.len() / 2;
+    bad[mid] ^= 1;
+    std::fs::write(&locked, bad).unwrap();
+    assert!(
+        told(Some(&password)).contains("damaged"),
+        "{}",
+        told(Some(&password))
+    );
 }

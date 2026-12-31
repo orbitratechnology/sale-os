@@ -10,6 +10,7 @@
 //! Everything is read inside one read transaction, so the tables agree with each other; sales
 //! go on meanwhile (WAL). The file is written under a temporary name and renamed when whole.
 
+use crate::locked_zip::{self, Lock};
 use crate::{LocalDb, MIGRATOR, StoreError};
 use serde::Serialize;
 use sqlx::Row;
@@ -75,15 +76,16 @@ impl Manifest {
     }
 }
 
-/// Writes the export to `path` and returns its manifest.
+/// Writes the export to `path`, locked with `password` if there is one, and returns its manifest.
 pub async fn write(
     db: &LocalDb,
     path: &Path,
     app_version: &str,
     created_at_ms: i64,
+    password: Option<&str>,
 ) -> Result<Manifest, StoreError> {
     let partial = path.with_extension("zip.partial");
-    let result = write_to(db, &partial, app_version, created_at_ms).await;
+    let result = write_to(db, &partial, app_version, created_at_ms, password).await;
     match result {
         Ok(manifest) => {
             crate::replace_file(&partial, path).map_err(|e| StoreError::io("export", e))?;
@@ -101,9 +103,10 @@ async fn write_to(
     path: &Path,
     app_version: &str,
     created_at_ms: i64,
+    password: Option<&str>,
 ) -> Result<Manifest, StoreError> {
     let file = std::fs::File::create(path).map_err(|e| StoreError::io("export", e))?;
-    let mut zip = Zip::new(BufWriter::new(file));
+    let mut zip = Zip::locked(BufWriter::new(file), password.map(str::to_owned));
     let mut conn = db.readers().acquire().await.map_err(StoreError::from_sqlx)?;
     // One snapshot for every table.
     sqlx::query("BEGIN")
@@ -326,6 +329,8 @@ pub(crate) struct Zip<W: Write + Seek> {
     out: W,
     entries: Vec<Entry>,
     current: Option<Current>,
+    /// Locks every entry ([`crate::locked_zip`]).
+    password: Option<String>,
 }
 
 struct Entry {
@@ -343,6 +348,7 @@ struct Current {
     crc: crc32fast::Hasher,
     size: u64,
     deflate: flate2::write::DeflateEncoder<Vec<u8>>,
+    lock: Option<Lock>,
 }
 
 const DOS_TIME: u16 = 0;
@@ -359,6 +365,26 @@ impl<W: Write + Seek> Zip<W> {
             out,
             entries: Vec::new(),
             current: None,
+            password: None,
+        }
+    }
+
+    /// The same, with every entry locked.
+    fn locked(out: W, password: Option<String>) -> Self {
+        Self {
+            password,
+            ..Self::new(out)
+        }
+    }
+
+    /// The version needed to read an entry, its flags, how it is packed and its extra field.
+    fn kind(&self) -> (u16, u16, u16, &'static [u8]) {
+        const UTF8: u16 = 0x0800;
+        if self.password.is_some() {
+            (51, UTF8 | 1, locked_zip::METHOD, &locked_zip::EXTRA)
+        } else {
+            // Deflate.
+            (20, UTF8, 8, &[])
         }
     }
 
@@ -368,22 +394,34 @@ impl<W: Write + Seek> Zip<W> {
 
     pub(crate) fn start(&mut self, name: &str) -> Result<(), StoreError> {
         let offset = self.out.stream_position().map_err(Self::io)?;
-        let mut h = Vec::with_capacity(30 + name.len());
+        let (needed, flags, method, extra) = self.kind();
+        let mut h = Vec::with_capacity(30 + name.len() + extra.len());
         h.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
-        h.extend_from_slice(&20u16.to_le_bytes()); // version needed
-        h.extend_from_slice(&0x0800u16.to_le_bytes()); // UTF-8 names
-        h.extend_from_slice(&8u16.to_le_bytes()); // deflate
+        h.extend_from_slice(&needed.to_le_bytes());
+        h.extend_from_slice(&flags.to_le_bytes());
+        h.extend_from_slice(&method.to_le_bytes());
         h.extend_from_slice(&DOS_TIME.to_le_bytes());
         h.extend_from_slice(&DOS_DATE.to_le_bytes());
         h.extend_from_slice(&[0; 12]); // crc, sizes: patched in finish_entry
         h.extend_from_slice(&u16::try_from(name.len()).map_err(|_| too_big())?.to_le_bytes());
-        h.extend_from_slice(&0u16.to_le_bytes());
+        h.extend_from_slice(&u16::try_from(extra.len()).map_err(|_| too_big())?.to_le_bytes());
         h.extend_from_slice(name.as_bytes());
+        h.extend_from_slice(extra);
+        let data_start = offset + h.len() as u64;
+        let lock = match &self.password {
+            None => None,
+            Some(password) => {
+                let (lock, head) = Lock::new(password).map_err(Self::io)?;
+                h.extend_from_slice(&head);
+                Some(lock)
+            }
+        };
         self.out.write_all(&h).map_err(Self::io)?;
         self.current = Some(Current {
             name: name.to_owned(),
             offset,
-            data_start: offset + h.len() as u64,
+            data_start,
+            lock,
             crc: crc32fast::Hasher::new(),
             size: 0,
             deflate: flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default()),
@@ -396,10 +434,18 @@ impl<W: Write + Seek> Zip<W> {
             .current
             .take()
             .ok_or_else(|| Self::io(std::io::Error::other("no entry started")))?;
-        let rest = c.deflate.finish().map_err(Self::io)?;
+        let mut rest = c.deflate.finish().map_err(Self::io)?;
+        // A locked entry has its seal in place of a CRC, which would tell something of what is in it.
+        let crc = match c.lock {
+            None => c.crc.finalize(),
+            Some(mut lock) => {
+                lock.apply(&mut rest);
+                rest.extend_from_slice(&lock.finish());
+                0
+            }
+        };
         self.out.write_all(&rest).map_err(Self::io)?;
         let end = self.out.stream_position().map_err(Self::io)?;
-        let crc = c.crc.finalize();
         let compressed = u32::try_from(end - c.data_start).map_err(|_| too_big())?;
         let size = u32::try_from(c.size).map_err(|_| too_big())?;
         self.out.seek(SeekFrom::Start(c.offset + 14)).map_err(Self::io)?;
@@ -421,23 +467,26 @@ impl<W: Write + Seek> Zip<W> {
 
     pub(crate) fn close(mut self) -> Result<W, StoreError> {
         let start = self.out.stream_position().map_err(Self::io)?;
+        let (needed, flags, method, extra) = self.kind();
         for e in &self.entries {
-            let mut h = Vec::with_capacity(46 + e.name.len());
+            let mut h = Vec::with_capacity(46 + e.name.len() + extra.len());
             h.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-            h.extend_from_slice(&20u16.to_le_bytes()); // made by
-            h.extend_from_slice(&20u16.to_le_bytes()); // needed
-            h.extend_from_slice(&0x0800u16.to_le_bytes());
-            h.extend_from_slice(&8u16.to_le_bytes());
+            h.extend_from_slice(&needed.to_le_bytes()); // made by
+            h.extend_from_slice(&needed.to_le_bytes());
+            h.extend_from_slice(&flags.to_le_bytes());
+            h.extend_from_slice(&method.to_le_bytes());
             h.extend_from_slice(&DOS_TIME.to_le_bytes());
             h.extend_from_slice(&DOS_DATE.to_le_bytes());
             h.extend_from_slice(&e.crc.to_le_bytes());
             h.extend_from_slice(&e.compressed.to_le_bytes());
             h.extend_from_slice(&e.size.to_le_bytes());
             h.extend_from_slice(&u16::try_from(e.name.len()).map_err(|_| too_big())?.to_le_bytes());
-            h.extend_from_slice(&[0; 8]); // extra, comment, disk, internal attributes
+            h.extend_from_slice(&u16::try_from(extra.len()).map_err(|_| too_big())?.to_le_bytes());
+            h.extend_from_slice(&[0; 6]); // comment, disk, internal attributes
             h.extend_from_slice(&0u32.to_le_bytes()); // external attributes
             h.extend_from_slice(&e.offset.to_le_bytes());
             h.extend_from_slice(e.name.as_bytes());
+            h.extend_from_slice(extra);
             self.out.write_all(&h).map_err(Self::io)?;
         }
         let end = self.out.stream_position().map_err(Self::io)?;
@@ -465,7 +514,10 @@ impl<W: Write + Seek> Write for Zip<W> {
         c.size += buf.len() as u64;
         c.deflate.write_all(buf)?;
         // Hand the compressed bytes on as they come, so memory stays small.
-        let ready = std::mem::take(c.deflate.get_mut());
+        let mut ready = std::mem::take(c.deflate.get_mut());
+        if let Some(lock) = &mut c.lock {
+            lock.apply(&mut ready);
+        }
         self.out.write_all(&ready)?;
         Ok(buf.len())
     }

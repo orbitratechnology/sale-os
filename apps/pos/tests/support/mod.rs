@@ -230,7 +230,7 @@ impl TestTill {
             api::app::auth_login(&s, made.owner_user_id, OWNER_PIN.into())
                 .await
                 .unwrap();
-            api::backup::security_recovery_key(&s).await.unwrap()
+            api::backup::security_recovery_key(&s).await.unwrap().text
         });
         let services = Arc::new(runtime.block_on(start(Arc::new(MemoryDbKey::default()))));
         let mut till = Self::window(runtime, dir, Files::default(), services, |_| {});
@@ -248,13 +248,38 @@ impl TestTill {
         keys: Arc<MemoryDbKey>,
         configure: impl FnOnce(&mut EngineConfig),
     ) -> Self {
+        Self::keyed_at(dir, keys, At::SignIn, configure)
+    }
+
+    /// The same, with its owner signed in already.
+    pub fn keyed_owner(
+        dir: tempfile::TempDir,
+        keys: Arc<MemoryDbKey>,
+        configure: impl FnOnce(&mut EngineConfig),
+    ) -> Self {
+        Self::keyed_at(dir, keys, At::Till, configure)
+    }
+
+    fn keyed_at(
+        dir: tempfile::TempDir,
+        keys: Arc<MemoryDbKey>,
+        at: At,
+        configure: impl FnOnce(&mut EngineConfig),
+    ) -> Self {
         let runtime: &'static Runtime = Box::leak(Box::new(Runtime::new().unwrap()));
         let files = Files::default();
         let services = runtime.block_on(async {
             let hasher = Arc::new(pos_application::auth::Argon2PinHasher::with_params(8, 1, 1));
-            AppServices::start_with(dir.path(), None, hasher, keys)
+            let s = AppServices::start_with(dir.path(), None, hasher, keys)
                 .await
-                .with_file_dialog(Arc::new(files.clone()))
+                .with_file_dialog(Arc::new(files.clone()));
+            if at == At::Till {
+                let who = api::app::auth_list_users(&s).await.unwrap();
+                api::app::auth_login(&s, who[0].user_id, OWNER_PIN.into())
+                    .await
+                    .unwrap();
+            }
+            s
         });
         let mut till = Self::window(runtime, dir, files, Arc::new(services), configure);
         till.settle();

@@ -72,7 +72,7 @@ commands! {
     backup_remind_after(days: u32);
     backup_save_copy(backup_id: Option<String>);
     backup_verify(backup_id: String);
-    backup_restore(backup_id: String, confirm_loss: bool);
+    backup_restore(backup_id: String, confirm_loss: bool, recovery_key: Option<String>);
     backup_look_in_cloud();
     backup_send_to_cloud();
     recover_ways();
@@ -87,9 +87,11 @@ commands! {
     cloud_restore_offered();
     cloud_restore_sign_in(email: String, password: String);
     cloud_restore(business_id: String, backup_id: String, recovery_key: String);
-    data_export_full();
+    data_export_full(password: Option<String>);
     security_recovery_key();
-    security_recovery_key_confirmed();
+    security_key_sheet_print(words: KeySheetWordsDto);
+    security_recovery_key_change(pin: String);
+    security_recovery_key_confirmed(parts: Vec<KeyPartDto>);
     db_unlock(recovery_key: String);
     cash_session_current();
     cash_session_open(float: pos_domain::Money);

@@ -10,6 +10,7 @@ mod codepage_tables;
 pub mod document;
 pub mod ean;
 pub mod escpos;
+pub mod key_sheet;
 pub mod kitchen;
 pub mod labels;
 pub mod logo;

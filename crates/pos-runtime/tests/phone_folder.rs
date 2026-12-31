@@ -184,7 +184,9 @@ async fn backups_are_copied_there_and_restored_from_there() {
     let check = backup::backup_verify(&s, first.id.clone()).await.unwrap();
     assert!(check.restorable, "{check:?}");
 
-    backup::backup_restore(&s, first.id.clone(), true).await.unwrap();
+    backup::backup_restore(&s, first.id.clone(), true, None)
+        .await
+        .unwrap();
     let left = std::fs::read_dir(dir.path().join("backup-work")).unwrap().count();
     assert_eq!(left, 0, "no copy of the shop's data is left lying about");
 

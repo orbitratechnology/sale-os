@@ -195,6 +195,11 @@ fn locked_data_opens_with_the_recovery_key_only() {
     till.settle();
     let wrong: String = recovery.chars().map(|c| if c == '-' { c } else { '2' }).collect();
     till.fill("label:Recovery key", &wrong);
+    till.see("Group 1 is not right. Look at it once more.");
+    let refused = till.app.press("Unlock").unwrap_err();
+    assert!(refused.to_string().contains("is disabled"));
+    let another = pos_local_db::crypto::DbKey::from_bytes([0x2a; 32]).recovery_key();
+    till.fill("label:Recovery key", &another);
     till.press("Unlock");
     till.settle();
     assert!(!says(&till, "Unlocked"), "{:?}", till.texts());

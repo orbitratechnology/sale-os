@@ -99,6 +99,8 @@ actions! {
     BACKUP_CREATED = "backup.created",
     BACKUP_COPIED = "backup.copied",
     SECURITY_RECOVERY_KEY_VIEWED = "security.recovery_key_viewed",
+    SECURITY_RECOVERY_KEY_PRINTED = "security.recovery_key_printed",
+    SECURITY_RECOVERY_KEY_CHANGED = "security.recovery_key_changed",
     BACKUP_RESTORED = "backup.restored",
     BACKUP_EVENT_RESTORED = "backup.event_restored",
     SYNC_LINKED = "sync.linked",

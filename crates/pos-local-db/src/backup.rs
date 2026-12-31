@@ -90,6 +90,9 @@ pub struct BackupMeta {
     /// folder, and each clears away only its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub till: Option<String>,
+    /// The number of the key that opens it ([`DbKey::number`]); none when it is not encrypted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 impl BackupMeta {
@@ -188,9 +191,9 @@ async fn open_file(path: &Path, key: Option<&DbKey>) -> Result<sqlx::SqliteConne
 ///
 /// The folder is made in `work`, one of the app's own: Android before 13 names a temporary folder
 /// that apps may not write to.
-struct Staged {
+pub struct Staged {
     dir: PathBuf,
-    file: PathBuf,
+    pub file: PathBuf,
 }
 
 impl Drop for Staged {
@@ -272,6 +275,9 @@ async fn describe(
         sales: Some(sales),
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
         till,
+        key: key
+            .filter(|_| crate::crypto::file_kind(path) == crate::crypto::FileKind::Encrypted)
+            .map(DbKey::number),
     })
 }
 
@@ -375,6 +381,7 @@ fn named(p: &Path) -> Option<BackupMeta> {
         sales: None,
         app_version: String::new(),
         till: None,
+        key: None,
     })
 }
 
@@ -415,6 +422,7 @@ pub fn look_at(file: &Path) -> BackupInfo {
             sales: None,
             app_version: String::new(),
             till: None,
+            key: None,
         });
     info(file.to_owned(), meta)
 }
@@ -858,6 +866,55 @@ async fn has_no_shop(path: &Path, key: Option<&DbKey>) -> bool {
     matches!(shops, Ok(0))
 }
 
+/// A copy in `work` of a backup that `old` opens, encrypted with `new` instead. The backup stays as
+/// it is.
+pub async fn with_another_key(
+    path: &Path,
+    old: &DbKey,
+    new: &DbKey,
+    work: &Path,
+) -> Result<Staged, StoreError> {
+    let staged = stage(path, work)?;
+    if !crate::crypto::key_opens(&staged.file, old).await {
+        return Err(StoreError::Locked);
+    }
+    crate::crypto::change_key(&staged.file, old, new).await?;
+    Ok(staged)
+}
+
+/// Encrypts the backups in `dir` that `old` opens with `new` instead, one after the other. The
+/// answer is how many still need the old one. One that neither opens is left as it is.
+pub async fn change_key(dir: &Path, old: &DbKey, new: &DbKey) -> usize {
+    let mut left = 0;
+    for b in list(dir) {
+        crate::crypto::clear_half_done(&b.path);
+        if crate::crypto::file_kind(&b.path) != crate::crypto::FileKind::Encrypted {
+            continue;
+        }
+        if !crate::crypto::key_opens(&b.path, new).await {
+            if !crate::crypto::key_opens(&b.path, old).await {
+                continue;
+            }
+            if let Err(e) = crate::crypto::change_key(&b.path, old, new).await {
+                tracing::warn!(error = %e, file = %b.path.display(), "a backup keeps its old key");
+                left += 1;
+                continue;
+            }
+        }
+        let number = Some(new.number());
+        if b.meta.key != number {
+            let meta = BackupMeta {
+                key: number,
+                ..b.meta.clone()
+            };
+            if let Err(e) = write_meta(&b.path, &meta) {
+                tracing::warn!(error = %e, "a backup's description was not brought up to date");
+            }
+        }
+    }
+    left
+}
+
 /// Whether the newest backup in `dir` opens with what this till has, a key or none, and is of a
 /// till that was set up: a database that does not open is then damaged, and not locked.
 pub(crate) async fn newest_of_a_till(dir: &Path, key: Option<&DbKey>) -> bool {
@@ -1032,6 +1089,7 @@ async fn keep_current(opts: &DbOptions) -> Result<BackupInfo, StoreError> {
             sales: None,
             app_version: env!("CARGO_PKG_VERSION").to_owned(),
             till: None,
+            key: None,
         });
     write_meta(&target, &meta)?;
     prune(&opts.backups_dir, &meta, Keep::ByKind)?;

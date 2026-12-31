@@ -12,7 +12,7 @@ use crate::db_key::Encryption;
 use crate::phone_folder::{self, Fetched};
 use crate::places::{self, Place, Reach, To};
 use crate::services::Cloud;
-use crate::{ApiError, AppServices, card_guard};
+use crate::{ApiError, AppServices, ErrorDetails, card_guard};
 use pos_application::backups::BackupAudit;
 use pos_application::context::{Actor, AppError, CommandContext};
 use pos_application::queries::{SetupQueries, StaffQueries};
@@ -21,7 +21,7 @@ use pos_application::replay::{ReplayService, Replayer};
 use pos_domain::staff::{FREE_ATTEMPTS, Pin, lockout_duration_ms};
 use pos_domain::{ErrorCode, Role, SessionId, Timestamp};
 use pos_local_db::backup::{self, BackupInfo, BackupKind, Later, TillIn};
-use pos_local_db::crypto::{self, DbKey, FileKind};
+use pos_local_db::crypto::{self, BadRecoveryKey, DbKey, FileKind, KeyTyped};
 use pos_local_db::{DbOptions, LocalDb, SqliteStore, StoreError};
 use serde::Serialize;
 use serde_json::json;
@@ -54,6 +54,8 @@ pub struct FoundBackupDto {
     pub size_kb: u32,
     /// Not known when only the file is left, without its description.
     pub sales: Option<u32>,
+    /// The number of the key that opens it, as it stands on the owner's sheet.
+    pub key: Option<String>,
 }
 
 /// The ways to bring a till back on this device.
@@ -128,7 +130,54 @@ fn dto(b: &BackupInfo) -> FoundBackupDto {
         created_at: Timestamp::from_millis(b.meta.created_at).to_rfc3339(),
         size_kb: u32::try_from(b.size_bytes / 1024).unwrap_or(u32::MAX),
         sales: b.meta.sales.map(small),
+        key: b.meta.key.clone(),
     }
+}
+
+/// How far a recovery key was typed, for the screen that asks for one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyTypedDto {
+    /// Groups that are right, of 8.
+    pub right: u8,
+    /// The first that is not.
+    pub wrong: Option<u8>,
+    pub whole: bool,
+    /// From before the groups had a ninth character: a slip is not noticed.
+    pub old: bool,
+}
+
+pub fn recovery_key_typed(text: &str) -> KeyTypedDto {
+    let KeyTyped {
+        right,
+        wrong,
+        whole,
+        old,
+    } = KeyTyped::of(text);
+    KeyTypedDto {
+        right,
+        wrong,
+        whole,
+        old,
+    }
+}
+
+/// The group that was typed wrong is in the details, for the screen to say which.
+pub(super) fn wrong_group(n: u8) -> ApiError {
+    let mut e = refused(&format!("group {n} of the recovery key was typed wrong"));
+    e.details = Some(Box::new(ErrorDetails {
+        field: Some("recoveryKey".into()),
+        value: Some(n.to_string()),
+        ..ErrorDetails::default()
+    }));
+    e
+}
+
+pub(super) fn typed_key(text: &str) -> Result<DbKey, ApiError> {
+    DbKey::from_recovery_key(text).map_err(|e| match e {
+        BadRecoveryKey::Group(n) => wrong_group(n),
+        BadRecoveryKey::Incomplete => refused(&e.to_string()),
+    })
 }
 
 /// Whether a till may be put on this device.
@@ -265,10 +314,7 @@ async fn look_into(
     given: Option<&str>,
 ) -> Result<Known, ApiError> {
     let given = given.map(str::trim).filter(|k| !k.is_empty());
-    let given = given
-        .map(DbKey::from_recovery_key)
-        .transpose()
-        .map_err(|e| refused(&e.to_string()))?;
+    let given = given.map(typed_key).transpose()?;
     let (info, place) = r
         .found
         .iter()

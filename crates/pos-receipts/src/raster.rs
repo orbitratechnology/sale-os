@@ -167,6 +167,32 @@ pub fn render_line(text: &str, bold: bool, columns: usize) -> Bitmap {
     bitmap
 }
 
+/// `text` as a QR code in the middle of the paper, with the white around it that readers need.
+/// `None`: too long for one, or for the paper.
+pub fn render_qr(text: &str, columns: usize) -> Option<Bitmap> {
+    /// A millimetre: easy to read for a phone's camera, and a printer that smears a little.
+    const LARGEST: u32 = 8;
+    const WHITE: u32 = 4;
+    let code = qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Medium).ok()?;
+    let side = u32::try_from(code.size()).ok()?;
+    let paper = u32::try_from(columns).ok()? * CELL_DOTS;
+    let dots = (paper / (side + 2 * WHITE)).min(LARGEST);
+    if dots < 3 {
+        return None;
+    }
+    let mut out = Bitmap::new(paper, (side + 2 * WHITE) * dots);
+    let left = (paper - side * dots) / 2;
+    for y in 0..side * dots {
+        for x in 0..side * dots {
+            let at = |n: u32| i32::try_from(n / dots).unwrap_or(-1);
+            if code.get_module(at(x), at(y)) {
+                out.set(left + x, WHITE * dots + y);
+            }
+        }
+    }
+    Some(out)
+}
+
 /// The words of `text` (split at spaces) with the column each starts in.
 fn words(text: &str) -> Vec<(usize, String)> {
     let mut out: Vec<(usize, String)> = Vec::new();

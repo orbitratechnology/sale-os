@@ -2,14 +2,12 @@
 //! account, a reinstalled computer, a data folder brought from elsewhere). The owner types the
 //! recovery key; the runtime checks it, keeps it in the keychain and restarts the app.
 
+use super::key::{key_field, typed};
 use crate::till::errors::describe;
 use crate::till::state::till;
 use crate::ui::{self, Kind, Tone};
 use nsh_core::prelude::*;
 use pos_runtime::api;
-
-/// The key's length in characters, without its separators.
-const LENGTH: usize = 64;
 
 #[component]
 pub fn Unlock() -> impl IntoElement {
@@ -18,11 +16,9 @@ pub fn Unlock() -> impl IntoElement {
     let problem = signal(None::<String>);
     let busy = signal(false);
     let done = signal(false);
-    let whole = computed(move || {
-        key.with(|k| k.chars().filter(|c| !c.is_whitespace() && *c != '-').count() == LENGTH)
-    });
+    let typed = typed(key);
     let unlock = move || {
-        if busy.get_untracked() || !whole.get_untracked() {
+        if busy.get_untracked() || !typed.get_untracked().whole {
             return;
         }
         let typed = key.get_untracked();
@@ -64,20 +60,10 @@ pub fn Unlock() -> impl IntoElement {
             .otherwise(move || {
                 view()
                     .gap_4()
-                    .child(ui::field(
-                        || t!("shell.recovery_key"),
-                        ui::none,
-                        move || problem.get(),
-                        ui::text_input(|| t!("shell.recovery_key"), key)
-                            .font_family("monospace")
-                            .multiline(true)
-                            .auto_focus(true)
-                            .auto_correct(false)
-                            .min_h(|| px(64.0)),
-                    ))
+                    .child(key_field(key, move || problem.get()))
                     .child(
                         ui::button(Kind::Primary, || t!("shell.unlock"), unlock)
-                            .disabled(move || busy.get() || !whole.get())
+                            .disabled(move || busy.get() || !typed.get().whole)
                             .self_end(),
                     )
                     .child(ui::caption(|| t!("shell.without_the_recovery_key_the_data")))

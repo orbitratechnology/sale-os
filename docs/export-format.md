@@ -13,6 +13,15 @@ cargo xtask export sqlite sale-os-export-2026-11-18.zip back.db   # load into SQ
 cargo xtask export rows   sale-os-export-2026-11-18.zip sales     # JSON lines
 ```
 
+For a locked export, put its password in `POS_EXPORT_PASSWORD`.
+
+## The lock
+
+Unless the owner turns it off, every file in the ZIP is encrypted with a password (AES-256, WinZip's AE-2: method 99,
+extra field `0x9901`, vendor version 2, strength 3). 7-Zip and WinRAR open it; the viewer in Windows does not. The names
+and sizes of the tables can be read without the password, their contents cannot. In place of a CRC, which is 0, each
+file ends with 10 bytes of HMAC-SHA1 that show whether it is whole. Sale OS does not keep the password.
+
 ## Layout
 
 ```text
@@ -66,4 +75,4 @@ export runs.
 ## Audit
 
 Each export is recorded as `data.exported` with the file's name (not its folder), the number of
-tables and the number of rows. Cancelling the save dialog writes and records nothing.
+tables, the number of rows and whether it was locked. The password is not recorded. Cancelling the save dialog writes and records nothing.

@@ -38,7 +38,8 @@ SQLCipher turned out to be nearly built in:
   retention.
 - **The recovery key** is the same key, as 8 groups of 8 characters.
   - Settings → Backups shows it to the owner (audited `security.recovery_key_viewed`; the key is
-    never recorded). It keeps asking until the owner confirms writing it down.
+    never recorded). It keeps asking until the owner has it on paper. ADR-039 gives each group a
+    ninth character, prints the key, and lets the owner have a new one.
   - When the keychain lacks the key (a new Windows account, a reinstalled PC, a backup brought
     from another till), the app opens on a "data is locked" screen. Typing the recovery key
     checks it against the data, stores it, and restarts.
@@ -50,7 +51,8 @@ SQLCipher turned out to be nearly built in:
     plain SQLite; a sale commit is 1.5–2 ms slower; a cold open about 4 ms slower. Every
     target still has a wide margin.
 - **Not encrypted, by design:**
-  - the full data export (E19-T04), which the owner asks for in order to read it elsewhere;
+  - the full data export (E19-T04), which the owner asks for in order to read it elsewhere (since
+    ADR-039 it has a password of its own unless the owner turns that off);
   - CSV exports and receipt PDFs;
   - logs, which never hold card data or secrets.
 - Full-disk encryption (BitLocker) is still recommended on top, but no longer required.

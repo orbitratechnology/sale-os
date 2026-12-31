@@ -394,6 +394,7 @@ mod tests {
                 sales: Some(1),
                 app_version: String::new(),
                 till: None,
+                key: None,
             },
         }
     }

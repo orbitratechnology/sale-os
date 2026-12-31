@@ -24,12 +24,14 @@ const FORMATS: [BarcodeFormat; 8] = [
 ];
 
 /// How long the view stays open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Reads {
     /// Until one code is read, for a field that takes one.
     One,
     /// Until it is closed: each code is one more item of the sale.
     Many,
+    /// Until one code is read, into the text of a field; also before the till is open.
+    Into(Signal<String>),
 }
 
 /// `field` with a button beside it that scans with the camera, where there is one.
@@ -50,6 +52,15 @@ pub fn button() -> impl IntoElement {
 /// The same, for one of several places a scan could go: `choose` makes it this one.
 pub fn button_for(choose: impl Fn() + Copy + 'static) -> impl IntoElement {
     opener(Reads::One, || false, choose)
+}
+
+/// `field` with a button beside it that scans a code into its text.
+pub fn beside_text(field: impl IntoElement, text: Signal<String>) -> View {
+    ui::row()
+        .items_start()
+        .gap_2()
+        .child(view().flex_1().min_w(px(0.0)).child(field))
+        .child(opener(Reads::Into(text), || false, || ()))
 }
 
 /// The checkout's: scans one item after another until it is closed.
@@ -93,7 +104,12 @@ fn opener(
 /// The camera over the whole window. The bars are the app's own colours, so their words can be
 /// read whatever the camera sees.
 fn live(reads: Reads, close: impl Fn() + Copy + 'static) -> impl IntoElement {
-    let (store, cart) = (till(), cart());
+    let store = till();
+    // Before the till is open there is no bill.
+    let cart = match reads {
+        Reads::Into(_) => None,
+        Reads::One | Reads::Many => Some(cart()),
+    };
     let trouble = signal(None::<String>);
     let running = signal(true);
     let (has_light, light) = (signal(false), signal(false));
@@ -106,11 +122,15 @@ fn live(reads: Reads, close: impl Fn() + Copy + 'static) -> impl IntoElement {
         store.used();
         haptic(Haptic::Notification(HapticNotification::Success));
         read_any.set(true);
-        if reads == Reads::One {
+        if reads != Reads::Many {
             close();
         }
-        if !store.heard(&code) {
-            cart.submit(code, new_scan(), ScanSourceDto::Scanner);
+        match (reads, cart) {
+            (Reads::Into(text), _) => text.set(code),
+            (_, Some(cart)) if !store.heard(&code) => {
+                cart.submit(code, new_scan(), ScanSourceDto::Scanner);
+            }
+            _ => {}
         }
     };
     // The camera tries again when it is turned off and on. Not in the button's own handler: the
@@ -127,7 +147,7 @@ fn live(reads: Reads, close: impl Fn() + Copy + 'static) -> impl IntoElement {
         trouble.set(None);
         running.set(false);
     };
-    if reads == Reads::Many {
+    if let (Reads::Many, Some(cart)) = (reads, cart) {
         // A question of the checkout (a weight, a manager's PIN) is answered first. The view
         // closes for it, as a camera that starts again reads what is still before it again.
         effect(move || {
@@ -209,9 +229,12 @@ fn live(reads: Reads, close: impl Fn() + Copy + 'static) -> impl IntoElement {
                     .pt_3()
                     .px_4()
                     .pb_safe_area_plus(px(12.0))
-                    .child(match reads {
-                        Reads::One => hint().into_element(),
-                        Reads::Many => progress(cart, read_any, close).into_element(),
+                    .child(match (reads, cart) {
+                        (Reads::Many, Some(cart)) => progress(cart, read_any, close).into_element(),
+                        (Reads::Into(_), _) => {
+                            ui::muted(|| t!("common.point_the_camera_at_the_code")).into_element()
+                        }
+                        _ => hint().into_element(),
                     }),
             ),
     )

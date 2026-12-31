@@ -73,6 +73,31 @@ pub fn encode_for(caps: &PrinterCapabilities, lines: &[TextLine], columns: usize
     pos_receipts::encode(lines, &encode_options(caps, columns))
 }
 
+/// Prints a slip that is no document of the shop, on the receipt printer: a list to take along, a
+/// sheet to keep. `lines` lays it out for so many characters a line.
+pub(crate) async fn print_slip(
+    printer: &dyn ReceiptOutputPort,
+    receipts: &dyn ReceiptQueries,
+    ctx: &CommandContext,
+    name: &str,
+    lines: impl FnOnce(usize) -> Vec<TextLine>,
+) -> Result<PrintResult, AppError> {
+    let paper = receipts
+        .receipt_info(ctx.register.register_id, ctx.actor()?.user_id)
+        .await?
+        .paper_width_mm;
+    let caps = printer.capabilities();
+    let columns = columns_for(&caps, u16::try_from(paper).unwrap_or(80));
+    let lines = lines(columns);
+    let bytes = encode_for(&caps, &lines, columns);
+    // A slow printer needs about a tenth of a second for each line.
+    let timeout =
+        DEFAULT_PRINT_TIMEOUT + Duration::from_millis(100) * u32::try_from(lines.len()).unwrap_or(0);
+    Ok(tokio::time::timeout(timeout, printer.submit(name, &bytes))
+        .await
+        .unwrap_or_else(|_| PrintResult::Uncertain("the printer did not answer".into())))
+}
+
 /// How long a printer may take before the outcome is treated as unknown.
 pub const DEFAULT_PRINT_TIMEOUT: Duration = Duration::from_secs(10);
 

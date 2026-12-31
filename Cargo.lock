@@ -4314,15 +4314,18 @@ dependencies = [
 name = "pos-devtools"
 version = "0.1.0"
 dependencies = [
+ "aes 0.8.4",
  "anyhow",
  "argon2",
  "crc32fast",
  "flate2",
+ "hmac 0.12.1",
  "pos-application",
  "pos-domain",
  "pos-local-db",
  "serde",
  "serde_json",
+ "sha1",
  "sqlx",
  "tempfile",
  "tokio",
@@ -4348,11 +4351,13 @@ dependencies = [
 name = "pos-local-db"
 version = "0.1.0"
 dependencies = [
+ "aes 0.8.4",
  "async-trait",
  "crc32fast",
  "flate2",
  "futures-util",
  "getrandom 0.3.4",
+ "hmac 0.12.1",
  "jsonschema",
  "libsqlite3-sys",
  "pos-application",
@@ -4366,6 +4371,8 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "sha1",
+ "sha2 0.10.9",
  "sqlx",
  "tempfile",
  "thiserror 2.0.21",
@@ -4402,6 +4409,7 @@ dependencies = [
  "png",
  "pos-domain",
  "pos-testkit",
+ "qrcodegen",
  "rustybuzz",
  "rxing",
  "serde",

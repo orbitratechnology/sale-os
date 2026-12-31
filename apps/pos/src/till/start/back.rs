@@ -3,7 +3,8 @@
 //! whose till it is, and only then it takes its place.
 
 use super::centred;
-use super::restore::{account, key_field, restore};
+use super::key::{key_field, number, typed};
+use super::restore::{account, restore};
 use crate::clock;
 use crate::till::errors::describe;
 use crate::till::state::{Till, till};
@@ -342,6 +343,7 @@ fn choose(b: Back, found: Vec<FoundBackupDto>, previous: impl Fn() + Copy + 'sta
 
 fn with_key(b: Back, of: FoundBackupDto, previous: impl Fn() + Copy + 'static) -> View {
     let made = clock::moment(&of.created_at);
+    let typed = typed(b.key);
     ui::card()
         .p_6()
         .gap_4()
@@ -353,7 +355,8 @@ fn with_key(b: Back, of: FoundBackupDto, previous: impl Fn() + Copy + 'static) -
         .child(ui::body(|| {
             t!("recover.type_the_key", key = t!("common.recovery_key"))
         }))
-        .child(key_field(b.key))
+        .children(number(of.key.as_ref()))
+        .child(key_field(b.key, ui::none))
         .child(when(b.asking.busy, || {
             ui::muted(|| t!("recover.checking_the_backup"))
         }))
@@ -369,7 +372,7 @@ fn with_key(b: Back, of: FoundBackupDto, previous: impl Fn() + Copy + 'static) -
                         || t!("common.next"),
                         move || b.look(of.clone(), true),
                     )
-                    .disabled(move || b.asking.busy.get() || b.key.with(|k| k.trim().is_empty())),
+                    .disabled(move || b.asking.busy.get() || !typed.get().whole),
                 ),
         )
 }

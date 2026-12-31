@@ -2,13 +2,17 @@
 //! copies go to (a folder is chosen in the system dialog), a full check of a backup, and restore.
 
 use crate::api::app::err;
+use crate::api::device::PrintedDto;
 use crate::backups::{AddError, At, Backups, Opened, now_ms};
 use crate::places::{self, To, Trouble};
 use crate::{ApiError, AppServices, card_guard};
+use pos_application::queries::ReceiptQueries;
+use pos_domain::staff::Pin;
 use pos_domain::{ErrorCode, Permission, Timestamp};
 use pos_local_db::backup::{self, BackupInfo, BackupKind};
+use pos_local_db::crypto::DbKey;
 use pos_local_db::{LocalDb, SqliteStore};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -28,6 +32,8 @@ pub struct BackupDto {
     pub only_in: Option<String>,
     /// Only in the cloud: it is fetched when it is checked or restored.
     pub cloud_only: bool,
+    /// It opens with a key the till had before, and not with today's.
+    pub old_key: bool,
 }
 
 /// This till's backups in the cloud (ADR-028).
@@ -122,8 +128,9 @@ pub struct BackupCheckDto {
     pub too_new: bool,
 }
 
-fn dto((b, at): (BackupInfo, At)) -> BackupDto {
+fn dto((b, at): (BackupInfo, At), key: Option<&str>) -> BackupDto {
     BackupDto {
+        old_key: b.meta.key.as_deref().is_some_and(|of| Some(of) != key),
         id: b.id,
         kind: b.meta.kind.as_str().into(),
         created_at: Timestamp::from_millis(b.meta.created_at).to_rfc3339(),
@@ -171,6 +178,7 @@ async fn status(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
         None => None,
     };
     let at = |ms: i64| Timestamp::from_millis(ms).to_rfc3339();
+    let key = b.db().key().map(DbKey::number);
     let kept = b.places();
     let drives = places::drives()
         .into_iter()
@@ -186,7 +194,12 @@ async fn status(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
         .collect();
     let room = kept.len() < places::MOST;
     Ok(BackupStatusDto {
-        backups: b.all().await.into_iter().map(dto).collect(),
+        backups: b
+            .all()
+            .await
+            .into_iter()
+            .map(|one| dto(one, key.as_deref()))
+            .collect(),
         places: kept
             .into_iter()
             .map(|p| BackupPlaceDto {
@@ -280,7 +293,8 @@ pub async fn backup_status(services: &AppServices) -> Result<BackupStatusDto, Ap
 /// Makes a backup now (and its second copy), audited as `backup.created`.
 pub async fn backup_now(services: &AppServices) -> Result<BackupDto, ApiError> {
     let ctx = owner(services).await?;
-    let made = backups(services)?
+    let b = backups(services)?;
+    let made = b
         .make(BackupKind::Manual)
         .await
         .map_err(|e| ApiError::from_error(&e))?;
@@ -290,7 +304,8 @@ pub async fn backup_now(services: &AppServices) -> Result<BackupDto, ApiError> {
         .created(&ctx, &made.id, made.meta.sales.unwrap_or(0))
         .await
         .map_err(err)?;
-    Ok(dto((made, At::Here)))
+    let key = b.db().key().map(DbKey::number);
+    Ok(dto((made, At::Here), key.as_deref()))
 }
 
 fn not_added(e: AddError) -> ApiError {
@@ -470,18 +485,32 @@ pub async fn backup_verify(services: &AppServices, backup_id: String) -> Result<
 /// `pre_restore` backup. On a register that is not linked, sales made after the backup are
 /// lost: `confirm_loss` must say the owner saw that. A linked register gets them back from the
 /// cloud after the restart, so the cloud must be reachable now and the backup must be from this
-/// same link.
+/// same link. `recovery_key`: for a backup from before the till got a new one.
 pub async fn backup_restore(
     services: &AppServices,
     backup_id: String,
     confirm_loss: bool,
+    recovery_key: Option<String>,
 ) -> Result<(), ApiError> {
     card_guard::check("backup_restore", &json!({"backupId": &backup_id}))?;
     let ctx = owner(services).await?;
     let st = status(services).await?;
     let b = backups(services)?;
     let (found, file) = opened(b, &backup_id).await?;
-    let v = backup::verify(&file.path, b.db().key(), b.work())
+    let given = recovery_key
+        .as_deref()
+        .map(super::recover::typed_key)
+        .transpose()?;
+    let anew = match (&given, b.db().key()) {
+        (Some(old), Some(now)) if old != now => Some(
+            backup::with_another_key(&file.path, old, now, b.work())
+                .await
+                .map_err(|e| ApiError::from_error(&e))?,
+        ),
+        _ => None,
+    };
+    let path = anew.as_ref().map_or(&file.path, |a| &a.file);
+    let v = backup::verify(path, b.db().key(), b.work())
         .await
         .map_err(|e| ApiError::from_error(&e))?;
     if !v.restorable() {
@@ -495,7 +524,7 @@ pub async fn backup_restore(
         ));
     }
     if st.linked {
-        linked_restore_allowed(services, b, &file.path).await?;
+        linked_restore_allowed(services, b, path).await?;
     } else if !confirm_loss {
         return Err(ApiError::coded(
             ErrorCode::ValidationFailed,
@@ -506,7 +535,7 @@ pub async fn backup_restore(
     let db = b.db().clone();
     let opts = db.options();
     db.close().await;
-    let report = backup::restore(&opts, &file.path)
+    let report = backup::restore(&opts, path)
         .await
         .map_err(|e| ApiError::from_error(&e))?;
     // The restored database records who restored what, then the app starts again on it.
@@ -571,24 +600,51 @@ async fn linked_restore_allowed(
     Ok(())
 }
 
+/// A password for an export that nobody has to think of.
+pub fn export_password_suggested() -> Result<String, ApiError> {
+    pos_local_db::locked_zip::suggested_password().map_err(|e| ApiError::internal(e.to_string()))
+}
+
+/// The fewest characters of a password someone makes up for an export.
+pub const EXPORT_PASSWORD_SHORTEST: usize = pos_local_db::locked_zip::SHORTEST;
+
 /// E19-T04: every table of this till's database as CSV in one ZIP, with a manifest, saved where
 /// the owner chooses in the system dialog (null: cancelled; nothing written or audited). PIN
-/// hashes are left out. Audited `data.exported` with the file's name.
-pub async fn data_export_full(services: &AppServices) -> Result<Option<DataExportDto>, ApiError> {
+/// hashes are left out. With a password every file in it is locked; the password is not kept and
+/// not recorded. Audited `data.exported` with the file's name.
+pub async fn data_export_full(
+    services: &AppServices,
+    password: Option<String>,
+) -> Result<Option<DataExportDto>, ApiError> {
     let ctx = owner(services).await?;
     let b = backups(services)?;
     let now = ctx.clock.now();
     let date: String = now.to_rfc3339().chars().take(10).collect();
+    let password = password.map(|p| p.trim().to_owned());
+    if password
+        .as_ref()
+        .is_some_and(|p| p.chars().count() < EXPORT_PASSWORD_SHORTEST)
+    {
+        return Err(ApiError::coded(
+            ErrorCode::ValidationFailed,
+            "The password is too short.",
+        ));
+    }
     let Some(path) = services
         .save_where(&format!("sale-os-export-{date}.zip"), "ZIP", "zip")
         .await
     else {
         return Ok(None);
     };
-    let manifest =
-        pos_local_db::full_export::write(b.db(), &path, env!("CARGO_PKG_VERSION"), now.as_millis())
-            .await
-            .map_err(|e| ApiError::from_error(&e))?;
+    let manifest = pos_local_db::full_export::write(
+        b.db(),
+        &path,
+        env!("CARGO_PKG_VERSION"),
+        now.as_millis(),
+        password.as_deref(),
+    )
+    .await
+    .map_err(|e| ApiError::from_error(&e))?;
     let file_name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -596,7 +652,13 @@ pub async fn data_export_full(services: &AppServices) -> Result<Option<DataExpor
     services
         .app()?
         .backup_audit
-        .data_exported(&ctx, &file_name, manifest.tables.len(), manifest.total_rows())
+        .data_exported(
+            &ctx,
+            &file_name,
+            manifest.tables.len(),
+            manifest.total_rows(),
+            password.is_some(),
+        )
         .await
         .map_err(err)?;
     services.file_dialog.saved(&path);
@@ -608,31 +670,182 @@ pub async fn data_export_full(services: &AppServices) -> Result<Option<DataExpor
     }))
 }
 
+/// The recovery key as the owner writes it down.
+#[derive(Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryKeyDto {
+    /// Eight groups, "3F2A 90BC 7": the ninth character tells a slip of the pen.
+    pub groups: Vec<String>,
+    /// Names the key without telling it: it stands beside each backup too.
+    pub number: String,
+    /// All of it as one text.
+    pub text: String,
+    /// The two groups to type back from the paper, 1 to 8.
+    pub ask: [u8; 2],
+}
+
+/// Two of eight, others each time.
+fn two_groups() -> [u8; 2] {
+    // The end of an id is random.
+    let drawn = uuid::Uuid::now_v7().into_bytes();
+    let first = drawn[14] % 8;
+    let second = (first + 1 + drawn[15] % 7) % 8;
+    [first.min(second) + 1, first.max(second) + 1]
+}
+
+/// A group of the key, typed back from paper.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyPartDto {
+    /// 1 to 8.
+    pub group: u8,
+    pub typed: String,
+}
+
+/// What the printed sheet says around the key, in the words of the person who prints it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeySheetWordsDto {
+    pub title: String,
+    /// "Key 7C41 · 31 December 2026".
+    pub about: String,
+    pub steps: Vec<String>,
+}
+
+fn the_key(services: &AppServices) -> Result<DbKey, ApiError> {
+    backups(services)?
+        .db()
+        .key()
+        .cloned()
+        .ok_or_else(|| ApiError::coded(ErrorCode::ValidationFailed, "This till's data is not encrypted."))
+}
+
 /// ADR-023: the database recovery key, for the owner to write down (audited
 /// `security.recovery_key_viewed`; the key itself is never recorded). Without it, a backup
 /// cannot be read on another computer.
-pub async fn security_recovery_key(services: &AppServices) -> Result<String, ApiError> {
+pub async fn security_recovery_key(services: &AppServices) -> Result<RecoveryKeyDto, ApiError> {
     let ctx = owner(services).await?;
-    let key =
-        backups(services)?.db().key().cloned().ok_or_else(|| {
-            ApiError::coded(ErrorCode::ValidationFailed, "This till's data is not encrypted.")
-        })?;
+    let key = the_key(services)?;
     services
         .app()?
         .backup_audit
-        .recovery_key_viewed(&ctx)
+        .recovery_key_viewed(&ctx, &key.number())
         .await
         .map_err(err)?;
-    Ok(key.recovery_key())
+    Ok(RecoveryKeyDto {
+        groups: key.recovery_groups(),
+        number: key.number(),
+        text: key.recovery_key(),
+        ask: two_groups(),
+    })
 }
 
-/// The owner wrote the recovery key down: the Backups page stops asking.
-pub async fn security_recovery_key_confirmed(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
+/// Prints the key on the receipt printer, in groups and as a QR code. It is never made into a
+/// file, so a real printer has to be set up. Audited `security.recovery_key_printed`.
+pub async fn security_key_sheet_print(
+    services: &AppServices,
+    words: KeySheetWordsDto,
+) -> Result<PrintedDto, ApiError> {
+    card_guard::check("security_key_sheet_print", &json!({"words": &words}))?;
+    let ctx = owner(services).await?;
+    let key = the_key(services)?;
+    let app = services.app()?;
+    let info = app
+        .queries
+        .receipt_info(ctx.register.register_id, ctx.actor().map_err(err)?.user_id)
+        .await
+        .map_err(|e| err(e.into()))?;
+    let sheet = pos_receipts::key_sheet::KeySheet {
+        title: words.title,
+        shop: info.business_name,
+        till: format!("{} ({})", info.register_name, info.register_code),
+        about: words.about,
+        groups: key.recovery_groups(),
+        code: key.recovery_code(),
+        steps: words.steps,
+    };
+    let done = app
+        .backup_audit
+        .print_key_sheet(&ctx, &app.devices.printer, &app.queries, &sheet, &key.number())
+        .await
+        .map_err(err)?;
+    Ok(done.into())
+}
+
+/// The owner has the key on paper, as two groups or more typed back from it show: the Backups page
+/// stops asking.
+pub async fn security_recovery_key_confirmed(
+    services: &AppServices,
+    parts: Vec<KeyPartDto>,
+) -> Result<BackupStatusDto, ApiError> {
+    card_guard::check("security_recovery_key_confirmed", &json!({"parts": &parts}))?;
     owner(services).await?;
+    let groups = the_key(services)?.recovery_groups();
+    let plain = |t: &str| -> String {
+        t.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_uppercase())
+            .collect()
+    };
+    let mut right = std::collections::BTreeSet::new();
+    for p in &parts {
+        let group = groups.get(usize::from(p.group).wrapping_sub(1));
+        if group.is_none_or(|g| plain(g) != plain(&p.typed)) {
+            return Err(super::recover::wrong_group(p.group));
+        }
+        right.insert(p.group);
+    }
+    if right.len() < 2 {
+        return Err(ApiError::coded(
+            ErrorCode::ValidationFailed,
+            "Type two groups of the key back.",
+        ));
+    }
     backups(services)?
-        .confirm_recovery_key()
+        .confirm_recovery_key(true)
         .map_err(|e| ApiError::coded(ErrorCode::StoreIo, e.to_string()))?;
     status(services).await
+}
+
+/// Has a new recovery key made, for when the paper was lost or seen, then restarts the app. The
+/// owner gives their PIN once more. The till's own backups get the new key after the restart; copies
+/// elsewhere need the old one until newer ones took their place. Audited
+/// `security.recovery_key_changed`.
+pub async fn security_recovery_key_change(services: &AppServices, pin: String) -> Result<(), ApiError> {
+    let ctx = owner(services).await?;
+    let old = the_key(services)?;
+    let app = services.app()?;
+    let pin = Pin::parse(&pin).map_err(|e| err(e.into()))?;
+    app.auth
+        .confirm(&ctx, pin)
+        .await
+        .map_err(|e| ApiError::from_app(&e))?;
+    let new = DbKey::generate().map_err(|e| ApiError::from_error(&e))?;
+    let b = backups(services)?;
+    // What the last change left to do comes first: the keychain keeps one key from before.
+    if !b.settle_keys(services.db_keys.as_ref()).await {
+        return Err(ApiError::coded(
+            ErrorCode::StoreIo,
+            "Some backups on this till still need the key from before. Make room on the disk and try again.",
+        ));
+    }
+    let _no_backup = b.hold().await;
+    app.backup_audit
+        .recovery_key_changed(&ctx, &old.number(), &new.number())
+        .await
+        .map_err(err)?;
+    let db = b.db().clone();
+    let path = db.path().to_owned();
+    db.close().await;
+    let done = crate::db_key::change(services.db_keys.as_ref(), &path, &old, &new).await;
+    if done.is_ok()
+        && let Err(e) = b.confirm_recovery_key(false)
+    {
+        tracing::warn!(error = %e, "the page will not ask to write the new key down");
+    }
+    // Either way the database is closed: the app goes on with the key it has now.
+    (services.restart)();
+    done.map_err(|e| ApiError::coded(ErrorCode::StoreIo, format!("The key was not changed: {e}")))
 }
 
 /// ADR-023: when the database is encrypted and this computer has no key for it (a new Windows
@@ -649,8 +862,7 @@ pub async fn db_unlock(services: &AppServices, recovery_key: String) -> Result<(
             ));
         }
     }
-    let key = pos_local_db::crypto::DbKey::from_recovery_key(&recovery_key)
-        .map_err(|e| ApiError::coded(ErrorCode::ValidationFailed, e.to_string()))?;
+    let key = super::recover::typed_key(&recovery_key)?;
     let path = pos_local_db::DbOptions::in_dir(&services.data_dir).path;
     if !pos_local_db::crypto::key_opens(&path, &key).await {
         return Err(ApiError::coded(

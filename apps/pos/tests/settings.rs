@@ -5,9 +5,11 @@ use pos_application::sync::{PushRecord, SyncStore};
 use pos_domain::{Money, Timestamp};
 use pos_local_db::SqliteStore;
 use pos_runtime::api;
+use pos_runtime::db_key::MemoryDbKey;
 use pos_runtime::dto::{ProductFilterDto, ProductStatusDto, StaffDto};
 use pos_sync::{EventResult, ResultStatus};
-use support::{At, CASHIER_PIN, TestTill};
+use std::sync::Arc;
+use support::{At, CASHIER_PIN, OWNER_PIN, TestTill};
 
 fn settings(page: &str) -> TestTill {
     let mut till = TestTill::stocked(At::Till);
@@ -334,4 +336,204 @@ fn a_conflict_is_settled_field_by_field() {
         .run(api::sale::product_get(&till.services, mug.product_id))
         .unwrap();
     assert_eq!(mug.variants[0].price, Money::from_minor(127_500));
+}
+
+/// A till with encrypted data, at its settings.
+fn with_a_key(page: &str) -> TestTill {
+    with_these_keys(page, Arc::default())
+}
+
+fn with_these_keys(page: &str, keys: Arc<MemoryDbKey>) -> TestTill {
+    let first = TestTill::keyed(tempfile::tempdir().unwrap(), keys.clone());
+    first.set_up();
+    let mut till = TestTill::keyed_owner(first.gone(), keys, |_| {});
+    till.see("Scan the first item");
+    till.keys(&["ctrl+,"]);
+    till.settle();
+    till.press(page);
+    till.settle();
+    till
+}
+
+/// "I have it" is not taken on trust: what the paper says is typed back.
+#[test]
+fn the_owner_types_the_key_back_from_paper() {
+    let mut till = with_a_key("Backups");
+    till.see("text:/The recovery key is not on paper yet.*/");
+    till.press("Show recovery key");
+    till.see("text:/^Key [0-9A-F]{4}$/");
+    let shown = till.texts();
+    let groups: Vec<String> = shown
+        .iter()
+        .filter(|t| {
+            let parts: Vec<usize> = t.split(' ').map(str::len).collect();
+            parts == [4, 4, 1] && t.chars().all(|c| c == ' ' || c.is_ascii_hexdigit())
+        })
+        .cloned()
+        .collect();
+    assert_eq!(groups.len(), 8, "{shown:?}");
+    // There is no printer: it says so, and what to do instead.
+    till.press("Print the sheet");
+    till.see("text:/No receipt printer is set up.*/");
+
+    till.press("I have it on paper");
+    till.see("text:/Take the paper .*/");
+    let shown = till.texts();
+    assert!(!shown.contains(&groups[0]), "the key is not there to copy");
+    let asked: Vec<usize> = shown
+        .iter()
+        .filter_map(|t| t.strip_prefix("Group ")?.parse().ok())
+        .collect();
+    assert_eq!(asked.len(), 2, "{shown:?}");
+    till.fill(&format!("label:Group {}", asked[0]), &groups[asked[0] - 1]);
+    till.fill(&format!("label:Group {}", asked[1]), &groups[(asked[1] + 3) % 8]);
+    till.press("Check it");
+    till.see("text:/That is not what the key says.*/");
+    till.fill(
+        &format!("label:Group {}", asked[1]),
+        &groups[asked[1] - 1].to_lowercase().replace(' ', ""),
+    );
+    till.press("Check it");
+    till.see("text:/The paper is right.*/");
+    till.settle();
+    assert!(!till.texts().iter().any(|t| t.contains("not on paper yet")));
+}
+
+#[test]
+fn a_new_key_needs_the_owners_pin() {
+    let mut till = with_a_key("Backups");
+    let before = till
+        .run(api::backup::security_recovery_key(&till.services))
+        .unwrap();
+    till.press("New key…");
+    till.see("text:/Copies on sticks and elsewhere still open with the old key.*/");
+    till.fill("label:Owner's PIN", "9999");
+    till.press("Change the key and restart");
+    till.see("text:/Wrong PIN.*/");
+    till.fill("label:Owner's PIN", OWNER_PIN);
+    till.press("Change the key and restart");
+    till.see("text:/The key was changed.*/");
+    let path = till.dir.path().join("pos.db");
+    let old = pos_local_db::crypto::DbKey::from_recovery_key(&before.text).unwrap();
+    assert!(
+        !till
+            .runtime
+            .block_on(pos_local_db::crypto::key_opens(&path, &old))
+    );
+}
+
+#[test]
+fn everything_leaves_the_till_locked_unless_the_owner_says_otherwise() {
+    let mut till = with_a_key("Backups");
+    let to = tempfile::tempdir().unwrap();
+    till.press("Export all data…");
+    till.see("Lock it with a password");
+    till.fill("label:Password", "short");
+    till.see("At least 12 characters.");
+    let refused = till.app.press("Save the file…").unwrap_err();
+    assert!(refused.to_string().contains("is disabled"));
+    till.fill("label:Password", "kiri-bath-2026-kandy");
+    till.files.choose(to.path().join("all.zip"));
+    till.press("Save the file…");
+    till.see("text:/Exported .* rows from .*/");
+    // Once more, for the paper.
+    till.see("kiri-bath-2026-kandy");
+    till.press("role:button[Close] >> nth=1");
+    let bytes = std::fs::read(to.path().join("all.zip")).unwrap();
+    let there = |what: &[u8]| bytes.windows(what.len()).any(|w| w == what);
+    assert!(there(b"manifest.json") && !there(b"Nuwan Stores"));
+
+    till.press("Export all data…");
+    till.press("Lock it with a password");
+    till.see("text:/Anyone who gets the file can read.*/");
+    till.files.choose(to.path().join("open.zip"));
+    till.press("Save the file…");
+    till.see("text:/Exported .* rows from .*/");
+    assert!(to.path().join("open.zip").exists());
+}
+
+/// It says what is so on this till, and changes when that does.
+#[test]
+fn where_the_data_is_is_said_as_it_is() {
+    let mut till = with_a_key("Your data");
+    till.see("The shop's data stays with you");
+    till.see("text:/Everything, encrypted.*/");
+    till.see("text:/This till sends nothing over the internet.*/");
+    let stick = tempfile::tempdir().unwrap();
+    till.files.choose(stick.path().into());
+    till.run(api::backup::backup_add_folder(&till.services)).unwrap();
+    till.press("Checkout");
+    till.press("Your data");
+    till.see(&stick.path().display().to_string());
+    till.see("text:/Backups of everything, encrypted. They open.*/");
+
+    // Without a key it does not claim that anything is locked.
+    let mut open = settings("Your data");
+    open.see("text:/Everything, not encrypted.*/");
+    assert!(
+        !open.texts().iter().any(|t| t.contains(", encrypted")),
+        "{:?}",
+        open.texts()
+    );
+
+    let (mut linked, _cloud) = TestTill::linked();
+    linked.keys(&["ctrl+,"]);
+    linked.settle();
+    linked.press("Your data");
+    linked.see("The shop's data is here and in your cloud account");
+    linked.see("text:/.*Whoever runs the cloud can read the sales there.*/");
+    assert!(
+        !linked
+            .texts()
+            .iter()
+            .any(|t| t.contains("sends nothing over the internet"))
+    );
+}
+
+/// A copy on a stick from before the key was changed asks for the old paper, and comes back with it.
+#[test]
+fn an_older_copy_comes_back_with_the_old_key() {
+    let keys = Arc::new(MemoryDbKey::default());
+    let till = with_these_keys("Backups", keys.clone());
+    let stick = tempfile::tempdir().unwrap();
+    till.files.choose(stick.path().into());
+    let old = till.run(async {
+        api::backup::backup_add_folder(&till.services).await.unwrap();
+        api::backup::backup_now(&till.services).await.unwrap();
+        let key = api::backup::security_recovery_key(&till.services).await.unwrap();
+        api::backup::security_recovery_key_change(&till.services, OWNER_PIN.into())
+            .await
+            .unwrap();
+        key
+    });
+    let mut till = TestTill::keyed_owner(till.gone(), keys, |_| {});
+    till.run(till.services.settle_keys());
+    // Only the stick has the older one now.
+    let here = till.dir.path().join("backups");
+    for f in std::fs::read_dir(&here).unwrap() {
+        std::fs::remove_file(f.unwrap().path()).unwrap();
+    }
+    till.keys(&["ctrl+,"]);
+    till.settle();
+    till.press("Backups");
+    till.see("text:/.*needs the old key.*/");
+    let rows = till.texts();
+    let at = rows
+        .iter()
+        .filter(|t| t.contains("only in"))
+        .position(|t| t.contains("needs the old key"))
+        .unwrap();
+    till.press(&format!("label:/Actions for the backup of .*/ >> nth={at}"));
+    till.press("Restore…");
+    till.press("text:/I understand that sales, returns .*/");
+    till.see("text:/This backup is from before the till got a new key.*/");
+    let refused = till.app.press("Restore and restart").unwrap_err();
+    assert!(refused.to_string().contains("is disabled"));
+    let another = pos_local_db::crypto::DbKey::from_bytes([0x2a; 32]).recovery_key();
+    till.fill("label:Recovery key", &another);
+    till.press("Restore and restart");
+    till.see("text:/That recovery key does not open this backup.*/");
+    till.fill("label:Recovery key", &old.text);
+    till.press("Restore and restart");
+    till.see("Restored. Sale OS is restarting…");
 }

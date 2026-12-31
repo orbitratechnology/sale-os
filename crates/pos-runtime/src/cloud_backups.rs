@@ -200,6 +200,7 @@ pub(crate) fn info(b: &CloudBackup) -> BackupInfo {
             sales: Some(b.about.sales),
             app_version: b.about.app_version.clone(),
             till: None,
+            key: None,
         },
     }
 }
@@ -351,6 +352,7 @@ mod tests {
                 sales: Some(4),
                 app_version: "0.1.0".into(),
                 till: None,
+                key: None,
             },
         };
         let new = describe(&b).unwrap();

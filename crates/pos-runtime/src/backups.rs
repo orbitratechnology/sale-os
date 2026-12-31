@@ -10,6 +10,7 @@
 
 use crate::ApiError;
 use crate::cloud_backups::{self, CloudCopies, Sent};
+use crate::db_key::{DbKeyStore, Slot};
 use crate::phone_folder::{self, Fetched, Known, PhoneFolder};
 use crate::places::{self, Checked, Copied, Place, Reach, To, Trouble};
 use pos_domain::ErrorCode;
@@ -247,11 +248,14 @@ impl Backups {
     }
 
     /// Starts the worker on the current runtime. It ends with the services it belongs to.
-    pub(crate) fn start(self: &Arc<Self>) {
+    pub(crate) fn start(self: &Arc<Self>, keys: Arc<dyn DbKeyStore>) {
         let me = Arc::downgrade(self);
         tokio::spawn(async move {
             // The first look a minute after start-up, not during it.
             tokio::time::sleep(Duration::from_secs(60)).await;
+            if let Some(me) = me.upgrade() {
+                me.settle_keys(keys.as_ref()).await;
+            }
             while let Some(me) = me.upgrade() {
                 if let Err(e) = me.look(now_ms()).await {
                     tracing::warn!(error = %e, "automatic backup failed");
@@ -789,8 +793,34 @@ impl Backups {
         self.config().recovery_key_confirmed_at.is_some()
     }
 
-    pub(crate) fn confirm_recovery_key(&self) -> std::io::Result<()> {
-        self.change(|c| c.recovery_key_confirmed_at = Some(now_ms()))
+    /// Whether the owner has the key on paper.
+    pub(crate) fn confirm_recovery_key(&self, has_it: bool) -> std::io::Result<()> {
+        self.change(|c| c.recovery_key_confirmed_at = has_it.then(now_ms))
+    }
+
+    /// After a new key: the backups on the till get it too, and a new one goes to every place. The
+    /// old key stays in the keychain until then. `false`: there is still something to do.
+    pub(crate) async fn settle_keys(&self, keys: &dyn DbKeyStore) -> bool {
+        let (Some(new), Ok(Some(old))) = (self.db.key(), keys.read(Slot::Previous).await) else {
+            return true;
+        };
+        let left = {
+            let _one = self.running.lock().await;
+            backup::change_key(self.db.backups_dir(), &old, new).await
+        };
+        if left > 0 {
+            tracing::warn!(left, "some backups still need the old key; tried again later");
+            return false;
+        }
+        if let Err(e) = self.make(BackupKind::Manual).await {
+            tracing::warn!(error = %e, "no backup with the new key yet");
+            return false;
+        }
+        if let Err(e) = keys.write(Slot::Previous, None).await {
+            tracing::warn!(error = %e, "the old key stays in the keychain");
+            return false;
+        }
+        true
     }
 
     /// The backups on this device, in its places and, as last heard, in the cloud, newest first.
@@ -910,6 +940,7 @@ mod tests {
                 sales: Some(0),
                 app_version: String::new(),
                 till: None,
+                key: None,
             },
         }
     }

@@ -206,6 +206,8 @@ pub fn action(stored: &str) -> String {
         "backup.copied" => t!("audit.backup_copied"),
         "backup.restored" => t!("audit.backup_restored"),
         "security.recovery_key_viewed" => t!("audit.recovery_key_viewed"),
+        "security.recovery_key_printed" => t!("audit.recovery_key_printed"),
+        "security.recovery_key_changed" => t!("audit.recovery_key_changed"),
         "sync.linked" => t!("audit.linked_to_the_cloud"),
         "sync.conflict_resolved" => t!("audit.sync_conflict_resolved"),
         "receipt.exported_pdf" => t!("audit.receipt_saved_as_pdf"),
@@ -264,6 +266,15 @@ pub fn without_a_copy(days: u32) -> String {
         t!("backups.no_copy_for_a_day")
     } else {
         t!("backups.no_copy_for_n_days", n = days)
+    }
+}
+
+/// Said once the data has a new key.
+pub fn key_changed() -> String {
+    if os().is_desktop() {
+        t!("keys.changed_sale_os_is_restarting")
+    } else {
+        t!("keys.changed_open_again")
     }
 }
 

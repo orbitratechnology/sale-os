@@ -135,13 +135,16 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | `sync_retry_now` | session | | E17-T03 |
 | `sync_conflicts_list` / `sync_conflict_resolve` | ConflictResolve | `{ conflictId, choice: per-field 'local'\|'server'\|value } → ()` | E18-T02 |
 | `sync_repair_queue` / `sync_repair_action` | SyncManage | | E17-T09 |
-| `backup_now` / `backup_list` / `backup_restore` | SettingsEdit (owner) | | E19-T03 |
+| `backup_now` / `backup_list` / `backup_restore` | SettingsEdit (owner) | `backup_restore { backupId, confirmLoss, recoveryKey? }`: the key only for a backup from before a new one (`oldKey`) | E19-T03, BAK-008 |
+| `security_recovery_key` / `security_key_sheet_print` | SettingsEdit (owner) | `→ { groups[8], number, text, ask[2] }`; `{ words: { title, about, steps[] } } → Printed`, `DEVICE_UNAVAILABLE` without a real printer | BAK-007 |
+| `security_recovery_key_confirmed` | SettingsEdit (owner) | `{ parts: [{ group, typed }] } → BackupStatus`; two groups or more, a wrong one is in `details.value` | BAK-007 |
+| `security_recovery_key_change` | SettingsEdit (owner), with their PIN once more | `{ pin }`; then the app starts again | BAK-008 |
 | `backup_add_folder` / `backup_add_drive` / `backup_remove_place` / `backup_copy_now` / `backup_check_place` | SettingsEdit (owner) | `{ driveId }` or `{ placeId } → BackupStatus` with `places[]`, `drives[]`, `safeAt?`, `daysWithout?`; the check answers whether the copy is whole | BAK-004, BAK-005 |
 | `backup_remind_after` / `backup_save_copy` | SettingsEdit (owner) | `{ days }`; `{ backupId? } → name?` | BAK-005, BAK-006 |
 | `recover_ways` / `recover_look_here` / `recover_choose_folder` / `recover_choose_file` | nobody signed in; only where no shop is set up or the data is damaged | `→ { possible, here, cloud }`; `→ [{ id, createdAt, sizeKb, sales? }]` | BAK-002 |
 | `recover_check` / `recover_here` | the same, with the recovery key unless the device has it | `{ backupId, recoveryKey? } → { business, register, code, sales, lastReceipt?, lastSaleAt?, needsCloud }`; then the app starts again as that till | BAK-002 |
 | `repair_offer` / `repair_check` / `repair` | the data is damaged; `repair` with the PIN of an owner in the backup | `→ { till, salesSince, whole }`; `{ backupId, recoveryKey?, pin } → { salesBack, whole }` | BAK-003 |
-| `data_export_full` | SettingsEdit (owner) | `{} → { path, fileName, tables, rows } \| null`: Rust asks where to save (ZIP) and writes every table as CSV plus `manifest.json` (`docs/export-format.md`); no PIN hashes; audited `data.exported` (null: cancelled) | E19-T04 |
+| `data_export_full` | SettingsEdit (owner) | `{ password? } → { path, fileName, tables, rows } \| null`: Rust asks where to save (ZIP) and writes every table as CSV plus `manifest.json` (`docs/export-format.md`); no PIN hashes; audited `data.exported` (null: cancelled) | E19-T04 |
 | `diagnostics_export` | session | `{} → { path, fileName, files, integrityOk, stockDrift } \| null`: Rust asks where to save the ZIP (null: cancelled) | E19-T07 |
 | `dev_scanner_*`, `dev_printer_*`, `dev_payment_*`, `dev_network_*` | DevtoolsUse (debug builds) | Scenario controls | E07-T03, E13-T06, E10-T02, E17-T10 |
 
@@ -371,6 +374,6 @@ inventory.opening_posted, inventory.receipt_posted, inventory.adjustment_posted,
 receipt.reprinted, receipt.exported_pdf, print.unknown_resolved,
 device.saved, device.removed, device.test_printed, device.test_displayed, device.test_weighed, cash_drawer.opened,
 sale.payment_corrected, cash_session.opened, cash_session.closed, cash_session.dropped, cash_session.paid_in, cash_session.paid_out,
-report.exported, data.exported, backup.created, backup.copied, backup.restored, backup.event_restored, security.recovery_key_viewed,
+report.exported, data.exported, backup.created, backup.copied, backup.restored, backup.event_restored, security.recovery_key_viewed, security.recovery_key_printed, security.recovery_key_changed,
 sync.linked, sync.device_revoked, sync.conflict_resolved, sync.event_rejected
 ```

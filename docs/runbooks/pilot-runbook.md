@@ -56,8 +56,9 @@ The steps below are for Windows, where the pilot is; the others are the same but
 3. **Staff.** Settings → Staff: add cashiers and managers with their own PINs. Nobody shares
    the owner's PIN.
 4. **Recovery key.**
-   - The owner opens Settings → Backups → Show recovery key, writes it on paper, keeps it away
-     from the till, and presses "I have written it down".
+   - The owner opens Settings → Backups → Show recovery key and prints the sheet (receipt paper fades: copy the 8
+     groups by hand too), or writes the key down. Then "I have it on paper", and type the two groups it asks for from
+     the paper. The paper is kept away from the till, and not beside a backup stick.
    - **Without it, backups cannot be opened on another computer.**
 5. **Logo.** Settings → Business → Choose a logo… (PNG or JPEG). It is printed on receipts
    saved as PDF.
@@ -148,7 +149,8 @@ The status bar says "Attention needed (n conflicts, m refused)".
 The till opens on **"This till's data is locked"**. The data is encrypted, and this Windows
 account does not have the key: a new account, a reinstalled Windows, or a backup brought from
 another till.
-1. Type the **recovery key** the owner wrote down. It is checked, kept, and the app restarts.
+1. Type the **recovery key** from the owner's paper, or scan its square code. The screen says which group is wrong. It is
+   checked, kept, and the app restarts.
 2. No recovery key: do not delete anything. Escalate (§10).
 
 ## 9. Diagnostics

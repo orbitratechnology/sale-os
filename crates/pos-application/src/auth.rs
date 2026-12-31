@@ -195,6 +195,21 @@ impl AuthService {
         }
     }
 
+    /// Whether it is really the person who is signed in, before something that cannot be taken back.
+    /// Wrong PINs count towards the lockout, as at sign-in.
+    pub async fn confirm(&self, ctx: &CommandContext, pin: Pin) -> Result<(), AppError> {
+        let user = ctx.actor()?.user_id;
+        let Verified { reset, .. } = self.verify_pin(ctx, user, pin).await?;
+        self.store
+            .apply(
+                WriteSet::builder(ctx.write_context())
+                    .put_login_throttle(reset)
+                    .build()?,
+            )
+            .await?;
+        Ok(())
+    }
+
     /// Verifies a PIN, applying the lockout policy, and starts a session.
     pub async fn login(
         &self,
