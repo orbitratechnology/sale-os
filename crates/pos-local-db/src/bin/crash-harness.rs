@@ -1527,7 +1527,8 @@ fn run_child_until_exit(exe: &Path, dir: &Path, ack: &Path, limit: Duration) -> 
     ))
 }
 
-/// Trades for `for_ms`, then kills the child (a running till).
+/// Trades for `for_ms`, or until forty things more were acknowledged, then kills the child (a running
+/// till). A fast computer would fill a small disk again in that time.
 fn trade_for(exe: &Path, dir: &Path, ack: &Path, for_ms: u64) -> Result<(), String> {
     let mut child = Command::new(exe)
         .args(["child"])
@@ -1537,9 +1538,14 @@ fn trade_for(exe: &Path, dir: &Path, ack: &Path, for_ms: u64) -> Result<(), Stri
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
+    let done = || std::fs::read(ack).map_or(0, |all| all.iter().filter(|b| **b == b'\n').count());
+    let before = done();
     let mut line = String::new();
     let _ = BufReader::new(child.stdout.take().ok_or("no stdout")?).read_line(&mut line);
-    std::thread::sleep(Duration::from_millis(for_ms));
+    let since = Instant::now();
+    while since.elapsed() < Duration::from_millis(for_ms) && done() < before + 40 {
+        std::thread::sleep(Duration::from_millis(20));
+    }
     if child.try_wait().map_err(|e| e.to_string())?.is_some() || line.trim() != "ready" {
         let mut err = String::new();
         if let Some(mut s) = child.stderr.take() {
