@@ -170,8 +170,11 @@ pub struct VatRow {
 /// receipts, whatever the rates are today.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VatReport {
-    /// The highest rate first.
+    /// The highest rate first. What has two taxes on it stands under both.
     pub rows: Vec<VatRow>,
+    /// Everything with a tax on it, once and excluding the tax, and what was brought back of it.
+    pub taxable: Money,
+    pub refunded_taxable: Money,
     /// Sold without any tax, and brought back of it.
     pub untaxed: Money,
     pub refunded_untaxed: Money,

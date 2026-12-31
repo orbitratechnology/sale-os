@@ -90,9 +90,10 @@ What the sales and returns of the days recorded, never the rates of today (ADR-0
 | Sales, VAT, per rate | Σ `taxable` and Σ `tax` of each sale's `tax_breakdown_json`, by name and rate |
 | Refunds, per rate | Σ `return_lines.refund_minor`, its tax shared over the rates of the line it was sold on as that line's tax was |
 | Sales without VAT | Σ `sale_lines.total_minor` of lines with no tax, less Σ refunds of such lines |
+| Total | Σ (`total_minor` − `tax_minor`) of the lines with a tax, each once: one with two taxes stands under both rates |
 | Tax invoices | Those issued on the days, whenever the sale was: number, day, buyer's TIN and name, value of supply, VAT, total, and the tax of what came back since |
 
-So Σ (sales + VAT) over all rates + sales without VAT = sales total − cash rounding, and the same holds for the
+So the total + the VAT of all rates + sales without VAT = sales total − cash rounding, and the same holds for the
 refunds. A zero-rated sale has a row of its own; an exempt one is without VAT. The service charge and SSCL are in
 the taxable amount of the lines they were added to. VAT on what the shop bought is not known here.
 

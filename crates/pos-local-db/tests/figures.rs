@@ -79,17 +79,21 @@ impl Desk {
             .unwrap();
     }
 
-    /// A tax category with this rate, or with none.
-    async fn taxed(&self, name: &str, ppm: Option<u32>) -> TaxCategoryId {
+    /// A tax category with these rates.
+    async fn taxed(&self, name: &str, rates_ppm: &[u32]) -> TaxCategoryId {
         let config = ConfigService {
             store: self.a(),
             config: self.a(),
         };
         let mut rates = Vec::new();
-        if let Some(ppm) = ppm {
+        for (n, ppm) in rates_ppm.iter().enumerate() {
             let rate = RateInput {
-                name: name.into(),
-                rate: RatePpm::new(ppm).unwrap(),
+                name: if n == 0 {
+                    name.into()
+                } else {
+                    format!("{name} {n}")
+                },
+                rate: RatePpm::new(*ppm).unwrap(),
                 from: None,
                 to: None,
             };
@@ -277,18 +281,11 @@ impl Desk {
 
 /// Every cent of the period is in the report once: what is taxable, its tax, and what has none.
 async fn adds_up(desk: &Desk, vat: &VatReport, from: &str, to: &str) {
-    let sold: i64 = vat
-        .rows
-        .iter()
-        .map(|r| r.taxable.minor() + r.tax.minor())
-        .sum::<i64>()
-        + vat.untaxed.minor();
-    let back: i64 = vat
-        .rows
-        .iter()
-        .map(|r| r.refunded_taxable.minor() + r.refunded_tax.minor())
-        .sum::<i64>()
-        + vat.refunded_untaxed.minor();
+    let tax = |of: fn(&pos_application::reports::VatRow) -> Money| -> i64 {
+        vat.rows.iter().map(|r| of(r).minor()).sum()
+    };
+    let sold = vat.taxable.minor() + tax(|r| r.tax) + vat.untaxed.minor();
+    let back = vat.refunded_taxable.minor() + tax(|r| r.refunded_tax) + vat.refunded_untaxed.minor();
     let day = |s: &str| s.parse::<BusinessDate>().unwrap();
     let all = desk
         .reports()
@@ -298,18 +295,19 @@ async fn adds_up(desk: &Desk, vat: &VatReport, from: &str, to: &str) {
         .total;
     assert_eq!(sold, all.sales_total.minor() - all.rounding.minor(), "sales");
     assert_eq!(back, all.refunds.minor(), "refunds");
-    let tax: i64 = vat.rows.iter().map(|r| r.tax.minor()).sum();
-    let tax_back: i64 = vat.rows.iter().map(|r| r.refunded_tax.minor()).sum();
-    assert_eq!((tax, tax_back), (all.tax.minor(), all.refunded_tax.minor()));
+    assert_eq!(
+        (tax(|r| r.tax), tax(|r| r.refunded_tax)),
+        (all.tax.minor(), all.refunded_tax.minor())
+    );
 }
 
 #[tokio::test]
 async fn the_vat_of_a_month_is_the_sum_of_its_receipts() {
     let d = Desk::live().await;
     d.set("charges.levy_ppm", json!(25_000)).await;
-    let vat18 = d.taxed("VAT 18%", Some(180_000)).await;
-    let zero = d.taxed("Zero-rated", Some(0)).await;
-    let exempt = d.taxed("Exempt", None).await;
+    let vat18 = d.taxed("VAT 18%", &[180_000]).await;
+    let zero = d.taxed("Zero-rated", &[0]).await;
+    let exempt = d.taxed("Exempt", &[]).await;
     let shirt = d.product("Shirt", 249_900, vat18, None).await;
     let tea = d.product("Tea", 33_333, d.shop.tax_category, None).await;
     let export = d.product("Export", 10_000, zero, None).await;
@@ -368,6 +366,55 @@ async fn the_vat_of_a_month_is_the_sum_of_its_receipts() {
         rows[1].starts_with("VAT 20%,20,") && rows[4].starts_with("No tax,,"),
         "{csv}"
     );
+}
+
+/// Whatever is sold and brought back, also of things with two taxes on them and with prices that leave
+/// the tax out, the report is the sum of the receipts.
+#[tokio::test]
+async fn any_sales_and_returns_add_up() {
+    for (include, mut seed) in [(true, 7_u64), (false, 11)] {
+        let d = Desk::live().await;
+        if !include {
+            d.exec("UPDATE businesses SET prices_include_tax = 0").await;
+        }
+        d.set("charges.service_ppm", json!(100_000)).await;
+        d.set("charges.levy_ppm", json!(25_000)).await;
+        let mut random = |below: u64| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % below
+        };
+        let both = d.taxed("VAT and more", &[180_000, 33_000]).await;
+        let one = d.taxed("VAT", &[180_000]).await;
+        let none = d.taxed("Exempt", &[]).await;
+        let mut goods = Vec::new();
+        for (n, tax) in [both, one, none, both, one].into_iter().enumerate() {
+            let minor = i64::try_from(random(300_000)).unwrap() + 1;
+            goods.push(d.product(&format!("Item {n}"), minor, tax, None).await);
+        }
+        for _ in 0..12 {
+            let mut items = Vec::new();
+            for v in &goods {
+                if random(2) == 0 {
+                    items.push((*v, i64::try_from(random(4)).unwrap() + 1));
+                }
+            }
+            if items.is_empty() {
+                continue;
+            }
+            let sale = d.sell(&items).await;
+            for line in 0..items.len() {
+                if random(3) == 0 {
+                    d.bring_back(&sale, line).await;
+                }
+            }
+        }
+        let vat = d.vat("2026-01-01", "2026-01-01").await;
+        assert_eq!(vat.rows.len(), 3, "{:?}", vat.rows);
+        assert!(!vat.refunded_taxable.is_zero() && !vat.untaxed.is_zero());
+        adds_up(&d, &vat, "2026-01-01", "2026-01-01").await;
+    }
 }
 
 #[tokio::test]

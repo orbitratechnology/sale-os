@@ -358,9 +358,11 @@ impl ReportQueries for SqliteStore {
             row.taxable = Money::from_minor(taxable);
             row.tax = Money::from_minor(tax);
         }
-        let untaxed: i64 = sqlx::query_scalar(
-            "SELECT coalesce(sum(l.total_minor), 0) FROM sales s JOIN sale_lines l ON l.sale_id = s.sale_id
-              WHERE s.mode = 'live' AND s.business_date BETWEEN ? AND ? AND json_array_length(l.tax_lines_json) = 0",
+        let (taxable, untaxed): (i64, i64) = sqlx::query_as(
+            "SELECT coalesce(sum(CASE WHEN l.tax_lines_json <> '[]' THEN l.total_minor - l.tax_minor END), 0),
+                    coalesce(sum(CASE WHEN l.tax_lines_json = '[]' THEN l.total_minor END), 0)
+               FROM sales s JOIN sale_lines l ON l.sale_id = s.sale_id
+              WHERE s.mode = 'live' AND s.business_date BETWEEN ? AND ?",
         )
         .bind(&from_day)
         .bind(&to_day)
@@ -380,7 +382,7 @@ impl ReportQueries for SqliteStore {
         .fetch_all(r)
         .await
         .map_err(q)?;
-        let mut refunded_untaxed = Money::ZERO;
+        let (mut refunded_taxable, mut refunded_untaxed) = (Money::ZERO, Money::ZERO);
         for (refund, tax, lines) in back {
             let (refund, tax) = (Money::from_minor(refund), Money::from_minor(tax));
             let lines: Vec<TaxLine> = serde_json::from_str(&lines).map_err(q)?;
@@ -396,6 +398,7 @@ impl ReportQueries for SqliteStore {
                 pos_domain::allocate(tax, &weights).map_err(q)?
             };
             let net = refund.checked_sub(tax).map_err(q)?;
+            refunded_taxable = plus(refunded_taxable, net)?;
             for (line, share) in lines.into_iter().zip(shares) {
                 let row = at(&mut rows, line.rate.ppm(), line.name);
                 row.refunded_taxable = plus(row.refunded_taxable, net)?;
@@ -414,6 +417,8 @@ impl ReportQueries for SqliteStore {
                 .map_err(q)?;
         Ok(VatReport {
             rows: rows.into_values().collect(),
+            taxable: Money::from_minor(taxable),
+            refunded_taxable,
             untaxed: Money::from_minor(untaxed),
             refunded_untaxed,
             invoices: tax_invoices(self, (from, to), &timezone).await?,

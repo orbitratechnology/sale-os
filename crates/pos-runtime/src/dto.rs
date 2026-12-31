@@ -2125,7 +2125,7 @@ pub struct VatReportDto {
     pub rows: Vec<VatRowDto>,
     /// Sold without any tax, less what came back of it.
     pub untaxed: Money,
-    /// All of the rows together; it has no name and no rate.
+    /// All of the rows together, what has two taxes counted once; it has no name and no rate.
     pub total: VatRowDto,
     pub invoices: Vec<TaxInvoiceRowDto>,
 }
@@ -2177,9 +2177,9 @@ impl VatReportDto {
         let total = VatRow {
             name: String::new(),
             rate_ppm: 0,
-            taxable: sum(|v| v.taxable)?,
+            taxable: r.taxable,
             tax: sum(|v| v.tax)?,
-            refunded_taxable: sum(|v| v.refunded_taxable)?,
+            refunded_taxable: r.refunded_taxable,
             refunded_tax: sum(|v| v.refunded_tax)?,
         };
         let row = |v: VatRow| -> Result<VatRowDto, ApiError> {
