@@ -2217,6 +2217,7 @@
     "join_help": "With the code that the main till shows. This till gets its products, prices and staff.",
     "join_the_main_till": "Join the main till",
     "joined_as": "Joined %{shop} as %{code}. Sale OS starts again; sign in with a PIN of the shop.",
+    "keep_it_at_work": "Keep it at work",
     "last_heard": "Last heard from: %{when}",
     "leave_help": "This till keeps what it has and goes on alone. What it has not sent stays here.",
     "leave_it_on": "Leave it on while the shop is open. When it is off, the other tills go on selling and send their sales later. Its backups hold what all the tills share.",

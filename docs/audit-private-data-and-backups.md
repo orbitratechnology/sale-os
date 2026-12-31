@@ -33,6 +33,7 @@ Sale OS.
 | Google Drive and OneDrive only through their programs | Signing in with a code on the owner's phone; Sale OS sees its own files only ([ADR-040](adr/0040-the-owners-drive-with-a-code.md)) | `drives.rs`, against stand-ins |
 | Several tills only through a cloud | One computer is the main till; the others join with a code and share goods, prices, staff and stock over the shop's own network ([ADR-041](adr/0041-one-till-is-the-main-till.md)) | `shop.rs`: three tills, a failing network, a lost main till, kills while joining |
 | A till that joined a shop had no stock, and one restored from a backup could miss what others sold meanwhile | **Faults found on the way**, fixed, for the cloud too: the stock is handed over at one exact moment | `sync_pull.rs`, `shop.rs` |
+| Two tills that spoke to a shared database at the same moment could meet in the middle of a change | **A fault found on the way** in the program that stands in for the cloud, fixed: each has its turn | `local.rs`: eight at once; `shop.rs`: tills join while the main till is busy |
 | A till that joined a shop which sells for real was in practice mode | **A fault found on the way**, fixed | `shop.rs` |
 | A receipt from another till: "no sale with that number" | It says at which till it was sold | `returns.rs` |
 | Step names broke apart on small phones in Sinhala and Tamil | **A fault found on the way**, fixed | `phone.rs` |

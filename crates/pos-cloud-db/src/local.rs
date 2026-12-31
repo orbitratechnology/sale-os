@@ -4,10 +4,34 @@ use crate::schema;
 use crate::sql::{DbError, Row, Shared, Sql, Value, check, transaction};
 use rusqlite::types::{ToSqlOutput, ValueRef};
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread::ThreadId;
 
-/// One SQLite database, in memory or in a file.
-pub struct LocalSql(Mutex<rusqlite::Connection>);
+/// One SQLite database, in memory or in a file. As in a Durable Object, whoever has a transaction open
+/// has the database to themselves until it is done: several tills ask at the same time.
+pub struct LocalSql {
+    connection: Mutex<rusqlite::Connection>,
+    /// Whose transaction is open.
+    turn: Mutex<Option<ThreadId>>,
+    over: Condvar,
+}
+
+/// A transaction under way. It is undone when the work in it panics.
+struct Turn<'a>(&'a LocalSql, bool);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        if !self.1 {
+            let _ = self.0.script("ROLLBACK");
+        }
+        *held(&self.0.turn) = None;
+        self.0.over.notify_all();
+    }
+}
+
+fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn failed(e: rusqlite::Error) -> DbError {
     DbError::from_message(e.to_string())
@@ -61,7 +85,11 @@ impl LocalSql {
     fn set_up(c: rusqlite::Connection) -> Result<Self, DbError> {
         // On in Durable Objects and D1 too.
         c.pragma_update(None, "foreign_keys", true).map_err(failed)?;
-        Ok(Self(Mutex::new(c)))
+        Ok(Self {
+            connection: Mutex::new(c),
+            turn: Mutex::new(None),
+            over: Condvar::new(),
+        })
     }
 
     /// The directory's tables, as `wrangler d1 migrations apply` makes them on Cloudflare.
@@ -92,8 +120,19 @@ impl LocalSql {
         self.script("PRAGMA foreign_keys = ON")
     }
 
+    /// Waits until nobody else has a transaction open.
+    fn mine(&self) -> MutexGuard<'_, Option<ThreadId>> {
+        let me = std::thread::current().id();
+        let turn = held(&self.turn);
+        self.over
+            .wait_while(turn, |t| t.is_some_and(|t| t != me))
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn lock(&self) -> MutexGuard<'_, rusqlite::Connection> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        // Nobody opens a transaction between the look and the statement.
+        let _turn = self.mine();
+        held(&self.connection)
     }
 }
 
@@ -119,14 +158,23 @@ impl Sql for LocalSql {
     }
 
     fn atomic(&self, work: &mut dyn FnMut() -> bool) -> Result<(), DbError> {
-        self.script("BEGIN IMMEDIATE")?;
-        if work() {
-            self.script("COMMIT").inspect_err(|_| {
-                let _ = self.script("ROLLBACK");
-            })
-        } else {
-            self.script("ROLLBACK")
+        let me = std::thread::current().id();
+        {
+            let mut turn = self.mine();
+            if *turn == Some(me) {
+                return Err(DbError::Failed("a transaction within a transaction".into()));
+            }
+            held(&self.connection)
+                .execute_batch("BEGIN IMMEDIATE")
+                .map_err(failed)?;
+            *turn = Some(me);
         }
+        let mut turn = Turn(self, false);
+        if work() {
+            self.script("COMMIT")?;
+            turn.1 = true;
+        }
+        Ok(())
     }
 }
 
@@ -134,5 +182,64 @@ impl Sql for LocalSql {
 impl Shared for LocalSql {
     async fn query(&self, sql: &str, params: Vec<Value>) -> Result<Vec<Row>, DbError> {
         Sql::query(self, sql, params)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Eight at once, each adding to one number and undoing every third time: nobody is refused, nobody
+    /// sees or undoes what another one is in the middle of.
+    #[test]
+    fn several_at_once_have_their_turn() {
+        let db = LocalSql::in_memory().unwrap();
+        db.script(
+            "CREATE TABLE n (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER); INSERT INTO n VALUES (1, 0, 0)",
+        )
+        .unwrap();
+        let both = || {
+            let rows = Sql::query(&db, "SELECT a, b FROM n", vec![]).unwrap();
+            (rows[0].int(0).unwrap(), rows[0].int(1).unwrap())
+        };
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| {
+                    for n in 0..150 {
+                        let done: Result<(), DbError> = transaction(&db, || {
+                            db.script("UPDATE n SET a = a + 1")?;
+                            std::thread::yield_now();
+                            db.script("UPDATE n SET b = b + 1")?;
+                            if n % 3 == 0 {
+                                Err(DbError::Failed("changed my mind".into()))
+                            } else {
+                                Ok(())
+                            }
+                        });
+                        assert_eq!(done.is_err(), n % 3 == 0, "{done:?}");
+                        let (a, b) = both();
+                        assert_eq!(a, b, "half of someone's change");
+                    }
+                });
+            }
+        });
+        assert_eq!(both(), (800, 800));
+    }
+
+    #[test]
+    fn work_that_panics_leaves_nothing_and_holds_up_nobody() {
+        let db = LocalSql::in_memory().unwrap();
+        db.script("CREATE TABLE n (a INTEGER)").unwrap();
+        let broke = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            db.atomic(&mut || {
+                db.script("INSERT INTO n VALUES (1)").unwrap();
+                panic!("on purpose")
+            })
+        }));
+        assert!(broke.is_err());
+        let there = |sql| Sql::query(&db, sql, vec![]).unwrap()[0].int(0).unwrap();
+        assert_eq!(there("SELECT count(*) FROM n"), 0);
+        let nested = db.atomic(&mut || db.atomic(&mut || true).is_err());
+        assert!(nested.is_ok());
     }
 }

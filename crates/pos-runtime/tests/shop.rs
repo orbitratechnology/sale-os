@@ -406,19 +406,24 @@ async fn status(s: &AppServices) -> ShopStatusDto {
     api::shop::shop_status(s).await.unwrap()
 }
 
+/// A shop that sells for real, with one thing to sell.
+async fn shop_that_sells(s: &AppServices) {
+    shop(s, "Nuwan Stores").await;
+    goods(s, "Ceylon Tea").await;
+    // It does not count its drawer; the others hear of that as of everything.
+    let drawer = "cash.require_session_for_sale";
+    let all = api::app::settings_get(s).await.unwrap();
+    let base = all.iter().find(|x| x.key == drawer).map_or(0, |x| x.version);
+    api::app::settings_update(s, drawer.into(), serde_json::json!(false), base)
+        .await
+        .unwrap();
+    api::app::register_go_live(s, PIN.into()).await.unwrap();
+}
+
 /// A main till with a shop, at work.
 async fn main_till(d: &Device) -> AppServices {
     let s = d.start().await;
-    shop(&s, "Nuwan Stores").await;
-    goods(&s, "Ceylon Tea").await;
-    api::app::register_go_live(&s, PIN.into()).await.unwrap();
-    // This shop does not count its drawer; the others hear of that as of everything.
-    let drawer = "cash.require_session_for_sale";
-    let all = api::app::settings_get(&s).await.unwrap();
-    let base = all.iter().find(|x| x.key == drawer).map_or(0, |x| x.version);
-    api::app::settings_update(&s, drawer.into(), serde_json::json!(false), base)
-        .await
-        .unwrap();
+    shop_that_sells(&s).await;
     assert_eq!(status(&s).await.part, ShopPart::Alone);
     api::shop::shop_make_main(&s).await.unwrap();
     let s = d.again(s).await;
@@ -502,6 +507,34 @@ async fn three_tills_sell_over_a_network_that_fails() {
         let found = heard.windows(word.len()).any(|w| w == word.as_bytes());
         assert!(!found, "{word} went over the network readable");
     }
+}
+
+/// A shop that sold for a while becomes one with several tills: the main till has all of that to send
+/// first, and lets others in and hears from them meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn tills_join_while_the_main_till_is_still_busy() {
+    let (one, two, three) = (Device::new(), Device::new(), Device::new());
+    let s = one.start().await;
+    shop_that_sells(&s).await;
+    for _ in 0..150 {
+        sell(&s).await;
+    }
+    api::shop::shop_make_main(&s).await.unwrap();
+    let main = one.again(s).await;
+    let net = Network::new().await;
+    net.leads_to(&main).await;
+    let second = joined(&two, &main, &net).await;
+    let third = joined(&three, &main, &net).await;
+    let selling = async |s: &AppServices| {
+        for _ in 0..10 {
+            sell(s).await;
+        }
+    };
+    tokio::join!(selling(&main), selling(&second), selling(&third));
+    in_step(&[&main, &second, &third]).await;
+    let each = [("R01", 160), ("R02", 10), ("R03", 10)].map(|(c, n)| (c.to_owned(), n));
+    assert_eq!(counted(&main).await, BTreeMap::from(each));
+    assert_eq!(stock(&third).await, "-180");
 }
 
 /// The main till is switched off and has another address when it is on again. The others go on
@@ -983,13 +1016,49 @@ fn a_till_that_is_killed_on_its_way_into_the_shop_is_the_one_or_the_other() {
     assert!(before > 0 && after > 0);
 }
 
-/// How long a scan and a cash sale take on the main till, alone and while three others sell as fast as
-/// they can. Run with `--release -- --ignored --nocapture`.
+/// Three hundred sales of four items on this till, one after another: how long an item took, and how
+/// long paying did, as a rule and for 95 of 100.
+async fn measured(what: &str, s: &AppServices) -> [Duration; 4] {
+    let item = texts(
+        s,
+        "SELECT v.variant_id FROM product_variants v JOIN products p USING (product_id) WHERE p.name = 'Ceylon Tea'",
+    )
+    .await
+    .remove(0);
+    let (mut items, mut sales) = (Vec::new(), Vec::new());
+    for _ in 0..300 {
+        for _ in 0..4 {
+            let since = Instant::now();
+            api::sale::cart_add_variant(s, item.parse().unwrap(), None, AddViaDto::Search)
+                .await
+                .unwrap();
+            items.push(since.elapsed());
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let since = Instant::now();
+        sell(s).await;
+        sales.push(since.elapsed());
+    }
+    items.sort_unstable();
+    sales.sort_unstable();
+    let of = |all: &[Duration]| (all[all.len() / 2], all[all.len() * 95 / 100]);
+    let ((a, b), (c, d)) = (of(&items), of(&sales));
+    println!("{what}: an item {a:.1?}, {b:.1?} for 95 of 100; its sale {c:.1?}, {d:.1?}");
+    [a, b, c, d]
+}
+
+/// How long an item and a cash sale take on a till by itself, on a main till, and there while three
+/// others sell. Run with `--release -- --ignored --nocapture`.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "bench"]
 async fn bench_selling_on_the_main_till_while_the_others_send() {
     let one = Device::new();
-    let main = main_till(&one).await;
+    let s = one.start().await;
+    shop_that_sells(&s).await;
+    measured("warm-up", &s).await;
+    measured("a till by itself", &s).await;
+    api::shop::shop_make_main(&s).await.unwrap();
+    let main = one.again(s).await;
     let net = Network::new().await;
     net.leads_to(&main).await;
     let devices = [Device::new(), Device::new(), Device::new()];
@@ -997,46 +1066,28 @@ async fn bench_selling_on_the_main_till_while_the_others_send() {
     for d in &devices {
         others.push(joined(d, &main, &net).await);
     }
-    let measured = async |what: &str| {
-        let mut took = Vec::new();
-        for _ in 0..300 {
-            let since = Instant::now();
-            sell(&main).await;
-            took.push(since.elapsed());
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        took.sort_unstable();
-        println!(
-            "{what}: a sale (scan to receipt) {:?} as a rule, {:?} for 95 of 100, {:?} at most",
-            took[150], took[285], took[299]
+    in_step(&[&main]).await;
+    measured("the main till", &main).await;
+    // Each of the others, on this same computer, sells once a second, then ten times.
+    for pause in [1000, 100] {
+        let (done, sold) = (AtomicBool::new(false), AtomicUsize::new(0));
+        let selling = async |s: &AppServices| {
+            while !done.load(Ordering::Relaxed) {
+                sell(s).await;
+                sold.fetch_add(1, Ordering::Relaxed);
+                tokio::time::sleep(Duration::from_millis(pause)).await;
+            }
+        };
+        let busy = async {
+            measured(&format!("while three others sell every {pause} ms"), &main).await;
+            done.store(true, Ordering::Relaxed);
+        };
+        tokio::join!(
+            busy,
+            selling(&others[0]),
+            selling(&others[1]),
+            selling(&others[2])
         );
-        took[285]
-    };
-    measured("warm-up").await;
-    let alone = measured("alone").await;
-    let done = AtomicBool::new(false);
-    let sold = AtomicUsize::new(0);
-    let selling = async |s: &AppServices| {
-        while !done.load(Ordering::Relaxed) {
-            sell(s).await;
-            sold.fetch_add(1, Ordering::Relaxed);
-            // A hundred times as busy as a shop.
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    };
-    let busy = async {
-        let took = measured("while the others send").await;
-        done.store(true, Ordering::Relaxed);
-        took
-    };
-    let (beside, ..) = tokio::join!(
-        busy,
-        selling(&others[0]),
-        selling(&others[1]),
-        selling(&others[2])
-    );
-    println!(
-        "{} sales came in meanwhile; 95 of 100: {alone:?}, then {beside:?}",
-        sold.load(Ordering::Relaxed)
-    );
+        println!("{} sales came in meanwhile", sold.load(Ordering::Relaxed));
+    }
 }

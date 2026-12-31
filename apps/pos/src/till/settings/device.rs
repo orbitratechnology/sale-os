@@ -33,6 +33,18 @@ fn toggle(
 /// What only a desktop has.
 fn window_and_start() -> impl IntoElement {
     let native = native();
+    let customers = toggle(
+        || t!("native.customer_screen"),
+        || t!("native.customer_screen_help"),
+        move || native.customer_screen(),
+        move |on| native.show_customer_screen(on),
+    );
+    part(|| t!("native.window_and_start"), stays_on([customers]))
+}
+
+/// That it starts with the computer and goes on with its window closed: on the main till's page too,
+/// as the others need it there.
+pub(super) fn stays_on(more: impl IntoIterator<Item = AnyElement>) -> View {
     let keep = signal(Choice::KeepRunning.on());
     let starts = signal(false);
     let refused = signal(false);
@@ -40,50 +52,42 @@ fn window_and_start() -> impl IntoElement {
         let now = launch_at_login().await;
         starts.try_set(now);
     });
-    part(
-        || t!("native.window_and_start"),
-        view()
-            .gap_2()
-            .child(when(refused, || {
-                ui::banner(Tone::Danger, || t!("native.start_at_login_refused"))
-            }))
-            .child(stack([
-                toggle(
-                    || t!("native.start_at_login"),
-                    || t!("native.start_at_login_help"),
-                    move || starts.get(),
-                    move |on| {
-                        spawn(async move {
-                            let done = set_launch_at_login(on).await;
-                            if let Err(e) = &done {
-                                tracing::warn!("starting at login was not changed: {e}");
-                            }
-                            // As the system has it now: it may wait for the user's approval.
-                            let now = launch_at_login().await;
-                            batch(|| {
-                                starts.try_set(now);
-                                refused.try_set(done.is_err());
-                            });
-                        });
-                    },
-                ),
-                toggle(
-                    || t!("native.keep_running"),
-                    || t!("native.keep_running_help"),
-                    move || keep.get(),
-                    move |on| {
-                        keep.set(on);
-                        Choice::KeepRunning.set(on);
-                    },
-                ),
-                toggle(
-                    || t!("native.customer_screen"),
-                    || t!("native.customer_screen_help"),
-                    move || native.customer_screen(),
-                    move |on| native.show_customer_screen(on),
-                ),
-            ])),
-    )
+    let rows = [
+        toggle(
+            || t!("native.start_at_login"),
+            || t!("native.start_at_login_help"),
+            move || starts.get(),
+            move |on| {
+                spawn(async move {
+                    let done = set_launch_at_login(on).await;
+                    if let Err(e) = &done {
+                        tracing::warn!("starting at login was not changed: {e}");
+                    }
+                    // As the system has it now: it may wait for the user's approval.
+                    let now = launch_at_login().await;
+                    batch(|| {
+                        starts.try_set(now);
+                        refused.try_set(done.is_err());
+                    });
+                });
+            },
+        ),
+        toggle(
+            || t!("native.keep_running"),
+            || t!("native.keep_running_help"),
+            move || keep.get(),
+            move |on| {
+                keep.set(on);
+                Choice::KeepRunning.set(on);
+            },
+        ),
+    ];
+    view()
+        .gap_2()
+        .child(when(refused, || {
+            ui::banner(Tone::Danger, || t!("native.start_at_login_refused"))
+        }))
+        .child(stack(rows.into_iter().chain(more)))
 }
 
 fn notifications() -> impl IntoElement {

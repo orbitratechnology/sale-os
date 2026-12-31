@@ -3,6 +3,7 @@
 
 use super::Desk;
 use super::cloud::{sending, settling};
+use super::device::stays_on;
 use crate::clock;
 use crate::till::join;
 use crate::till::qr::qr;
@@ -264,6 +265,7 @@ fn main(t: Tills, now: &ShopStatusDto) -> View {
                 stack(now.tills.iter().map(|of| listed(t, of.clone()))),
             )
         }))
+        .child(part(|| t!("tills.keep_it_at_work"), stays_on([])))
         .child(settling())
         .child(stack([setting(
             || t!("tills.stop_being_the_main_till"),
