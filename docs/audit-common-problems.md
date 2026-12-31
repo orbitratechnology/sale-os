@@ -43,6 +43,7 @@ applies to Sale OS.
 | A power cut in the first second of a new till left a file it then called encrypted | **A fault found on the way**, fixed: a file nothing was written to is made anew | `encryption.rs`, crash runs on Windows |
 | "Do you have it in blue?" means a walk to the shelf | The menu of sizes and colours says how many are left of each | `goods.rs` |
 | On an upright tablet the item scanned last had no name; on small phones in Tamil some words were taken apart | **Faults found on the way**, fixed. The layout test now also notices broken words | `phone.rs` |
+| On a Mac, looking for USB scanners a second time stopped the whole till | **A fault found on the way**, fixed: one lasting thread looks for them | `hidpos.rs`, `operations.rs` on macOS |
 | Reordering by guesswork | "What to order": what sells in a week, how long the stock lasts, how much to buy, by supplier; printed, as PDF or CSV | `figures.rs` |
 | VAT added up by hand at month's end | The VAT of any days by rate and the tax invoices with the buyers' numbers, for the accountant ([ADR-036](adr/0036-dated-rates-and-tax-invoices-in-the-cloud.md)) | `figures.rs`: equal to the sum of the receipts |
 | SSCL changes on a date | A new rate, also of the service charge, is entered ahead with its day | `figures.rs` |

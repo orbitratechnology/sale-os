@@ -466,34 +466,89 @@ impl HidBackend for HidApiBackend {
     }
 }
 
+/// Has `work` done by one thread that never ends, whoever asks.
+///
+/// On macOS hidapi ties its only device manager to the thread that asks first. Asked again from another
+/// thread once that one had ended (a pool lets an idle thread go after ten seconds), the system
+/// stopped the whole program.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn on_the_same_thread<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    use std::sync::{OnceLock, mpsc};
+    type Work = Box<dyn FnOnce() + Send>;
+    static THREAD: OnceLock<Result<mpsc::Sender<Work>, String>> = OnceLock::new();
+    let thread = THREAD.get_or_init(|| {
+        let (give, take) = mpsc::channel::<Work>();
+        std::thread::Builder::new()
+            .name("usb-hid".into())
+            .spawn(move || {
+                for work in take {
+                    // One search that fails ends neither the thread nor the next search.
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+                }
+            })
+            .map(|_| give)
+            .map_err(|e| e.to_string())
+    });
+    let (answer, answered) = mpsc::channel();
+    let work: Work = Box::new(move || {
+        let _ = answer.send(work());
+    });
+    let gone = || "the search for USB scanners stopped".to_owned();
+    thread
+        .as_ref()
+        .map_err(Clone::clone)?
+        .send(work)
+        .map_err(|_| gone())?;
+    answered.recv().map_err(|_| gone())?
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl HidBackend for HidApiBackend {
     fn list(&self) -> Result<Vec<HidPosDevice>, String> {
-        let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
-        let mut out: Vec<HidPosDevice> = Vec::new();
-        for d in api.device_list().filter(|d| d.usage_page() == POS_BARCODE_PAGE) {
-            let path = d.path().to_string_lossy().into_owned();
-            if out.iter().any(|o| o.path == path) {
-                continue;
-            }
-            out.push(HidPosDevice {
-                path,
-                vendor_id: d.vendor_id(),
-                product_id: d.product_id(),
-                serial_number: d.serial_number().filter(|s| !s.is_empty()).map(str::to_owned),
-                manufacturer: d.manufacturer_string().map(str::to_owned),
-                product: d.product_string().map(str::to_owned),
-            });
+        if cfg!(target_os = "macos") {
+            on_the_same_thread(list)
+        } else {
+            list()
         }
-        Ok(out)
     }
 
     fn open(&self, device: &HidPosDevice) -> Result<Box<dyn HidLink>, String> {
-        let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
         let path = std::ffi::CString::new(device.path.clone()).map_err(|e| e.to_string())?;
-        let dev = api.open_path(&path).map_err(|e| e.to_string())?;
+        let open = move || {
+            let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
+            api.open_path(&path).map_err(|e| e.to_string())
+        };
+        let dev = if cfg!(target_os = "macos") {
+            on_the_same_thread(open)?
+        } else {
+            open()?
+        };
         Ok(Box::new(HidApiLink(dev)))
     }
+}
+
+/// The attached scanners, as hidapi sees them now.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn list() -> Result<Vec<HidPosDevice>, String> {
+    let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
+    let mut out: Vec<HidPosDevice> = Vec::new();
+    for d in api.device_list().filter(|d| d.usage_page() == POS_BARCODE_PAGE) {
+        let path = d.path().to_string_lossy().into_owned();
+        if out.iter().any(|o| o.path == path) {
+            continue;
+        }
+        out.push(HidPosDevice {
+            path,
+            vendor_id: d.vendor_id(),
+            product_id: d.product_id(),
+            serial_number: d.serial_number().filter(|s| !s.is_empty()).map(str::to_owned),
+            manufacturer: d.manufacturer_string().map(str::to_owned),
+            product: d.product_string().map(str::to_owned),
+        });
+    }
+    Ok(out)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
@@ -1047,6 +1102,26 @@ impl HidLink for EmulatedLink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Looking for scanners twice, from threads that have both ended, stopped the program on macOS.
+    #[test]
+    fn scanners_are_looked_for_from_any_thread() {
+        for _ in 0..3 {
+            let look = std::thread::spawn(|| HidApiBackend.list());
+            // What it finds depends on the computer; that it answers does not.
+            let _ = look.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn one_thread_does_it_all_and_outlives_a_failure() {
+        let who = || on_the_same_thread(|| Ok(std::thread::current().id()));
+        let first = std::thread::spawn(who).join().unwrap().unwrap();
+        let failed: Result<(), String> = on_the_same_thread(|| panic!("a search that fails (expected here)"));
+        assert!(failed.is_err());
+        assert_eq!(on_the_same_thread(|| Err::<(), _>("no".into())), Err("no".into()));
+        assert_eq!(std::thread::spawn(who).join().unwrap(), Ok(first));
+    }
 
     #[test]
     fn the_default_layout_reads_a_single_report() {
