@@ -7,11 +7,12 @@ use nsh_core::platform::{Languages, Locale, Os};
 use nsh_core::prelude::{Bounds, Points, Size, px};
 use nsh_core::{JsonValue, ViewKind};
 use pos_domain::Money;
+use pos_runtime::db_key::MemoryDbKey;
 use pos_runtime::{Chosen, FolderFile, PhoneFolder, Place, api, usb};
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use support::{At, OWNER_PIN, TestTill};
 
 const TEA: &str = "4791234567891";
@@ -78,8 +79,16 @@ fn device(width: f32, height: f32, language: &str) -> Phone {
     // There is one camera in the process, whatever a test that failed left of it.
     static CAMERA: Mutex<()> = Mutex::new(());
     let camera = CAMERA.lock().unwrap_or_else(PoisonError::into_inner);
+    let till = TestTill::stocked_with(At::Till, configured(width, height, language));
+    Phone {
+        till,
+        _camera: camera,
+    }
+}
+
+fn configured(width: f32, height: f32, language: &str) -> impl FnOnce(&mut nsh_engine::EngineConfig) + use<> {
     let language = Locale::parse(language).unwrap();
-    let till = TestTill::stocked_with(At::Till, move |config| {
+    move |config| {
         config.ui_sets.push(nsh_scanner::registry());
         config.environment.os = Os::Android;
         config.environment.locale = language;
@@ -90,10 +99,6 @@ fn device(width: f32, height: f32, language: &str) -> Phone {
             width: px(width),
             height: px(height),
         };
-    });
-    Phone {
-        till,
-        _camera: camera,
     }
 }
 
@@ -376,6 +381,79 @@ fn help_with_a_device_fits_in_every_language() {
                 till.press(&says(language, "trouble", "something_else"));
                 till.settle();
             }
+        }
+    }
+    assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
+}
+
+/// Bringing a till back, and repairing a damaged one: seldom seen, and never at a good moment.
+#[test]
+fn bringing_a_till_back_fits_in_every_language() {
+    let keys = Arc::new(MemoryDbKey::default());
+    let old = TestTill::keyed(tempfile::tempdir().unwrap(), keys.clone());
+    old.set_up();
+    let stick = tempfile::tempdir().unwrap();
+    old.files.choose(stick.path().join("Sale OS"));
+    let key = old.run(async {
+        api::backup::backup_choose_folder(&old.services).await.unwrap();
+        api::backup::backup_now(&old.services).await.unwrap();
+        api::backup::security_recovery_key(&old.services).await.unwrap()
+    });
+    let old = old.gone();
+    let mut damaged = std::fs::read(old.path().join("pos.db")).unwrap();
+    damaged[16..2048].fill(0x5a);
+
+    let mut problems = Vec::new();
+    let mut look = |till: &TestTill, width, height, language: &str, what: &str| {
+        for p in misplaced(till, width, height).into_iter().chain(small(till)) {
+            problems.push(format!("{width}×{height} {language} {what}: {p}"));
+        }
+    };
+    for (width, height) in [(360.0, 740.0), (820.0, 1180.0), (1180.0, 820.0)] {
+        for language in ["en-LK", "si-LK", "ta-LK"] {
+            let mut till = TestTill::keyed_with(
+                tempfile::tempdir().unwrap(),
+                Arc::new(MemoryDbKey::default()),
+                configured(width, height, language),
+            );
+            till.press(&says(language, "recover", "bring_a_till_back"));
+            till.settle();
+            look(&till, width, height, language, "the ways");
+            till.files.choose(stick.path().into());
+            till.press(&format!(
+                "role:button[{}]",
+                says(language, "recover", "a_stick_or_folder")
+            ));
+            till.settle();
+            look(&till, width, height, language, "the backups");
+            till.press(&format!("text:{} >> nth=0", says(language, "setup", "choose")));
+            till.settle();
+            look(&till, width, height, language, "the key");
+            till.fill(
+                &format!("label:{}", says(language, "shell", "recovery_key")),
+                &key,
+            );
+            till.press(&says(language, "common", "next"));
+            till.see(&says(language, "recover", "is_this_the_till"));
+            till.settle();
+            look(&till, width, height, language, "whose till");
+            // The stand-in camera is one till's at a time.
+            drop(till);
+
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::create_dir(dir.path().join("backups")).unwrap();
+            for f in std::fs::read_dir(old.path().join("backups")).unwrap() {
+                let f = f.unwrap();
+                std::fs::copy(f.path(), dir.path().join("backups").join(f.file_name())).unwrap();
+            }
+            std::fs::write(dir.path().join("pos.db"), &damaged).unwrap();
+            let mut till = TestTill::keyed_with(dir, keys.clone(), configured(width, height, language));
+            till.see(&says(language, "recover", "a_good_backup_was_found"));
+            till.settle();
+            look(&till, width, height, language, "the repair");
+            till.press(&says(language, "recover", "another_backup"));
+            till.settle();
+            look(&till, width, height, language, "another backup");
         }
     }
     assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());

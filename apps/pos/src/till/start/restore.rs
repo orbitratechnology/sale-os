@@ -144,7 +144,19 @@ pub fn restore(leave: impl Fn() + Copy + 'static) -> impl IntoElement {
                             Some(untracked(|| match (tills, chosen) {
                                 (_, Some(of)) => with_key(r, of, back),
                                 (Some(tills), None) => choice(r, tills, back),
-                                (None, None) => account(r, back),
+                                (None, None) => account(
+                                    r.email,
+                                    r.password,
+                                    r.busy,
+                                    || {
+                                        t!(
+                                            "setup.sign_in_with_the_shops_cloud_account",
+                                            key = t!("common.recovery_key")
+                                        )
+                                    },
+                                    move || r.sign_in(),
+                                    back,
+                                ),
                             }))
                         }))
                 }),
@@ -156,43 +168,64 @@ fn leaving(r: Restore, back: impl Fn() + 'static) -> impl IntoElement {
     ui::button(Kind::Secondary, || t!("common.back"), back).disabled(r.busy)
 }
 
-fn account(r: Restore, back: impl Fn() + 'static) -> View {
+/// Signing in with the shop's cloud account.
+pub(super) fn account(
+    email: Signal<String>,
+    password: Signal<String>,
+    busy: Signal<bool>,
+    says: impl Fn() -> String + 'static,
+    sign_in: impl Fn() + Clone + 'static,
+    back: impl Fn() + 'static,
+) -> View {
+    let (first, second) = (sign_in.clone(), sign_in.clone());
     ui::card()
         .p_6()
         .gap_4()
-        .child(ui::marked(
-            icons::CLOUD,
-            Tint::Blue,
-            ui::body(|| {
-                t!(
-                    "setup.sign_in_with_the_shops_cloud_account",
-                    key = t!("common.recovery_key")
-                )
-            })
-            .flex_1(),
-        ))
+        .child(ui::marked(icons::CLOUD, Tint::Blue, ui::body(says).flex_1()))
         .child(ui::field(
             || t!("settings.cloud_account_email"),
             ui::none,
             ui::none,
-            ui::text_input(|| t!("settings.cloud_account_email"), r.email)
+            ui::text_input(|| t!("settings.cloud_account_email"), email)
                 .keyboard_type(KeyboardType::Email)
                 .auto_focus(true)
-                .on_submit(ui::entered(move |_| r.sign_in())),
+                .on_submit(ui::entered(move |_| first())),
         ))
         .child(ui::field(
             || t!("settings.password"),
             ui::none,
             ui::none,
-            ui::text_input(|| t!("settings.password"), r.password)
+            ui::text_input(|| t!("settings.password"), password)
                 .masked(true)
-                .on_submit(ui::entered(move |_| r.sign_in())),
+                .on_submit(ui::entered(move |_| second())),
         ))
-        .child(ui::row().justify_end().gap_2().child(leaving(r, back)).child(
-            ui::button(Kind::Primary, || t!("common.sign_in"), move || r.sign_in()).disabled(move || {
-                r.busy.get() || r.email.with(|e| e.trim().is_empty()) || r.password.with(String::is_empty)
-            }),
-        ))
+        .child(
+            ui::row()
+                .flex_wrap()
+                .justify_end()
+                .gap_2()
+                .child(ui::button(Kind::Secondary, || t!("common.back"), back).disabled(busy))
+                .child(
+                    ui::button(Kind::Primary, || t!("common.sign_in"), sign_in).disabled(move || {
+                        busy.get() || email.with(|e| e.trim().is_empty()) || password.with(String::is_empty)
+                    }),
+                ),
+        )
+}
+
+/// The recovery key, as it was written down.
+pub(super) fn key_field(key: Signal<String>) -> impl IntoElement {
+    ui::field(
+        || t!("shell.recovery_key"),
+        ui::none,
+        ui::none,
+        ui::text_input(|| t!("shell.recovery_key"), key)
+            .font_family("monospace")
+            .multiline(true)
+            .auto_focus(true)
+            .auto_correct(false)
+            .min_h(|| px(64.0)),
+    )
 }
 
 fn choice(r: Restore, tills: Vec<CloudTillDto>, back: impl Fn() + 'static) -> View {
@@ -257,26 +290,21 @@ fn with_key(r: Restore, of: Chosen, back: impl Fn() + 'static) -> View {
         .child(ui::banner(Tone::Warning, || {
             t!("setup.the_old_device_is_disconnected")
         }))
-        .child(ui::field(
-            || t!("shell.recovery_key"),
-            ui::none,
-            ui::none,
-            ui::text_input(|| t!("shell.recovery_key"), r.key)
-                .font_family("monospace")
-                .multiline(true)
-                .auto_focus(true)
-                .auto_correct(false)
-                .min_h(|| px(64.0)),
-        ))
+        .child(key_field(r.key))
         .child(when(r.busy, || ui::muted(|| t!("setup.bringing_the_till_back"))))
         .child(
-            ui::row().justify_end().gap_2().child(leaving(r, back)).child(
-                ui::button(
-                    Kind::Primary,
-                    || t!("setup.restore_here"),
-                    move || r.restore(of.clone()),
-                )
-                .disabled(move || r.busy.get() || r.key.with(|k| k.trim().is_empty())),
-            ),
+            ui::row()
+                .flex_wrap()
+                .justify_end()
+                .gap_2()
+                .child(leaving(r, back))
+                .child(
+                    ui::button(
+                        Kind::Primary,
+                        || t!("setup.restore_here"),
+                        move || r.restore(of.clone()),
+                    )
+                    .disabled(move || r.busy.get() || r.key.with(|k| k.trim().is_empty())),
+                ),
         )
 }

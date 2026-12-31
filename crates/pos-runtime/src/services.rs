@@ -58,6 +58,13 @@ pub struct AppServices {
     pub(crate) backups: Option<Arc<crate::backups::Backups>>,
     /// The backup on closing was asked for.
     closing: std::sync::atomic::AtomicBool,
+    /// The way to a phone's folders, also while the database does not open.
+    pub(crate) phone: std::sync::OnceLock<Arc<dyn crate::PhoneFolder>>,
+    /// The till's data is damaged: it did not open, or a check or a backup found it.
+    damaged: Arc<std::sync::atomic::AtomicBool>,
+    /// A till being brought back here from a backup.
+    pub(crate) recovering: tokio::sync::Mutex<crate::api::recover::Recovering>,
+    pub(crate) hasher: Arc<dyn PinHasher>,
     /// Restarts the app (after a restore). Set by the app; does nothing in tests.
     pub(crate) restart: Arc<dyn Fn() + Send + Sync>,
     /// Where the database key is kept, and whether the data is encrypted (ADR-023).
@@ -254,8 +261,9 @@ impl AppServices {
     /// Copies backups to a second folder that the system opens (phones and tablets).
     pub fn set_phone_folder(&self, folder: Arc<dyn crate::PhoneFolder>) {
         if let Some(backups) = &self.backups {
-            backups.set_phone(folder);
+            backups.set_phone(folder.clone());
         }
+        let _ = self.phone.set(folder);
     }
 
     /// Prints on the USB printers of `bus` (Android, where the system has no printer driver).
@@ -309,10 +317,13 @@ impl AppServices {
                 Err(ApiError::from_error(&e))
             }
         };
+        let damaged = Arc::new(std::sync::atomic::AtomicBool::new(
+            db.as_ref().is_err_and(|e| e.code == ErrorCode::StoreCorrupt),
+        ));
         let store = db.as_ref().ok().map(|db| SqliteStore::new(db.clone()));
         if let Some(s) = &store {
             // E11-T06: check the stock projection without delaying start-up (2 s at most).
-            let s = s.clone();
+            let (s, damaged) = (s.clone(), damaged.clone());
             tokio::spawn(async move {
                 match s.startup_stock_check(std::time::Duration::from_secs(2)).await {
                     Ok(pos_local_db::StartupStockCheck::Healthy) => tracing::info!("stock balances verified"),
@@ -323,7 +334,8 @@ impl AppServices {
                         )
                     }
                     Ok(pos_local_db::StartupStockCheck::IntegrityProblem(m)) => {
-                        tracing::error!(problem = %m, "database quick_check failed; stock not verified")
+                        tracing::error!(problem = %m, "database quick_check failed; stock not verified");
+                        damaged.store(true, std::sync::atomic::Ordering::Relaxed);
                     }
                     Ok(pos_local_db::StartupStockCheck::Deferred) => {
                         tracing::info!("stock verify took longer than 2 s; run it from diagnostics")
@@ -335,6 +347,7 @@ impl AppServices {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7Generator);
         let usb = Arc::new(crate::api::device::Usb::default());
+        let for_recovery = hasher.clone();
         let app = store.as_ref().map(|s| {
             let a = Arc::new(s.clone());
             let approvals = Arc::new(Approvals::default());
@@ -569,7 +582,7 @@ impl AppServices {
         };
         // E19-T03: hourly (when something changed), daily and on shutdown.
         let backups = db.as_ref().ok().map(|db| {
-            let b = crate::backups::Backups::new(db.clone(), data_dir, copies);
+            let b = crate::backups::Backups::new(db.clone(), data_dir, copies, damaged.clone());
             b.start();
             b
         });
@@ -587,6 +600,10 @@ impl AppServices {
             usb,
             backups,
             closing: std::sync::atomic::AtomicBool::new(false),
+            phone: std::sync::OnceLock::new(),
+            damaged,
+            recovering: tokio::sync::Mutex::default(),
+            hasher: for_recovery,
             restart: Arc::new(|| tracing::warn!("restart requested; no app to restart")),
             db_keys,
             encryption,
@@ -596,6 +613,17 @@ impl AppServices {
         // Put the stored printer, scanners and terminal to work (never fatal).
         services.devices_changed().await;
         services
+    }
+
+    /// Whether the till's data is damaged. It may still sell; it should be repaired soon
+    /// ([`crate::api::recover`]).
+    pub fn damaged(&self) -> bool {
+        self.damaged.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Something found the data damaged.
+    pub fn mark_damaged(&self) {
+        self.damaged.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Whether the last backup failed, here or in the second folder. What went wrong is the

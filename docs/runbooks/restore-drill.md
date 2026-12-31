@@ -51,6 +51,37 @@ sessions after the backup come back from the cloud.
 
 **Undoing a restore:** restore the "Before a restore" backup the same way.
 
+## On a new device
+
+For a till that is lost, stolen or broken. Needed: a backup (a stick, the second folder, or one file that
+came by email or from a drive on the web) and the **recovery key** the owner wrote down.
+
+1. Install Sale OS. On "Set up Sale OS" choose **Bring a till back from a backup**.
+2. Choose where the backup is, then the backup. The newest is usually right.
+3. Type the recovery key. Sale OS checks the whole backup and shows whose till it is, how many sales it holds and
+   the last receipt.
+4. **Bring it back here.** Sale OS starts again as that till; on a phone, close it and open it again.
+5. Switch the old device off for good: both would give the same receipt numbers. Print a test receipt, and choose
+   the second folder again.
+
+Sales made after the backup are only on the old device. If its disk can still be read, its `pos.db` is as good
+as a backup: choose it as **One file**.
+
+## When the till says its data is damaged
+
+A failing disk, mostly. The message stands over every screen, or in place of the sign-in when the data does not
+open at all.
+
+1. Press **Repair…** (or read on, when it is the whole screen). Sale OS finds its newest good backup, here or
+   in the second folder, and says how many sales made since then it can still read.
+2. The owner types their PIN and presses **Repair and restart**. The backup takes the place of the damaged
+   data, and the sales, returns, stock and changes since are done again.
+3. When it says that some of the last sales may be missing, compare the sales history with the printed receipts.
+4. The damaged file is kept as a "Before a restore" backup. A disk that did this once does it again: replace it,
+   and choose a second folder on another one first.
+
+No good backup found: **Another backup** takes one from a stick or a file.
+
 ## In the cloud
 
 A linked till also sends its newest backup to the cloud once a day, encrypted (ADR-028). The cloud
@@ -60,12 +91,11 @@ other; the till fetches it first.
 
 ### A new device, from the cloud
 
-For a till that is lost, stolen or broken. Needed: the internet, the shop's cloud account, and the
-**recovery key** the owner wrote down.
+Needed: the internet, the shop's cloud account, and the **recovery key** the owner wrote down.
 
 1. If the old device still works, let it send everything first (the status bar says so). What it
    has not sent is only on it.
-2. Install Sale OS on the new device. On "Set up Sale OS" choose **Restore a till from the cloud**.
+2. Install Sale OS on the new device. On "Set up Sale OS" choose **Bring a till back from a backup**, then **Cloud**.
 3. Sign in, choose the till's newest backup, type the recovery key. A wrong key changes nothing.
 4. Sale OS restarts as that till; on a phone, close it and open it again. Its later sales come back
    from the cloud with their receipt numbers before the first new sale. Check the last ones.
@@ -92,14 +122,9 @@ Windows account that runs Sale OS.
 
 ## If the app does not start
 
-The app's own restore screen needs the app to open. If the database itself will not open:
-
-1. Close Sale OS.
-2. In `<app data>`, move `pos.db`, `pos.db-wal` and `pos.db-shm` into a new folder named
-   `damaged-<date>` (keep them for support; never delete them).
-3. Copy the chosen backup to `<app data>\pos.db` (from `backups\` or the second folder).
-4. Start Sale OS. An older backup is upgraded on start-up, after its own pre-upgrade backup. If
-   the backup came from another computer, it asks for that till's recovery key first.
+If not even its window comes up, install Sale OS again over the old one: the data is not touched. If it still
+does not, keep the folder `<app data>` (copy it to a stick) and bring the till back on another device from the
+backups in it.
 
 ## The drill
 
@@ -128,6 +153,11 @@ Automated, run on every CI build:
   new device restores it and has all 3 sales, goes on with number 4, and the cloud holds each sale
   once. A wrong key changes nothing. A cut-off upload sends only what was missing. Bytes changed in
   the store are refused.
+- `crates/pos-local-db/tests/recovery.rs`: a till sells, changes a price, takes a photo and parks an order after
+  its backup, then one page of its database after another is damaged. It comes back each time, never with a sale
+  that was not made, and mostly with everything.
+- `crates/pos-runtime/tests/recover.rs`: a new device takes a till from a stick and from a renamed file; a
+  damaged one is repaired with the owner's PIN; a database that is gone comes back from the backups beside it.
 - `apps/pos/tests` (the settings' backups page): "Back up now", Check and the
   confirmation, on the real screens.
 
@@ -137,8 +167,8 @@ By hand, on the pilot machine before go-live (record the date and the result bel
 2. Choose a second folder on a USB stick; check a backup appears there.
 3. Restore the manual backup. After the restart, sales history shows three sales.
 4. Restore the "Before a restore" backup. Five sales again.
-5. Close the app, remove `pos.db`, copy the latest backup from the USB stick to `pos.db`
-   ("If the app does not start"), start: the till opens with the backup's sales.
+5. On another PC, bring the till back from the USB stick ("On a new device"): the same sales, and the next
+   receipt number follows. Then remove Sale OS there again.
 
 | Date | Machine | Who | Result |
 |---|---|---|---|

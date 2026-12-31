@@ -22,7 +22,7 @@ use uuid::Uuid;
 /// Between the owner's sign-in and the restore; memory only.
 #[derive(Default)]
 pub(crate) struct Restoring {
-    owner: Option<OwnerSession>,
+    pub owner: Option<OwnerSession>,
     /// A backup that was fetched and is whole: a mistyped key does not fetch it again.
     fetched: Option<(String, PathBuf, Fetched)>,
 }
@@ -102,7 +102,7 @@ pub async fn cloud_restore_sign_in(
                 id: i.id,
                 created_at: Timestamp::from_millis(i.meta.created_at).to_rfc3339(),
                 size_kb: u32::try_from(i.size_bytes / 1024).unwrap_or(u32::MAX),
-                sales: u32::try_from(i.meta.sales).unwrap_or(u32::MAX),
+                sales: i.meta.sales.map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)),
             };
             match tills[from..]
                 .iter_mut()
@@ -241,7 +241,7 @@ impl Pieces for OwnersPieces<'_> {
 
 /// Registers this device as the till in `file` and gives the till's database made its own, as one
 /// file in `dir`.
-async fn moved_here(
+pub(super) async fn moved_here(
     cloud: &Cloud,
     owner: &OwnerSession,
     business: Uuid,

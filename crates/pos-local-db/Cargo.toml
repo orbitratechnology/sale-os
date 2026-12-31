@@ -11,6 +11,8 @@ publish.workspace = true
 async-trait.workspace = true
 crc32fast.workspace = true
 flate2.workspace = true
+# Rows one by one, as `sqlx` gives them: a damaged table is read as far as it goes.
+futures-util = { version = "0.3", default-features = false }
 getrandom.workspace = true
 libsqlite3-sys.workspace = true
 pos-application.workspace = true

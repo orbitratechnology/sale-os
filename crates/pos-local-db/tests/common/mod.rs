@@ -11,6 +11,7 @@ use pos_domain::staff::Pin;
 use pos_domain::{
     Clock, IdGenerator, RatePpm, Role, SessionId, TaxCategoryId, Timestamp, UserId, UuidV7Generator,
 };
+use pos_local_db::crypto::DbKey;
 use pos_local_db::{DbOptions, LocalDb, SqliteStore};
 use pos_testkit::FixedClock;
 use std::sync::Arc;
@@ -47,8 +48,19 @@ pub async fn shop() -> Shop {
 /// As [`shop`], running `prepare` (SQL) on the new database before the workspace is set up
 /// (e.g. the E17-T02 coverage triggers).
 pub async fn shop_with(prepare: &str) -> Shop {
+    open_shop(prepare, None).await
+}
+
+/// As [`shop`], encrypted with `key` if there is one.
+pub async fn shop_keyed(key: Option<DbKey>) -> Shop {
+    open_shop("", key).await
+}
+
+async fn open_shop(prepare: &str, key: Option<DbKey>) -> Shop {
     let dir = TempDir::new().unwrap();
-    let store = SqliteStore::new(LocalDb::open(&DbOptions::in_dir(dir.path())).await.unwrap());
+    let mut opts = DbOptions::in_dir(dir.path());
+    opts.key = key;
+    let store = SqliteStore::new(LocalDb::open(&opts).await.unwrap());
     if !prepare.is_empty() {
         sqlx::raw_sql(prepare).execute(store.db().writer()).await.unwrap();
     }

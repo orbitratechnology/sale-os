@@ -238,6 +238,50 @@ impl TestTill {
         (till, recovery)
     }
 
+    /// A till with encrypted data, and what a second start of it needs: the same folder and keychain.
+    pub fn keyed(dir: tempfile::TempDir, keys: Arc<MemoryDbKey>) -> Self {
+        Self::keyed_with(dir, keys, |_| {})
+    }
+
+    pub fn keyed_with(
+        dir: tempfile::TempDir,
+        keys: Arc<MemoryDbKey>,
+        configure: impl FnOnce(&mut EngineConfig),
+    ) -> Self {
+        let runtime: &'static Runtime = Box::leak(Box::new(Runtime::new().unwrap()));
+        let files = Files::default();
+        let services = runtime.block_on(async {
+            let hasher = Arc::new(pos_application::auth::Argon2PinHasher::with_params(8, 1, 1));
+            AppServices::start_with(dir.path(), None, hasher, keys)
+                .await
+                .with_file_dialog(Arc::new(files.clone()))
+        });
+        let mut till = Self::window(runtime, dir, files, Arc::new(services), configure);
+        till.settle();
+        till
+    }
+
+    /// Sets the shop up behind the screen, with goods, and signs its owner in.
+    pub fn set_up(&self) {
+        self.run(async {
+            let made = api::app::setup_create_workspace(&self.services, shop())
+                .await
+                .unwrap();
+            api::app::auth_login(&self.services, made.owner_user_id, OWNER_PIN.into())
+                .await
+                .unwrap();
+            stock(&self.services).await;
+        });
+    }
+
+    /// Ends it as a crash would, and gives its folder.
+    pub fn gone(self) -> tempfile::TempDir {
+        if let Ok(db) = self.services.db.clone() {
+            self.runtime.block_on(db.close());
+        }
+        self.dir
+    }
+
     /// A till that is linked to a cloud of its own.
     pub fn linked() -> (Self, Cloud) {
         let runtime: &'static Runtime = Box::leak(Box::new(Runtime::new().unwrap()));

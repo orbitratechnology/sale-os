@@ -106,6 +106,35 @@ actions! {
     SYNC_EVENT_REJECTED = "sync.event_rejected",
 }
 
+/// What an entry that stands for itself can be about: see `replay`.
+pub(crate) const ABOUT: &[&str] = &[
+    "backup",
+    "business",
+    "cart",
+    "cash_session",
+    "category",
+    "data_export",
+    "deal",
+    "device",
+    "export",
+    "import",
+    "inventory_document",
+    "location",
+    "payment_attempt",
+    "print_job",
+    "product",
+    "product_variant",
+    "receipt",
+    "register",
+    "return",
+    "sale",
+    "setting",
+    "staff_user",
+    "stock_balances",
+    "tax_category",
+    "tax_rate",
+];
+
 /// One audit row, written in the same transaction as the change it describes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AuditEntry {

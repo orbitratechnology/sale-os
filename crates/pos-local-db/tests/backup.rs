@@ -92,7 +92,7 @@ async fn back_up_restore_and_keep_what_was_replaced() {
 
     // A backup is whole and described.
     let b = db.backup(BackupKind::Manual).await.unwrap();
-    assert_eq!((b.meta.kind, b.meta.sales), (BackupKind::Manual, 2));
+    assert_eq!((b.meta.kind, b.meta.sales), (BackupKind::Manual, Some(2)));
     assert!(b.meta.outbox_sequence > 0 && b.size_bytes > 0);
     assert!(!b.path.with_extension("db.partial").exists());
     let v = backup::verify(&b.path, None, &std::env::temp_dir())
@@ -107,9 +107,12 @@ async fn back_up_restore_and_keep_what_was_replaced() {
     let opts = DbOptions::in_dir(db.path().parent().unwrap());
     db.clone().close().await;
     let report = backup::restore(&opts, &b.path).await.unwrap();
-    assert_eq!(report.restored.sales, 2);
+    assert_eq!(report.restored.sales, Some(2));
     let kept = report.kept.unwrap();
-    assert_eq!((kept.meta.kind, kept.meta.sales), (BackupKind::PreRestore, 4));
+    assert_eq!(
+        (kept.meta.kind, kept.meta.sales),
+        (BackupKind::PreRestore, Some(4))
+    );
 
     // The database is as it was at the backup; the replaced one can be restored in turn.
     let back = LocalDb::open(&opts).await.unwrap();
@@ -253,7 +256,7 @@ async fn a_wal_file_beside_a_backup_is_never_opened() {
     let opts = DbOptions::in_dir(db.path().parent().unwrap());
     db.clone().close().await;
     let report = backup::restore(&opts, &copied.path).await.unwrap();
-    assert_eq!(report.restored.sales, 1);
+    assert_eq!(report.restored.sales, Some(1));
     assert_eq!(
         std::fs::read(&wal).unwrap(),
         vec![0xA5u8; 64 * 1024],

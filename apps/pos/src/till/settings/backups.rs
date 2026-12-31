@@ -71,10 +71,11 @@ impl Safe {
             move |answer| match answer {
                 Ok(b) => {
                     let size = file_size(b.size_kb);
-                    self.desk.till.notices.done(if b.sales == 1 {
-                        t!("settings.backed_up_n_sale_size", n = b.sales, size = size)
+                    let n = b.sales.unwrap_or(0);
+                    self.desk.till.notices.done(if n == 1 {
+                        t!("settings.backed_up_n_sale_size", n = n, size = size)
                     } else {
-                        t!("settings.backed_up_n_sales_size", n = b.sales, size = size)
+                        t!("settings.backed_up_n_sales_size", n = n, size = size)
                     });
                     self.now.again();
                 }
@@ -237,6 +238,11 @@ fn panels(safe: Safe, now: &BackupStatusDto) -> View {
             t!("settings.write_the_recovery_key_down_and")
         }));
     }
+    if now.second_folder_forgotten {
+        warnings.push(ui::banner(Tone::Danger, || {
+            t!("recover.the_second_folder_is_not_known_any_more")
+        }));
+    }
     if let Some(why) = now.second_folder_problem.clone() {
         warnings.push(ui::banner(Tone::Danger, move || {
             t!("settings.the_last_copy_to_the_second", why = why)
@@ -377,7 +383,9 @@ fn line(safe: Safe, b: BackupDto) -> AnyElement {
     let detail = {
         let b = b.clone();
         move || {
-            let mut all = vec![why(&b.kind), sales(b.sales), file_size(b.size_kb)];
+            let mut all = vec![why(&b.kind)];
+            all.extend(b.sales.map(sales));
+            all.push(file_size(b.size_kb));
             if b.second_folder_only {
                 all.push(t!("settings.second_folder_only"));
             }
@@ -473,7 +481,7 @@ fn key_dialog(safe: Safe, key: String) -> impl IntoElement {
 fn restore_dialog(safe: Safe, b: &BackupDto) -> impl IntoElement + use<> {
     let linked = untracked(|| safe.now.get()).is_some_and(|n| n.linked);
     let sure = signal(false);
-    let (when_made, n, id) = (clock::moment(&b.created_at), b.sales, b.id.clone());
+    let (when_made, n, id) = (clock::moment(&b.created_at), b.sales.unwrap_or(0), b.id.clone());
     let lost = when_made.clone();
     ui::modal(
         || t!("settings.restore_a_backup"),

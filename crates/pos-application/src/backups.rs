@@ -61,6 +61,17 @@ impl BackupAudit {
         .await
     }
 
+    /// Written into a till's database that came back without anyone signed in: on a new device
+    /// with the recovery key, or in place of a damaged one with an owner's PIN.
+    pub async fn brought_back(
+        &self,
+        ctx: &CommandContext,
+        file: &str,
+        about: serde_json::Value,
+    ) -> Result<(), AppError> {
+        self.record(ctx, audit::BACKUP_RESTORED, file, about).await
+    }
+
     /// The owner exported all the business's data (`data.exported`): the file's name (never
     /// its folder), the tables and the rows.
     pub async fn data_exported(

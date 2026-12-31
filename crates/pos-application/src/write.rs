@@ -748,6 +748,11 @@ impl WriteSetBuilder {
         });
         self
     }
+    /// A write made elsewhere: a change to master data, read from its event.
+    pub(crate) fn op(mut self, op: WriteOp) -> Self {
+        self.ops.push(op);
+        self
+    }
     pub fn put_setting(mut self, record: SettingRecord, expected_version: Option<u64>) -> Self {
         self.ops.push(WriteOp::PutSetting {
             record,

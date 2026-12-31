@@ -107,13 +107,10 @@ Only when the shop uses the cloud (several tills, or reports away from the shop)
    disconnects the old till, so the old PC can never sync again.
 
 Sales the old PC had sent are in the cloud. Sales it had not sent are lost unless its disk can
-be read: then restore its last backup with the old till's recovery key (restore-drill.md, "If
-the app does not start").
+be read: then bring the till back from its `pos.db` as one file ([restore drill](restore-drill.md#on-a-new-device)).
 
-**Unlinked till.**
-1. Install Sale OS on the new PC.
-2. Copy the newest backup from the second folder to `<app data>\pos.db`.
-3. Start Sale OS. It asks for the old till's **recovery key**, which the owner wrote down.
+**Unlinked till.** On the new PC choose **Bring a till back from a backup** and take the newest one from the
+second folder ([restore drill](restore-drill.md#on-a-new-device)). It asks for the old till's **recovery key**.
 
 ## 6. A revoked device
 

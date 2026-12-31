@@ -97,10 +97,18 @@ pub(crate) async fn run(
         "applying migrations"
     );
     if let Err(e) = migrator.run(writer).await {
-        return Err(MigrationFailure {
-            error: StoreError::Migration(e.to_string()),
-            backup,
-        });
+        let says = e.to_string();
+        // A damaged page met on the way is damage, not a fault of the upgrade.
+        let error = match e {
+            sqlx::migrate::MigrateError::Execute(e) | sqlx::migrate::MigrateError::ExecuteMigration(e, _) => {
+                match StoreError::from_sqlx(e) {
+                    damaged @ StoreError::Corrupt(_) => damaged,
+                    _ => StoreError::Migration(says),
+                }
+            }
+            _ => StoreError::Migration(says),
+        };
+        return Err(MigrationFailure { error, backup });
     }
     Ok(MigrationReport {
         from_version,

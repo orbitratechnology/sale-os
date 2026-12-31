@@ -241,14 +241,14 @@ pub fn Setup() -> impl IntoElement {
     let problem = signal(None::<String>);
     let busy = signal(false);
     let forward = element_ref();
-    // A till that is already in the cloud can come back here instead.
-    let restorable = signal(false);
+    // A till that has a backup can come back here instead.
+    let ways = signal(api::recover::RecoverWaysDto::default());
     let restoring = signal(false);
     store.start(async move {
-        let offered = store
-            .ask(|s| async move { api::restore::cloud_restore_offered(&s).await })
+        let found = store
+            .ask(|s| async move { api::recover::recover_ways(&s).await })
             .await;
-        restorable.set(offered.unwrap_or_default());
+        ways.set(found.unwrap_or_default());
     });
     // The review has no field to type in: Enter creates the shop.
     effect(move || {
@@ -311,7 +311,7 @@ pub fn Setup() -> impl IntoElement {
     };
 
     when(restoring, move || {
-        super::restore::restore(move || restoring.set(false))
+        super::back::back(ways.get_untracked(), move || restoring.set(false))
     })
     .otherwise(move || {
         centred(
@@ -321,14 +321,31 @@ pub fn Setup() -> impl IntoElement {
                 .gap_6()
                 .child(
                     view()
-                        .gap_1()
+                        .gap_3()
                         .child(ui::title(|| t!("setup.set_up_sale_os")).text_2xl())
                         .child(ui::muted(|| {
                             t!(
                                 "setup.not_linked_to_the_cloud_everything",
                                 mode = t!("setup.sandbox_mode")
                             )
-                        })),
+                        }))
+                        // Whose backups are still here most likely wants them, not a new shop.
+                        .child(when(
+                            move || ways.get().here,
+                            || ui::banner(Tone::Good, || t!("recover.backups_are_still_here")),
+                        ))
+                        .child(when(
+                            move || ways.get().possible,
+                            move || {
+                                ui::icon_button(
+                                    Kind::Secondary,
+                                    icons::HISTORY,
+                                    || t!("recover.bring_a_till_back"),
+                                    move || restoring.set(true),
+                                )
+                                .self_start()
+                            },
+                        )),
                 )
                 .child(steps(step))
                 .child(
@@ -376,14 +393,6 @@ pub fn Setup() -> impl IntoElement {
                                 ),
                         ),
                 )
-                .child(when(restorable, move || {
-                    view().items_center().child(ui::icon_button(
-                        Kind::Ghost,
-                        icons::HISTORY,
-                        || t!("setup.restore_a_till_from_the_cloud"),
-                        move || restoring.set(true),
-                    ))
-                }))
                 .child(view().items_center().child(ui::language_picker())),
         )
     })

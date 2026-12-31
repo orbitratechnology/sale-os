@@ -10,7 +10,7 @@
 
 use crate::ApiError;
 use crate::cloud_backups::{self, CloudCopies, Sent};
-use crate::phone_folder::{self, Fetched, PhoneFolder, Place};
+use crate::phone_folder::{self, Fetched, PhoneFolder};
 use pos_domain::ErrorCode;
 use pos_local_db::LocalDb;
 use pos_local_db::backup::{self, BackupInfo, BackupKind};
@@ -32,19 +32,110 @@ struct Config {
     secondary_folder: Option<PathBuf>,
     /// The second folder on a phone, in place of `secondary_folder`.
     #[serde(default)]
-    secondary_place: Option<Place>,
+    secondary_place: Option<phone_folder::Place>,
     /// When the owner confirmed writing the recovery key down (ADR-023), epoch ms.
     #[serde(default)]
     recovery_key_confirmed_at: Option<i64>,
     #[serde(default)]
     cloud: Sent,
+    /// The file could not be read once, and where the second copies went is not known any more.
+    #[serde(default)]
+    forgotten: bool,
+}
+
+/// What is remembered in the file, which may be missing, or damaged.
+fn remembered(path: &Path) -> Config {
+    let text = match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Config::default(),
+        text => text,
+    };
+    let read = text
+        .map_err(|e| e.to_string())
+        .and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()));
+    read.unwrap_or_else(|e| {
+        tracing::error!(error = %e, "the settings of the backups could not be read");
+        Config {
+            forgotten: true,
+            ..Config::default()
+        }
+    })
+}
+
+/// For copies that are looked into, and what is fetched from elsewhere. Emptied at every start.
+pub(crate) fn work_in(data_dir: &Path) -> PathBuf {
+    data_dir.join("backup-work")
+}
+
+const REMEMBERED: &str = "backup-config.json";
+
+/// Where a backup that was found is read from.
+#[derive(Clone)]
+pub(crate) enum Place {
+    /// A file with a path.
+    Here,
+    Phone(Arc<dyn PhoneFolder>, phone_folder::Place),
+}
+
+/// The backups in a phone's folder.
+pub(crate) async fn listed(place: &Place, work: &Path) -> Result<Vec<BackupInfo>, String> {
+    let Place::Phone(phone, folder) = place.clone() else {
+        return Ok(Vec::new());
+    };
+    let work = work.to_owned();
+    blocking(move || {
+        phone_folder::list(phone.as_ref(), &folder, &work, &mut phone_folder::Known::new())
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// The backups in the second folder of the till in `data_dir`, whose database may not open.
+pub(crate) async fn elsewhere(
+    data_dir: &Path,
+    phone: Option<&Arc<dyn PhoneFolder>>,
+) -> Vec<(BackupInfo, Place)> {
+    let config = remembered(&data_dir.join(REMEMBERED));
+    let (found, place) = match (config.secondary_place, phone, config.secondary_folder) {
+        (Some(folder), Some(phone), _) => {
+            let place = Place::Phone(phone.clone(), folder);
+            (listed(&place, &work_in(data_dir)).await, place)
+        }
+        (_, _, Some(folder)) => (blocking(move || Ok(backup::list(&folder))).await, Place::Here),
+        _ => return Vec::new(),
+    };
+    let found = found.unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "the second backup folder could not be read");
+        Vec::new()
+    });
+    found.into_iter().map(|b| (b, place.clone())).collect()
+}
+
+/// A backup as a file in a folder of our own, wherever it is.
+pub(crate) async fn brought(
+    backup: &BackupInfo,
+    place: &Place,
+    work: &Path,
+) -> Result<(PathBuf, Fetched), String> {
+    let (backup, place, work) = (backup.clone(), place.clone(), work.to_owned());
+    blocking(move || {
+        match place {
+            Place::Phone(phone, folder) => phone_folder::fetch(phone.as_ref(), &folder, &backup, &work),
+            Place::Here => Fetched::new(&work).and_then(|own| {
+                let at = own.dir().join("backup.db");
+                std::fs::copy(&backup.path, &at)?;
+                Ok((at, own))
+            }),
+        }
+        .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 /// Where the second copies go.
 #[derive(Clone)]
 enum Second {
     Folder(PathBuf),
-    Phone(Arc<dyn PhoneFolder>, Place),
+    Phone(Arc<dyn PhoneFolder>, phone_folder::Place),
 }
 
 /// Where a backup is.
@@ -82,6 +173,8 @@ pub(crate) struct Backups {
     secondary: Mutex<SecondaryState>,
     /// The last attempt made no backup.
     failed: AtomicBool,
+    /// The database turned out to be damaged.
+    damaged: Arc<AtomicBool>,
     /// One backup at a time (the worker, "Back up now" and shutdown never overlap).
     running: tokio::sync::Mutex<()>,
 }
@@ -117,13 +210,18 @@ pub(crate) fn due(backups: &[BackupInfo], now: i64, outbox_sequence: i64) -> Opt
 }
 
 impl Backups {
-    pub(crate) fn new(db: LocalDb, data_dir: &Path, cloud: Option<CloudCopies>) -> Arc<Self> {
-        let work = data_dir.join("backup-work");
+    pub(crate) fn new(
+        db: LocalDb,
+        data_dir: &Path,
+        cloud: Option<CloudCopies>,
+        damaged: Arc<AtomicBool>,
+    ) -> Arc<Self> {
+        let work = work_in(data_dir);
         // What a crash left: copies of the shop's data.
         let _ = std::fs::remove_dir_all(&work);
         Arc::new(Self {
             db,
-            config_path: data_dir.join("backup-config.json"),
+            config_path: data_dir.join(REMEMBERED),
             changing: Mutex::default(),
             cloud,
             work,
@@ -131,6 +229,7 @@ impl Backups {
             known: Arc::default(),
             secondary: Mutex::new(SecondaryState::default()),
             failed: AtomicBool::new(false),
+            damaged,
             running: tokio::sync::Mutex::new(()),
         })
     }
@@ -293,6 +392,9 @@ impl Backups {
         let _one = self.running.lock().await;
         let made = self.db.backup(kind).await;
         self.failed.store(made.is_err(), Ordering::Relaxed);
+        if matches!(made, Err(pos_local_db::StoreError::Corrupt(_))) {
+            self.damaged.store(true, Ordering::Relaxed);
+        }
         let made = made?;
         if self.second().is_some() {
             let _ = self.copy(&made).await;
@@ -345,7 +447,7 @@ impl Backups {
     }
 
     /// Keeps the folder's new key, when the system replaced the old one.
-    async fn renew(&self, phone: Arc<dyn PhoneFolder>, was: Place) {
+    async fn renew(&self, phone: Arc<dyn PhoneFolder>, was: phone_folder::Place) {
         let old = was.key.clone();
         let Ok(Some(new)) = blocking(move || Ok(phone.renewed(&was))).await else {
             return;
@@ -396,10 +498,7 @@ impl Backups {
     }
 
     fn config(&self) -> Config {
-        std::fs::read_to_string(&self.config_path)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default()
+        remembered(&self.config_path)
     }
 
     /// The second folder, as the system names it.
@@ -420,9 +519,15 @@ impl Backups {
     /// Whether the last attempt failed, here or in the second folder.
     pub(crate) fn trouble(&self) -> bool {
         self.failed.load(Ordering::Relaxed)
+            || self.forgotten()
             || self.secondary_state().problem.is_some()
             // The one trouble in the cloud that will not pass by itself.
             || self.cloud.as_ref().and_then(CloudCopies::problem) == Some(ErrorCode::SyncBackupsFull)
+    }
+
+    /// Where the second copies went is not known any more: the owner chooses again.
+    pub(crate) fn forgotten(&self) -> bool {
+        self.config().forgotten
     }
 
     /// Sets the second folder on a computer.
@@ -431,7 +536,7 @@ impl Backups {
     }
 
     /// Sets the second folder on a phone.
-    pub(crate) fn set_place(&self, place: Place) -> std::io::Result<()> {
+    pub(crate) fn set_place(&self, place: phone_folder::Place) -> std::io::Result<()> {
         self.set_second(None, Some(place))
     }
 
@@ -439,9 +544,10 @@ impl Backups {
         self.set_second(None, None)
     }
 
-    fn set_second(&self, folder: Option<PathBuf>, place: Option<Place>) -> std::io::Result<()> {
+    fn set_second(&self, folder: Option<PathBuf>, place: Option<phone_folder::Place>) -> std::io::Result<()> {
         let now = place.as_ref().map(|p| p.key.clone());
         let before = self.change(|config| {
+            config.forgotten = false;
             config.secondary_folder = folder;
             std::mem::replace(&mut config.secondary_place, place)
         })?;
@@ -459,10 +565,8 @@ impl Backups {
         let _one = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
         let mut config = self.config();
         let out = change(&mut config);
-        std::fs::write(
-            &self.config_path,
-            serde_json::to_string_pretty(&config).map_err(std::io::Error::other)?,
-        )?;
+        let text = serde_json::to_vec_pretty(&config).map_err(std::io::Error::other)?;
+        pos_local_db::write_whole(&self.config_path, &text)?;
         Ok(out)
     }
 
@@ -585,7 +689,7 @@ mod tests {
                 created_at,
                 schema_version: 1,
                 outbox_sequence,
-                sales: 0,
+                sales: Some(0),
                 app_version: String::new(),
             },
         }

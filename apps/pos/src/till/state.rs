@@ -161,6 +161,8 @@ pub struct Till {
     owner: Owner,
     stage: Signal<Stage>,
     fault: Signal<Option<ApiError>>,
+    /// The data turned out to be damaged while the till runs.
+    damaged: Signal<bool>,
     workspace: Signal<Option<WorkspaceDto>>,
     session: Signal<Option<SessionDto>>,
     preferences: Signal<PreferencesDto>,
@@ -214,6 +216,7 @@ impl Till {
             owner: Owner::current(),
             stage: signal(Stage::Starting),
             fault: signal(None),
+            damaged: signal(false),
             workspace: signal(None),
             session: signal(None),
             preferences: signal(PreferencesDto {
@@ -320,6 +323,25 @@ impl Till {
 
     pub fn stage(self) -> Stage {
         self.stage.get()
+    }
+
+    /// Whether the data is damaged though the till still runs ([`Till::look_for_damage`]).
+    pub fn damaged(self) -> bool {
+        self.damaged.get()
+    }
+
+    /// Looks now and then whether the check at the start, or a backup since, found damage.
+    pub fn look_for_damage(self) {
+        const EVERY: Duration = Duration::from_secs(20);
+        spawn(async move {
+            loop {
+                let now = self.with_services(AppServices::damaged);
+                if now != self.damaged.get_untracked() {
+                    self.damaged.set(now);
+                }
+                timer(EVERY).await;
+            }
+        });
     }
 
     pub fn fault(self) -> Option<ApiError> {

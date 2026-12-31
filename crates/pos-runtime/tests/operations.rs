@@ -609,6 +609,32 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         ("backup_send_to_cloud", Perm(SettingsEdit), json!({})),
         // Only on a device without a shop; refused (as a validation error) otherwise.
         ("cloud_restore_offered", Public, json!({})),
+        // Only for a device without a shop, or one whose data is damaged: refused here.
+        ("recover_ways", Public, json!({})),
+        ("recover_look_here", Public, json!({})),
+        ("recover_choose_folder", Public, json!({})),
+        ("recover_choose_file", Public, json!({})),
+        (
+            "recover_check",
+            Public,
+            json!({"backupId": "pos.daily.1.db", "recoveryKey": null}),
+        ),
+        (
+            "recover_here",
+            Public,
+            json!({"backupId": "pos.daily.1.db", "recoveryKey": null}),
+        ),
+        ("repair_offer", Public, json!({})),
+        (
+            "repair_check",
+            Public,
+            json!({"backupId": "pos.daily.1.db", "recoveryKey": null}),
+        ),
+        (
+            "repair",
+            Public,
+            json!({"backupId": "pos.daily.1.db", "recoveryKey": null, "pin": "0000"}),
+        ),
         (
             "cloud_restore_sign_in",
             Public,

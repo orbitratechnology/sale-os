@@ -10,8 +10,11 @@
 
 use crate::crypto::DbKey;
 use crate::{DbOptions, MIGRATOR, StoreError};
+use pos_domain::{Timestamp, UserId};
+use pos_sync::pull::ReplayedEvent;
 use serde::{Deserialize, Serialize};
 use sqlx::{ConnectOptions, Connection};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// Why a backup was made.
@@ -79,7 +82,9 @@ pub struct BackupMeta {
     pub schema_version: i64,
     /// The last outbox sequence in the copy (0 when empty).
     pub outbox_sequence: i64,
-    pub sales: i64,
+    /// `None` when its description is gone and only its name is left to go by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sales: Option<i64>,
     pub app_version: String,
 }
 
@@ -237,7 +242,7 @@ async fn describe(
         created_at,
         schema_version,
         outbox_sequence,
-        sales,
+        sales: Some(sales),
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
     })
 }
@@ -247,7 +252,7 @@ fn write_meta(backup: &Path, meta: &BackupMeta) -> Result<(), StoreError> {
         context: "describe backup",
         message: e.to_string(),
     })?;
-    std::fs::write(meta_path(backup), text).map_err(io("write backup description"))
+    crate::write_whole(&meta_path(backup), text.as_bytes()).map_err(io("write backup description"))
 }
 
 fn info(path: PathBuf, meta: BackupMeta) -> BackupInfo {
@@ -292,7 +297,7 @@ pub(crate) async fn create(
 }
 
 /// The backups in `dir`, newest first. Files without a description (older pre-migration
-/// copies) are listed from their name.
+/// copies, or one whose description was lost) are listed from their name.
 pub fn list(dir: &Path) -> Vec<BackupInfo> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -300,34 +305,380 @@ pub fn list(dir: &Path) -> Vec<BackupInfo> {
     let mut out: Vec<BackupInfo> = entries
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "db"))
-        .filter_map(|p| {
-            let meta = std::fs::read_to_string(meta_path(&p))
-                .ok()
-                .and_then(|t| serde_json::from_str::<BackupMeta>(&t).ok())
-                .or_else(|| legacy_meta(&p))?;
-            Some(info(p, meta))
-        })
+        .filter_map(|p| described(&p).or_else(|| named(&p)).map(|meta| info(p, meta)))
         .collect();
     out.sort_by(|a, b| b.meta.created_at.cmp(&a.meta.created_at).then(b.id.cmp(&a.id)));
     out
 }
 
-/// `pos.pre-migrate-v3-v4-1700000000000.db`, written before descriptions existed.
-fn legacy_meta(p: &Path) -> Option<BackupMeta> {
-    let name = p.file_name()?.to_str()?;
-    let rest = name.strip_prefix("pos.pre-migrate-v")?.strip_suffix(".db")?;
-    let mut parts = rest.splitn(3, '-');
-    let from: i64 = parts.next()?.parse().ok()?;
-    let _to = parts.next()?;
-    let created_at = parts.next()?.parse().ok()?;
+/// What is written beside a backup about it.
+fn described(p: &Path) -> Option<BackupMeta> {
+    if p.extension().is_none_or(|x| x != "db") {
+        return None;
+    }
+    serde_json::from_str(&std::fs::read_to_string(meta_path(p)).ok()?).ok()
+}
+
+/// What a backup's name says: `pos.daily.1700000000000.db`, or, from before there were
+/// descriptions, `pos.pre-migrate-v3-v4-1700000000000.db`.
+fn named(p: &Path) -> Option<BackupMeta> {
+    let name = p
+        .file_name()?
+        .to_str()?
+        .strip_prefix("pos.")?
+        .strip_suffix(".db")?;
+    let (kind, created_at, schema_version) = match name.strip_prefix("pre-migrate-v") {
+        Some(rest) => {
+            let mut parts = rest.splitn(3, '-');
+            let from: i64 = parts.next()?.parse().ok()?;
+            let _to = parts.next()?;
+            (BackupKind::PreMigration, parts.next()?, from)
+        }
+        None => {
+            let (kind, at) = name.split_once('.')?;
+            (BackupKind::parse(kind)?, at, 0)
+        }
+    };
     Some(BackupMeta {
-        kind: BackupKind::PreMigration,
-        created_at,
-        schema_version: from,
+        kind,
+        created_at: created_at.parse().ok()?,
+        schema_version,
         outbox_sequence: 0,
-        sales: 0,
+        sales: None,
         app_version: String::new(),
+    })
+}
+
+/// The backups in a folder that someone chose, or right inside its folders: a stick is often
+/// chosen itself, and not the folder on it.
+pub fn look_in(folder: &Path) -> Vec<BackupInfo> {
+    /// A folder of folders is not searched for ever.
+    const MOST: usize = 200;
+    let mut out = list(folder);
+    if out.is_empty()
+        && let Ok(inside) = std::fs::read_dir(folder)
+    {
+        let folders = inside
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.is_dir());
+        out = folders.take(MOST).flat_map(|p| list(&p)).collect();
+        out.sort_by_key(|b| std::cmp::Reverse(b.meta.created_at));
+    }
+    out
+}
+
+/// One file that someone chose, whatever it is called now: a copy that came by email or from a
+/// drive on the web has often lost its name.
+pub fn look_at(file: &Path) -> BackupInfo {
+    let meta = described(file)
+        .or_else(|| named(file))
+        .unwrap_or_else(|| BackupMeta {
+            kind: BackupKind::Manual,
+            created_at: std::fs::metadata(file)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .and_then(|d| i64::try_from(d.as_millis()).ok())
+                .unwrap_or(0),
+            schema_version: 0,
+            outbox_sequence: 0,
+            sales: None,
+            app_version: String::new(),
+        });
+    info(file.to_owned(), meta)
+}
+
+/// The till in a database file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TillIn {
+    pub business_id: String,
+    pub business: String,
+    pub register: String,
+    pub code: String,
+    pub sales: i64,
+    pub last_receipt: Option<String>,
+    /// Milliseconds since the epoch.
+    pub last_sale_at: Option<i64>,
+    /// `unlinked`, `linking`, `linked` or `revoked`.
+    pub link_state: String,
+    pub outbox_sequence: i64,
+}
+
+/// Which till a database file is of; `None` when no shop was ever set up in it. The file is read
+/// as a private copy (see [`Staged`]).
+pub async fn till_in(path: &Path, key: Option<&DbKey>, work: &Path) -> Result<Option<TillIn>, StoreError> {
+    let staged = stage(path, work)?;
+    let mut c = open_file(&staged.file, key).await?;
+    let found = async {
+        let who: Option<(String, String, String, String, String)> = sqlx::query_as(
+            "SELECT b.business_id, b.name, r.name, r.code, r.register_id
+               FROM device_identity d JOIN registers r USING (register_id)
+               JOIN businesses b ON b.business_id = r.business_id WHERE d.id = 1",
+        )
+        .fetch_optional(&mut c)
+        .await?;
+        let Some((business_id, business, register, code, id)) = who else {
+            return Ok(None);
+        };
+        let last: Option<(String, i64)> = sqlx::query_as(
+            "SELECT receipt_number, occurred_at FROM sales WHERE register_id = ?
+              ORDER BY receipt_seq DESC LIMIT 1",
+        )
+        .bind(id)
+        .fetch_optional(&mut c)
+        .await?;
+        let (sales, link_state, outbox_sequence) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM sales),
+                    coalesce((SELECT link_state FROM sync_state WHERE id = 1), 'unlinked'),
+                    (SELECT coalesce(max(local_sequence), 0) FROM outbox_events)",
+        )
+        .fetch_one(&mut c)
+        .await?;
+        let (last_receipt, last_sale_at) = last.unzip();
+        Ok(Some(TillIn {
+            business_id,
+            business,
+            register,
+            code,
+            sales,
+            last_receipt,
+            last_sale_at,
+            link_state,
+            outbox_sequence,
+        }))
+    }
+    .await
+    .map_err(StoreError::from_sqlx);
+    let _ = c.close().await;
+    found
+}
+
+/// What a till did after a point, as far as its damaged database still tells.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Later {
+    /// In order and without a gap.
+    pub events: Vec<ReplayedEvent>,
+    /// Who did what, by the event and by the entry of the audit log.
+    pub by: HashMap<String, UserId>,
+    /// Nothing after them is missing.
+    pub whole: bool,
+}
+
+/// A copy of a database with its journal, to be read however damaged it is: the files are our own.
+async fn open_damaged(
+    path: &Path,
+    key: Option<&DbKey>,
+    work: &Path,
+) -> Result<(Staged, sqlx::SqliteConnection), StoreError> {
+    let staged = stage(path, work)?;
+    let beside = |p: &Path| {
+        let mut wal = p.as_os_str().to_owned();
+        wal.push("-wal");
+        PathBuf::from(wal)
+    };
+    if beside(path).exists() {
+        std::fs::copy(beside(path), beside(&staged.file)).map_err(io("stage journal"))?;
+    }
+    let c = crate::crypto::keyed(
+        sqlx::sqlite::SqliteConnectOptions::new().filename(&staged.file),
+        &staged.file,
+        key,
+    )
+    .connect()
+    .await
+    .map_err(StoreError::from_sqlx)?;
+    Ok((staged, c))
+}
+
+/// Reads what the till did after event `after` from its database, which may be damaged: up to the
+/// first event that cannot be read. An event is written in the transaction of what it tells of,
+/// so with it a sale can be made again as it was.
+pub async fn later_than(
+    path: &Path,
+    key: Option<&DbKey>,
+    after: i64,
+    work: &Path,
+) -> Result<Later, StoreError> {
+    let (_staged, mut c) = match open_damaged(path, key, work).await {
+        Err(StoreError::Corrupt(why)) => {
+            tracing::warn!(why, "nothing can be read of a damaged database");
+            return Ok(Later::default());
+        }
+        opened => opened?,
+    };
+    let mut rows = std::collections::BTreeMap::new();
+    // By the index first; where that is damaged, by reading the table through.
+    for from in [
+        "outbox_events WHERE local_sequence > ? ORDER BY local_sequence",
+        "outbox_events NOT INDEXED WHERE local_sequence > ?",
+    ] {
+        use futures_util::TryStreamExt;
+        let sql = format!(
+            "SELECT local_sequence, event_id, event_type, schema_version, occurred_at, aggregate_type,
+                    aggregate_id, base_version, payload_json, status FROM {from}"
+        );
+        let mut found = sqlx::query(&sql).bind(after).fetch(&mut c);
+        let read = loop {
+            match found.try_next().await {
+                Ok(Some(r)) => {
+                    if let Some(e) = event_in(&r) {
+                        rows.insert(e.local_sequence, e);
+                    }
+                }
+                Ok(None) => break true,
+                Err(e) => {
+                    tracing::warn!(error = %e, "the events of a damaged database are read in part");
+                    break false;
+                }
+            }
+        };
+        if read {
+            break;
+        }
+    }
+    let last: Result<i64, _> =
+        sqlx::query_scalar("SELECT value FROM register_counters WHERE name = 'outbox_seq'")
+            .fetch_one(&mut c)
+            .await;
+    // An event does not say who made it; the audit log beside it does.
+    let mut by = HashMap::new();
+    let since = rows
+        .first_key_value()
+        .and_then(|(_, e)| Timestamp::parse_rfc3339(&e.occurred_at))
+        .map_or(i64::MAX, Timestamp::as_millis);
+    let who: Result<Vec<(String, Option<String>, String)>, _> = sqlx::query_as(
+        "SELECT audit_id, outbox_event_id, actor_user_id FROM audit_events
+          WHERE occurred_at >= ? AND actor_user_id IS NOT NULL",
+    )
+    .bind(since)
+    .fetch_all(&mut c)
+    .await;
+    for (audit_id, event_id, user) in who.unwrap_or_default() {
+        if let Ok(user) = user.parse::<UserId>() {
+            by.extend(event_id.map(|e| (e, user)));
+            by.insert(audit_id, user);
+        }
+    }
+    let _ = c.close().await;
+    let mut next = u64::try_from(after).unwrap_or(0);
+    let events: Vec<ReplayedEvent> = rows
+        .into_values()
+        .take_while(|e| {
+            next += 1;
+            e.local_sequence == next
+        })
+        .collect();
+    let reached = events
+        .last()
+        .map_or(after, |e| i64::try_from(e.local_sequence).unwrap_or(i64::MAX));
+    Ok(Later {
+        whole: last.is_ok_and(|last| last <= reached),
+        events,
+        by,
+    })
+}
+
+/// Brings over what no event tells of, from a damaged database into the one that took its place:
+/// the orders that were open, the photos taken since, that the till was live, and what the audit
+/// log says of such things. Each as a whole or not at all; the answer says which could not be read.
+pub async fn carry_local(
+    db: &crate::LocalDb,
+    damaged: &Path,
+    since: i64,
+    work: &Path,
+) -> Result<Vec<&'static str>, StoreError> {
+    let staged = match open_damaged(damaged, db.key(), work).await {
+        Ok((staged, c)) => {
+            let _ = c.close().await;
+            staged
+        }
+        Err(StoreError::Corrupt(_)) => return Ok(vec!["everything"]),
+        Err(e) => return Err(e),
+    };
+    let mut c = db.writer().acquire().await.map_err(StoreError::from_sqlx)?;
+    let key = match db.key() {
+        Some(k) if crate::crypto::file_kind(&staged.file) == crate::crypto::FileKind::Encrypted => k.pragma(),
+        _ => "''".to_owned(),
+    };
+    sqlx::query(&format!("ATTACH DATABASE ? AS old KEY {key}"))
+        .bind(staged.file.to_string_lossy().into_owned())
+        .execute(&mut *c)
+        .await
+        .map_err(StoreError::from_sqlx)?;
+    let same: Result<bool, _> = sqlx::query_scalar(
+        "SELECT (SELECT max(version) FROM main._sqlx_migrations) = (SELECT max(version) FROM old._sqlx_migrations)",
+    )
+    .fetch_one(&mut *c)
+    .await;
+    let mut lost = Vec::new();
+    for (what, steps) in [
+        (
+            "orders",
+            "DELETE FROM main.carts WHERE status IN ('open', 'parked')
+               AND NOT EXISTS (SELECT 1 FROM main.sales s WHERE s.cart_id = carts.cart_id);
+             INSERT INTO main.carts SELECT * FROM old.carts o WHERE status IN ('open', 'parked')
+               AND NOT EXISTS (SELECT 1 FROM main.carts m WHERE m.cart_id = o.cart_id);
+             INSERT INTO main.cart_lines SELECT l.* FROM old.cart_lines l JOIN old.carts o USING (cart_id)
+               WHERE o.status IN ('open', 'parked')
+                 AND NOT EXISTS (SELECT 1 FROM main.cart_lines m WHERE m.cart_line_id = l.cart_line_id);",
+        ),
+        (
+            "photos",
+            "INSERT OR REPLACE INTO main.product_photos SELECT * FROM old.product_photos
+               WHERE taken_at >= $since AND product_id IN (SELECT product_id FROM main.products);",
+        ),
+        (
+            "mode",
+            "UPDATE main.device_identity SET mode = 'live'
+               WHERE mode = 'sandbox' AND (SELECT mode FROM old.device_identity WHERE id = 1) = 'live';",
+        ),
+        (
+            "log",
+            "INSERT INTO main.audit_events SELECT * FROM old.audit_events o WHERE occurred_at >= $since
+               AND NOT EXISTS (SELECT 1 FROM main.audit_events m WHERE m.audit_id = o.audit_id)
+               AND NOT EXISTS (SELECT 1 FROM main.audit_events m WHERE m.entity_type = o.entity_type
+                                 AND m.entity_id = o.entity_id AND m.action = o.action);",
+        ),
+    ] {
+        let done = match &same {
+            Ok(true) => {
+                let sql = format!(
+                    "BEGIN IMMEDIATE; {}; COMMIT",
+                    steps.replace("$since", &since.to_string())
+                );
+                sqlx::query(&sql).execute(&mut *c).await.map(drop)
+            }
+            Ok(false) => Err(sqlx::Error::RowNotFound),
+            Err(_) => Err(sqlx::Error::RowNotFound),
+        };
+        if let Err(e) = done {
+            tracing::warn!(error = %e, what, "not brought over from the damaged database");
+            let _ = sqlx::query("ROLLBACK").execute(&mut *c).await;
+            lost.push(what);
+        }
+    }
+    let _ = sqlx::query("DETACH DATABASE old").execute(&mut *c).await;
+    Ok(lost)
+}
+
+fn event_in(r: &sqlx::sqlite::SqliteRow) -> Option<ReplayedEvent> {
+    use sqlx::Row;
+    let number = |i: usize| r.try_get::<i64, _>(i).ok();
+    Some(ReplayedEvent {
+        local_sequence: u64::try_from(number(0)?).ok()?,
+        event_id: r.try_get::<String, _>(1).ok()?.parse().ok()?,
+        event_type: r.try_get(2).ok()?,
+        schema_version: u32::try_from(number(3)?).ok()?,
+        occurred_at: Timestamp::from_millis(number(4)?).to_rfc3339(),
+        aggregate_type: r.try_get(5).ok()?,
+        aggregate_id: r.try_get(6).ok()?,
+        base_version: r
+            .try_get::<Option<i64>, _>(7)
+            .ok()?
+            .and_then(|v| u64::try_from(v).ok()),
+        payload: serde_json::from_str(&r.try_get::<String, _>(8).ok()?).ok()?,
+        status: r.try_get(9).ok()?,
     })
 }
 
@@ -445,6 +796,22 @@ pub async fn move_to_device(
     tx.commit().await.map_err(StoreError::from_sqlx)
 }
 
+/// Makes a till's database that of the device it is now on. If it was linked to a cloud, that is
+/// over until the owner links it again: the device it was on has the credentials.
+pub async fn on_a_new_device(db: &crate::LocalDb, installation_id: &str) -> Result<(), StoreError> {
+    let mut tx = db.writer().begin().await.map_err(StoreError::from_sqlx)?;
+    sqlx::query("UPDATE device_identity SET installation_id = ? WHERE id = 1")
+        .bind(installation_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(StoreError::from_sqlx)?;
+    sqlx::query("UPDATE sync_state SET link_state = 'revoked' WHERE id = 1 AND link_state <> 'unlinked'")
+        .execute(&mut *tx)
+        .await
+        .map_err(StoreError::from_sqlx)?;
+    tx.commit().await.map_err(StoreError::from_sqlx)
+}
+
 /// Whether a database file was never set up. `false` when it cannot be read.
 async fn has_no_shop(path: &Path, key: Option<&DbKey>) -> bool {
     let Ok(mut c) = open_file(path, key).await else {
@@ -455,6 +822,22 @@ async fn has_no_shop(path: &Path, key: Option<&DbKey>) -> bool {
         .await;
     let _ = c.close().await;
     matches!(shops, Ok(0))
+}
+
+/// Whether the newest backup in `dir` opens with what this till has, a key or none, and is of a
+/// till that was set up: a database that does not open is then damaged, and not locked.
+pub(crate) async fn newest_of_a_till(dir: &Path, key: Option<&DbKey>) -> bool {
+    let Some(newest) = list(dir)
+        .into_iter()
+        .find(|b| b.meta.kind != BackupKind::PreRestore)
+    else {
+        return false;
+    };
+    let opens = match key {
+        Some(key) => crate::crypto::key_opens(&newest.path, key).await,
+        None => crate::crypto::file_kind(&newest.path) == crate::crypto::FileKind::Plain,
+    };
+    opens && !has_no_shop(&newest.path, key).await
 }
 
 /// Puts a till's database in place on a device where no shop was set up. **The database there
@@ -612,7 +995,7 @@ async fn keep_current(opts: &DbOptions) -> Result<BackupInfo, StoreError> {
             created_at,
             schema_version: 0,
             outbox_sequence: 0,
-            sales: 0,
+            sales: None,
             app_version: env!("CARGO_PKG_VERSION").to_owned(),
         });
     write_meta(&target, &meta)?;

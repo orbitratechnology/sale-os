@@ -13,12 +13,12 @@ use super::checkout::{
     cart::{Cart, new_scan},
 };
 use super::native::{Native, native};
-use super::start::{broken, setup, sign_in};
+use super::start::{broken, repair, setup, sign_in};
 use super::state::{Screen, Services, Stage, Till, till};
 use super::{approval, notices, screens};
 use crate::scan::detector;
 use crate::scan::wedge::{keep_keyboard, scan_area};
-use crate::ui::{self, Kind, Overlays, Width};
+use crate::ui::{self, Kind, Overlays, Tone, Width};
 use nsh_base::theme;
 use nsh_core::desktop::WindowAttributes;
 use nsh_core::element::desktop::current_window;
@@ -89,6 +89,7 @@ fn open(overlays: Overlays) -> impl IntoElement {
     let waiting = move || overlays.any() || store.waiting().is_some();
     checkout::bind_keys(cart, waiting);
     commands::bind_keys(store, waiting);
+    store.look_for_damage();
     let finding = signal(false);
     let reading_keys = signal(false);
     let touched = lock_when_idle(store);
@@ -175,6 +176,7 @@ fn open(overlays: Overlays) -> impl IntoElement {
         view()
             .flex_1()
             .min_w(px(0.0))
+            .child(when(move || store.damaged(), damage))
             .child(
                 view()
                     .flex_1()
@@ -259,6 +261,35 @@ pub(super) fn hear_scanners(store: Till, scanned: impl Fn(String, ScanEventId) +
             }
         }
     });
+}
+
+/// Over every screen while the till runs on damaged data. Whoever is there can see to it: the
+/// repair itself asks for the owner's PIN.
+fn damage() -> impl IntoElement {
+    let open = signal(false);
+    ui::row()
+        .flex_wrap()
+        .gap_3()
+        .px_4()
+        .pt_3()
+        .child(
+            ui::banner(Tone::Danger, || t!("recover.damaged_repair_it_now"))
+                .flex_1()
+                .min_w(px(220.0)),
+        )
+        .child(ui::button(
+            Kind::Danger,
+            || t!("recover.repair"),
+            move || open.set(true),
+        ))
+        .child(when(open, move || {
+            ui::modal(
+                || t!("recover.this_tills_data_is_damaged"),
+                Width::Medium,
+                move || open.set(false),
+                repair(),
+            )
+        }))
 }
 
 fn leave_dialog() -> impl IntoElement {

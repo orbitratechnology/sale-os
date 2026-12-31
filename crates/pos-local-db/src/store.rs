@@ -146,7 +146,10 @@ async fn apply_in_transaction(
 
     match ws.replay() {
         None => write_outbox(&mut tx, ctx, ws.outbox(), &mut st, &mut applied).await?,
-        Some(r) => write_replayed(&mut tx, ctx, &ws.outbox()[0], r, &mut applied).await?,
+        Some(r) => {
+            write_replayed(&mut tx, ctx, &ws.outbox()[0], r, &mut applied).await?;
+            close_replayed_carts(&mut tx, ctx, ws.ops()).await?;
+        }
     }
 
     for a in ws.audit() {
@@ -2141,6 +2144,33 @@ async fn write_replayed(
     .await
     .map_err(map_sqlx)?;
     applied.outbox.push((r.event_id, r.local_sequence));
+    Ok(())
+}
+
+/// A cart that was open or parked when the backup was made, and has since become the sale made
+/// again here: it is not offered a second time.
+async fn close_replayed_carts(
+    tx: &mut SqliteConnection,
+    ctx: &WriteContext,
+    ops: &[WriteOp],
+) -> Result<(), WriteError> {
+    for op in ops {
+        let WriteOp::InsertSale { sale, .. } = op else {
+            continue;
+        };
+        sqlx::query(
+            "UPDATE carts SET status = 'completed', sale_id = ?1, closed_at = ?2, updated_at = ?2,
+               revision = revision + 1
+             WHERE cart_id = ?3 AND register_id = ?4 AND status IN ('open', 'parked')",
+        )
+        .bind(sale.id.to_string())
+        .bind(ctx.occurred_at.as_millis())
+        .bind(sale.cart_id.to_string())
+        .bind(ctx.register_id.to_string())
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+    }
     Ok(())
 }
 

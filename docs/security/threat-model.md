@@ -54,7 +54,8 @@
 | **Back office** | Script injection (XSS) | NSH draws text as text, never as HTML; content policy: `script-src 'self' 'wasm-unsafe-eval'`, `default-src 'none'`, no inline code or styles, `frame-ancestors 'none'` | A stolen token lasts 15 minutes at most |
 | | A borrowed or shared browser | Nothing is stored; a reload asks for the password | — |
 | **Till's process** | Another program of the same person reads its memory or types into its window | None: the system's account is the boundary, as for any desktop app | Lock the PC; F12 locks the till |
-| **Local database** | *Information disclosure*: stolen PC, disk or backup stick | Windows profile ACLs; no card data; PINs hashed (Argon2id, 64 MiB) | **F-05**: the database and backups are not encrypted by the app (ADR-023) |
+| **Local database** | *Information disclosure*: stolen PC, disk or backup stick | Windows profile ACLs; no card data; PINs hashed (Argon2id, 64 MiB) | Encrypted with a key in the system's keychain (F-05, ADR-023) |
+| | *Elevation*: someone who is not signed in puts another till's data in place, or an old backup | Only where no shop is set up, with the recovery key; or where the data is damaged, with the PIN of an owner in the backup, held up after five wrong ones ([ADR-037](../adr/0037-a-till-comes-back-without-a-cloud.md)) | Whoever can damage `pos.db` has the system's account anyway |
 | | *Tampering*: someone edits `pos.db` directly | Outbox events are immutable once acknowledged, and the cloud keeps its own copy; stock verify/rebuild finds ledger drift; audit rows | A local admin can still alter unsynced data |
 | | *Denial of service*: disk full, corruption | Disk-full handling, crash-safe transactions, integrity-checked backups, restore (E19-T03) | — |
 | **Sync** | *Spoofing* a register | Device credentials issued at linking; refresh tokens rotate and are revocable; revoked devices stop syncing and forget them | — |

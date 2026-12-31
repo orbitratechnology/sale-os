@@ -770,6 +770,14 @@ Known gaps by design: USB HID-POS scanners (most can be switched to keyboard or 
 - Define data retention and deletion behaviour before production launch.
 - Obtain legal/security review for the countries in which the POS is sold; this PRD is not a legal or PCI certification.
 
+## 13.1 Backups, and getting a till back
+
+| ID | Priority | Requirement |
+| --- | --- | --- |
+| BAK-001 | P0 | Back the till up by itself, encrypted: hourly when something changed, daily, when it closes and before an update. |
+| BAK-002 | P0 | Bring a till back on a new device from a stick, a folder or one file with the recovery key, without a cloud and without anyone copying files by hand. |
+| BAK-003 | P0 | Where the till's data is damaged, say so. After an owner's PIN, put the newest good backup in its place, with what can still be read of what the till did since. |
+
 # 14. Non-functional requirements and quality targets
 
 Targets below are engineering goals to validate on a documented reference Windows machine and representative dataset; they are not claims about all hardware.

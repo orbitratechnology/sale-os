@@ -197,7 +197,7 @@ pub(crate) fn info(b: &CloudBackup) -> BackupInfo {
             created_at: Timestamp::parse_rfc3339(&b.about.created_at).map_or(0, Timestamp::as_millis),
             schema_version: b.about.schema_version,
             outbox_sequence: b.about.outbox_sequence,
-            sales: b.about.sales,
+            sales: Some(b.about.sales),
             app_version: b.about.app_version.clone(),
         },
     }
@@ -239,7 +239,7 @@ fn describe(b: &BackupInfo) -> io::Result<NewBackup> {
             created_at: Timestamp::from_millis(b.meta.created_at).to_rfc3339(),
             schema_version: b.meta.schema_version,
             outbox_sequence: b.meta.outbox_sequence,
-            sales: b.meta.sales,
+            sales: b.meta.sales.unwrap_or(0),
             app_version: b.meta.app_version.clone(),
         },
     })
@@ -347,7 +347,7 @@ mod tests {
                 created_at: 1_700_000_000_000,
                 schema_version: 16,
                 outbox_sequence: 9,
-                sales: 4,
+                sales: Some(4),
                 app_version: "0.1.0".into(),
             },
         };

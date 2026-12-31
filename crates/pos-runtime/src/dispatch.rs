@@ -70,6 +70,15 @@ commands! {
     backup_restore(backup_id: String, confirm_loss: bool);
     backup_look_in_cloud();
     backup_send_to_cloud();
+    recover_ways();
+    recover_look_here();
+    recover_choose_folder();
+    recover_choose_file();
+    recover_check(backup_id: String, recovery_key: Option<String>);
+    recover_here(backup_id: String, recovery_key: Option<String>);
+    repair_offer();
+    repair_check(backup_id: String, recovery_key: Option<String>);
+    repair(backup_id: String, recovery_key: Option<String>, pin: String);
     cloud_restore_offered();
     cloud_restore_sign_in(email: String, password: String);
     cloud_restore(business_id: String, backup_id: String, recovery_key: String);

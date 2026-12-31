@@ -2,8 +2,11 @@
 mod support;
 
 use pos_domain::access::Role;
+use pos_runtime::api::backup;
 use pos_runtime::api::{self, app};
+use pos_runtime::db_key::MemoryDbKey;
 use pos_runtime::dto::NewStaffInput;
+use std::sync::Arc;
 use support::{At, CASHIER_PIN, OWNER_PIN, TestTill};
 
 #[test]
@@ -170,7 +173,8 @@ fn a_lost_till_comes_back_from_the_cloud_on_a_new_device() {
 
     let mut new = old.new_device(&cloud);
     new.see("Set up Sale OS");
-    new.press("Restore a till from the cloud");
+    new.press("Bring a till back from a backup");
+    new.press("Cloud");
     new.fill("label:Cloud account email", cloud.email);
     new.fill("label:Password", "not this one");
     new.press("role:button[Sign in]");
@@ -192,7 +196,8 @@ fn a_lost_till_comes_back_from_the_cloud_on_a_new_device() {
 fn a_new_shop_can_still_be_set_up_after_looking_in_the_cloud() {
     let (old, cloud) = TestTill::linked();
     let mut new = old.new_device(&cloud);
-    new.press("Restore a till from the cloud");
+    new.press("Bring a till back from a backup");
+    new.press("Cloud");
     new.fill("label:Cloud account email", cloud.email);
     new.fill("label:Password", cloud.password);
     new.keys(&["enter"]);
@@ -200,5 +205,88 @@ fn a_new_shop_can_still_be_set_up_after_looking_in_the_cloud() {
     new.press("Back");
     new.see("label:Cloud account email");
     new.press("Back");
+    new.see("Where is the backup?");
+    new.press("Back");
     new.see("Set up Sale OS");
+}
+
+#[test]
+fn a_lost_till_comes_back_from_a_stick() {
+    let keys = Arc::new(MemoryDbKey::default());
+    let old = TestTill::keyed(tempfile::tempdir().unwrap(), keys);
+    old.set_up();
+    let stick = tempfile::tempdir().unwrap();
+    old.files.choose(stick.path().join("Sale OS"));
+    let key = old.run(async {
+        backup::backup_choose_folder(&old.services).await.unwrap();
+        backup::backup_now(&old.services).await.unwrap();
+        backup::security_recovery_key(&old.services).await.unwrap()
+    });
+    old.gone();
+
+    let mut new = TestTill::keyed(tempfile::tempdir().unwrap(), Arc::new(MemoryDbKey::default()));
+    new.see("Set up Sale OS");
+    new.press("Bring a till back from a backup");
+    let empty = tempfile::tempdir().unwrap();
+    new.files.choose(empty.path().into());
+    new.press("USB stick or folder");
+    new.see("No Sale OS backups are in that folder.");
+    new.files.choose(stick.path().into());
+    new.press("USB stick or folder");
+    new.press("label:/Choose the backup of .*/");
+    new.see("text:/It is encrypted. Type the recovery key/");
+    new.fill("label:Recovery key", "0123ABCD");
+    new.press("Next");
+    new.see("text:/That recovery key does not open this backup/");
+    new.fill("label:Recovery key", &key);
+    new.press("Next");
+    new.see("Is this the till?");
+    new.see("Nuwan Stores");
+    new.see("Till 1 (R01)");
+    new.press("Bring it back here");
+    new.see("Restored. Sale OS is restarting…");
+}
+
+#[test]
+fn a_damaged_till_is_repaired_with_the_owners_pin() {
+    let keys = Arc::new(MemoryDbKey::default());
+    let till = TestTill::keyed(tempfile::tempdir().unwrap(), keys.clone());
+    till.set_up();
+    till.run(backup::backup_now(&till.services)).unwrap();
+    let dir = till.gone();
+    let file = dir.path().join("pos.db");
+    let mut bytes = std::fs::read(&file).unwrap();
+    bytes[16..2048].fill(0x5a);
+    std::fs::write(&file, bytes).unwrap();
+
+    let mut till = TestTill::keyed(dir, keys.clone());
+    till.see("This till's data is damaged");
+    till.see("A good backup was found");
+    till.see("Nuwan Stores");
+    till.fill("label:Owner's PIN", "9999");
+    till.press("Repair and restart");
+    till.see("text:/PIN/");
+    till.fill("label:Owner's PIN", OWNER_PIN);
+    till.press("Repair and restart");
+    till.see("Restored. Sale OS is restarting…");
+    let mut till = TestTill::keyed(till.gone(), keys);
+    till.see("role:group[PIN for Nuwan]");
+}
+
+#[test]
+fn damage_that_is_found_while_the_till_runs_is_said_over_every_screen() {
+    let keys = Arc::new(MemoryDbKey::default());
+    let till = TestTill::keyed(tempfile::tempdir().unwrap(), keys.clone());
+    till.set_up();
+    till.run(backup::backup_now(&till.services)).unwrap();
+    let mut till = till.reopened();
+    till.services.mark_damaged();
+    till.calm();
+    till.calm();
+    till.calm();
+    till.see("This till's data is damaged. Repair it now, before you sell on.");
+    till.press("Settings");
+    till.press("Repair…");
+    till.see("A good backup was found");
+    till.see("Nothing was sold since then.");
 }

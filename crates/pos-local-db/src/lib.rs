@@ -159,6 +159,16 @@ pub(crate) fn replace_file_patient(from: &Path, to: &Path) -> std::io::Result<()
     while_held(to, ONE_OFF_WAIT, || std::fs::rename(from, to))
 }
 
+/// Writes a small file so that a power cut leaves the old one or the new one, never half of it.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut new = path.as_os_str().to_owned();
+    new.push(".new");
+    let new = PathBuf::from(new);
+    std::fs::write(&new, bytes)?;
+    sync_file(&new)?;
+    replace_file(&new, path)
+}
+
 /// Deletes `path` if it exists, for one-off steps: waits up to 30 s for a held file.
 pub(crate) fn remove_file_patient(path: &Path) -> std::io::Result<()> {
     while_held(path, ONE_OFF_WAIT, || match std::fs::remove_file(path) {
@@ -210,6 +220,9 @@ async fn prepare_encryption(opts: &DbOptions) -> Result<(), StoreError> {
     let kind = crypto::file_kind(&opts.path);
     let Some(key) = &opts.key else {
         return match kind {
+            FileKind::Encrypted if backup::newest_of_a_till(&opts.backups_dir, None).await => {
+                Err(StoreError::Corrupt("the database does not begin as one".into()))
+            }
             FileKind::Encrypted => Err(StoreError::Locked),
             _ => Ok(()),
         };
@@ -219,6 +232,11 @@ async fn prepare_encryption(opts: &DbOptions) -> Result<(), StoreError> {
         FileKind::Encrypted => {
             if crypto::key_opens(&opts.path, key).await {
                 Ok(())
+            } else if backup::newest_of_a_till(&opts.backups_dir, Some(key)).await {
+                // This till's own key, as its backups show: the file is damaged where it begins.
+                Err(StoreError::Corrupt(
+                    "the database does not open with its own key".into(),
+                ))
             } else {
                 Err(StoreError::Locked)
             }

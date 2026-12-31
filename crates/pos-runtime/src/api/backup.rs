@@ -21,7 +21,8 @@ pub struct BackupDto {
     /// RFC 3339.
     pub created_at: String,
     pub size_kb: u32,
-    pub sales: u32,
+    /// Not known when its description is gone.
+    pub sales: Option<u32>,
     /// Only in the second folder (the copy on this computer was pruned or lost).
     pub second_folder_only: bool,
     /// Only in the cloud: it is fetched when it is checked or restored.
@@ -46,6 +47,8 @@ pub struct BackupStatusDto {
     pub second_folder: Option<String>,
     /// The last copy to it failed with this.
     pub second_folder_problem: Option<String>,
+    /// Where they went is not known any more: the note of it was damaged.
+    pub second_folder_forgotten: bool,
     /// A linked register gets its sales after the backup back from the cloud; an unlinked one
     /// loses them.
     pub linked: bool,
@@ -84,7 +87,7 @@ fn dto((b, at): (BackupInfo, At)) -> BackupDto {
         kind: b.meta.kind.as_str().into(),
         created_at: Timestamp::from_millis(b.meta.created_at).to_rfc3339(),
         size_kb: u32::try_from(b.size_bytes / 1024).unwrap_or(u32::MAX),
-        sales: u32::try_from(b.meta.sales).unwrap_or(u32::MAX),
+        sales: b.meta.sales.map(|n| u32::try_from(n).unwrap_or(u32::MAX)),
         second_folder_only: at == At::Second,
         cloud_only: at == At::Cloud,
     }
@@ -127,6 +130,7 @@ async fn status(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
         backups: b.all().await.into_iter().map(dto).collect(),
         second_folder: b.second_name(),
         second_folder_problem: b.secondary_state().problem,
+        second_folder_forgotten: b.forgotten(),
         linked,
         encrypted: b.db().key().is_some(),
         encryption_problem: match &services.encryption {
@@ -176,7 +180,7 @@ pub async fn backup_send_to_cloud(services: &AppServices) -> Result<BackupStatus
     services
         .app()?
         .backup_audit
-        .created(&ctx, &made.id, made.meta.sales)
+        .created(&ctx, &made.id, made.meta.sales.unwrap_or(0))
         .await
         .map_err(err)?;
     b.send(Some(made))
@@ -201,7 +205,7 @@ pub async fn backup_now(services: &AppServices) -> Result<BackupDto, ApiError> {
     services
         .app()?
         .backup_audit
-        .created(&ctx, &made.id, made.meta.sales)
+        .created(&ctx, &made.id, made.meta.sales.unwrap_or(0))
         .await
         .map_err(err)?;
     Ok(dto((made, At::Here)))

@@ -39,7 +39,7 @@ async fn a_linked_till_restores_and_gets_its_later_sales_back_from_the_cloud() {
     assert_eq!(r.sync().await, Next::Idle);
 
     let made = r.store.db().backup(BackupKind::Manual).await.unwrap();
-    assert_eq!(made.meta.sales, 3);
+    assert_eq!(made.meta.sales, Some(3));
 
     // After the backup: two more sales and a new product, all in the cloud.
     r.sell(&carts, tea, 2).await;

@@ -9,6 +9,10 @@
 //!
 //! Master data (products, prices, staff, settings) comes back with the bootstrap that follows a
 //! restore; its events are only put back in the outbox here.
+//!
+//! The same events are in the till's own database. When that is damaged and a backup takes its
+//! place, what can still be read of it after the backup is done again from there
+//! ([`ReplayService::carry_over`]), master data too: no cloud is needed.
 
 use crate::LocalStore;
 use crate::audit::{self, AuditEntry};
@@ -156,7 +160,10 @@ fn aggregate_type(name: &str) -> Result<&'static str, AppError> {
 
 fn status(s: &str) -> Result<&'static str, AppError> {
     match s {
+        // From the till's own database: the cloud has not had it, or has not answered.
+        "pending" | "in_flight" => Ok("pending"),
         "applied" => Ok("applied"),
+        "duplicate" => Ok("duplicate"),
         "conflict" => Ok("conflict"),
         "rejected" => Ok("rejected"),
         other => Err(AppError::Internal(format!("unknown outcome {other}"))),
@@ -209,7 +216,7 @@ impl ReplayService {
         e: &ReplayedEvent,
     ) -> AuditEntry {
         AuditEntry::new(self.ids.as_ref(), action, entity_type, id).with_metadata(serde_json::json!({
-            "restoredFromCloud": true,
+            "restoredFromCloud": !matches!(e.status.as_str(), "pending" | "in_flight"),
             "localSequence": e.local_sequence,
         }))
     }
@@ -385,9 +392,7 @@ impl ReplayService {
     /// Master data and standalone audit entries: only the event goes back in the outbox (the
     /// state itself comes with the bootstrap after the restore).
     async fn event_only(&self, e: &ReplayedEvent) -> Result<WriteSet, AppError> {
-        let occurred_at = Timestamp::parse_rfc3339(&e.occurred_at)
-            .ok_or_else(|| AppError::Internal(format!("bad time {}", e.occurred_at)))?;
-        let ctx = self.context(None, occurred_at).await?;
+        let ctx = self.context(None, occurred_at(e)?).await?;
         let aggregate = AggregateRef {
             aggregate_type: aggregate_type(&e.aggregate_type)?,
             aggregate_id: e.aggregate_id.clone(),
@@ -409,6 +414,90 @@ impl ReplayService {
             .replaying(Self::replay_of(e, Vec::new())?)
             .build()?)
     }
+}
+
+impl ReplayService {
+    /// Does one event of this till again from its own, damaged database, with the change to
+    /// products, prices, staff or settings that it tells of. For a till without a cloud: with one,
+    /// others may have changed the same since, and the bootstrap brings it.
+    pub async fn carry_over(&self, e: &ReplayedEvent, by: Option<UserId>) -> Result<(), AppError> {
+        let set = if pos_sync::events::is_master(&e.event_type) {
+            self.master(e, by).await?
+        } else if e.event_type == "audit.recorded" {
+            self.audited(e, by).await?
+        } else {
+            return self.replay(e).await;
+        };
+        self.store.apply(set).await?;
+        Ok(())
+    }
+
+    async fn master(&self, e: &ReplayedEvent, by: Option<UserId>) -> Result<WriteSet, AppError> {
+        let ctx = self.context(by, occurred_at(e)?).await?;
+        let expected = e.base_version.filter(|v| *v > 0);
+        let op = crate::sync::inbound_master(
+            &e.event_type,
+            e.schema_version,
+            &e.payload,
+            expected,
+            ctx.business_id,
+        )
+        .map_err(|err| AppError::Internal(err.to_string()))?;
+        let aggregate = AggregateRef {
+            aggregate_type: aggregate_type(&e.aggregate_type)?,
+            aggregate_id: e.aggregate_id.clone(),
+        };
+        let audit = self.restored(
+            audit::BACKUP_EVENT_RESTORED,
+            aggregate.aggregate_type,
+            &aggregate.aggregate_id,
+            e,
+        );
+        Ok(WriteSet::builder(ctx)
+            .op(op)
+            .outbox(self.draft(e, aggregate)?)
+            .audit(audit)
+            .replaying(Self::replay_of(e, Vec::new())?)
+            .build()?)
+    }
+
+    /// An entry of the audit log that stands for itself comes back as it was.
+    async fn audited(&self, e: &ReplayedEvent, by: Option<UserId>) -> Result<WriteSet, AppError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Entry {
+            audit_id: pos_domain::AuditId,
+            action: String,
+            entity_type: String,
+            entity_id: String,
+            metadata: serde_json::Value,
+        }
+        let p: Entry = parse(e)?;
+        let Some(action) = audit::ALL.iter().copied().find(|a| a.as_str() == p.action) else {
+            return self.event_only(e).await;
+        };
+        let Some(about) = audit::ABOUT.iter().copied().find(|a| *a == p.entity_type) else {
+            return self.event_only(e).await;
+        };
+        let ctx = self.context(by, occurred_at(e)?).await?;
+        let aggregate = AggregateRef {
+            aggregate_type: "audit",
+            aggregate_id: e.aggregate_id.clone(),
+        };
+        let mut entry =
+            AuditEntry::new(self.ids.as_ref(), action, about, p.entity_id).with_metadata(p.metadata);
+        entry.audit_id = p.audit_id;
+        Ok(WriteSet::builder(ctx)
+            .outbox(self.draft(e, aggregate)?)
+            .audit(entry)
+            .replaying(Self::replay_of(e, Vec::new())?)
+            .build()?)
+    }
+}
+
+fn occurred_at(e: &ReplayedEvent) -> Result<Timestamp, AppError> {
+    Timestamp::parse_rfc3339(&e.occurred_at)
+        .ok_or_else(|| AppError::Internal(format!("bad time {}", e.occurred_at)))
 }
 
 #[async_trait::async_trait]
