@@ -34,7 +34,7 @@ What there is, how it is known to work, and what is open. Plans and acceptance c
 | **Packages** for every system from one workflow | E19-T06 | `release.yml`; [Releasing](../releasing.md) |
 
 The MVP's acceptance tests, AT-01 to AT-13, run on Windows and Linux with every change; the last
-report is in [`docs/acceptance`](../acceptance/2026-12-27-linux.md).
+report is in [`docs/acceptance`](../acceptance/2026-12-31-linux.md).
 
 ## Open
 

@@ -105,6 +105,8 @@ full. Nothing was saved and the cart is kept…".
 | 2026-11-17 | `run`, 300 kills (sales, returns, documents, imports, acknowledgements) | Linux x86_64, release | 0 violations; 2,416 sales (2,399 acknowledged), 348 returns, 383 stock documents, 26 imports of 1,200 products, 33,166 events acknowledged by the cloud; 31 min |
 | 2026-11-17 | `migrate`, 50 kills during an upgrade v13 → v15 (6,003 products) | Linux x86_64, release | 0 violations; at the kill, 43 databases still at v13 (before or inside the upgrade's transaction) and 7 at v15; none landed between the two migrations |
 | 2026-11-17 | `disk-full` on a 24 MB tmpfs, 5 runs | Linux x86_64, debug | Stopped with "the disk is full" every time (after 0 to 5 more sales: what filled the disk varies, a sale or an import); nothing partial; 13 to 21 sales once space was freed |
+| 2026-12-31 | `run`, 160 kills, with payments corrected and kitchen tickets as well | Linux x86_64, debug | 0 violations; 579 sales (578 acknowledged), 132 returns, 99 payments corrected, 671 tickets, 152 stock documents, 6 imports of 1,200 products, 5,936 events acknowledged by the cloud |
+| 2026-12-31 | `migrate`, 25 kills during an upgrade v13 → v31 (4,103 products) | Linux x86_64, debug | 0 violations; stopped at 9 different versions on the way |
 | — | Power-off of a Windows VM (hypervisor reset during a commit loop, 50 cycles) | Windows 11 | **Not run**: needs a Windows VM and a hypervisor, which this environment does not have |
 | — | Disk full on a small VHD | Windows 11 | **Not run** (the same `disk-full` mode, on a mounted VHD) |
 
