@@ -205,8 +205,12 @@ pub(crate) fn there(known: &Known) -> Option<MainTill> {
     })
 }
 
-/// The shop's files get the till's new key too, after it was changed.
+/// The shop's files get the till's new key too, after it was changed. One that a power cut left with
+/// room and nothing in it goes: it is made anew.
 async fn with_todays_key(dir: &Path, db: &LocalDb, keys: &dyn DbKeyStore) -> Result<(), String> {
+    for file in files_in(dir) {
+        pos_local_db::begin_anew_if_unwritten(&file).map_err(|e| e.to_string())?;
+    }
     let Some(now) = db.key() else { return Ok(()) };
     for file in files_in(dir) {
         crypto::clear_half_done(&file);

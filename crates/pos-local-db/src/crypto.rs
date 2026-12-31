@@ -290,11 +290,18 @@ pub fn keyed(
     }
 }
 
-/// Whether `key` opens the encrypted database at `path`.
+/// Whether `key` opens the encrypted database at `path`. The file is only read, unless the power went
+/// in the middle of a write: SQLite has to take that write back before anyone can read it. It does so
+/// with the pages as they are in the journal, so another key changes nothing about the result.
 pub async fn key_opens(path: &Path, key: &DbKey) -> bool {
+    let cut_off = std::fs::metadata(sibling(path, "-journal")).is_ok_and(|m| m.len() > 0);
+    opens(path, key, true).await || (cut_off && opens(path, key, false).await)
+}
+
+async fn opens(path: &Path, key: &DbKey, only_read: bool) -> bool {
     let opened = sqlx::sqlite::SqliteConnectOptions::new()
         .filename(path)
-        .read_only(true)
+        .read_only(only_read)
         .pragma("key", key.pragma())
         .connect()
         .await;

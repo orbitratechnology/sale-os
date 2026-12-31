@@ -8,6 +8,7 @@ mod common;
 use pos_local_db::backup::{self, BackupKind};
 use pos_local_db::crypto::{self, DbKey, FileKind};
 use pos_local_db::{DbOptions, LocalDb, StoreError};
+use sqlx::ConnectOptions;
 use std::path::Path;
 
 const SECRET: &str = "Very Secret Tea Co";
@@ -163,4 +164,51 @@ async fn a_file_with_room_and_nothing_in_it_is_made_anew() {
         assert!(LocalDb::open(&opts).await.is_err());
         assert_eq!(std::fs::read(&opts.path).unwrap(), damaged);
     }
+}
+
+/// The power goes while a file is being written: SQLite takes that write back when it next opens the
+/// file. Its own key opens it all the same, and another one does not.
+#[tokio::test]
+async fn a_file_cut_off_in_the_middle_of_a_write_opens_with_its_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let (key, other) = (DbKey::generate().unwrap(), DbKey::generate().unwrap());
+    let path = dir.path().join("shared.sqlite");
+    let new = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&path)
+        .create_if_missing(true);
+    let mut c = crypto::keyed(new, &path, Some(&key)).connect().await.unwrap();
+    for sql in [
+        "CREATE TABLE t (x BLOB)",
+        "INSERT INTO t VALUES (randomblob(20000))",
+        // So that pages go to the file before the change is done.
+        "PRAGMA cache_size = 1",
+        "BEGIN",
+        "UPDATE t SET x = randomblob(200000)",
+        "INSERT INTO t VALUES (randomblob(200000))",
+    ] {
+        sqlx::query(sql).execute(&mut c).await.unwrap();
+    }
+    let cut = dir.path().join("cut.sqlite");
+    std::fs::copy(&path, &cut).unwrap();
+    std::fs::copy(
+        dir.path().join("shared.sqlite-journal"),
+        dir.path().join("cut.sqlite-journal"),
+    )
+    .unwrap();
+    assert!(!crypto::key_opens(&cut, &other).await);
+    assert!(crypto::key_opens(&cut, &key).await);
+
+    // What was there before is there, whole.
+    let there = sqlx::sqlite::SqliteConnectOptions::new().filename(&cut);
+    let mut c = crypto::keyed(there, &cut, Some(&key)).connect().await.unwrap();
+    let rows: Vec<i64> = sqlx::query_scalar("SELECT length(x) FROM t")
+        .fetch_all(&mut c)
+        .await
+        .unwrap();
+    assert_eq!(rows, [20_000]);
+    let whole: String = sqlx::query_scalar("PRAGMA integrity_check")
+        .fetch_one(&mut c)
+        .await
+        .unwrap();
+    assert_eq!(whole, "ok");
 }

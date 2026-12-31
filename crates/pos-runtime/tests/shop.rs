@@ -900,6 +900,28 @@ async fn put_back(d: &Device, s: AppServices, backup: &str) -> AppServices {
     d.again(s).await
 }
 
+/// The power went while the shared files were made: there is room for them and nothing in them. They are
+/// made anew.
+#[tokio::test(flavor = "multi_thread")]
+async fn shared_files_that_were_never_written_are_made_anew() {
+    let one = Device::new();
+    let s = one.start().await;
+    shop_that_sells(&s).await;
+    let folder = one.dir.path().join("shop");
+    let only_room = || {
+        std::fs::create_dir_all(&folder).unwrap();
+        for file in ["main-till.sqlite", "directory.sqlite"] {
+            std::fs::write(folder.join(file), [0_u8; 4096]).unwrap();
+        }
+    };
+    only_room();
+    let s = one.on(s).await;
+    api::shop::shop_make_main(&s).await.unwrap();
+    let main = one.again(s).await;
+    let now = status(&main).await;
+    assert_eq!((now.part, now.problem), (ShopPart::Main, None));
+}
+
 /// A shop that was set up but never used joins as an empty device does. With a new recovery key at the
 /// main till, what the tills share opens with that one, and not with the old.
 #[tokio::test(flavor = "multi_thread")]
@@ -1025,7 +1047,9 @@ fn a_till_that_is_killed_on_its_way_into_the_shop_is_the_one_or_the_other() {
             drop(s);
         });
     }
-    let kills = std::env::var("SHOP_KILLS").map_or(8, |n| n.parse().unwrap());
+    let of = |name: &str, usual: u64| std::env::var(name).map_or(usual, |n| n.parse().unwrap());
+    // The shared files are made in the first tenth of a second: `SHOP_KILLED_WITHIN=100` looks there.
+    let (kills, longest) = (of("SHOP_KILLS", 8), of("SHOP_KILLED_WITHIN", 900));
     // Runs this program until it is ready, and a moment more.
     let killed = |dir: &Path, code: Option<&str>, n: u64, longest: u64| {
         use std::io::BufRead;
@@ -1054,7 +1078,7 @@ fn a_till_that_is_killed_on_its_way_into_the_shop_is_the_one_or_the_other() {
             goods(&s, "Ceylon Tea").await;
             closed(s).await;
         });
-        killed(dir.path(), None, n, 900);
+        killed(dir.path(), None, n, longest);
         rt.block_on(async {
             let s = start_in(dir.path()).await;
             sign_in(&s).await;
@@ -1076,7 +1100,7 @@ fn a_till_that_is_killed_on_its_way_into_the_shop_is_the_one_or_the_other() {
         });
     }
     println!("becoming the main till: {before} before, {after} after");
-    assert!(before > 0 && after > 0);
+    assert!(before > 0 && (after > 0 || longest < 900));
 
     let one = Device::new();
     let (main, net) = rt.block_on(async {
@@ -1089,7 +1113,7 @@ fn a_till_that_is_killed_on_its_way_into_the_shop_is_the_one_or_the_other() {
     for n in 0..kills {
         let dir = tempfile::tempdir().unwrap();
         let code = rt.block_on(api::shop::shop_invite(&main)).unwrap();
-        killed(dir.path(), Some(&net.through(&code.scan)), n, 1_200);
+        killed(dir.path(), Some(&net.through(&code.scan)), n, longest * 4 / 3);
         rt.block_on(async {
             let s = start_in(dir.path()).await;
             let s = if count(&s, "businesses").await == 0 {
@@ -1111,7 +1135,7 @@ fn a_till_that_is_killed_on_its_way_into_the_shop_is_the_one_or_the_other() {
         });
     }
     println!("joining: {before} before, {after} after");
-    assert!(before > 0 && after > 0);
+    assert!(before > 0 && (after > 0 || longest < 900));
 }
 
 /// Three hundred sales of four items on this till, one after another: how long an item took, and how

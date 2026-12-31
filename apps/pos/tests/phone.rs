@@ -646,7 +646,33 @@ fn several_tills_fit_in_every_language() {
             second.press(&button("tills", "leave_the_shop"));
             second.settle();
             look(&second, "leaving");
+            // Its backup on another device: whose it was, and the code to be one of them again.
+            let backup = second.run(api::backup::backup_now(&second.services)).unwrap();
+            let key = second
+                .run(api::backup::security_recovery_key(&second.services))
+                .unwrap();
             let joined = second.gone();
+            let file = joined.path().join("backups").join(&backup.id);
+            let mut lost = of(
+                tempfile::tempdir().unwrap(),
+                &Keychain::default(),
+                At::SignIn,
+                size,
+            );
+            lost.press(&button("recover", "bring_a_till_back"));
+            lost.settle();
+            lost.files.choose(file);
+            lost.press(&button("recover", "one_file"));
+            lost.see(&says(language, "keys", "eight_groups_from_the_paper"));
+            lost.fill(
+                &format!("label:{}", says(language, "shell", "recovery_key")),
+                &key.text,
+            );
+            lost.press(&button("common", "next"));
+            lost.see(&says(language, "tills", "it_was_one_of_several"));
+            lost.settle();
+            look(&lost, "brought back");
+            lost.gone();
 
             let mut main = of(main.gone(), &one, At::Till, size);
             main.run(api::shop::shop_invite(&main.services)).unwrap();

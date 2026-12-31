@@ -196,7 +196,7 @@ pub(crate) fn connect_options(path: &Path) -> SqliteConnectOptions {
 /// A power cut while the very first file is made can leave it with room and nothing in it, which reads
 /// as damage. Nothing was ever kept there, so it is made anew. A file with anything in it stays, and so
 /// does one with a journal, from which SQLite puts it right.
-fn begin_anew_if_unwritten(path: &Path) -> std::io::Result<()> {
+pub fn begin_anew_if_unwritten(path: &Path) -> std::io::Result<()> {
     /// More than SQLite makes room for at once; a shop's data is larger.
     const MOST: u64 = 1 << 20;
     let beside = |suffix: &str| {
