@@ -20,6 +20,7 @@ mod error;
 mod export_queries;
 pub mod full_export;
 mod import_queries;
+mod kitchen_queries;
 mod label_queries;
 mod link_store;
 mod look;
@@ -179,6 +180,28 @@ pub(crate) fn connect_options(path: &Path) -> SqliteConnectOptions {
         .busy_timeout(BUSY_TIMEOUT)
 }
 
+/// A power cut while the very first file is made can leave it with room and nothing in it, which reads
+/// as damage. Nothing was ever kept there, so it is made anew. A file with anything in it stays, and so
+/// does one with a journal, from which SQLite puts it right.
+fn begin_anew_if_unwritten(path: &Path) -> std::io::Result<()> {
+    /// More than SQLite makes room for at once; a shop's data is larger.
+    const MOST: u64 = 1 << 20;
+    let beside = |suffix: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        std::fs::metadata(name).is_ok_and(|m| m.len() > 0)
+    };
+    let room = std::fs::metadata(path).map_or(0, |m| m.len());
+    if room == 0 || room > MOST || beside("-journal") || beside("-wal") {
+        return Ok(());
+    }
+    if std::fs::read(path)?.iter().any(|b| *b != 0) {
+        return Ok(());
+    }
+    tracing::warn!("the database file was never written: making it anew");
+    remove_file_patient(path)
+}
+
 /// Before opening with a key: a plain database (from before encryption) and the plain backups
 /// beside it are encrypted in place; an encrypted one must open with the key. Without a key,
 /// an encrypted database cannot be opened at all.
@@ -234,6 +257,7 @@ impl LocalDb {
         if let Some(parent) = opts.path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| StoreError::io("create database directory", e))?;
         }
+        begin_anew_if_unwritten(&opts.path).map_err(|e| StoreError::io("make the database anew", e))?;
         prepare_encryption(opts).await?;
         let existed = opts.path.exists();
         let base = crypto::keyed(connect_options(&opts.path), &opts.path, opts.key.as_ref());

@@ -17,6 +17,7 @@ pub mod ids;
 pub mod inventory;
 pub mod money;
 pub mod numbering;
+pub mod order;
 pub mod payment;
 pub mod payment_qr;
 pub mod pricing;

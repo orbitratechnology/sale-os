@@ -15,6 +15,7 @@
 use crate::audit::{self, AuditEntry};
 use crate::context::{AppError, CommandContext};
 use crate::customer_display::CustomerDisplay;
+use crate::kitchen::{ROUTE, Route, connection_of};
 use crate::queries::QueryError;
 use crate::records::{DeviceKind, DeviceRecord};
 use crate::scale::Scale;
@@ -302,6 +303,33 @@ fn clean_role(role: &str) -> Result<String, AppError> {
 }
 
 impl DeviceService {
+    /// A configuration as it is kept: checked by the driver, with a printer's part in the kitchen
+    /// beside it. A printer that is not the till's own has nothing else to do.
+    fn checked(&self, kind: DeviceKind, role: &str, config: &Value) -> Result<Value, AppError> {
+        let mut kept = self.driver.validate(kind, &connection_of(config))?;
+        if kind != DeviceKind::ReceiptPrinter {
+            return Ok(kept);
+        }
+        let wrong = |message: String| AppError::DeviceConfig {
+            field: ROUTE.into(),
+            message,
+        };
+        let route = match config.get(ROUTE).filter(|r| !r.is_null()) {
+            Some(r) => Some(serde_json::from_value::<Route>(r.clone()).map_err(|e| wrong(e.to_string()))?),
+            None => None,
+        };
+        match route {
+            Some(route) if !route.categories.is_empty() || route.everything_else => {
+                kept[ROUTE] = serde_json::json!(route);
+            }
+            _ if role != "main" => {
+                return Err(wrong("choose what this printer makes tickets for".into()));
+            }
+            _ => {}
+        }
+        Ok(kept)
+    }
+
     pub async fn list(&self, ctx: &CommandContext) -> Result<Vec<DeviceRecord>, AppError> {
         ctx.authorize(Permission::DeviceConfigure)?;
         Ok(self.devices.devices(ctx.register.register_id).await?)
@@ -314,7 +342,7 @@ impl DeviceService {
         ctx.authorize(Permission::DeviceConfigure)?;
         let name = clean_name(&input.name, input.kind)?;
         let role = clean_role(&input.role)?;
-        let config = self.driver.validate(input.kind, &input.config)?;
+        let config = self.checked(input.kind, &role, &input.config)?;
         let existing = self.devices.devices(ctx.register.register_id).await?;
         let now = ctx.now();
         let record = match input.device_id {
@@ -383,7 +411,7 @@ impl DeviceService {
         let handle = if record.kind == DeviceKind::ReceiptPrinter && record.enabled && record.role == "main" {
             Some(
                 self.driver
-                    .open_printer(&record.config)
+                    .open_printer(&connection_of(&record.config))
                     .await
                     .map_err(|e| device_error(&e))?,
             )
@@ -469,10 +497,10 @@ impl DeviceService {
             })?;
         let mut config = old.config.clone();
         config["connection"]["host"] = serde_json::json!(host.trim());
-        let config = self.driver.validate(old.kind, &config)?;
+        let config = self.checked(old.kind, &old.role, &config)?;
         let printer = self
             .driver
-            .open_printer(&config)
+            .open_printer(&connection_of(&config))
             .await
             .map_err(|e| device_error(&e))?;
         let record = DeviceRecord {
@@ -543,7 +571,7 @@ impl DeviceService {
             self.printer.use_fallback();
             return Ok(());
         };
-        match self.driver.open_printer(&printer.config).await {
+        match self.driver.open_printer(&connection_of(&printer.config)).await {
             Ok(h) => {
                 self.printer.set(h);
                 Ok(())

@@ -10,6 +10,7 @@ mod codepage_tables;
 pub mod document;
 pub mod ean;
 pub mod escpos;
+pub mod kitchen;
 pub mod labels;
 pub mod logo;
 pub mod pdf;
@@ -23,5 +24,6 @@ pub use printer::{CutMode, Dialect, DrawerPin, EncodeOptions, drawer_kick, encod
 
 pub use document::{
     CONTENT_VERSION, CopyKind, DocumentKind, Meta, Names, ReceiptContext, ReceiptDocument, TaxInvoiceLine,
-    TaxInvoiceSection, ZContext, ZSection, charge_rows, return_receipt, sale_receipt, tax_invoice, z_summary,
+    TaxInvoiceSection, ZContext, ZSection, bill, charge_rows, return_receipt, sale_receipt, tax_invoice,
+    z_summary,
 };

@@ -94,6 +94,8 @@ pub fn file_kind(path: &Path) -> FileKind {
         // An empty file is a database SQLite has not written yet: key it like a new one.
         Err(_) => FileKind::Missing,
         Ok(()) if &head == b"SQLite format 3\0" => FileKind::Plain,
+        // Room was made for the file and nothing written yet. An encrypted one begins with a salt.
+        Ok(()) if head == [0; 16] => FileKind::Missing,
         Ok(()) => FileKind::Encrypted,
     }
 }

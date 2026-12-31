@@ -3,6 +3,7 @@
 //! destructive commands and completion so a stale screen cannot act on a changed cart.
 
 use crate::catalog::Unit;
+use crate::order::Order;
 use crate::pricing::{Discount, PricingLine, TaxRateSnapshot};
 use crate::quantity::QuantityError;
 use crate::settlement::{SettlementError, TenderKind, clean_reference};
@@ -83,6 +84,28 @@ pub struct CartLine {
     /// quantity cannot be changed and the line never merges with another.
     #[serde(default)]
     pub label: Option<CartLabel>,
+    /// What was asked for with this item: "no onion" (POS-022).
+    #[serde(default)]
+    pub note: Option<String>,
+    /// It goes on this item of the bill (POS-023).
+    #[serde(default)]
+    pub extra_of: Option<CartLineId>,
+}
+
+impl CartLine {
+    pub fn new(id: CartLineId, variant: SellableVariant, quantity: Quantity, added_via: AddVia) -> Self {
+        Self {
+            id,
+            variant,
+            quantity,
+            price_override: None,
+            line_discount: None,
+            added_via,
+            label: None,
+            note: None,
+            extra_of: None,
+        }
+    }
 }
 
 /// What a scale label set on a line.
@@ -124,6 +147,9 @@ pub struct Cart {
     pub no_service_charge: bool,
     #[serde(default)]
     pub payments: Vec<RecordedPayment>,
+    /// The table, the order's number and what the kitchen knows.
+    #[serde(default)]
+    pub order: Order,
     pub revision: u64,
     pub void_reason: Option<String>,
 }
@@ -167,6 +193,22 @@ pub enum CartError {
     TooMany,
     #[error("this item's weight or price comes from its label: remove the line and scan it again")]
     LabelledQuantity,
+    #[error("an extra goes on an item, not on another extra")]
+    ExtraOfExtra,
+    #[error("an extra is sold by the piece, not by weight")]
+    WeighedExtra,
+    #[error("an extra goes on each of its item: change the item, or put one on a line of its own")]
+    ExtraQuantity,
+    #[error("{what} is at most {longest} characters")]
+    TooLong { what: &'static str, longest: usize },
+    #[error("a bill is split into two: choose some of the items, not all of them")]
+    SplitNothing,
+    #[error("there are not that many of this item")]
+    SplitTooMany,
+    #[error("what is weighed goes onto one bill as a whole")]
+    SplitWeighed,
+    #[error("take off the discount in money first, or give it as a percentage: it cannot be split")]
+    SplitDiscount,
     #[error(transparent)]
     Arithmetic(#[from] ArithmeticError),
 }
@@ -183,7 +225,7 @@ impl HasErrorCode for CartError {
     }
 }
 
-fn within(qty: Quantity) -> Result<Quantity, CartError> {
+pub(crate) fn within(qty: Quantity) -> Result<Quantity, CartError> {
     if qty > MOST_ON_A_LINE {
         return Err(CartError::TooMany);
     }
@@ -200,12 +242,13 @@ impl Cart {
             wholesale: false,
             no_service_charge: false,
             payments: Vec::new(),
+            order: Order::default(),
             revision: 0,
             void_reason: None,
         }
     }
 
-    fn ensure_open(&self) -> Result<(), CartError> {
+    pub(crate) fn ensure_open(&self) -> Result<(), CartError> {
         if self.status == CartStatus::Open {
             Ok(())
         } else {
@@ -226,7 +269,7 @@ impl Cart {
     }
 
     /// Money that was taken would be lost with the cart.
-    fn ensure_unpaid(&self) -> Result<(), CartError> {
+    pub(crate) fn ensure_unpaid(&self) -> Result<(), CartError> {
         if self.payments.is_empty() {
             Ok(())
         } else {
@@ -264,11 +307,11 @@ impl Cart {
         Ok(())
     }
 
-    fn touch(&mut self) {
+    pub(crate) fn touch(&mut self) {
         self.revision += 1;
     }
 
-    fn line_mut(&mut self, id: CartLineId) -> Result<&mut CartLine, CartError> {
+    pub(crate) fn line_mut(&mut self, id: CartLineId) -> Result<&mut CartLine, CartError> {
         self.lines
             .iter_mut()
             .find(|l| l.id == id)
@@ -276,8 +319,8 @@ impl Cart {
     }
 
     /// Adds `qty` of a variant (POS-002). BAR-005: a repeated scan or add of the same variant
-    /// merges into the **last** line for it, unless that line has a manual price or
-    /// discount, in which case a new line keeps those adjustments isolated.
+    /// merges into the **last** line for it, unless that line has a manual price, a discount, a
+    /// note or extras, in which case a new line keeps those to the item they were meant for.
     pub fn add(
         &mut self,
         variant: SellableVariant,
@@ -287,15 +330,20 @@ impl Cart {
     ) -> Result<CartChange, CartError> {
         self.ensure_open()?;
         qty.validate_for_unit(variant.unit.allows_fraction())?;
-        if let Some(last) = self
+        let last = self
             .lines
-            .iter_mut()
-            .rev()
-            .find(|l| l.variant.variant_id == variant.variant_id)
-            && last.price_override.is_none()
-            && last.line_discount.is_none()
-            && last.label.is_none()
-        {
+            .iter()
+            .rposition(|l| l.variant.variant_id == variant.variant_id && l.extra_of.is_none())
+            .filter(|at| {
+                let l = &self.lines[*at];
+                l.price_override.is_none()
+                    && l.line_discount.is_none()
+                    && l.label.is_none()
+                    && l.note.is_none()
+                    && self.extras_of(l.id).next().is_none()
+            });
+        if let Some(at) = last {
+            let last = &mut self.lines[at];
             last.quantity = within(last.quantity.checked_add(qty)?)?;
             // Keep the freshest catalogue snapshot (price edits made while the cart is open).
             last.variant = variant;
@@ -304,15 +352,7 @@ impl Cart {
             return Ok(CartChange::QuantityIncreased { line, to });
         }
         let id = CartLineId::generate(ids);
-        self.lines.push(CartLine {
-            id,
-            variant,
-            quantity: within(qty)?,
-            price_override: None,
-            line_discount: None,
-            added_via: via,
-            label: None,
-        });
+        self.lines.push(CartLine::new(id, variant, within(qty)?, via));
         self.touch();
         Ok(CartChange::LineAdded(id))
     }
@@ -332,15 +372,7 @@ impl Cart {
             return Err(CartError::Quantity(crate::quantity::QuantityError::NotPositive));
         }
         let id = CartLineId::generate(ids);
-        self.lines.push(CartLine {
-            id,
-            variant,
-            quantity: within(qty)?,
-            price_override: None,
-            line_discount: None,
-            added_via: via,
-            label: None,
-        });
+        self.lines.push(CartLine::new(id, variant, within(qty)?, via));
         self.touch();
         Ok(CartChange::LineAdded(id))
     }
@@ -353,7 +385,26 @@ impl Cart {
             return Err(CartError::LabelledQuantity);
         }
         qty.validate_for_unit(l.variant.unit.allows_fraction())?;
+        let before = l.times();
+        // So many on each of the item, or the kitchen could not tell which of them has it.
+        if let Some(of) = l.extra_of {
+            let times = self
+                .lines
+                .iter()
+                .find(|l| l.id == of)
+                .map_or(Quantity::ONE, CartLine::times);
+            if qty.milli() % times.milli().max(1) != 0 {
+                return Err(CartError::ExtraQuantity);
+            }
+        }
+        let l = self.line_mut(line)?;
         l.quantity = within(qty)?;
+        let (before, now) = (before.milli().max(1), l.times().milli());
+        if l.extra_of.is_none() && before != now {
+            for extra in self.lines.iter_mut().filter(|l| l.extra_of == Some(line)) {
+                extra.quantity = within(Quantity::from_milli(extra.quantity.milli() / before * now))?;
+            }
+        }
         self.touch();
         Ok(CartChange::QuantitySet(line))
     }
@@ -361,7 +412,8 @@ impl Cart {
     pub fn remove_line(&mut self, line: CartLineId) -> Result<CartChange, CartError> {
         self.ensure_open()?;
         let before = self.lines.len();
-        self.lines.retain(|l| l.id != line);
+        // What goes on an item goes with it.
+        self.lines.retain(|l| l.id != line && l.extra_of != Some(line));
         if self.lines.len() == before {
             return Err(CartError::LineNotFound);
         }
@@ -428,6 +480,8 @@ impl Cart {
         self.order_discount = None;
         self.wholesale = false;
         self.no_service_charge = false;
+        // What the kitchen has is still to be cancelled there.
+        self.order.takeaway = false;
         self.touch();
         Ok(CartChange::Cleared { lines })
     }

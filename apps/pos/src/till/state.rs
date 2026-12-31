@@ -224,6 +224,11 @@ impl Till {
                 error_sound: true,
                 payment_qr: None,
                 ask_above_quantity: 100,
+                orders: false,
+                kitchen: false,
+                tables: Vec::new(),
+                notes: Vec::new(),
+                extras_category: None,
             }),
             screen: signal(Screen::Till),
             getting_started: signal(false),
@@ -331,6 +336,7 @@ impl Till {
             currency_exponent: 2,
             timezone: String::new(),
             mode: "sandbox".into(),
+            shop_kind: "other".into(),
         })
     }
 
@@ -365,6 +371,11 @@ impl Till {
 
     pub fn preferences(self) -> PreferencesDto {
         self.preferences.get()
+    }
+
+    /// One of them, without copying all.
+    pub fn reads<T>(self, f: impl FnOnce(&PreferencesDto) -> T) -> T {
+        self.preferences.with(f)
     }
 
     pub fn screen(self) -> Screen {

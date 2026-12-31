@@ -379,6 +379,51 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             Perm(CartVoid),
             json!({"cartId": UNKNOWN_ID, "reason": "harness", "approvalTokenId": null}),
         ),
+        ("order_set_table", Perm(SaleComplete), json!({"table": "4"})),
+        // A name too long for a table: the harness's cart stays open with its line.
+        (
+            "order_open_table",
+            Perm(SaleComplete),
+            json!({"table": "a table with a name that is far too long"}),
+        ),
+        ("order_set_takeaway", Perm(SaleComplete), json!({"on": true})),
+        (
+            "order_set_note",
+            Perm(SaleComplete),
+            json!({"lineId": UNKNOWN_ID, "note": "harness"}),
+        ),
+        (
+            "order_add_extra",
+            Perm(SaleComplete),
+            json!({"lineId": UNKNOWN_ID, "variantId": UNKNOWN_ID}),
+        ),
+        (
+            "order_send",
+            Perm(SaleComplete),
+            json!({"revision": 0, "again": false}),
+        ),
+        (
+            "order_split",
+            Perm(SaleComplete),
+            json!({"revision": 0, "picks": [{"lineId": UNKNOWN_ID, "quantity": 1000}]}),
+        ),
+        (
+            "order_bill_print",
+            Perm(SaleComplete),
+            json!({"cartId": UNKNOWN_ID, "revision": 0}),
+        ),
+        ("kitchen_print", Perm(SaleComplete), json!({"fresh": true})),
+        ("kitchen_waiting", Perm(SaleComplete), Value::Null),
+        (
+            "kitchen_ticket_settle",
+            Perm(SaleComplete),
+            json!({"ticketId": UNKNOWN_ID, "done": true}),
+        ),
+        (
+            "kitchen_printer_test",
+            Perm(DeviceConfigure),
+            json!({"deviceId": UNKNOWN_ID}),
+        ),
         (
             "cart_record_payments",
             Perm(SaleComplete),

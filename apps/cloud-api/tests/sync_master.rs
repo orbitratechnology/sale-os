@@ -245,8 +245,8 @@ async fn the_end_of_day_master_data_lands_on_the_rows_the_link_created() {
     );
     assert_eq!(
         q("SELECT count(*) FROM master WHERE kind = 'setting'"),
-        29,
-        "every registered setting (29 since catalog.quick_order)"
+        34,
+        "every registered setting (34 since tables and orders)"
     );
     assert_eq!(q("SELECT count(*) FROM master WHERE kind = 'staff_user'"), 1);
     assert_eq!(q("SELECT count(*) FROM master WHERE kind = 'tax_rate'"), 1);

@@ -153,7 +153,8 @@ impl SalesQueries for SqliteStore {
                a.display_name, s.mode, s.currency_code, s.currency_exponent, s.prices_include_tax,
                s.subtotal_minor, s.line_discount_total_minor, s.order_discount_total_minor, s.tax_total_minor,
                s.rounding_minor, s.total_minor, s.tendered_total_minor, s.change_minor, s.tax_breakdown_json,
-               s.service_ppm, s.service_charge_minor, s.levy_ppm, s.levy_minor, s.wholesale, d.status = 'open'
+               s.service_ppm, s.service_charge_minor, s.levy_ppm, s.levy_minor, s.wholesale, d.status = 'open',
+               s.order_no, s.table_name, s.takeaway
              FROM sales s
              LEFT JOIN cash_sessions d ON d.cash_session_id = s.cash_session_id
              LEFT JOIN staff_users u ON u.user_id = s.cashier_user_id
@@ -174,7 +175,7 @@ impl SalesQueries for SqliteStore {
                l.tax_minor, l.total_minor, l.deal_name, l.other_name_snapshot, l.service_charge_minor, l.levy_minor,
                coalesce((SELECT sum(rl.quantity_milli) FROM return_lines rl WHERE rl.original_sale_line_id = l.sale_line_id), 0), ",
             crate::look::look_of_line!(),
-            " FROM sale_lines l WHERE l.sale_id = ? ORDER BY l.line_no"),
+            ", l.note, l.extra_of IS NOT NULL FROM sale_lines l WHERE l.sale_id = ? ORDER BY l.line_no"),
         )
         .bind(sale.to_string())
         .fetch_all(r)
@@ -203,6 +204,8 @@ impl SalesQueries for SqliteStore {
                 service_charge: Money::from_minor(l.try_get(14).map_err(q)?),
                 levy: Money::from_minor(l.try_get(15).map_err(q)?),
                 returned: Quantity::from_milli(l.try_get(16).map_err(q)?),
+                note: l.try_get(18).map_err(q)?,
+                extra: l.try_get(19).map_err(q)?,
             })
         })
         .collect::<Result<Vec<_>, QueryError>>()?;
@@ -265,7 +268,13 @@ impl SalesQueries for SqliteStore {
 
         let at: i64 = h.try_get(1).map_err(q)?;
         let zone: String = h.try_get(2).map_err(q)?;
+        let order = pos_domain::sale::SaleOrder {
+            number: h.try_get(25).map_err(q)?,
+            table: h.try_get(26).map_err(q)?,
+            takeaway: h.try_get(27).map_err(q)?,
+        };
         Ok(Some(SaleDetail {
+            order: (order.number.is_some() || order.table.is_some() || order.takeaway).then_some(order),
             sale_id: sale,
             receipt_number: h.try_get(0).map_err(q)?,
             local_time: local(at, &zone),

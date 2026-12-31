@@ -1,7 +1,7 @@
 //! What the sale comes to, and the way to the money.
 
 use super::cart::{Ask, Cart, cart};
-use super::lines;
+use super::{lines, order, tables};
 use crate::till::money;
 use crate::ui::{self, Tone, icons};
 use nsh_base::theme;
@@ -39,10 +39,12 @@ pub fn summary(lines: bool) -> impl IntoElement {
                 .pb_4()
                 .gap_3()
                 .child(totals(c, empty, lines))
+                .child(order::send_button(c))
                 .child(
                     ui::row()
                         .gap_3()
                         .children(lines.then(|| park(c, empty)))
+                        .child(order::bill_button(c, empty))
                         .child(pay_button(c, empty).flex_1()),
                 ),
         )
@@ -53,6 +55,7 @@ fn head(c: Cart) -> impl IntoElement {
     let count = computed(move || c.read(|c| c.item_count).unwrap_or_default());
     ui::row()
         .min_h(px(64.0))
+        .py_2()
         .pl_5()
         .pr_3()
         .gap(px(10.0))
@@ -64,10 +67,13 @@ fn head(c: Cart) -> impl IntoElement {
                 .flex_wrap()
                 .gap_x(px(10.0))
                 .gap_y(px(2.0))
+                // Where the order goes says more than "this sale", and the lines need the room.
                 .child(
-                    ui::heading(|| t!("checkout.this_sale"))
-                        .text_xl()
-                        .number_of_lines(1),
+                    when(move || order::takes(c), move || order::strip(c)).otherwise(|| {
+                        ui::heading(|| t!("checkout.this_sale"))
+                            .text_xl()
+                            .number_of_lines(1)
+                    }),
                 )
                 .child(when(
                     move || !count.get().is_zero(),
@@ -123,13 +129,29 @@ fn actions(c: Cart, empty: Memo<bool>) -> impl IntoElement {
             true,
             Cart::park,
         ))
-        .child(one(
-            icons::HISTORY,
-            || t!("checkout.parked_carts"),
-            Some("shift+f5"),
-            false,
-            |c| c.ask(Ask::Parked),
-        ))
+        .child(
+            when(
+                move || order::has_tables(c),
+                move || {
+                    one(
+                        icons::UTENSILS,
+                        || t!("orders.tables"),
+                        Some("shift+f5"),
+                        false,
+                        tables::or_parked,
+                    )
+                },
+            )
+            .otherwise(move || {
+                one(
+                    icons::HISTORY,
+                    || t!("checkout.parked_carts"),
+                    Some("shift+f5"),
+                    false,
+                    tables::or_parked,
+                )
+            }),
+        )
         .child(one(
             icons::LOCK_OPEN,
             || t!("checkout.open_drawer_no_sale"),
@@ -270,7 +292,8 @@ fn pay_button(c: Cart, empty: Memo<bool>) -> nsh_base::ButtonElement {
         move || c.pay(),
     )
     .disabled(empty)
-    .children(ui::hint("f9"))
+    // Beside the bill's button there is only room for the word.
+    .child(when(move || !c.at_table(), || view().children(ui::hint("f9"))))
     .child(ui::icon(icons::ARROW_RIGHT, move || theme().primary_foreground))
 }
 
@@ -389,6 +412,35 @@ fn more(c: Cart) -> impl IntoElement {
     let empty = computed(move || c.empty());
     let ask = move |what: Ask| move || c.ask(what.clone());
     ui::more_menu(|| t!("checkout.more_for_this_sale"))
+        .child(when(
+            move || order::takes(c),
+            move || {
+                view()
+                    .child(ui::menu_action(
+                        icons::SPLIT,
+                        || t!("orders.split_the_bill"),
+                        move || empty.get(),
+                        move || c.ask(Ask::Split),
+                    ))
+                    .child(ui::menu_action(
+                        icons::RECEIPT,
+                        || t!("orders.print_the_bill"),
+                        move || empty.get(),
+                        move || c.give_bill(),
+                    ))
+            },
+        ))
+        .child(when(
+            move || c.till.reads(|p| p.kitchen) && c.read(|v| v.order.sent).unwrap_or(false),
+            move || {
+                ui::menu_action(
+                    icons::CHEF_HAT,
+                    || t!("orders.send_it_all_again"),
+                    move || empty.get(),
+                    move || c.send_again(),
+                )
+            },
+        ))
         .child(ui::menu_action(
             icons::HISTORY,
             || t!("checkout.parked_carts"),

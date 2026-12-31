@@ -55,6 +55,12 @@ fn written(at: DateTime<Utc>, pattern: &str) -> String {
     )
 }
 
+/// How long ago it was, in whole minutes.
+pub fn minutes_since(iso: &str) -> Option<u64> {
+    let minutes = (now() - parsed(iso)?).num_minutes();
+    Some(u64::try_from(minutes).unwrap_or_default())
+}
+
 fn parsed(iso: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(iso).ok().map(|at| at.to_utc())
 }

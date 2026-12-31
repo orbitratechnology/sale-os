@@ -12,7 +12,10 @@ use pos_runtime::api::sale::ParkedCartDto;
 
 /// Its name, or what is in it: that is how a cashier knows it again.
 fn called(p: &ParkedCartDto) -> String {
-    p.label.clone().unwrap_or_else(|| p.items.join(", "))
+    super::order::place(&p.order)
+        .filter(|_| p.order.table.is_some())
+        .or_else(|| p.label.clone())
+        .unwrap_or_else(|| p.items.join(", "))
 }
 
 pub fn parked() -> impl IntoElement {
@@ -185,6 +188,7 @@ fn discard(
             move |outcome| match outcome {
                 Ok(rest) => {
                     c.set_parked(rest.len());
+                    c.tell_kitchen();
                     // The dialog may be closed by now.
                     list.try_set(Some(rest));
                     leaving.try_set(None);

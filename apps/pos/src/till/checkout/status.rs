@@ -2,6 +2,7 @@
 //! they are together, and what is wrong as soon as something is; behind it each is told apart.
 
 use super::cart::{Ask, Cart, cart};
+use super::order;
 use crate::clock::moment;
 use crate::till::native::native;
 use crate::till::receipts::failure;
@@ -56,6 +57,15 @@ fn parts(c: Cart) -> Vec<Part> {
             printer_tone(&p),
             printer_text(&p),
         ));
+    }
+    let tickets = native.tickets.with(Vec::len);
+    if tickets > 0 {
+        let says = if tickets == 1 {
+            t!("orders.1_ticket_waits")
+        } else {
+            t!("orders.n_tickets_wait", n = tickets)
+        };
+        all.push((icons::CHEF_HAT, || t!("orders.kitchen"), Tone::Danger, says));
     }
     let (tone, says) = native.sync.with(|s| match s {
         Some(s) => (sync_text::tone(s), sync_text::indicator(s)),
@@ -141,6 +151,7 @@ pub fn dialog() -> impl IntoElement {
                         )
                     })),
             )
+            .child(order::waiting())
             .child(waiting_receipts(store))
             .child(when(
                 move || conflicts(c),

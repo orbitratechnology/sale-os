@@ -95,6 +95,11 @@ impl Discount {
             authorized_by: None,
         }
     }
+    /// So much money off, not a share.
+    pub fn is_fixed(&self) -> bool {
+        matches!(self.value, DiscountValue::Fixed(_))
+    }
+
     pub fn fixed(amount: Money) -> Self {
         Self {
             value: DiscountValue::Fixed(amount),

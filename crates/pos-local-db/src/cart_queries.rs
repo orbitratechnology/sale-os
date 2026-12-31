@@ -23,7 +23,7 @@ fn q(e: impl std::fmt::Display) -> QueryError {
 impl CartQueries for SqliteStore {
     async fn open_cart(&self, register: RegisterId) -> Result<Option<StoredCart>, QueryError> {
         let head: Option<Head> = sqlx::query_as(
-            "SELECT cart_id, revision, opened_by, order_discount_json, payments_json, wholesale, no_service_charge
+            "SELECT cart_id, revision, opened_by, order_discount_json, payments_json, wholesale, no_service_charge, order_json
              FROM carts WHERE register_id = ? AND status = 'open'",
         )
         .bind(register.to_string())
@@ -48,10 +48,13 @@ impl CartQueries for SqliteStore {
             String,
             bool,
             bool,
+            i64,
+            Option<String>,
         );
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT c.cart_id, c.revision, c.opened_by, c.order_discount_json, c.parked_label, c.parked_at,
-                    c.parked_by, coalesce(u.display_name, ''), c.wholesale, c.no_service_charge
+                    c.parked_by, coalesce(u.display_name, ''), c.wholesale, c.no_service_charge, c.opened_at,
+                    c.order_json
              FROM carts c LEFT JOIN staff_users u ON u.user_id = c.parked_by
              WHERE c.register_id = ? AND c.status = 'parked' ORDER BY c.parked_at, c.cart_id",
         )
@@ -60,17 +63,32 @@ impl CartQueries for SqliteStore {
         .await
         .map_err(q)?;
         let mut out = Vec::with_capacity(rows.len());
-        for (id, revision, opened_by, discount, label, parked_at, parked_by, name, wholesale, no_service) in
-            rows
+        for (
+            id,
+            revision,
+            opened_by,
+            discount,
+            label,
+            parked_at,
+            parked_by,
+            name,
+            wholesale,
+            no_service,
+            opened_at,
+            order,
+        ) in rows
         {
             out.push(ParkedCart {
                 // A cart with money on it cannot be parked.
                 cart: stored_cart(
                     self,
-                    (id, revision, opened_by, discount, None, wholesale, no_service),
+                    (
+                        id, revision, opened_by, discount, None, wholesale, no_service, order,
+                    ),
                 )
                 .await?,
                 label,
+                opened_at: Timestamp::from_millis(opened_at),
                 parked_at: Timestamp::from_millis(parked_at),
                 parked_by: parked_by.parse().map_err(q)?,
                 parked_by_name: name,
@@ -275,13 +293,23 @@ impl CartQueries for SqliteStore {
     }
 }
 
-/// `cart_id, revision, opened_by, order_discount_json, payments_json, wholesale, no_service_charge`.
-type Head = (String, i64, String, Option<String>, Option<String>, bool, bool);
+/// `cart_id, revision, opened_by, order_discount_json, payments_json, wholesale, no_service_charge,
+/// order_json`.
+type Head = (
+    String,
+    i64,
+    String,
+    Option<String>,
+    Option<String>,
+    bool,
+    bool,
+    Option<String>,
+);
 
 /// A cart's lines, given its header row.
 async fn stored_cart(
     store: &SqliteStore,
-    (cart_id, revision, opened_by, order_discount, payments, wholesale, no_service_charge): Head,
+    (cart_id, revision, opened_by, order_discount, payments, wholesale, no_service_charge, order): Head,
 ) -> Result<StoredCart, QueryError> {
     let r = store.db().readers();
     type LineRow = (
@@ -295,10 +323,12 @@ async fn stored_cart(
         Option<String>,
         Option<i64>,
         Option<i64>,
+        Option<String>,
+        Option<String>,
     );
     let rows: Vec<LineRow> = sqlx::query_as(
             "SELECT cart_line_id, variant_id, quantity_milli, unit_price_override_minor, line_discount_json, added_via,
-                    last_scan_event_id, label_kind, label_price_minor, price_seen_minor
+                    last_scan_event_id, label_kind, label_price_minor, price_seen_minor, note, extra_of
              FROM cart_lines WHERE cart_id = ? ORDER BY position",
         )
         .bind(&cart_id)
@@ -308,7 +338,7 @@ async fn stored_cart(
     let lines = rows
         .into_iter()
         .map(
-            |(id, variant, qty, over, disc, via, scan, label_kind, label_price, seen)| {
+            |(id, variant, qty, over, disc, via, scan, label_kind, label_price, seen, note, extra_of)| {
                 let added_via = match (via.as_str(), scan) {
                     ("scan", Some(e)) => AddVia::Scan {
                         event_id: e.parse().map_err(q)?,
@@ -331,6 +361,8 @@ async fn stored_cart(
                         }),
                         _ => None,
                     },
+                    note,
+                    extra_of: extra_of.map(|of| of.parse()).transpose().map_err(q)?,
                     price_seen: seen.map(Money::from_minor),
                 })
             },
@@ -346,6 +378,11 @@ async fn stored_cart(
             .map_err(q)?,
         payments: payments
             .map(|p| serde_json::from_str(&p))
+            .transpose()
+            .map_err(q)?
+            .unwrap_or_default(),
+        order: order
+            .map(|o| serde_json::from_str(&o))
             .transpose()
             .map_err(q)?
             .unwrap_or_default(),

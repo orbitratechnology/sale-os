@@ -138,6 +138,8 @@ pub(crate) struct Services {
     /// Prints on the configured receipt printer (Settings → Devices), or on the virtual
     /// printer (captures in `<app data>/virtual-printer/`) when none is set up.
     pub prints: PrintService,
+    /// Tickets for the printers of the kitchen and the bar.
+    pub kitchen: pos_application::kitchen::KitchenService,
     /// This till's printers, drawer, scanners and terminal (E20-T11, ADR-024).
     pub devices: pos_application::devices::DeviceService,
     /// Serial scanners, forwarded to the window as `scanner://scan` (E21-T04).
@@ -339,11 +341,13 @@ impl AppServices {
             let carts = Arc::new(
                 CartService::new(a.clone(), a.clone(), a.clone())
                     .with_stock(a.clone())
-                    .with_scale(scale.clone()),
+                    .with_scale(scale.clone())
+                    .with_kitchen(a.clone()),
             );
             let virtual_printer = Arc::new(pos_device_virtual::printer::VirtualPrinter::new(
                 data_dir.join("virtual-printer"),
             ));
+            let driver = Arc::new(crate::api::device::HwDriver { usb: usb.clone() });
             // The virtual printer stands in until a real one is set up; it has no drawer.
             let printer = Arc::new(pos_application::devices::SwitchablePrinter::new(
                 pos_application::devices::PrinterHandle {
@@ -471,10 +475,19 @@ impl AppServices {
                     printer: printer.clone(),
                     timeout: DEFAULT_PRINT_TIMEOUT,
                 },
+                kitchen: pos_application::kitchen::KitchenService {
+                    store: a.clone(),
+                    kitchen: a.clone(),
+                    driver: driver.clone(),
+                    main: printer.clone(),
+                    timeout: DEFAULT_PRINT_TIMEOUT,
+                    open: std::sync::Mutex::default(),
+                    printing: tokio::sync::Mutex::default(),
+                },
                 devices: pos_application::devices::DeviceService {
                     store: a.clone(),
                     devices: a,
-                    driver: Arc::new(crate::api::device::HwDriver { usb: usb.clone() }),
+                    driver,
                     printer,
                     display: Arc::new(pos_application::customer_display::CustomerDisplay::default()),
                     scale,

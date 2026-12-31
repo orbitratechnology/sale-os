@@ -220,6 +220,14 @@ pub enum WriteOp {
         job: crate::records::PrintJobRecord,
         detail: serde_json::Value,
     },
+    /// A kitchen ticket, or how far it has got. What it says never changes. Local only.
+    PutKitchenTicket(crate::records::KitchenTicketRecord),
+    /// The next order number of the day. Fails with `CartRevisionMismatch` if another order took it
+    /// meanwhile.
+    TakeOrderNumber {
+        business_date: pos_domain::BusinessDate,
+        number: u32,
+    },
     /// Sets the open cart aside (POS-012): `open` → `parked` with its label, if its revision
     /// is still `expected_revision`. The lines stay.
     ParkCart {
@@ -406,6 +414,8 @@ impl WriteOp {
             | WriteOp::RebuildStockBalances
             | WriteOp::SetRegisterMode { .. }
             | WriteOp::PutPrintJob { .. }
+            | WriteOp::PutKitchenTicket(_)
+            | WriteOp::TakeOrderNumber { .. }
             | WriteOp::PutProductPhoto { .. }
             | WriteOp::InsertTaxInvoice { .. }
             | WriteOp::PutDevice(_)
@@ -920,6 +930,17 @@ impl WriteSetBuilder {
         self.ops.push(WriteOp::PutPrintJob { job, detail });
         self
     }
+    pub fn put_kitchen_ticket(mut self, ticket: crate::records::KitchenTicketRecord) -> Self {
+        self.ops.push(WriteOp::PutKitchenTicket(ticket));
+        self
+    }
+    pub fn take_order_number(mut self, business_date: pos_domain::BusinessDate, number: u32) -> Self {
+        self.ops.push(WriteOp::TakeOrderNumber {
+            business_date,
+            number,
+        });
+        self
+    }
     pub fn insert_return(
         mut self,
         ret: pos_domain::returns::ReturnSnapshot,
@@ -1202,6 +1223,8 @@ impl WriteSetBuilder {
             | WriteOp::RebuildStockBalances
             | WriteOp::SetRegisterMode { .. }
             | WriteOp::PutPrintJob { .. }
+            | WriteOp::PutKitchenTicket(_)
+            | WriteOp::TakeOrderNumber { .. }
             | WriteOp::PutProductPhoto { .. }
             | WriteOp::InsertTaxInvoice { .. }
             | WriteOp::PutDevice(_)

@@ -325,6 +325,23 @@ impl PrintStatus {
     }
 }
 
+/// A ticket for a kitchen printer (POS-024), with the order it tells of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KitchenTicketRecord {
+    pub ticket_id: pos_domain::KitchenTicketId,
+    pub register_id: RegisterId,
+    pub cart_id: pos_domain::CartId,
+    /// The printer it goes to.
+    pub device_id: pos_domain::DeviceId,
+    pub content: pos_receipts::kitchen::KitchenTicket,
+    pub status: PrintStatus,
+    pub attempt_count: u32,
+    pub last_error_code: Option<String>,
+    pub requested_by: pos_domain::UserId,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
 /// A print job (local only, ADR-009).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrintJobRecord {
@@ -444,6 +461,8 @@ pub struct SaleDetail {
     pub tax_breakdown: Vec<SaleTaxRow>,
     pub charges: Option<pos_domain::sale::SaleCharges>,
     pub wholesale: bool,
+    /// Its table, its number, or that it was taken away.
+    pub order: Option<pos_domain::sale::SaleOrder>,
     pub lines: Vec<SaleDetailLine>,
     pub tenders: Vec<SaleTenderRow>,
     pub returns: Vec<SaleReturnRow>,
@@ -485,6 +504,9 @@ pub struct SaleDetailLine {
     pub tax: pos_domain::Money,
     pub total: pos_domain::Money,
     pub returned: pos_domain::Quantity,
+    pub note: Option<String>,
+    /// It went on the item above it.
+    pub extra: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

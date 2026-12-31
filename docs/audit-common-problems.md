@@ -35,6 +35,12 @@ applies to Sale OS.
 | Moving from another system loses stock and shelves | The CSV import takes both, makes missing categories, reads "Rs. 1,250.00", and names the columns it leaves out | `import.rs` |
 | Buttons that move | A new quick item goes last; a manager arranges them for every till | `catalog.rs` |
 | Sizes stood as M, L, S beside the bill | **A fault found on the way**, fixed | `catalog.rs` |
+| No kitchen printing | Tickets by category; only what is new prints, what is taken off prints as cancelled, and a ticket waits for its printer ([ADR-035](adr/0035-orders-are-carts-and-tickets-are-kept.md)) | `orders.rs` |
+| No open tables, no split bills | Tables with totals and times, moved or split; the order is a parked sale, so it survives a power cut | `orders.rs`, crash runs |
+| Menu items a till cannot describe | Notes and extras on an item, with their own price, tax and stock | `orders.rs` |
+| A menu's last line under a phone's home bar | **A fault found on the way**, fixed | `phone.rs` |
+| A quantity typed just before a scan could undo the scan on a slow computer | **A fault found on the way**, fixed: changes to a bill keep the order they were asked for | `cart.rs`, `safeguards.rs` |
+| A power cut in the first second of a new till left a file it then called encrypted | **A fault found on the way**, fixed: a file nothing was written to is made anew | `encryption.rs`, crash runs on Windows |
 
 ## Does not apply, or waits
 

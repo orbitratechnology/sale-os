@@ -52,6 +52,8 @@ pub struct WorkspaceSummary {
     /// IANA name of the shop's time zone.
     pub timezone: String,
     pub mode: crate::records::RegisterMode,
+    /// `business.kind`.
+    pub shop_kind: String,
 }
 
 /// A tax category with its active rates, for the product editor (`tax_list`).
@@ -257,6 +259,8 @@ pub struct StoredCartLine {
     pub added_via: pos_domain::cart::AddVia,
     /// BAR-009: set by a scale label.
     pub label: Option<pos_domain::cart::CartLabel>,
+    pub note: Option<String>,
+    pub extra_of: Option<pos_domain::CartLineId>,
     /// The catalogue price when the line was last saved (E09-T02); `None` before 0019.
     pub price_seen: Option<pos_domain::Money>,
 }
@@ -270,6 +274,7 @@ pub struct StoredCart {
     pub wholesale: bool,
     pub no_service_charge: bool,
     pub payments: Vec<pos_domain::cart::RecordedPayment>,
+    pub order: pos_domain::order::Order,
     pub lines: Vec<StoredCartLine>,
 }
 
@@ -278,6 +283,8 @@ pub struct StoredCart {
 pub struct ParkedCart {
     pub cart: StoredCart,
     pub label: Option<String>,
+    /// When its first item was put on it.
+    pub opened_at: pos_domain::Timestamp,
     pub parked_at: pos_domain::Timestamp,
     pub parked_by: pos_domain::UserId,
     pub parked_by_name: String,

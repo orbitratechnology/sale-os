@@ -137,3 +137,30 @@ async fn restore_takes_this_computers_backups_and_refuses_another_key() {
     assert_eq!(read_name(&back).await, SECRET);
     back.close().await;
 }
+
+/// Found by the crash runs on Windows: the till was killed while it made its very first file.
+#[tokio::test]
+async fn a_file_with_room_and_nothing_in_it_is_made_anew() {
+    for key in [None, Some(DbKey::generate().unwrap())] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut opts = DbOptions::in_dir(dir.path());
+        opts.key = key.clone();
+        std::fs::write(&opts.path, [0_u8; 4096]).unwrap();
+        assert_eq!(crypto::file_kind(&opts.path), FileKind::Missing);
+        let db = LocalDb::open(&opts).await.unwrap();
+        db.close().await;
+        let kind = if key.is_some() {
+            FileKind::Encrypted
+        } else {
+            FileKind::Plain
+        };
+        assert_eq!(crypto::file_kind(&opts.path), kind);
+
+        // Something is in it: whatever is wrong, nobody throws it away.
+        let mut damaged = std::fs::read(&opts.path).unwrap();
+        damaged[..100].fill(0);
+        std::fs::write(&opts.path, &damaged).unwrap();
+        assert!(LocalDb::open(&opts).await.is_err());
+        assert_eq!(std::fs::read(&opts.path).unwrap(), damaged);
+    }
+}

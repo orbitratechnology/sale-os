@@ -339,6 +339,28 @@ impl PrintService {
         Ok(job)
     }
 
+    /// Prints something that is not a receipt and is not kept, such as the bill for a table.
+    pub async fn print_once(
+        &self,
+        ctx: &CommandContext,
+        name: &str,
+        document: &ReceiptDocument,
+    ) -> Result<PrintResult, AppError> {
+        let paper = self
+            .receipts
+            .receipt_info(ctx.register.register_id, ctx.actor()?.user_id)
+            .await?
+            .paper_width_mm;
+        let caps = self.printer.capabilities();
+        let columns = columns_for(&caps, u16::try_from(paper).unwrap_or(80));
+        let bytes = encode_for(&caps, &render(document, columns), columns);
+        Ok(
+            tokio::time::timeout(self.timeout, self.printer.submit(name, &bytes))
+                .await
+                .unwrap_or_else(|_| PrintResult::Uncertain("the printer did not answer".into())),
+        )
+    }
+
     /// Submits once and records the outcome. Never resubmits.
     async fn run(&self, ctx: &CommandContext, mut job: PrintJobRecord) -> Result<PrintJobRecord, AppError> {
         let actor = ctx.actor()?.clone();

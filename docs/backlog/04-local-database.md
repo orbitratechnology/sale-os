@@ -315,6 +315,10 @@ CREATE INDEX ix_products_category ON products(category_id) WHERE status = 'activ
 -- `tenders` as each counts today. cash_sessions gain `checked_json`: the card machine beside the till.
 -- 0029 (CAT-012, CAT-013): variants gain `shelf`; `product_search_words` (fts5vocab) lists the words of
 -- the search index for names that were nearly typed. It stores nothing of its own.
+-- 0030 (ADR-035): carts gain `order_json` (table, takeaway, number, what the kitchen was told);
+-- cart_lines and sale_lines gain `note` and `extra_of`; sales gain `order_no`, `table_name`,
+-- `takeaway`. New, on this till only: `kitchen_tickets` (what a printer has to print, kept until it
+-- did) and `order_numbers` (the last one given on each day).
 
 CREATE TABLE product_variants (
   variant_id                 TEXT PRIMARY KEY,

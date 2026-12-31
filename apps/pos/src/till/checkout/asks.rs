@@ -1,7 +1,7 @@
 //! The checkout's dialogs: each asks one thing and says what will happen.
 
 use super::cart::{Ask, Cart, cart};
-use super::{arrange, belongs, layout, parked, practice, shelf, status, trouble, weigh};
+use super::{arrange, belongs, layout, order, parked, practice, shelf, status, tables, trouble, weigh};
 use crate::till::money;
 use crate::ui::{self, Kind, Tone, Width};
 use nsh_core::prelude::*;
@@ -31,6 +31,9 @@ fn dialog_for(c: Cart, what: Ask) -> AnyElement {
         Ask::Weigh(what) => weigh::weigh(what).into_element(),
         Ask::NameParked(parked) => name_parked(c, parked).into_element(),
         Ask::Parked => parked::parked().into_element(),
+        Ask::Tables => tables::tables().into_element(),
+        Ask::Dish(line) => order::dish(c, line).into_element(),
+        Ask::Split => order::split(c).into_element(),
         Ask::Recovered(left) => recovered(c, &left).into_element(),
         Ask::Clear => clear(c).into_element(),
         Ask::Void => reason(

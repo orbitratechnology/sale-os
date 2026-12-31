@@ -5,6 +5,7 @@ use super::beep;
 use super::layout::Layout;
 use crate::scan::detector::Diagnostic;
 use crate::till::money;
+use crate::till::native::native;
 use crate::till::state::{Till, till};
 use crate::ui::{self, Tone};
 use nsh_core::prelude::*;
@@ -25,6 +26,7 @@ use std::future::Future;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::oneshot;
 
 /// What the checkout says until something else happens.
 #[derive(Debug, Clone, PartialEq)]
@@ -105,6 +107,12 @@ pub enum Ask {
     /// A name for the sale that was just parked.
     NameParked(CartId),
     Parked,
+    /// The tables of a restaurant.
+    Tables,
+    /// Extras and a note for one item.
+    Dish(CartLineId),
+    /// Some of the bill is paid apart.
+    Split,
     Recovered(RecoveredCartDto),
     Clear,
     Void,
@@ -152,11 +160,51 @@ struct Applied {
     turn: u64,
 }
 
+/// A place in the line of changes to the bill. Each waits for the one asked for before it: on a slow
+/// computer they could overtake each other, and "4" typed before a scan would undo the scan.
+struct Place {
+    before: Option<Before>,
+    done: Option<oneshot::Sender<Option<Box<Before>>>>,
+}
+
+/// Hears when the change in the place before is done, or was given up: then who that one was waiting
+/// for.
+struct Before(oneshot::Receiver<Option<Box<Before>>>);
+
+impl Place {
+    /// Behind `last`, which is then this one.
+    fn behind(last: &mut Option<Before>) -> Self {
+        let (done, ends) = oneshot::channel();
+        Self {
+            before: last.replace(Before(ends)),
+            done: Some(done),
+        }
+    }
+
+    async fn then<T>(mut self, work: impl Future<Output = T>) -> T {
+        while let Some(Before(ends)) = &mut self.before {
+            self.before = ends.await.ok().flatten().map(|b| *b);
+        }
+        work.await
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        if let Some(done) = self.done.take() {
+            // Nobody may be behind it.
+            let _ = done.send(self.before.take().map(Box::new));
+        }
+    }
+}
+
 /// What a completed sale came to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Paid {
     pub total: Money,
     pub change: Money,
+    /// The number to call out, where the order is not for a table.
+    pub order: Option<u32>,
 }
 
 #[derive(Clone, Copy)]
@@ -165,6 +213,8 @@ pub struct Cart {
     view: Signal<Option<CartViewDto>>,
     applied: Stored<Applied>,
     turn: Stored<u64>,
+    /// Ends when the change that was asked for last is done.
+    line: Stored<Option<Before>>,
     chosen: Signal<Option<CartLineId>>,
     flash: Signal<Option<CartLineId>>,
     message: Signal<Option<Message>>,
@@ -234,6 +284,7 @@ impl Cart {
                 turn: 0,
             }),
             turn: stored(0),
+            line: stored(None),
             chosen: signal(None),
             flash: signal(None),
             message: signal(None),
@@ -559,7 +610,10 @@ impl Cart {
     pub fn print(self) {
         if self.done_untracked() {
             self.print.update(|n| *n += 1);
-        } else if !self.paying.get_untracked() {
+        } else if self.paying.get_untracked() {
+        } else if untracked(|| self.at_table() && !self.empty()) {
+            self.give_bill();
+        } else {
             crate::till::receipts::print_last(self.till);
         }
     }
@@ -603,6 +657,7 @@ impl Cart {
             self.paid.set(Some(paid));
         });
         self.reload();
+        self.tell_kitchen();
     }
 
     /// The cashier is done with the receipt.
@@ -630,6 +685,12 @@ impl Cart {
             *t += 1;
             *t
         })
+    }
+
+    /// The place behind whatever was asked for last. Taken when a thing is asked for, not when the
+    /// till gets to it.
+    fn place(self) -> Place {
+        self.line.with(Place::behind)
     }
 
     /// Answers can come out of order: one counts only when it is newer.
@@ -704,10 +765,13 @@ impl Cart {
         // Not a signal: the dialog or cell that asked for this is often gone before it is done.
         let turn = Rc::new(Cell::new(0));
         let began = turn.clone();
+        let place = Cell::new(Some(self.place()));
         self.till.approved(
             move |s, token| {
                 began.set(self.next_turn());
-                work(s, token)
+                // With an approval it is asked for anew: others were not kept waiting for a manager.
+                let place = place.take().unwrap_or_else(|| self.place());
+                place.then(work(s, token))
             },
             move |outcome| match outcome {
                 Ok(view) => {
@@ -825,7 +889,11 @@ impl Cart {
         self.change(
             None,
             move |s, _| async move { api::sale::cart_recovery_discard(&s, revision).await },
-            |_| (),
+            move |worked| {
+                if worked {
+                    self.tell_kitchen();
+                }
+            },
         );
     }
 
@@ -904,10 +972,11 @@ impl Cart {
             self.next_sale();
         }
         let turn = self.next_turn();
+        let place = self.place();
         self.till.start(async move {
             let outcome = self
                 .till
-                .ask(move |s| async move { api::sale::scan_submit(&s, scan, raw, source).await })
+                .ask(move |s| place.then(async move { api::sale::scan_submit(&s, scan, raw, source).await }))
                 .await;
             match outcome {
                 Err(e) => self.failed(e),
@@ -1007,13 +1076,16 @@ impl Cart {
             self.set_quantity(line, weight);
             return Ok(None);
         }
+        let place = self.place();
         let outcome = self
             .till
-            .ask(move |s| async move {
-                match line {
-                    Some(line) => api::sale::cart_weigh_line(&s, line).await,
-                    None => api::sale::cart_add_weighed(&s, variant, via, scan, typed).await,
-                }
+            .ask(move |s| {
+                place.then(async move {
+                    match line {
+                        Some(line) => api::sale::cart_weigh_line(&s, line).await,
+                        None => api::sale::cart_add_weighed(&s, variant, via, scan, typed).await,
+                    }
+                })
             })
             .await?;
         Ok(match outcome {
@@ -1092,9 +1164,19 @@ impl Cart {
 
     /// One more or one fewer of something sold by the piece.
     pub fn step(self, line: CartLineId, delta: i64) {
-        let next = untracked(|| self.line(line))
-            .filter(steps)
-            .and_then(|l| money::step(l.quantity, delta).filter(|n| *n != l.quantity));
+        let next = untracked(|| self.line(line)).filter(steps).and_then(|l| {
+            // One more extra is one on each of its item.
+            let times = l
+                .extra_of
+                .and_then(|of| untracked(|| self.line(of)))
+                .filter(|on| on.unit == Unit::Ea)
+                .map_or(1, |on| on.quantity.milli() / 1000);
+            if times > 1 {
+                let next = l.quantity.milli() + delta * times * 1000;
+                return (next > 0).then(|| Quantity::from_milli(next));
+            }
+            money::step(l.quantity, delta).filter(|n| *n != l.quantity)
+        });
         if let Some(quantity) = next {
             self.set_quantity(line, quantity);
         }
@@ -1105,6 +1187,8 @@ impl Cart {
         let Some(line) = untracked(|| self.line(id)) else {
             return;
         };
+        let dressed =
+            untracked(|| self.read(|c| c.lines.iter().any(|l| l.extra_of == Some(id)))).unwrap_or_default();
         self.change(
             None,
             move |s, _| async move { api::sale::cart_remove_line(&s, id).await },
@@ -1113,6 +1197,9 @@ impl Cart {
                 // without what allowed it.
                 let plain = line.scale_label.is_none()
                     && !line.price_overridden
+                    && line.extra_of.is_none()
+                    && line.note.is_none()
+                    && !dressed
                     && match &line.line_discount {
                         None => true,
                         Some(DiscountDto::Percent { rate_ppm, reason }) => {
@@ -1208,6 +1295,202 @@ impl Cart {
         );
     }
 
+    // ---- orders of a restaurant or a cafe ----
+
+    pub fn at_table(self) -> bool {
+        self.read(|c| c.order.table.is_some()).unwrap_or(false)
+    }
+
+    /// How many things the kitchen has not heard; none where nothing prints there.
+    pub fn unsent(self) -> u32 {
+        if self.till.reads(|p| p.kitchen) {
+            self.read(|c| c.order.unsent).unwrap_or_default()
+        } else {
+            0
+        }
+    }
+
+    /// Tickets were written: they go to their printers.
+    pub fn tell_kitchen(self) {
+        if untracked(|| self.till.reads(|p| p.kitchen)) {
+            native().tell_kitchen();
+        }
+    }
+
+    pub fn toggle_takeaway(self) {
+        let on = !untracked(|| self.read(|c| c.order.takeaway)).unwrap_or_default();
+        self.change(
+            None,
+            move |s, _| async move { api::orders::order_set_takeaway(&s, on).await },
+            |_| (),
+        );
+    }
+
+    pub fn note(self, line: CartLineId, note: String) {
+        self.change(
+            Some(line),
+            move |s, _| {
+                let note = note.clone();
+                async move { api::orders::order_set_note(&s, line, note).await }
+            },
+            |_| (),
+        );
+    }
+
+    /// Opens what goes on an item, and what is asked for with it. An extra has none of its own.
+    pub fn dish(self, line: CartLineId) {
+        let on = untracked(|| self.line(line)).and_then(|l| l.extra_of);
+        self.ask(Ask::Dish(on.unwrap_or(line)));
+    }
+
+    /// One more of it on each of an item.
+    pub fn extra(self, line: CartLineId, variant: VariantId) {
+        self.change(
+            Some(line),
+            move |s, _| async move { api::orders::order_add_extra(&s, line, variant).await },
+            |_| (),
+        );
+    }
+
+    /// Puts the open order on a table, moves it there, or with no name takes it off.
+    pub fn put_on(self, table: String) {
+        self.close();
+        self.change(
+            None,
+            move |s, _| {
+                let table = table.clone();
+                async move { api::orders::order_set_table(&s, table).await }
+            },
+            |_| (),
+        );
+    }
+
+    /// Starts an order on a table. What was open is parked.
+    pub fn open_table(self, table: String) {
+        self.close();
+        self.change(
+            None,
+            move |s, _| {
+                let table = table.clone();
+                async move { api::orders::order_open_table(&s, table).await }
+            },
+            move |worked| {
+                if worked {
+                    self.count_parked();
+                    self.tell_kitchen();
+                }
+            },
+        );
+    }
+
+    /// Tells the kitchen what is new. An order for a table is done with for now: it goes back there,
+    /// so that the next customer's items do not end up on it.
+    pub fn send(self) {
+        if untracked(|| self.unsent()) == 0 {
+            return;
+        }
+        let revision = self.revision();
+        self.change(
+            None,
+            move |s, _| async move { api::orders::order_send(&s, revision, false).await },
+            move |worked| {
+                if worked {
+                    self.tell_kitchen();
+                    if untracked(|| self.at_table()) {
+                        self.back_to_its_table(|name| t!("orders.table_name_is_sent", table = name));
+                    } else {
+                        self.till.notices.done(t!("orders.sent_to_the_kitchen"));
+                    }
+                }
+            },
+        );
+    }
+
+    /// The whole order once more: a ticket was lost.
+    pub fn send_again(self) {
+        let revision = self.revision();
+        self.change(
+            None,
+            move |s, _| async move { api::orders::order_send(&s, revision, true).await },
+            move |worked| {
+                if worked {
+                    self.tell_kitchen();
+                    self.till.notices.done(t!("orders.sent_to_the_kitchen"));
+                }
+            },
+        );
+    }
+
+    /// Parks the order with its table's name, and offers it back.
+    fn back_to_its_table(self, says: fn(String) -> String) {
+        let at = untracked(|| self.read(|c| Some((c.cart_id, c.order.table.clone()?))).flatten());
+        let Some((parked, table)) = at else { return };
+        let revision = self.revision();
+        self.change(
+            None,
+            move |s, _| async move { api::sale::cart_park(&s, revision, None).await },
+            move |worked| {
+                if worked {
+                    self.count_parked();
+                    self.till.notices.offer(
+                        says(super::order::table(&table)),
+                        vec![(
+                            t!("orders.open_again"),
+                            Rc::new(move || self.resume(parked)) as Rc<dyn Fn()>,
+                        )],
+                    );
+                }
+            },
+        );
+    }
+
+    /// Prints what the table owes. The guests look at it first, so the order goes back.
+    pub fn give_bill(self) {
+        let Some((cart, revision)) = untracked(|| self.read(|c| (c.cart_id, c.revision))) else {
+            return;
+        };
+        if untracked(|| self.empty()) {
+            return;
+        }
+        let turn = self.next_turn();
+        self.till.start(async move {
+            let answer = self
+                .till
+                .ask(move |s| async move { api::orders::order_bill_print(&s, cart, revision).await })
+                .await;
+            match answer {
+                Ok(done) => {
+                    self.apply(done.cart, turn, None);
+                    if done.printed == api::device::PrintedDto::Printed {
+                        self.back_to_its_table(|name| t!("orders.the_bill_of_table_name", table = name));
+                    } else {
+                        super::order::told(self, &done.printed, String::new());
+                    }
+                }
+                Err(e) => self.failed(e),
+            }
+        });
+    }
+
+    /// Takes these onto a bill of their own and to its payment. The rest waits at its table.
+    pub fn split(self, picks: Vec<api::orders::PickDto>) {
+        let revision = self.revision();
+        self.close();
+        self.change(
+            None,
+            move |s, _| {
+                let picks = picks.clone();
+                async move { api::orders::order_split(&s, revision, picks).await }
+            },
+            move |worked| {
+                if worked {
+                    self.count_parked();
+                    self.pay();
+                }
+            },
+        );
+    }
+
     pub fn revision(self) -> u32 {
         untracked(|| self.read(|c| c.revision)).unwrap_or_default()
     }
@@ -1217,7 +1500,11 @@ impl Cart {
         self.change(
             None,
             move |s, _| async move { api::sale::cart_clear(&s, revision).await },
-            |_| (),
+            move |worked| {
+                if worked {
+                    self.tell_kitchen();
+                }
+            },
         );
     }
 
@@ -1229,13 +1516,21 @@ impl Cart {
                 let reason = reason.clone();
                 async move { api::sale::cart_void(&s, revision, reason, token).await }
             },
-            |_| (),
+            move |worked| {
+                if worked {
+                    self.tell_kitchen();
+                }
+            },
         );
     }
 
     /// Sets the sale aside at once; a name for it, or the way back, comes with the message.
     pub fn park(self) {
         if untracked(|| self.empty()) {
+            return;
+        }
+        if untracked(|| self.at_table()) {
+            self.back_to_its_table(|name| t!("orders.table_name_waits", table = name));
             return;
         }
         let revision = self.revision();
@@ -1280,12 +1575,17 @@ impl Cart {
 
     pub fn resume(self, parked: CartId) {
         self.close();
+        // Its notice is still there after somebody opened it another way.
+        if untracked(|| self.read(|c| c.cart_id == parked)).unwrap_or(false) {
+            return;
+        }
         self.change(
             None,
             move |s, _| async move { api::sale::cart_resume(&s, parked).await },
             move |worked| {
                 if worked {
                     self.count_parked();
+                    self.tell_kitchen();
                 }
             },
         );
@@ -1372,4 +1672,35 @@ pub fn scan_hint(hint: &str) -> String {
         return t!("checkout.that_barcodes_check_digit_is_wrong");
     }
     hint.to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Place;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn changes_are_made_in_the_order_they_were_asked_for() {
+        let made = Arc::new(Mutex::new(Vec::new()));
+        let mut last = None;
+        let mut all = Vec::new();
+        for n in 0..5_u64 {
+            let place = Place::behind(&mut last);
+            // One of them is given up before its turn.
+            if n == 2 {
+                continue;
+            }
+            let made = made.clone();
+            all.push(tokio::spawn(place.then(async move {
+                // The earlier ones take longer.
+                tokio::time::sleep(Duration::from_millis(20 * (5 - n))).await;
+                made.lock().unwrap().push(n);
+            })));
+        }
+        for one in all {
+            one.await.unwrap();
+        }
+        assert_eq!(*made.lock().unwrap(), [0, 1, 3, 4]);
+    }
 }

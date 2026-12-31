@@ -36,6 +36,8 @@ pub enum SettingKind {
     Products {
         max: usize,
     },
+    /// A category's id, or `null`.
+    Category,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -57,6 +59,19 @@ pub const PAYMENT_QR: &str = "payments.qr_code";
 
 /// The quick items in the order they stand beside the bill (CAT-015). Nothing stored: by name.
 pub const QUICK_ORDER: &str = "catalog.quick_order";
+
+/// The category whose products go on other items: "extra cheese" (POS-023).
+pub const EXTRAS_CATEGORY: &str = "orders.extras_category";
+
+/// Whether the shop takes orders for tables and a kitchen: as `orders.mode` says, and by itself in
+/// a restaurant and a cafe.
+pub fn takes_orders(mode: &str, shop_kind: &str) -> bool {
+    match mode {
+        "on" => true,
+        "off" => false,
+        _ => matches!(shop_kind, "restaurant" | "cafe"),
+    }
+}
 
 /// The setting that says what kind of shop this is.
 pub const SHOP_KIND: &str = "business.kind";
@@ -318,6 +333,52 @@ pub const REGISTRY: &[SettingDef] = &[
         label: "SSCL or another levy on sales",
         help: "Added to every bill after the service charge and before VAT, on a line of its own. 0: none. Ask your accountant first.",
     },
+    SettingDef {
+        key: "orders.mode",
+        kind: SettingKind::Choice(&["\"auto\"", "\"on\"", "\"off\""]),
+        default: "\"auto\"",
+        group: "Orders",
+        label: "Tables and orders",
+        help: "Tables, takeaway, notes and extras on items, and tickets for the kitchen. auto: in a restaurant or a cafe.",
+    },
+    SettingDef {
+        key: "orders.tables",
+        kind: SettingKind::Lines {
+            max_lines: 200,
+            max_chars: pos_domain::order::MAX_TABLE_NAME,
+        },
+        default: "[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\",\"9\",\"10\"]",
+        group: "Orders",
+        label: "Tables",
+        help: "The tables, in the order they stand on the page: a number or a short name. Empty: orders are only numbered.",
+    },
+    SettingDef {
+        key: "orders.notes",
+        kind: SettingKind::Lines {
+            max_lines: 30,
+            max_chars: pos_domain::order::MAX_NOTE,
+        },
+        default: "[\"Less spicy\",\"Extra spicy\",\"No onion\",\"Less sugar\",\"No sugar\",\"No ice\"]",
+        group: "Orders",
+        label: "Notes to choose from",
+        help: "Offered when a note is put on an item. Any other note can be typed.",
+    },
+    SettingDef {
+        key: EXTRAS_CATEGORY,
+        kind: SettingKind::Category,
+        default: "null",
+        group: "Orders",
+        label: "Extras",
+        help: "The category whose products can be put on another item, such as extra cheese. They have their own price, tax and stock.",
+    },
+    SettingDef {
+        key: "orders.send_when_paid",
+        kind: SettingKind::Bool,
+        default: "true",
+        group: "Orders",
+        label: "Tell the kitchen when the bill is paid",
+        help: "What was not sent before goes to the kitchen's printers when the bill is paid. Off: only what is sent by hand.",
+    },
 ];
 
 pub fn def(key: &str) -> Option<&'static SettingDef> {
@@ -397,6 +458,15 @@ pub fn validate(key: &str, value: &Value) -> Result<&'static SettingDef, Setting
                 return wrong(format!("up to {max} products, each once"));
             }
         }
+        SettingKind::Category => {
+            let ok = value.is_null()
+                || value
+                    .as_str()
+                    .is_some_and(|s| s.parse::<pos_domain::CategoryId>().is_ok());
+            if !ok {
+                return wrong("a category's id, or nothing".into());
+            }
+        }
         SettingKind::PaymentCode => {
             let ok = value.is_null()
                 || value.as_str().is_some_and(|s| {
@@ -459,6 +529,11 @@ pub struct Preferences {
     pub payment_qr: Option<String>,
     /// `cart.ask_above_quantity`; 0: never.
     pub ask_above_quantity: u32,
+    /// Tables, takeaway, notes, extras and the kitchen (POS-021 to POS-025).
+    pub orders: bool,
+    pub tables: Vec<String>,
+    pub notes: Vec<String>,
+    pub extras_category: Option<pos_domain::CategoryId>,
 }
 
 impl SettingsService {
@@ -559,8 +634,22 @@ impl SettingsService {
                 .as_u64()
                 .and_then(|n| u32::try_from(n).ok())
                 .unwrap_or(100),
+            orders: takes_orders(
+                get("orders.mode").as_str().unwrap_or_default(),
+                get(SHOP_KIND).as_str().unwrap_or_default(),
+            ),
+            tables: lines(&get("orders.tables")),
+            notes: lines(&get("orders.notes")),
+            extras_category: get(EXTRAS_CATEGORY).as_str().and_then(|s| s.parse().ok()),
         })
     }
+}
+
+fn lines(value: &Value) -> Vec<String> {
+    let all = value.as_array().into_iter().flatten();
+    all.filter_map(|l| l.as_str().map(|s| s.trim().to_owned()))
+        .filter(|l| !l.is_empty())
+        .collect()
 }
 
 /// `docs/settings.md`, generated from the registry.
@@ -583,6 +672,7 @@ pub fn settings_doc() -> String {
             SettingKind::Choice(o) => format!("one of {}", o.join(", ")),
             SettingKind::PaymentCode => "payment QR code, or null".to_owned(),
             SettingKind::Products { max } => format!("up to {max} product ids"),
+            SettingKind::Category => "category id, or null".to_owned(),
             SettingKind::Lines { max_lines, max_chars } => {
                 format!("up to {max_lines} lines × {max_chars} chars")
             }

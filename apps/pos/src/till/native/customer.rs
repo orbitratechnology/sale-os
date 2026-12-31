@@ -22,7 +22,12 @@ use std::time::Duration;
 pub(super) enum Face {
     Welcome,
     Cart(Bill),
-    Paid { total: String, change: Option<String> },
+    Paid {
+        total: String,
+        change: Option<String>,
+        /// The number that will be called out.
+        order: Option<u32>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -101,6 +106,7 @@ fn paid_face(till: Till, paid: &Paid) -> Face {
     Face::Paid {
         total: till.money(paid.total),
         change: (!paid.change.is_zero()).then(|| till.money(paid.change)),
+        order: paid.order,
     }
 }
 
@@ -641,7 +647,7 @@ fn row(d: Display, line: ReadSignal<Line>) -> impl IntoElement {
 }
 
 fn paid(d: Display, face: Face) -> AnyElement {
-    let Face::Paid { total, change } = face else {
+    let Face::Paid { total, change, order } = face else {
         return view().into_element();
     };
     let says = total.clone();
@@ -676,6 +682,12 @@ fn paid(d: Display, face: Face) -> AnyElement {
                         ),
                     None => view(),
                 })
+                .children(order.map(|n| {
+                    ui::row()
+                        .gap(d.at(16.0))
+                        .child(d.words(ui::strong(|| t!("orders.your_order_number")), 34.0))
+                        .child(d.amount(move || n.to_string(), 64.0))
+                }))
                 .child(
                     d.words(
                         ui::strong(move || t!("native.paid_total", total = says.clone())),

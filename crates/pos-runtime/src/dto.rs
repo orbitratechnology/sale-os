@@ -65,6 +65,8 @@ pub struct WorkspaceDto {
     pub timezone: String,
     /// `"sandbox"` until the owner goes live (PRD §7.1).
     pub mode: String,
+    /// What the shop sells, as in [`PreferencesDto`]: the sign-in shows it.
+    pub shop_kind: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
@@ -611,6 +613,59 @@ pub struct CartViewDto {
     pub repriced_lines: Vec<CartLineId>,
     /// Money already recorded for this cart (`cart_record_payments`).
     pub payments: Vec<TenderInputDto>,
+    pub order: OrderDto,
+}
+
+/// The order of a restaurant or a cafe that a cart is.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderDto {
+    pub table: Option<String>,
+    pub takeaway: bool,
+    pub number: Option<u32>,
+    /// The kitchen has been told something.
+    pub sent: bool,
+    /// What it has not heard yet: so many changes, and the lines that are new or different.
+    pub unsent: u32,
+    pub unsent_lines: Vec<CartLineId>,
+    /// The guests have a bill, and it still says what the order costs.
+    pub bill: Option<BillGivenDto>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BillGivenDto {
+    Right,
+    /// Something changed since.
+    Old,
+}
+
+impl OrderDto {
+    pub fn from_domain(
+        order: &pos_domain::order::Order,
+        unsent: &[pos_domain::order::Change],
+        total: Money,
+    ) -> Self {
+        Self {
+            table: order.table.clone(),
+            takeaway: order.takeaway,
+            number: order.number,
+            sent: !order.sent.is_empty(),
+            unsent: u32::try_from(unsent.len()).unwrap_or(u32::MAX),
+            unsent_lines: unsent
+                .iter()
+                .filter(|c| !c.cancelled)
+                .map(|c| c.dish.line)
+                .collect(),
+            bill: order.bill.map(|said| {
+                if said == total {
+                    BillGivenDto::Right
+                } else {
+                    BillGivenDto::Old
+                }
+            }),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -649,6 +704,10 @@ pub struct CartLineDto {
     pub scale_label: Option<String>,
     /// It sells for less than it cost, by this much. For managers to see.
     pub below_cost: Option<Money>,
+    /// "No onion".
+    pub note: Option<String>,
+    /// The item it goes on, if it is an extra. It stands right under it.
+    pub extra_of: Option<CartLineId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -760,13 +819,17 @@ impl CartViewDto {
                     added_via: via(&l.added_via).into(),
                     only_in_stock: v.short_stock.get(&l.variant.variant_id).copied(),
                     below_cost: pos_application::cart::below_cost(l, p),
+                    note: l.note.clone(),
+                    extra_of: l.extra_of,
                 })
             })
             .collect::<Result<Vec<_>, ApiError>>()?;
+        // An extra is part of its item.
         let items = v
             .cart
             .lines
             .iter()
+            .filter(|l| l.extra_of.is_none())
             .try_fold(Quantity::ZERO, |acc, l| acc.checked_add(l.quantity))
             .map_err(|e| ApiError::from_error(&e))?;
         let charges = pos_domain::sale::SaleCharges {
@@ -807,6 +870,7 @@ impl CartViewDto {
                     reference: p.reference.clone(),
                 })
                 .collect(),
+            order: OrderDto::from_domain(&v.cart.order, &v.cart.unsent(), v.priced.total),
         })
     }
 }
@@ -935,6 +999,8 @@ pub struct CompletedSaleDto {
     /// The cash drawer after the sale: `opened`, `none` (not needed or no drawer) or
     /// `failed: <why>` (the sale is complete either way).
     pub drawer: String,
+    /// Its table or its number, in a restaurant or a cafe.
+    pub order: Option<pos_domain::sale::SaleOrder>,
 }
 
 impl CompletedSaleDto {
@@ -946,6 +1012,7 @@ impl CompletedSaleDto {
             tendered: c.sale.tendered_total,
             change: c.sale.change,
             rounding: c.sale.rounding,
+            order: c.sale.order.clone(),
             currency_exponent: c.sale.currency.exponent,
             mode: c.sale.mode.as_str().into(),
             sync_pending: c.outbox_sequence > 0,
@@ -1281,6 +1348,8 @@ pub struct SaleDetailDto {
     pub order_discount_total: Money,
     pub charges: Option<pos_domain::sale::SaleCharges>,
     pub wholesale: bool,
+    /// Its table, its number, or that it was taken away.
+    pub order: Option<pos_domain::sale::SaleOrder>,
     pub tax_total: Money,
     pub rounding: Money,
     pub total: Money,
@@ -1316,6 +1385,9 @@ pub struct SaleDetailLineDto {
     pub tax: Money,
     pub total: Money,
     pub returned: Quantity,
+    pub note: Option<String>,
+    /// It went on the item above it.
+    pub extra: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -1370,6 +1442,7 @@ impl SaleDetailDto {
             order_discount_total: d.order_discount,
             charges: d.charges.clone(),
             wholesale: d.wholesale,
+            order: d.order.clone(),
             tax_total: d.tax_total,
             rounding: d.rounding,
             total: d.total,
@@ -1406,6 +1479,8 @@ impl SaleDetailDto {
                     // Beside the item, without its part of the charges, which have rows of their own.
                     total: Money::from_minor(l.total.minor() - l.service_charge.minor() - l.levy.minor()),
                     returned: l.returned,
+                    note: l.note.clone(),
+                    extra: l.extra,
                 })
                 .collect(),
             tenders: d
@@ -2242,6 +2317,8 @@ pub enum SettingKindDto {
     PaymentCode,
     /// Product ids in an order made elsewhere: not shown with the settings.
     Products,
+    /// A category's id, or `null`.
+    Category,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -2269,6 +2346,7 @@ impl SettingDto {
             kind: match d.kind {
                 K::PaymentCode => SettingKindDto::PaymentCode,
                 K::Products { .. } => SettingKindDto::Products,
+                K::Category => SettingKindDto::Category,
                 K::Bool => SettingKindDto::Bool,
                 K::Int { min, max } => SettingKindDto::Int {
                     min: i32::try_from(min).map_err(ApiError::internal)?,
@@ -2311,6 +2389,15 @@ pub struct PreferencesDto {
     pub payment_qr: Option<String>,
     /// Ask when more than this many of an item are typed; 0: never.
     pub ask_above_quantity: u32,
+    /// Tables, takeaway, notes, extras and the kitchen: a restaurant or a cafe, or switched on.
+    pub orders: bool,
+    /// A printer makes tickets for the kitchen or the bar.
+    pub kitchen: bool,
+    pub tables: Vec<String>,
+    /// Notes to choose from.
+    pub notes: Vec<String>,
+    /// The category of the products that go on other items.
+    pub extras_category: Option<CategoryId>,
 }
 
 // ---------- categories and tax configuration (E06-T05) ----------

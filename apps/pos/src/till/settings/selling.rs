@@ -16,6 +16,10 @@ pub(super) fn selling() -> impl IntoElement {
         ))
         .child(when(
             move || till().owns(),
+            || part(|| t!("server.orders_mode"), general::orders()),
+        ))
+        .child(when(
+            move || till().owns(),
             || part(|| t!("payments.qr_payments"), payments::code()),
         ))
         .child(part(

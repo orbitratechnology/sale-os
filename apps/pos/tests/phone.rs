@@ -429,6 +429,141 @@ fn finding_and_labelling_goods_fits_in_every_language() {
     assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
 }
 
+/// A restaurant with a table that has a name, extras, and a kitchen printer nobody switched on.
+fn restaurant(till: &TestTill) {
+    till.run(async {
+        let s = &till.services;
+        let extras = api::config::category_save(s, None, "Extras".into(), None, None, None, None)
+            .await
+            .unwrap();
+        let hit = api::sale::catalog_search(s, "rice cake".into(), 1).await.unwrap();
+        let p = api::sale::product_get(s, hit[0].product_id).await.unwrap();
+        let mut input = support::edited(&p);
+        input.category_id = Some(extras.category_id);
+        api::sale::product_update(s, p.product_id, p.version, input)
+            .await
+            .unwrap();
+        let all = api::app::settings_get(s).await.unwrap();
+        for (key, value) in [
+            ("business.kind", serde_json::json!("restaurant")),
+            (
+                "orders.tables",
+                serde_json::json!(["1", "2", "3", "Garden by the pool"]),
+            ),
+            ("orders.extras_category", serde_json::json!(extras.category_id)),
+            ("charges.service_ppm", serde_json::json!(100_000)),
+        ] {
+            let now = all.iter().find(|s| s.key == key).unwrap().version;
+            api::app::settings_update(s, key.into(), value, now)
+                .await
+                .unwrap();
+        }
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let printer = api::device::DeviceInputDto {
+            device_id: None,
+            kind: "receipt_printer".into(),
+            role: Some("kitchen".into()),
+            name: "Kitchen".into(),
+            config: serde_json::json!({
+                "connection": { "kind": "network", "host": "127.0.0.1", "port": port },
+                "profileId": "generic-escpos-80mm-48",
+                "kitchen": { "everythingElse": true, "categories": [extras.category_id] },
+            }),
+            enabled: true,
+            base_version: None,
+        };
+        api::device::device_save(s, printer).await.unwrap();
+    });
+}
+
+/// Tables, notes and extras, a split bill, and a kitchen that is not reached, on every device.
+#[test]
+fn a_restaurant_fits_in_every_language() {
+    let mut problems = Vec::new();
+    for (width, height) in [(360.0, 740.0), (820.0, 1180.0), (1180.0, 820.0)] {
+        for language in ["en-LK", "si-LK", "ta-LK"] {
+            let mut till = device(width, height, language);
+            restaurant(&till);
+            // The till reads its settings again when one comes back to it.
+            till.keys(&["f8"]);
+            till.settle();
+            till.keys(&["escape"]);
+            let mut look = |till: &TestTill, what: &str| {
+                for p in misplaced(till, width, height).into_iter().chain(small(till)) {
+                    problems.push(format!("{width}×{height} {language} {what}: {p}"));
+                }
+            };
+            let orders = |key: &str| says(language, "orders", key);
+            till.see(&orders("takeaway"));
+            till.settle();
+            look(&till, "an empty order");
+            till.keys(&["shift+f5"]);
+            till.see(&orders("free"));
+            till.settle();
+            look(&till, "free tables");
+            till.press("role:button[/Garden by the pool/]");
+            till.settle();
+            till.open_camera();
+            for _ in 0..2 {
+                till.show(&[("ean_13", TEA)]);
+                till.app.wait(std::time::Duration::from_secs(2)).unwrap();
+            }
+            till.keys(&["escape"]);
+            till.until("two teas", |t| {
+                t.cart()
+                    .lines
+                    .first()
+                    .is_some_and(|l| l.quantity.milli() == 2_000)
+            });
+            till.settle();
+            till.keys(&["mod+e"]);
+            till.see(&orders("extras"));
+            till.settle();
+            till.press("role:dialog >> role:button[/Rice cake/]");
+            till.until("an extra", |t| t.cart().lines.len() == 2);
+            till.press("role:dialog >> Less sugar");
+            till.press("role:dialog >> No ice");
+            till.until("both notes", |t| {
+                t.cart().lines[0].note.as_deref() == Some("Less sugar, No ice")
+            });
+            till.settle();
+            look(&till, "extras and a note");
+            till.press(&format!("role:dialog >> {}", says(language, "common", "done")));
+            till.settle();
+            look(&till, "the order");
+            till.press(&says(language, "checkout", "more_for_this_sale"));
+            till.settle();
+            look(&till, "the menu");
+            till.press(&orders("split_the_bill"));
+            till.settle();
+            look(&till, "a split bill");
+            till.keys(&["escape"]);
+            till.settle();
+            till.keys(&["shift+f9"]);
+            till.until("the ticket waits", |t| {
+                t.run(api::orders::kitchen_waiting(&t.services))
+                    .unwrap()
+                    .waiting
+                    .iter()
+                    .any(|w| w.status == "failed")
+            });
+            till.settle();
+            look(&till, "a kitchen that is not reached");
+            till.keys(&["shift+f5"]);
+            till.see("role:button[/Garden by the pool, /]");
+            till.settle();
+            look(&till, "a table that is taken");
+            till.keys(&["escape"]);
+            till.settle();
+        }
+    }
+    assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
+}
+
 /// A shop that uses all that can stand on a bill, and has a code for payments.
 fn every_charge(till: &TestTill) {
     let code = "0002010102110216411111111111111126300012lk.lankaqr.0011000100200155204541153031445802LK5912NUWAN STORES6007COLOMBO6304CB8B";

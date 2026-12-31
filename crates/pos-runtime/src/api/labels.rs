@@ -6,7 +6,6 @@ use crate::dto::SavedFileDto;
 use crate::{ApiError, AppServices};
 pub use pos_application::labels::price_mark;
 use pos_application::labels::{LabelItem, LabelOrder};
-use pos_device_ports::PrintResult;
 use pos_domain::catalog::{Look, Unit};
 use pos_domain::{Money, ProductId, VariantId};
 pub use pos_receipts::labels::LabelPaper;
@@ -124,24 +123,11 @@ pub async fn labels_save(
     }))
 }
 
-/// How printing labels went.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "outcome", rename_all = "snake_case")]
-pub enum LabelsPrintedDto {
-    Printed,
-    /// Nothing was printed. `why` is a print failure such as `paper_out`.
-    Failed {
-        why: String,
-    },
-    /// Sent, but the printer did not say whether it printed.
-    Uncertain,
-}
-
 /// Prints the labels on the receipt printer.
 pub async fn labels_print(
     services: &AppServices,
     order: LabelOrderDto,
-) -> Result<LabelsPrintedDto, ApiError> {
+) -> Result<super::device::PrintedDto, ApiError> {
     let ctx = services.context().await?;
     let (result, _) = services
         .app()?
@@ -149,14 +135,5 @@ pub async fn labels_print(
         .print(&ctx, &order.into())
         .await
         .map_err(err)?;
-    Ok(match result {
-        PrintResult::Printed => LabelsPrintedDto::Printed,
-        PrintResult::Failed(f) => LabelsPrintedDto::Failed {
-            why: f.code().to_owned(),
-        },
-        PrintResult::Uncertain(why) => {
-            tracing::warn!("labels: {why}");
-            LabelsPrintedDto::Uncertain
-        }
-    })
+    Ok(result.into())
 }

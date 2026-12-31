@@ -15,7 +15,11 @@ use serde_json::json;
 
 /// The customer display follows the cart: `line` (or the last line) and the total, the
 /// welcome line when empty. Queued, never awaited: it cannot slow down or fail the command.
-fn display_cart(services: &AppServices, view: &pos_application::cart::CartView, line: Option<CartLineId>) {
+pub(super) fn display_cart(
+    services: &AppServices,
+    view: &pos_application::cart::CartView,
+    line: Option<CartLineId>,
+) {
     if let Ok(app) = services.app() {
         app.devices.display.show_cart(view, line);
     }
@@ -729,6 +733,9 @@ pub async fn cart_recovery_discard(services: &AppServices, revision: u32) -> Res
 pub struct ParkedCartDto {
     pub cart_id: pos_domain::CartId,
     pub label: Option<String>,
+    pub order: crate::dto::OrderDto,
+    /// RFC 3339.
+    pub opened_at: String,
     /// RFC 3339.
     pub parked_at: String,
     pub parked_by_name: String,
@@ -744,6 +751,8 @@ fn parked_dto(list: Vec<pos_application::cart::ParkedSummary>) -> Vec<ParkedCart
         .map(|p| ParkedCartDto {
             cart_id: p.cart_id,
             label: p.label,
+            order: crate::dto::OrderDto::from_domain(&p.order, &p.unsent, p.total),
+            opened_at: p.opened_at.to_rfc3339(),
             parked_at: p.parked_at.to_rfc3339(),
             parked_by_name: p.parked_by_name,
             lines: u32::try_from(p.lines).unwrap_or(u32::MAX),

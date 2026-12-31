@@ -1,0 +1,31 @@
+                  Corner Shop
+                 1 High Street
+                 Leeds LS1 1AA
+               Tel 0113 496 0000
+              Tax no. GB123456789
+------------------------------------------------
+Receipt R01-000009
+2026-11-07 14:03                             R01
+Served by Olu
+Takeaway
+        Order 27
+------------------------------------------------
+Chicken kottu
+  > no onion, less spicy, gravy on the side
+  please
+  2 x 9.50                                 19.00
+  + Fried egg
+    2 x 1.00                                2.00
+Milk tea
+  1 x 1.20                                  1.20
+------------------------------------------------
+Subtotal                                   22.20
+TOTAL                                      22.20
+  incl. VAT 20%                             3.70
+------------------------------------------------
+Cash                                       25.00
+Change                                      2.80
+------------------------------------------------
+                   Thank you!
+   Returns within 30 days with this receipt.
+                   R01-000009

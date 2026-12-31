@@ -256,6 +256,14 @@
             }
           ]
         },
+        "extraOf": {
+          "description": "The line of the item it goes on, if it is an extra.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "gross": {
           "format": "int64",
           "type": "integer"
@@ -279,6 +287,13 @@
         },
         "name": {
           "type": "string"
+        },
+        "note": {
+          "description": "Asked for with it, such as \"no onion\".",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "orderDiscountAlloc": {
           "format": "int64",
@@ -382,6 +397,30 @@
         "live"
       ],
       "type": "string"
+    },
+    "SaleOrderV1": {
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "description": "Its number on that day at that register.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "table": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "takeaway": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
     },
     "StockBucket": {
       "enum": [
@@ -641,6 +680,17 @@
     "occurredAt": {
       "format": "int64",
       "type": "integer"
+    },
+    "order": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SaleOrderV1"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The order of a restaurant or a cafe; absent: none."
     },
     "orderDiscount": {
       "anyOf": [

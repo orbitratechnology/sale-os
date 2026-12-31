@@ -3,6 +3,7 @@
 
 use super::cart::{Ask, Cart, Field, by_weight, cart, steps};
 use super::find::full_name;
+use super::order;
 use crate::till::money;
 use crate::till::shell::phone;
 use crate::ui::{self, Kind, Tone, icons};
@@ -237,6 +238,8 @@ fn row(c: Cart, line: Memo<CartLineDto>, (narrow, reduced): (Memo<bool>, Memo<bo
     } else {
         coming
     };
+    // What goes on an item stands under it.
+    let extra = untracked(|| line.with(|l| l.extra_of.is_some()));
     let frame = view()
         .element_ref(&here)
         .bind_motion(&coming)
@@ -262,22 +265,33 @@ fn row(c: Cart, line: Memo<CartLineDto>, (narrow, reduced): (Memo<bool>, Memo<bo
         .items_center()
         .gap_3()
         .p_2()
-        .min_h(px(68.0))
+        .min_h(px(if extra { 48.0 } else { 68.0 }))
         .rounded(px(16.0));
     ui::eased(frame, ui::Pace::Fast)
         .hover(move |s| s.bg(move || if on.get() { ui::selected() } else { theme().muted }))
         .style_when(on, |s| s.bg(ui::selected))
         .style_when(flash, |s| s.bg(move || Tone::Good.soft()))
         .child(
-            when(narrow, move || {
-                ui::picture(move || line.with(|l| l.look), ui::Slot::Large)
-            })
-            .otherwise(move || ui::picture(move || line.with(|l| l.look), ui::Slot::Medium)),
+            when(narrow, move || beside(line, extra, ui::Slot::Large))
+                .otherwise(move || beside(line, extra, ui::Slot::Medium)),
         )
         .child(
             when(narrow, move || stacked(c, line, on, id, editing))
                 .otherwise(move || columns(c, line, on, id, (editing, reduced))),
         )
+}
+
+/// The product's picture; an extra has a plus in its place.
+fn beside(line: Memo<CartLineDto>, extra: bool, slot: ui::Slot) -> AnyElement {
+    if extra {
+        let wide = if slot == ui::Slot::Large { 56.0 } else { 44.0 };
+        return view()
+            .w(px(wide))
+            .items_end()
+            .child(ui::quiet_icon(icons::PLUS))
+            .into_element();
+    }
+    ui::picture(move || line.with(|l| l.look), slot).into_element()
 }
 
 type Editing = (Memo<bool>, Memo<bool>);
@@ -316,7 +330,8 @@ fn stacked(c: Cart, line: Memo<CartLineDto>, on: Memo<bool>, id: CartLineId, edi
                             .child(ui::caption(move || made_of.get()).tabular_nums())
                             .child(stock_left(line))
                     }),
-                ),
+                )
+                .child(order::asked_for(c, line)),
         )
         .child(
             view()
@@ -351,7 +366,8 @@ fn columns(
                 .flex_1()
                 .min_w(px(0.0))
                 .child(name(c, line, id))
-                .child(stock_left(line)),
+                .child(stock_left(line))
+                .child(order::asked_for(c, line)),
         )
         .child(
             view()
@@ -525,29 +541,39 @@ fn cell_input(c: Cart, label: impl Fn() -> String + 'static, now: String) -> imp
         .tabular_nums()
 }
 
+type Words = fn() -> String;
+
 /// What can be done with the chosen line, each with its key.
 fn tools(narrow: bool) -> impl IntoElement {
     let c = cart();
     let line = computed(move || c.chosen_line());
     let none = move || line.with(Option::is_none);
-    let tool =
-        move |src: ImageAsset, name: fn() -> String, key: Option<&'static str>, act: fn(Cart, CartLineId)| {
-            let act = move || {
-                if let Some(id) = untracked(|| c.chosen()) {
-                    act(c, id);
-                }
-            };
-            // The bill and a phone have room for all of them only with the words under the icons.
-            when(
-                move || narrow || phone(),
-                move || ui::stacked_button(src, name, act).disabled(none).flex_1(),
-            )
-            .otherwise(move || {
-                ui::icon_button(Kind::Soft, src, name, act)
-                    .disabled(none)
-                    .children(key.and_then(ui::hint))
-            })
+    let tool = move |src: ImageAsset,
+                     // In full, and as the one word there is room for.
+                     (name, word): (Words, Words),
+                     key: Option<&'static str>,
+                     act: fn(Cart, CartLineId)| {
+        let act = move || {
+            if let Some(id) = untracked(|| c.chosen()) {
+                act(c, id);
+            }
         };
+        // The bill and a phone have room for all of them only with the words under the icons.
+        when(
+            move || narrow || phone(),
+            move || {
+                ui::stacked_button(src, word, act)
+                    .accessibility_label(move || Some(SharedString::from(name())))
+                    .disabled(none)
+                    .flex_1()
+            },
+        )
+        .otherwise(move || {
+            ui::icon_button(Kind::Soft, src, name, act)
+                .disabled(none)
+                .children(key.and_then(ui::hint))
+        })
+    };
     view().child(
         ui::row()
             .flex_wrap()
@@ -558,21 +584,32 @@ fn tools(narrow: bool) -> impl IntoElement {
             .label(|| SharedString::from(t!("checkout.this_line")))
             .child(tool(
                 icons::PENCIL,
-                || t!("common.quantity"),
+                (|| t!("common.quantity"), || t!("common.quantity")),
                 Some("f3"),
                 |c, id| c.edit_quantity(id),
             ))
             .child(tool(
                 icons::PERCENT,
-                || t!("common.discount"),
+                (|| t!("common.discount"), || t!("common.discount")),
                 Some("f4"),
                 |c, id| c.edit_discount(id),
             ))
             .child(tool(
                 icons::TAG,
-                || t!("checkout.change_price"),
+                (|| t!("checkout.change_price"), || t!("common.price")),
                 Some("shift+f8"),
                 |c, id| c.ask(Ask::Price(id)),
+            ))
+            .child(when(
+                move || order::takes(c),
+                move || {
+                    tool(
+                        icons::MESSAGE_SQUARE_TEXT,
+                        (|| t!("orders.note_and_extras"), || t!("orders.extras")),
+                        Some("mod+e"),
+                        |c, id| c.dish(id),
+                    )
+                },
             ))
             .child(when(
                 move || {
@@ -585,7 +622,7 @@ fn tools(narrow: bool) -> impl IntoElement {
                 move || {
                     tool(
                         icons::SCALE,
-                        || t!("checkout.weigh"),
+                        (|| t!("checkout.weigh"), || t!("checkout.weigh")),
                         Some("shift+f3"),
                         |c, id| c.weigh_again(id),
                     )
@@ -594,7 +631,7 @@ fn tools(narrow: bool) -> impl IntoElement {
             .child(when(move || !(narrow || phone()), ui::spacer))
             .child(tool(
                 icons::TRASH_2,
-                || t!("common.remove"),
+                (|| t!("common.remove"), || t!("common.remove")),
                 Some("delete"),
                 |c, id| c.remove(id),
             )),

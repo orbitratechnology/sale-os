@@ -91,6 +91,11 @@ pub const LOCAL_ONLY: &[(&str, &str)] = &[
         "printers, scanners and terminals attached to this till (ADR-024)",
     ),
     ("print_job_events", "this printer"),
+    ("kitchen_tickets", "this till's kitchen printers"),
+    (
+        "order_numbers",
+        "number allocation (numbers travel inside the sales)",
+    ),
     ("import_jobs", "import staging (the products travel)"),
     ("import_rows", "import staging"),
     ("sync_conflicts", "sync bookkeeping"),

@@ -395,6 +395,48 @@ fn check_bytes(path: PathBuf, actual: &[u8]) {
     }
 }
 
+/// A restaurant's order with extras and notes, on a table: the bill the guests look at first, and the
+/// receipt of the same order taken away.
+fn restaurant() -> (ReceiptDocument, ReceiptDocument) {
+    let g = ids();
+    let vat = rate(&g, "VAT 20%", 200_000);
+    let dish = |name: &str, price| item(&g, name, "", price, Unit::Ea, vec![vat.clone()]);
+    let mut c = Cart::new(&g);
+    let kottu = Quantity::from_whole(2).unwrap();
+    c.add(dish("Chicken kottu", 950), kottu, AddVia::QuickSelect, &g)
+        .unwrap();
+    let line = c.lines[0].id;
+    c.set_note(line, "no onion, less spicy, gravy on the side please")
+        .unwrap();
+    c.add_extra(line, dish("Fried egg", 100), AddVia::QuickSelect, &g)
+        .unwrap();
+    c.add(dish("Milk tea", 120), Quantity::ONE, AddVia::QuickSelect, &g)
+        .unwrap();
+    c.set_table("Garden 1").unwrap();
+    c.mark_sent(Some(27)).unwrap();
+    let on_table = sale(&c, TaxMode::Inclusive, &[cash(2220)], SaleMode::Live);
+    let bill = pos_receipts::bill(&on_table, &context());
+    c.set_takeaway(true).unwrap();
+    let away = sale(&c, TaxMode::Inclusive, &[cash(2500)], SaleMode::Live);
+    let receipt = sale_receipt(&away, &context(), "R01-000009", CopyKind::Original);
+    (bill, receipt)
+}
+
+#[test]
+fn golden_restaurant() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+    let (bill, receipt) = restaurant();
+    for (name, doc) in [("bill", bill), ("takeaway", receipt)] {
+        for width in [COLUMNS_58MM, COLUMNS_80MM] {
+            let lines = render(&doc, width);
+            check(dir.join(format!("{name}.{width}.txt")), &to_plain_text(&lines));
+            check_bytes(dir.join(format!("{name}.{width}.bin")), &to_escpos(&lines));
+        }
+        let back: ReceiptDocument = serde_json::from_str(&serde_json::to_string(&doc).unwrap()).unwrap();
+        assert_eq!(back, doc);
+    }
+}
+
 #[test]
 fn golden_documents_and_text() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden");

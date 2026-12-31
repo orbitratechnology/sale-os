@@ -757,6 +757,10 @@ pub(crate) async fn run_ops(
                     .then(|| serde_json::to_string(&cart.payments))
                     .transpose()
                     .map_err(|e| WriteError::Io(e.to_string()))?;
+                let order = (!cart.order.is_none())
+                    .then(|| serde_json::to_string(&cart.order))
+                    .transpose()
+                    .map_err(|e| WriteError::Io(e.to_string()))?;
                 let now = ctx.occurred_at.as_millis();
                 let closed_at = (cart.status != CartStatus::Open).then_some(now);
                 let stale = WriteError::CartRevisionMismatch {
@@ -770,8 +774,8 @@ pub(crate) async fn run_ops(
                         sqlx::query(
                             "INSERT INTO carts (cart_id, business_id, register_id, status, opened_by, order_discount_json,
                                revision, void_reason, opened_at, updated_at, closed_at, payments_json,
-                               wholesale, no_service_charge)
-                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13)",
+                               wholesale, no_service_charge, order_json)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13, ?14)",
                         )
                         .bind(cart.id.to_string())
                         .bind(ctx.business_id.to_string())
@@ -786,6 +790,7 @@ pub(crate) async fn run_ops(
                         .bind(&payments)
                         .bind(cart.wholesale)
                         .bind(cart.no_service_charge)
+                        .bind(&order)
                         .execute(&mut *tx)
                         .await
                         .map_err(|e| match map_sqlx(e) {
@@ -798,7 +803,7 @@ pub(crate) async fn run_ops(
                         let done = sqlx::query(
                             "UPDATE carts SET status = ?1, order_discount_json = ?2, revision = ?3, void_reason = ?4,
                                updated_at = ?5, closed_at = ?6, payments_json = ?10,
-                               wholesale = ?11, no_service_charge = ?12
+                               wholesale = ?11, no_service_charge = ?12, order_json = ?13
                              WHERE cart_id = ?7 AND register_id = ?8 AND revision = ?9 AND status = 'open'",
                         )
                         .bind(status)
@@ -813,6 +818,7 @@ pub(crate) async fn run_ops(
                         .bind(&payments)
                         .bind(cart.wholesale)
                         .bind(cart.no_service_charge)
+                        .bind(&order)
                         .execute(&mut *tx)
                         .await
                         .map_err(map_sqlx)?;
@@ -838,8 +844,8 @@ pub(crate) async fn run_ops(
                     sqlx::query(
                         "INSERT INTO cart_lines (cart_line_id, cart_id, position, variant_id, quantity_milli,
                            unit_price_override_minor, line_discount_json, added_via, last_scan_event_id, created_at, updated_at,
-                           label_kind, label_price_minor, price_seen_minor)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           label_kind, label_price_minor, price_seen_minor, note, extra_of)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     )
                     .bind(l.id.to_string())
                     .bind(cart.id.to_string())
@@ -862,6 +868,8 @@ pub(crate) async fn run_ops(
                         _ => None,
                     })
                     .bind(l.variant.catalogue_price(cart.wholesale).minor())
+                    .bind(&l.note)
+                    .bind(l.extra_of.map(|of| of.to_string()))
                     .execute(&mut *tx)
                     .await
                     .map_err(map_sqlx)?;
@@ -966,9 +974,9 @@ pub(crate) async fn run_ops(
                        line_discount_total_minor, order_discount_total_minor, tax_total_minor, rounding_minor, total_minor,
                        tendered_total_minor, change_minor, order_discount_json, tax_breakdown_json, cashier_user_id,
                        approver_user_id, occurred_at, business_date, timezone, created_at, wholesale, service_ppm,
-                       service_charge_minor, levy_ppm, levy_minor)
+                       service_charge_minor, levy_ppm, levy_minor, order_no, table_name, takeaway)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       ?, ?, ?, ?, ?)",
+                       ?, ?, ?, ?, ?, ?, ?, ?)",
                 )
                 .bind(sale.id.to_string())
                 .bind(ctx.business_id.to_string())
@@ -1003,6 +1011,9 @@ pub(crate) async fn run_ops(
                 .bind(sale.charges.as_ref().map_or(0, |c| c.service.minor()))
                 .bind(sale.charges.as_ref().map_or(0, |c| i64::from(c.levy_rate.ppm())))
                 .bind(sale.charges.as_ref().map_or(0, |c| c.levy.minor()))
+                .bind(sale.order.as_ref().and_then(|o| o.number).map(i64::from))
+                .bind(sale.order.as_ref().and_then(|o| o.table.clone()))
+                .bind(sale.order.as_ref().is_some_and(|o| o.takeaway))
                 .execute(&mut *tx)
                 .await
                 .map_err(map_sqlx)?;
@@ -1013,8 +1024,8 @@ pub(crate) async fn run_ops(
                            name_snapshot, variant_label_snapshot, sku_snapshot, barcode_snapshot, unit_code, product_type,
                            quantity_milli, unit_price_minor, price_overridden, gross_minor, line_discount_minor,
                            order_discount_alloc_minor, tax_minor, total_minor, discount_json, tax_lines_json, unit_cost_minor,
-                           service_charge_minor, levy_minor, deal_name, other_name_snapshot)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           service_charge_minor, levy_minor, deal_name, other_name_snapshot, note, extra_of)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     )
                     .bind(l.id.to_string())
                     .bind(sale.id.to_string())
@@ -1042,6 +1053,8 @@ pub(crate) async fn run_ops(
                     .bind(l.levy.minor())
                     .bind(&l.deal)
                     .bind(&l.other_name)
+                    .bind(&l.note)
+                    .bind(l.extra_of.map(|of| of.to_string()))
                     .execute(&mut *tx)
                     .await
                     .map_err(map_sqlx)?;
@@ -1614,6 +1627,52 @@ pub(crate) async fn run_ops(
                 .execute(&mut *tx)
                 .await
                 .map_err(map_sqlx)?;
+            }
+            WriteOp::PutKitchenTicket(t) => {
+                st.step()?;
+                let content = serde_json::to_string(&t.content).map_err(|e| WriteError::Io(e.to_string()))?;
+                sqlx::query(
+                    "INSERT INTO kitchen_tickets (ticket_id, register_id, cart_id, device_id, content_json, status,
+                       attempt_count, last_error_code, requested_by, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                     ON CONFLICT (ticket_id) DO UPDATE SET status = ?6, attempt_count = ?7, last_error_code = ?8,
+                       updated_at = ?11",
+                )
+                .bind(t.ticket_id.to_string())
+                .bind(t.register_id.to_string())
+                .bind(t.cart_id.to_string())
+                .bind(t.device_id.to_string())
+                .bind(content)
+                .bind(t.status.as_str())
+                .bind(i64::from(t.attempt_count))
+                .bind(&t.last_error_code)
+                .bind(t.requested_by.to_string())
+                .bind(t.created_at.as_millis())
+                .bind(t.updated_at.as_millis())
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
+            }
+            WriteOp::TakeOrderNumber {
+                business_date,
+                number,
+            } => {
+                st.step()?;
+                let done = sqlx::query(
+                    "INSERT INTO order_numbers (register_id, business_date, last)
+                     SELECT ?1, ?2, ?3 WHERE ?3 = 1 OR EXISTS (SELECT 1 FROM order_numbers
+                                                                WHERE register_id = ?1 AND business_date = ?2)
+                     ON CONFLICT (register_id, business_date) DO UPDATE SET last = ?3 WHERE last = ?3 - 1",
+                )
+                .bind(ctx.register_id.to_string())
+                .bind(business_date.to_string())
+                .bind(i64::from(*number))
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
+                if done.rows_affected() != 1 {
+                    return Err(WriteError::CartRevisionMismatch { expected: None });
+                }
             }
             WriteOp::InsertReceipt {
                 receipt_id,

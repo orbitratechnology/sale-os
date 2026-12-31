@@ -229,6 +229,11 @@ Product identification must be separate from product description and price. A ba
 | POS-018 | P1 | Say that a payment of a finished sale was of another kind, while its drawer is open. The sale is not rewritten (ADR-033). |
 | POS-019 | P1 | Ask before taking much more cash than the sale needs, or a quantity above a limit the shop sets. The key pressed out of habit does not confirm it. |
 | POS-020 | P1 | A discount below cost, and a cash refund larger than the drawer should hold, need a manager. |
+| POS-021 | P1 | In a restaurant or a cafe: orders on tables, with what each owes and for how long it has been open. An order survives a power cut, moves to another table, or is taken away without the service charge. |
+| POS-022 | P1 | A note on an item, such as "no onion", from the shop's own list or typed. |
+| POS-023 | P1 | Extras on an item, such as extra cheese: ordinary products with their own price, tax and stock, printed under their item. |
+| POS-024 | P1 | Tickets for the kitchen and the bar, by category: one key sends what is new, and what was taken off prints as cancelled. A ticket waits for a printer that is off, and the till says so (ADR-035). |
+| POS-025 | P1 | Print the bill for a table before it is paid, and split a bill by items between people who pay apart. |
 | POS-013 | P1 | Support quotations and convert a quotation to a sale. |
 | POS-014 | P2 | Support customer account credit, layaway, gift cards, and store credit. |
 

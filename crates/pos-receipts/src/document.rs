@@ -29,6 +29,8 @@ pub enum DocumentKind {
     CashSession,
     /// A VAT tax invoice for a registered buyer (D-02, Sri Lanka Gazette 2481/22).
     TaxInvoice,
+    /// What a table owes, before it is paid (POS-025). It is no receipt and has no number.
+    Bill,
 }
 
 impl DocumentKind {
@@ -69,6 +71,29 @@ pub struct ReceiptDocument {
     /// Sold at wholesale prices.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wholesale: bool,
+    /// The order's number to call out, its table, or that it is taken away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<pos_domain::sale::SaleOrder>,
+}
+
+/// "Table 4", "Garden 1".
+pub(crate) fn table_words(table: &str) -> String {
+    if pos_domain::order::is_numbered(table) {
+        format!("Table {table}")
+    } else {
+        table.to_owned()
+    }
+}
+
+impl ReceiptDocument {
+    /// Where the order goes, in words: "Table 4", "Takeaway".
+    pub(crate) fn order_place(&self) -> Option<String> {
+        let o = self.order.as_ref()?;
+        match &o.table {
+            Some(table) => Some(table_words(table)),
+            None => o.takeaway.then(|| "Takeaway".to_owned()),
+        }
+    }
 }
 
 /// Which of a product's two names a receipt gives.
@@ -225,6 +250,7 @@ pub fn z_summary(
             checked: Some(closed.checked.clone()),
         }),
         wholesale: false,
+        order: None,
     }
 }
 
@@ -270,6 +296,12 @@ pub struct Line {
     /// The deals that gave the discount, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deal: Option<String>,
+    /// What was asked for with it: "no onion".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// It goes on the item above it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub extra: bool,
 }
 
 impl Line {
@@ -402,6 +434,7 @@ pub fn tax_invoice(
         z: None,
         tax_invoice: Some(section),
         wholesale: false,
+        order: None,
     }
 }
 
@@ -432,6 +465,8 @@ pub fn sale_receipt(
             discount_label: l.discount.as_ref().map(|d| percent_label(&d.value)),
             discount: l.line_discount,
             price_overridden: l.price_overridden,
+            note: l.note.clone(),
+            extra: l.extra_of.is_some(),
         })
         .collect();
     let tenders = sale
@@ -493,6 +528,27 @@ pub fn sale_receipt(
         z: None,
         tax_invoice: None,
         wholesale: sale.wholesale,
+        order: sale.order.clone(),
+    }
+}
+
+/// What a table owes before it is paid: the receipt that `sale` would have, without a number,
+/// payments or cash rounding, and saying what it is.
+pub fn bill(sale: &SaleSnapshot, ctx: &ReceiptContext) -> ReceiptDocument {
+    let receipt = sale_receipt(sale, ctx, PENDING_NUMBER, CopyKind::Original);
+    ReceiptDocument {
+        kind: DocumentKind::Bill,
+        totals: Totals {
+            rounding: Money::ZERO,
+            total: Money::from_minor(sale.total.minor() - sale.rounding.minor()),
+            ..receipt.totals.clone()
+        },
+        tenders: Vec::new(),
+        change: Money::ZERO,
+        barcode: String::new(),
+        // "Return it with this receipt": it is none.
+        footer: Vec::new(),
+        ..receipt
     }
 }
 
@@ -517,6 +573,8 @@ pub fn return_receipt(
             price_overridden: false,
             other_name: None,
             deal: None,
+            note: None,
+            extra: false,
         })
         .collect();
     ReceiptDocument {
@@ -575,6 +633,7 @@ pub fn return_receipt(
         z: None,
         tax_invoice: None,
         wholesale: false,
+        order: None,
     }
 }
 
@@ -624,7 +683,7 @@ fn percent_label(v: &DiscountValue) -> String {
     }
 }
 
-fn quantity(q: pos_domain::Quantity, unit: pos_domain::catalog::Unit) -> String {
+pub(crate) fn quantity(q: pos_domain::Quantity, unit: pos_domain::catalog::Unit) -> String {
     let m = q.milli();
     let (whole, frac) = (m / 1000, (m % 1000).abs());
     let num = if frac == 0 {

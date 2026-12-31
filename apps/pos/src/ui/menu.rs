@@ -14,7 +14,16 @@ pub(super) fn floating<S: Styled>(s: S) -> S {
 /// The box a menu's items are in.
 fn popup<S: Styled>(s: S) -> S {
     floating(
+        // On a phone it is a sheet at the foot of the screen, over the home indicator.
         s.p(px(6.0))
+            .pb(move || {
+                px(6.0)
+                    + if super::touch() {
+                        safe_area().bottom
+                    } else {
+                        px(0.0)
+                    }
+            })
             .min_w(px(220.0))
             .rounded(px(16.0))
             .bg(move || theme().popover),
@@ -155,7 +164,7 @@ pub fn menu_action(
         .focus(|s| s.bg(move || theme().accent))
         .disabled_style(|s| s.opacity(0.45))
         .child(quiet_icon(src))
-        .child(body(name))
+        .child(body(name).flex_shrink(1.0))
 }
 
 /// Parts the items of a menu, with what the next ones are.

@@ -56,7 +56,8 @@ use pos_domain::settlement::{TenderInput, TenderKind};
 use pos_domain::staff::Pin;
 use pos_domain::stock_docs::{DocumentDraft, DocumentLine, DocumentType};
 use pos_domain::{
-    Clock, IdGenerator, Money, RatePpm, Role, ScanEventId, SessionId, SystemClock, UserId, UuidV7Generator,
+    Clock, DeviceId, IdGenerator, Money, RatePpm, Role, ScanEventId, SessionId, SystemClock, UserId,
+    UuidV7Generator,
 };
 use pos_domain::{ImportJobId, Quantity};
 use pos_local_db::{DbOptions, LocalDb, SqliteStore};
@@ -108,6 +109,8 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     rt.block_on(async {
         let s = |e: &dyn std::fmt::Display| e.to_string();
+        // For a database that is taken back to a schema from before cash could be moved.
+        let old = std::env::var_os("CRASH_HARNESS_OLD").is_some();
         let db = LocalDb::open(&harness_opts(db_dir)).await.map_err(|e| s(&e))?;
         let store = SqliteStore::new(db.clone());
         let a = Arc::new(store.clone());
@@ -128,7 +131,7 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
             setup
                 .create_workspace(CreateWorkspace {
                     business_name: "Crash Harness Shop".into(),
-                    shop_kind: None,
+                    shop_kind: (!old).then(|| "restaurant".into()),
                     legal_name: None,
                     address: serde_json::json!({}),
                     phone: None,
@@ -211,7 +214,7 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
             }
         }
 
-        let carts = Arc::new(CartService::new(a.clone(), a.clone(), a.clone()));
+        let carts = Arc::new(CartService::new(a.clone(), a.clone(), a.clone()).with_kitchen(a.clone()));
         let checkout = CheckoutService {
             carts: carts.clone(),
             store: a.clone(),
@@ -330,13 +333,26 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
             acknowledge("I", &preview.job_id.to_string())?;
         }
 
+        if !old {
+            // A cafe with one kitchen printer, which nobody has switched on: every ticket waits.
+            sqlx::query(
+                "INSERT INTO devices (device_id, register_id, kind, role, name, config_json, enabled, version,
+                   created_at, updated_at)
+                 SELECT ?1, register_id, 'receipt_printer', 'kitchen', 'Kitchen',
+                   '{\"kitchen\":{\"everythingElse\":true}}', 1, 1, 0, 0
+                 FROM device_identity WHERE NOT EXISTS (SELECT 1 FROM devices)",
+            )
+            .bind(DeviceId::generate(ids.as_ref()).to_string())
+            .execute(db.writer())
+            .await
+            .map_err(|e| s(&e))?;
+        }
+
         println!("ready");
         let _ = std::io::stdout().flush();
         // Self-test: CRASH_HARNESS_SABOTAGE=orphan allocates a receipt number outside a sale
         // after each sale; the verifier must report the gap.
         let sabotage = std::env::var("CRASH_HARNESS_SABOTAGE").is_ok_and(|v| v == "orphan");
-        // For a database that is taken back to a schema from before cash could be moved.
-        let old = std::env::var_os("CRASH_HARNESS_OLD").is_some();
         let mut n: usize = std::process::id() as usize;
         loop {
             n += 1;
@@ -364,6 +380,60 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
                 }
             }
             match n % 10 {
+                // Tables. The order stays open: the next sale adds to it and pays it, or a killed
+                // child leaves it to the next one.
+                3 if !old => {
+                    // Money was taken for the open order: it can only be paid.
+                    let open = carts.current(&ctx).await.map_err(|e| s(&e))?;
+                    if !open.cart.payments.is_empty() {
+                        continue;
+                    }
+                    let tables = carts.parked(&ctx).await.map_err(|e| s(&e))?;
+                    let Some(first) = tables.first().filter(|_| tables.len() >= 3) else {
+                        carts
+                            .open_table(&ctx, &(n / 10 % 9 + 1).to_string())
+                            .await
+                            .map_err(|e| s(&e))?;
+                        for sku in ["TEA", "TEA", PRODUCTS[1].0] {
+                            let id = ScanEventId::generate(ids.as_ref());
+                            carts
+                                .scan(&ctx, sku, id, ScanSource::Manual)
+                                .await
+                                .map_err(|e| s(&e))?;
+                        }
+                        let now = carts.current(&ctx).await.map_err(|e| s(&e))?;
+                        let sent = carts
+                            .send_order(&ctx, now.cart.revision, false)
+                            .await
+                            .map_err(|e| s(&e))?;
+                        acknowledge("K", &sent.cart.id.to_string())?;
+                        // Another table, or back to the counter.
+                        if n % 20 == 3 {
+                            carts
+                                .park(&ctx, sent.cart.revision, None)
+                                .await
+                                .map_err(|e| s(&e))?;
+                        }
+                        continue;
+                    };
+                    if n % 20 == 3 {
+                        carts
+                            .discard_parked(&ctx, first.cart_id, "left")
+                            .await
+                            .map_err(|e| s(&e))?;
+                    } else {
+                        // One tea is paid apart; the rest goes back to the table.
+                        let now = carts.resume(&ctx, first.cart_id).await.map_err(|e| s(&e))?;
+                        let tea = now.cart.lines.iter().find(|l| l.quantity.milli() >= 2000);
+                        if let Some(line) = tea.map(|l| l.id) {
+                            let one = Quantity::from_milli(1000);
+                            carts
+                                .split(&ctx, now.cart.revision, &[(line, one)])
+                                .await
+                                .map_err(|e| s(&e))?;
+                        }
+                    }
+                }
                 // A return of one unit of the latest sale's first stock line still returnable.
                 // The drawer: opened, cash to the safe, and now and then closed with a count.
                 5 => {
@@ -672,7 +742,7 @@ fn run(args: &[String]) -> Result<(), String> {
     }
     let elapsed = started.elapsed();
     let summary = format!(
-        "{} kills, 0 violations; {} real sales committed ({} lines, {} acknowledged), {} returns, {} payments corrected, {} stock documents, \
+        "{} kills, 0 violations; {} real sales committed ({} lines, {} acknowledged), {} returns, {} payments corrected, {} kitchen tickets, {} stock documents, \
          {} imports of 1,200 products, {} events acknowledged by the cloud; {:.1}s; seed {seed}; {} {}",
         totals.kills,
         totals.sales,
@@ -680,6 +750,7 @@ fn run(args: &[String]) -> Result<(), String> {
         totals.acked,
         totals.done.returns,
         totals.done.corrections,
+        totals.done.tickets,
         totals.done.documents,
         totals.done.imports,
         totals.done.acknowledged_events,
@@ -707,6 +778,7 @@ struct Verdict {
 struct Done {
     returns: i64,
     corrections: i64,
+    tickets: i64,
     documents: i64,
     imports: i64,
     acknowledged_events: i64,
@@ -762,6 +834,30 @@ const MUST_BE_ZERO: &[(&str, &str)] = &[
     ),
     ("sale whose cart is not completed", "SELECT count(*) FROM sales s JOIN carts c ON c.cart_id = s.cart_id WHERE c.status != 'completed'"),
     ("more than one open cart", "SELECT max(0, count(*) - 1) FROM carts WHERE status = 'open'"),
+    // The kitchen: what its tickets say comes to what is ordered and sold, however the bills were
+    // changed, split, paid or thrown away.
+    (
+        "kitchen told something else than what was ordered (thousandths)",
+        "SELECT abs(
+           (SELECT coalesce(sum(json_extract(c.value, '$.dish.quantity')
+                      * CASE json_extract(c.value, '$.cancelled') WHEN 1 THEN -1 ELSE 1 END), 0)
+              FROM kitchen_tickets t, json_each(t.content_json, '$.changes') c)
+           - (SELECT coalesce(sum(json_extract(d.value, '$.quantity')), 0)
+                FROM carts, json_each(carts.order_json, '$.sent') d WHERE carts.status IN ('open', 'parked'))
+           - (SELECT coalesce(sum(l.quantity_milli), 0) FROM sales s JOIN sale_lines l USING (sale_id)
+               WHERE s.order_no IS NOT NULL))",
+    ),
+    (
+        "order number that no order has",
+        "SELECT count(*) FROM (SELECT max(last) AS last FROM order_numbers) WHERE last !=
+           (SELECT max(n) FROM (SELECT order_no AS n FROM sales
+                                UNION ALL SELECT json_extract(order_json, '$.number') FROM carts))",
+    ),
+    (
+        "extra without its item",
+        "SELECT count(*) FROM sale_lines e WHERE e.extra_of IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM sale_lines i WHERE i.sale_line_id = e.extra_of AND i.sale_id = e.sale_id)",
+    ),
     // The drawer: every movement with its event, and closed with what the records come to.
     (
         "cash movement without its event",
@@ -1003,6 +1099,11 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
                    OR c.status = 'completed' AND EXISTS (SELECT 1 FROM tenders t WHERE t.sale_id = c.sale_id AND t.tender_type = 'card_external'))",
                 "payment for the cart",
             ),
+            "K" => (
+                "SELECT count(*) FROM carts c WHERE c.cart_id = ? AND (c.status = 'voided' OR json_array_length(c.order_json, '$.sent') > 0)
+                   AND EXISTS (SELECT 1 FROM kitchen_tickets t WHERE t.cart_id = c.cart_id)",
+                "order sent to the kitchen",
+            ),
             "I" => ("SELECT count(*) FROM import_jobs WHERE job_id = ? AND status = 'committed'", "import"),
             "A" => {
                 max_ack = max_ack.max(what.parse().map_err(|_| format!("bad ack line {what}"))?);
@@ -1036,6 +1137,10 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
             .fetch_one(r)
             .await
             .map_err(e)?,
+        tickets: sqlx::query_scalar("SELECT count(*) FROM kitchen_tickets")
+            .fetch_one(r)
+            .await
+            .map_err(e)?,
         documents: sqlx::query_scalar("SELECT count(*) FROM inventory_documents")
             .fetch_one(r)
             .await
@@ -1066,6 +1171,16 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
 /// and 0022 rebuild tables that hold rows). Kept next to
 /// those files' contents; if a later edit breaks it, building the template fails loudly.
 const DOWN_TO_0013: &str = "
+DROP TABLE kitchen_tickets;
+DROP TABLE order_numbers;
+ALTER TABLE sales DROP COLUMN takeaway;
+ALTER TABLE sales DROP COLUMN table_name;
+ALTER TABLE sales DROP COLUMN order_no;
+ALTER TABLE sale_lines DROP COLUMN extra_of;
+ALTER TABLE sale_lines DROP COLUMN note;
+ALTER TABLE cart_lines DROP COLUMN extra_of;
+ALTER TABLE cart_lines DROP COLUMN note;
+ALTER TABLE carts DROP COLUMN order_json;
 DROP TABLE product_search_words;
 ALTER TABLE product_variants DROP COLUMN shelf;
 ALTER TABLE cash_sessions DROP COLUMN checked_json;
@@ -1116,7 +1231,7 @@ ALTER TABLE sync_state DROP COLUMN link_progress;
 DROP TABLE search_index_rows;
 DROP INDEX ix_outbox_aggregate;
 ALTER TABLE sync_state DROP COLUMN bootstrap_page;
-DELETE FROM _sqlx_migrations WHERE version IN (14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29);
+DELETE FROM _sqlx_migrations WHERE version > 13;
 ";
 
 /// Opens (and so upgrades) the database, says so, and waits to be killed.

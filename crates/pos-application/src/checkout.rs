@@ -238,6 +238,66 @@ impl CheckoutService {
         self.carts.save(ctx, cart, base, audited, None).await
     }
 
+    /// The bill for the guests before they pay (POS-025): what the receipt will say, if nothing
+    /// changes and it is paid without cash rounding. The till remembers what it said, so that a bill
+    /// from before a change can be told from the last one.
+    pub async fn bill(
+        &self,
+        ctx: &CommandContext,
+        cart_id: CartId,
+        revision: u64,
+    ) -> Result<(pos_receipts::ReceiptDocument, crate::cart::CartView), AppError> {
+        ctx.authorize(Permission::SaleComplete)?;
+        let view = {
+            let _guard = self.carts.exclusive().await;
+            self.priced_cart(ctx, cart_id, revision).await?
+        };
+        let total = view.priced.total;
+        let whole = TenderInput {
+            kind: pos_domain::settlement::TenderKind::CardExternal,
+            amount: total,
+            external_reference: None,
+        };
+        let settlement = settle_with_confirmed(
+            total,
+            Vec::new(),
+            if total.is_zero() {
+                &[]
+            } else {
+                std::slice::from_ref(&whole)
+            },
+            &view.settings.policy(),
+        )?;
+        let header = self.header(ctx, &view).await?;
+        let sale = SaleSnapshot::build(&view.cart, &view.priced, settlement, header, ctx.ids.as_ref())?;
+        let info = self
+            .receipts
+            .receipt_info(ctx.register.register_id, ctx.actor()?.user_id)
+            .await?;
+        let document = pos_receipts::bill(&sale, &receipt_context(&info));
+        Ok((document, self.carts.bill_given(ctx, total).await?))
+    }
+
+    async fn header(
+        &self,
+        ctx: &CommandContext,
+        view: &crate::cart::CartView,
+    ) -> Result<SaleHeader, AppError> {
+        let mode = match self.setup.device_identity().await?.map(|d| d.mode) {
+            Some(RegisterMode::Live) => SaleMode::Live,
+            _ => SaleMode::Sandbox,
+        };
+        Ok(SaleHeader {
+            mode,
+            currency: view.settings.currency,
+            prices_include_tax: view.settings.tax_mode == pos_domain::pricing::TaxMode::Inclusive,
+            cashier: ctx.actor()?.user_id,
+            occurred_at: ctx.now(),
+            business_date: self.carts.today(ctx, &view.settings.timezone)?,
+            timezone: view.settings.timezone.clone(),
+        })
+    }
+
     /// May this person complete a sale with these tenders?
     pub(crate) async fn authorize_tenders(
         &self,
@@ -288,20 +348,11 @@ impl CheckoutService {
         attempts: &[PaymentAttempt],
     ) -> Result<(crate::write::WriteSetBuilder, StagedSale), AppError> {
         let actor = ctx.actor()?.clone();
-        let cart = view.cart.clone();
-        let mode = match self.setup.device_identity().await?.map(|d| d.mode) {
-            Some(RegisterMode::Live) => SaleMode::Live,
-            _ => SaleMode::Sandbox,
-        };
-        let header = SaleHeader {
-            mode,
-            currency: view.settings.currency,
-            prices_include_tax: view.settings.tax_mode == pos_domain::pricing::TaxMode::Inclusive,
-            cashier: actor.user_id,
-            occurred_at: ctx.now(),
-            business_date: self.carts.today(ctx, &view.settings.timezone)?,
-            timezone: view.settings.timezone.clone(),
-        };
+        // The number on the receipt, and what a cafe's kitchen hears once the money is in.
+        let (cart, told) = self.carts.order_at_payment(ctx, &view.cart).await?;
+        let b = told.write(b);
+        let header = self.header(ctx, &view).await?;
+        let mode = header.mode;
         let ids = ctx.ids.as_ref();
         let sale = SaleSnapshot::build(&cart, &view.priced, settlement, header, ids)?;
 

@@ -53,6 +53,7 @@ pub async fn app_bootstrap_state(services: &AppServices) -> Result<BootstrapStat
             currency_exponent: w.currency_exponent,
             timezone: w.timezone,
             mode: w.mode.as_str().into(),
+            shop_kind: w.shop_kind,
         }),
         session: session.as_ref().map(session_dto),
     })
@@ -425,7 +426,9 @@ pub async fn settings_update(
 /// The till's own preferences (scanner, idle lock), for anyone signed in.
 pub async fn app_preferences(services: &AppServices) -> Result<crate::dto::PreferencesDto, ApiError> {
     let ctx = services.context().await?;
-    let p = services.app()?.settings.preferences(&ctx).await.map_err(err)?;
+    let app = services.app()?;
+    let p = app.settings.preferences(&ctx).await.map_err(err)?;
+    let kitchen = p.orders && app.kitchen.has_printers(&ctx).await.map_err(err)?;
     Ok(crate::dto::PreferencesDto {
         shop_kind: p.shop_kind,
         scanner_suffix: p.scanner_suffix,
@@ -434,6 +437,11 @@ pub async fn app_preferences(services: &AppServices) -> Result<crate::dto::Prefe
         error_sound: p.error_sound,
         payment_qr: p.payment_qr,
         ask_above_quantity: p.ask_above_quantity,
+        orders: p.orders,
+        kitchen,
+        tables: p.tables,
+        notes: p.notes,
+        extras_category: p.extras_category,
     })
 }
 

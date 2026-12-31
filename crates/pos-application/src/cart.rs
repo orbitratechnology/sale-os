@@ -35,6 +35,8 @@ pub struct CartService {
     stock: Option<Arc<dyn crate::queries::StockQueries>>,
     /// The till's scale (E20-T06): items sold by weight are weighed while one is set up.
     pub(crate) scale: Option<Arc<crate::scale::Scale>>,
+    /// The kitchen's printers and the order numbers; none means that orders are not sent anywhere.
+    pub(crate) kitchen: Option<Arc<dyn crate::kitchen::KitchenQueries>>,
     /// Serializes load → change → save. Operations run concurrently, and two fast scans
     /// must both count. The store's revision check is the backstop if this is bypassed.
     lock: Mutex<()>,
@@ -86,6 +88,7 @@ impl CartService {
             catalog,
             stock: None,
             scale: None,
+            kitchen: None,
             lock: Mutex::new(()),
             recovery: std::sync::Mutex::new(Recovery::Unchecked),
         }
@@ -94,6 +97,12 @@ impl CartService {
     /// Shows "only N in stock" hints on lines that exceed the stock on hand (E11-T04).
     pub fn with_stock(mut self, stock: Arc<dyn crate::queries::StockQueries>) -> Self {
         self.stock = Some(stock);
+        self
+    }
+
+    /// Sends orders to the kitchen's printers and numbers them (POS-024).
+    pub fn with_kitchen(mut self, kitchen: Arc<dyn crate::kitchen::KitchenQueries>) -> Self {
+        self.kitchen = Some(kitchen);
         self
     }
 
@@ -216,8 +225,9 @@ impl CartService {
         let CartChange::Cleared { lines } = change else {
             unreachable!("clear returns Cleared")
         };
+        let told = self.call_off(ctx, &mut cart).await?;
         let view = self
-            .save(
+            .save_telling(
                 ctx,
                 cart,
                 base,
@@ -227,6 +237,7 @@ impl CartService {
                     None,
                 )),
                 None,
+                told,
             )
             .await?;
         self.set_recovery(Recovery::Done);
@@ -291,6 +302,8 @@ impl CartService {
                 line_discount: l.line_discount,
                 added_via: l.added_via,
                 label: l.label,
+                note: l.note,
+                extra_of: l.extra_of,
             });
         }
         let cart = Cart {
@@ -301,6 +314,7 @@ impl CartService {
             wholesale: stored.wholesale,
             no_service_charge: stored.no_service_charge,
             payments: stored.payments,
+            order: stored.order,
             revision: stored.revision,
             void_reason: None,
         };
@@ -355,10 +369,25 @@ impl CartService {
         audited: Option<Audited>,
         scan: Option<ScanEventId>,
     ) -> Result<CartView, AppError> {
+        self.save_telling(ctx, cart, base, audited, scan, crate::kitchen::Told::default())
+            .await
+    }
+
+    /// [`Self::save`], with what the kitchen hears of the change in the same transaction.
+    pub(crate) async fn save_telling(
+        &self,
+        ctx: &CommandContext,
+        cart: Cart,
+        base: Option<u64>,
+        audited: Option<Audited>,
+        scan: Option<ScanEventId>,
+        told: crate::kitchen::Told,
+    ) -> Result<CartView, AppError> {
         let actor = ctx.actor()?.clone();
         // Validate the result prices before writing (e.g. a discount larger than the line).
         let view = self.view(ctx, cart.clone(), Vec::new()).await?;
         let mut b = WriteSet::builder(ctx.write_context()).put_cart(cart.clone(), actor.user_id, base);
+        b = told.write(b);
         if let Some(id) = scan {
             b = b.record_scan(id);
         }
@@ -596,12 +625,14 @@ impl CartService {
             unreachable!("clear returns Cleared")
         };
         let metadata = serde_json::json!({ "lines": lines });
-        self.save(
+        let told = self.call_off(ctx, &mut cart).await?;
+        self.save_telling(
             ctx,
             cart,
             base,
             Some(Audited::new(audit::CART_CLEARED, metadata, None)),
             None,
+            told,
         )
         .await
     }
@@ -631,8 +662,9 @@ impl CartService {
         if let Some(a) = approver {
             entry = entry.with_approver(a);
         }
-        let set = WriteSet::builder(ctx.write_context())
-            .put_cart(cart.clone(), actor.user_id, base)
+        let told = self.call_off(ctx, &mut cart).await?;
+        let set = told
+            .write(WriteSet::builder(ctx.write_context()).put_cart(cart.clone(), actor.user_id, base))
             .audit(entry)
             .build()?;
         self.store.apply(set).await?;
@@ -643,6 +675,8 @@ impl CartService {
 
 /// At most this many parked carts per register (POS-012): beyond it, finish or discard some.
 pub const MAX_PARKED: usize = 20;
+/// At most this many bills on tables.
+pub const MAX_TABLES: usize = 200;
 /// The longest label a parked cart can have.
 pub const MAX_PARKED_LABEL: usize = 40;
 
@@ -651,6 +685,11 @@ pub const MAX_PARKED_LABEL: usize = 40;
 pub struct ParkedSummary {
     pub cart_id: pos_domain::CartId,
     pub label: Option<String>,
+    /// The table, the order's number, and what the kitchen and the guests have been told.
+    pub order: pos_domain::order::Order,
+    /// What the kitchen has not heard yet.
+    pub unsent: Vec<pos_domain::order::Change>,
+    pub opened_at: pos_domain::Timestamp,
     pub parked_at: pos_domain::Timestamp,
     pub parked_by_name: String,
     pub lines: usize,
@@ -677,12 +716,7 @@ impl CartService {
         let label = checked_label(label)?;
         cart.park(revision).map_err(cart_err)?;
         let base = base.ok_or_else(|| cart_err(pos_domain::cart::CartError::Empty))?;
-        if self.carts.parked_carts(ctx.register.register_id).await?.len() >= MAX_PARKED {
-            return Err(AppError::Validation(
-                format!("{MAX_PARKED} carts are already parked on this till: finish or discard one first"),
-                pos_domain::ErrorCode::ValidationFailed,
-            ));
-        }
+        self.room_to_park(ctx, &cart).await?;
         let priced = self.view(ctx, cart.clone(), Vec::new()).await?.priced;
         let actor = ctx.actor()?.clone();
         let entry = AuditEntry::new(ctx.ids.as_ref(), audit::CART_PARKED, "cart", cart.id).with_metadata(
@@ -690,6 +724,7 @@ impl CartService {
                 "lines": cart.lines.len(),
                 "totalMinor": priced.total.minor().to_string(),
                 "label": label,
+                "table": cart.order.table,
             }),
         );
         let set = WriteSet::builder(ctx.write_context())
@@ -699,6 +734,25 @@ impl CartService {
         self.store.apply(set).await?;
         drop(guard);
         self.current(ctx).await
+    }
+
+    /// Whether there is room for one more. A full house is no reason to stop: tables have a limit of
+    /// their own.
+    pub(crate) async fn room_to_park(&self, ctx: &CommandContext, cart: &Cart) -> Result<(), AppError> {
+        let at_table = cart.order.table.is_some();
+        let most = if at_table { MAX_TABLES } else { MAX_PARKED };
+        let parked = self.carts.parked_carts(ctx.register.register_id).await?;
+        let alike = parked
+            .iter()
+            .filter(|p| p.cart.order.table.is_some() == at_table)
+            .count();
+        if alike >= most {
+            return Err(AppError::Validation(
+                format!("{most} carts are already parked on this till: finish or discard one first"),
+                pos_domain::ErrorCode::ValidationFailed,
+            ));
+        }
+        Ok(())
     }
 
     /// The parked carts on this register, oldest first, priced as they would sell today.
@@ -716,6 +770,9 @@ impl CartService {
             out.push(ParkedSummary {
                 cart_id: cart.id,
                 label: p.label,
+                unsent: cart.unsent(),
+                order: cart.order.clone(),
+                opened_at: p.opened_at,
                 parked_at: p.parked_at,
                 parked_by_name: p.parked_by_name,
                 lines: cart.lines.len(),
@@ -768,31 +825,11 @@ impl CartService {
                     pos_domain::ErrorCode::CartRevisionMismatch,
                 )
             })?;
-        let Loaded {
-            cart: mut current,
-            base,
-            ..
-        } = self.load(ctx).await?;
-        let actor = ctx.actor()?.clone();
-        let mut b = WriteSet::builder(ctx.write_context());
-        match base {
-            // Someone else is being served: their sale takes the place of the one that comes back.
-            Some(base) if !current.lines.is_empty() => {
-                current.park(current.revision).map_err(cart_err)?;
-                let entry = AuditEntry::new(ctx.ids.as_ref(), audit::CART_PARKED, "cart", current.id)
-                    .with_metadata(serde_json::json!({
-                        "lines": current.lines.len(),
-                        "for": cart_id,
-                    }));
-                b = b.park_cart(current.id, base, None, actor.user_id).audit(entry);
-            }
-            Some(base) => {
-                // The empty open cart is closed, not kept: one open cart per register.
-                current.void(current.revision, "").map_err(cart_err)?;
-                b = b.put_cart(current, actor.user_id, Some(base));
-            }
-            None => {}
-        }
+        // Someone else is being served: their sale takes the place of the one that comes back.
+        let open = self.load(ctx).await?;
+        let b = self
+            .set_aside(ctx, open, WriteSet::builder(ctx.write_context()), Some(cart_id))
+            .await?;
         let entry = AuditEntry::new(ctx.ids.as_ref(), audit::CART_RESUMED, "cart", cart_id).with_metadata(
             serde_json::json!({
                 "lines": parked.cart.lines.len(),
@@ -844,7 +881,11 @@ impl CartService {
         if let Some(a) = approver {
             entry = entry.with_approver(a);
         }
-        let set = WriteSet::builder(ctx.write_context())
+        let date = self.today(ctx, &self.carts.timezone().await?)?;
+        let (mut cart, _) = self.to_cart(parked.cart, date).await?;
+        let told = self.call_off(ctx, &mut cart).await?;
+        let set = told
+            .write(WriteSet::builder(ctx.write_context()))
             .discard_parked_cart(cart_id, reason.to_owned())
             .audit(entry)
             .build()?;

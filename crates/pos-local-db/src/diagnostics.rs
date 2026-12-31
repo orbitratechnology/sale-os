@@ -112,6 +112,8 @@ pub async fn database_facts(db: &LocalDb) -> Result<Value, StoreError> {
               'createdAt', created_at) FROM print_jobs
               WHERE status IN ('queued', 'submitted', 'failed', 'unknown')
               ORDER BY created_at DESC LIMIT 20").await?,
+        "kitchenTickets": rows(db, "SELECT json_object('status', status, 'tickets', count(*))
+              FROM kitchen_tickets GROUP BY status").await?,
         "counts": rows(db, "SELECT json_object(
               'products', (SELECT count(*) FROM products),
               'variants', (SELECT count(*) FROM product_variants),

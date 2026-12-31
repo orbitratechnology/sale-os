@@ -9,12 +9,14 @@ pub mod cart;
 mod find;
 pub mod layout;
 mod lines;
+pub mod order;
 mod parked;
 mod pay;
 mod practice;
 mod shelf;
 mod status;
 mod summary;
+mod tables;
 mod terminal;
 mod trouble;
 mod weigh;
@@ -69,6 +71,12 @@ pub fn checkout() -> impl IntoElement {
                     move || !beside.get() || taking.get(),
                     || lines::lines(false),
                 ))
+                .child(when(phone, move || {
+                    when(
+                        move || order::takes(c),
+                        move || view().px_4().pb_2().child(order::strip(c)),
+                    )
+                }))
                 .child(when(phone, summary::bar)),
         )
         .child(
@@ -149,18 +157,34 @@ fn entry(beside: Memo<bool>) -> impl IntoElement {
                     )
                 },
             ))
-            .child(when(
-                move || c.parked() > 0,
-                move || {
-                    way(
-                        icons::CIRCLE_PAUSE,
-                        move || t!("checkout.parked_n", n = c.parked()),
-                        "shift+f5",
-                        || false,
-                        move || c.ask(Ask::Parked),
+            .child(
+                when(
+                    move || order::has_tables(c),
+                    move || {
+                        way(
+                            icons::UTENSILS,
+                            move || tables::how_many(c),
+                            "shift+f5",
+                            || false,
+                            move || c.ask(Ask::Tables),
+                        )
+                    },
+                )
+                .otherwise(move || {
+                    when(
+                        move || c.parked() > 0,
+                        move || {
+                            way(
+                                icons::CIRCLE_PAUSE,
+                                move || t!("checkout.parked_n", n = c.parked()),
+                                "shift+f5",
+                                || false,
+                                move || c.ask(Ask::Parked),
+                            )
+                        },
                     )
-                },
-            ))
+                }),
+            )
             .child(when(move || phone() && c.till.sandbox(), practice::pill)),
     )
 }
@@ -434,11 +458,7 @@ fn bind_till_keys(c: Cart) {
         }),
     );
     bind("f5", anywhere, or_pay(Cart::park, PayWay::Qr));
-    bind(
-        "shift+f5",
-        anywhere,
-        or_pay(|c| c.ask(Ask::Parked), PayWay::Other),
-    );
+    bind("shift+f5", anywhere, or_pay(tables::or_parked, PayWay::Other));
     bind(
         "shift+f8",
         once,
@@ -451,6 +471,16 @@ fn bind_till_keys(c: Cart) {
     bind("shift+f7", once, when_selling(Cart::toggle_wholesale));
     bind("mod+p", anywhere, Box::new(move || c.print()));
     bind("f9", once, when_selling(Cart::pay));
+    bind("shift+f9", once, when_selling(Cart::send));
+    bind(
+        "mod+e",
+        anywhere,
+        Box::new(move || {
+            if let Some(id) = chosen().filter(|_| untracked(|| order::takes(c))) {
+                c.dish(id);
+            }
+        }),
+    );
     bind(
         "delete",
         once,

@@ -400,6 +400,7 @@ pub fn render_pdf_with_logo(
         DocumentKind::Return => format!("Refund receipt {number}"),
         DocumentKind::CashSession => format!("Z summary {number}"),
         DocumentKind::TaxInvoice => format!("Tax invoice {number}"),
+        DocumentKind::Bill => "Bill".to_owned(),
     };
     draw(&layout, title, logo)
 }
@@ -712,6 +713,10 @@ fn a4_invoice(doc: &ReceiptDocument, logo: Option<&crate::logo::Logo>) -> Layout
     if doc.wholesale {
         info.push(("Wholesale prices".into(), FontId::Sans, BODY));
     }
+    if let Some(n) = doc.order.as_ref().and_then(|o| o.number) {
+        info.push((format!("Order {n}"), FontId::SansBold, BODY));
+    }
+    info.extend(doc.order_place().map(|p| (p, FontId::Sans, BODY)));
     if doc.copy == CopyKind::Reprint {
         info.push(("REPRINT".into(), FontId::SansBold, BODY));
     }
@@ -769,8 +774,10 @@ fn a4_invoice(doc: &ReceiptDocument, logo: Option<&crate::logo::Logo>) -> Layout
         } else {
             format!("{} {}", l.name, l.variant_label)
         };
+        let name = if l.extra { format!("+ {name}") } else { name };
         let mut rows = wrap_width(&name, FontId::Sans, BODY, item_w);
         rows.extend(l.other_name.clone());
+        rows.extend(l.note.clone());
         rows.extend(l.discount_name());
         if p.room(rows.len() as f32 * LINE) {
             p.y += LINE;

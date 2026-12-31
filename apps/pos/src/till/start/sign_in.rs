@@ -264,7 +264,7 @@ fn shop_side() -> View {
         }))
         .child(when(side_by_side, move || {
             let side = || if ui::low() { 150.0 } else { 220.0 };
-            ui::poster(move || shop_look(&store.preferences().shop_kind), side)
+            ui::poster(move || shop_look(&store.workspace().shop_kind), side)
                 .w(move || px(side()))
                 .bg(ui::card_colour)
                 .rounded(px(110.0))

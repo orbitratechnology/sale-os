@@ -1025,6 +1025,34 @@ pub async fn display_show_total(services: &AppServices) -> Result<(), ApiError> 
     Ok(())
 }
 
+/// What a printer did with something that is not kept.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum PrintedDto {
+    Printed,
+    /// Nothing was printed. `why` is a print failure such as `paper_out`.
+    Failed {
+        why: String,
+    },
+    /// Sent, but the printer did not say whether it printed.
+    Uncertain,
+}
+
+impl From<pos_device_ports::PrintResult> for PrintedDto {
+    fn from(r: pos_device_ports::PrintResult) -> Self {
+        match r {
+            pos_device_ports::PrintResult::Printed => Self::Printed,
+            pos_device_ports::PrintResult::Failed(f) => Self::Failed {
+                why: f.code().to_owned(),
+            },
+            pos_device_ports::PrintResult::Uncertain(why) => {
+                tracing::warn!("printing: {why}");
+                Self::Uncertain
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

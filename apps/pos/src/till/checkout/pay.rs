@@ -436,6 +436,12 @@ impl Pay {
                 let paid = Paid {
                     total: done.sale.total,
                     change: done.sale.change,
+                    order: done
+                        .sale
+                        .order
+                        .as_ref()
+                        .filter(|o| o.table.is_none())
+                        .and_then(|o| o.number),
                 };
                 // The sale is recorded whether or not this panel is still there to show it.
                 if self.done.try_set(Some(done)) {
@@ -1267,6 +1273,13 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
                             .child(
                                 ui::big(move || change.clone(), 60.0).text_color(move || Tone::Good.ink()),
                             ),
+                    )
+                    .children(
+                        sale.order
+                            .as_ref()
+                            .filter(|o| o.table.is_none())
+                            .and_then(|o| o.number)
+                            .map(super::order::number),
                     )
                     .child(
                         view()

@@ -173,6 +173,18 @@ commands! {
     cart_label_parked(cart_id: pos_domain::CartId, label: String);
     cart_resume(cart_id: pos_domain::CartId);
     cart_discard_parked(cart_id: pos_domain::CartId, reason: String, approval_token_id: Option<ApprovalId>);
+    order_set_table(table: String);
+    order_open_table(table: String);
+    order_set_takeaway(on: bool);
+    order_set_note(line_id: CartLineId, note: String);
+    order_add_extra(line_id: CartLineId, variant_id: VariantId);
+    order_send(revision: u32, again: bool);
+    order_split(revision: u32, picks: Vec<PickDto>);
+    order_bill_print(cart_id: CartId, revision: u32);
+    kitchen_print(fresh: bool);
+    kitchen_waiting();
+    kitchen_ticket_settle(ticket_id: pos_domain::KitchenTicketId, done: bool);
+    kitchen_printer_test(device_id: DeviceId);
     cart_record_payments(cart_id: pos_domain::CartId, revision: u32, payments: Vec<TenderInputDto>);
     checkout_complete(cart_id: pos_domain::CartId, revision: u32, tenders: Vec<TenderInputDto>, terminal: Option<Vec<TerminalTenderDto>>);
     receipt_get(sale_id: Option<pos_domain::SaleId>, width_mm: Option<u32>);

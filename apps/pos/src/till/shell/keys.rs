@@ -28,6 +28,13 @@ const SALE: [Key; 13] = [
     ("mod+p", || t!("checkout.print_the_last_receipt")),
 ];
 
+/// And in a restaurant or a cafe, where Shift+F5 opens the tables.
+const ORDERS: [Key; 3] = [
+    ("shift+f9", || t!("orders.send_to_the_kitchen")),
+    ("mod+e", || t!("orders.note_and_extras")),
+    ("shift+f5", || t!("orders.tables")),
+];
+
 /// What they do while money is taken.
 const PAYMENT: [Key; 7] = [
     ("enter", || t!("checkout.the_exact_amount_in_cash")),
@@ -69,7 +76,13 @@ fn page(store: Till, open: Signal<bool>) -> impl IntoElement {
             .flex_row()
             .flex_wrap()
             .gap_6()
-            .child(part(t!("checkout.this_sale"), said(&SALE)))
+            .child(part(t!("checkout.this_sale"), {
+                let mut keys = said(&SALE);
+                if store.reads(|p| p.orders) {
+                    keys.extend(said(&ORDERS));
+                }
+                keys
+            }))
             .child(
                 view()
                     .flex_1()

@@ -2,11 +2,13 @@
 
 use super::Bench;
 use crate::till::errors::describe;
+use crate::till::settings::categories;
 use crate::ui::{self, Kind as Look};
 use nsh_core::platform::Os;
 use nsh_core::prelude::*;
-use pos_runtime::api::device;
+use pos_domain::CategoryId;
 use pos_runtime::api::device::{DeviceDto, DiscoveryDto, PrinterProfileDto};
+use pos_runtime::api::{config, device};
 use serde_json::{Value, json};
 use std::rc::Rc;
 
@@ -119,6 +121,54 @@ struct Printer {
     cut: Signal<String>,
     pin: Signal<String>,
     barcode: Signal<String>,
+    route: Route,
+}
+
+/// What a printer makes tickets for.
+#[derive(Clone, Copy)]
+struct Route {
+    /// The till's own printer may do it too; the others do nothing else.
+    on: Signal<bool>,
+    categories: Signal<Vec<CategoryId>>,
+    rest: Signal<bool>,
+    names: Signal<String>,
+}
+
+impl Route {
+    fn of(config: &Value, kitchen: bool) -> Self {
+        let kept = config.get("kitchen");
+        let at = |key: &str| kept.and_then(|k| k.get(key));
+        Self {
+            on: signal(kitchen || kept.is_some()),
+            categories: signal(
+                at("categories")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(|c| c.as_str()?.parse().ok()).collect())
+                    .unwrap_or_default(),
+            ),
+            // One printer for the whole kitchen is the most there is in many cafes.
+            rest: signal(
+                at("everythingElse")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(kept.is_none()),
+            ),
+            names: signal(at("names").and_then(Value::as_str).unwrap_or("first").to_owned()),
+        }
+    }
+
+    fn ready(self) -> bool {
+        !self.on.get() || self.rest.get() || self.categories.with(|c| !c.is_empty())
+    }
+
+    fn kept(self) -> Option<Value> {
+        self.on.get_untracked().then(|| {
+            json!({
+                "categories": self.categories.get_untracked(),
+                "everythingElse": self.rest.get_untracked(),
+                "names": self.names.get_untracked(),
+            })
+        })
+    }
 }
 
 impl Printer {
@@ -142,18 +192,25 @@ impl Printer {
             }
         };
         let own = |s: String| (!s.is_empty()).then_some(s);
-        json!({
+        let mut config = json!({
             "connection": connection,
             "profileId": get(self.profile),
             "columnsOverride": get(self.columns).parse::<u16>().ok(),
             "cut": own(get(self.cut)),
             "drawerPin": get(self.pin),
             "barcode": own(get(self.barcode)).map(|b| b == "yes"),
-        })
+        });
+        if let Some(route) = self.route.kept() {
+            config["kitchen"] = route;
+        }
+        config
     }
 
     /// Whether it says where the printer is.
     fn ready(self) -> bool {
+        if !self.route.ready() {
+            return false;
+        }
         let at = match self.connection.get().as_str() {
             "serial" => self.serial,
             "deviceFile" => self.path,
@@ -165,7 +222,20 @@ impl Printer {
     }
 }
 
-pub(super) fn printer(bench: Bench, was: Option<&DeviceDto>, config: &Value) -> impl IntoElement {
+/// `kitchen`: it only makes tickets.
+pub(super) fn printer(
+    bench: Bench,
+    was: Option<&DeviceDto>,
+    config: &Value,
+    kitchen: bool,
+) -> impl IntoElement {
+    let plain = move || {
+        if kitchen {
+            t!("orders.kitchen")
+        } else {
+            t!("settings.receipt_printer")
+        }
+    };
     let kind = config
         .pointer("/connection/kind")
         .and_then(Value::as_str)
@@ -181,7 +251,8 @@ pub(super) fn printer(bench: Bench, was: Option<&DeviceDto>, config: &Value) -> 
     };
     let p = Printer {
         bench,
-        name: signal(was.map_or_else(|| t!("settings.receipt_printer"), |d| d.name.clone())),
+        name: signal(was.map_or_else(plain, |d| d.name.clone())),
+        route: Route::of(config, kitchen),
         host: text_at(config, "/connection/host", ""),
         port: port("network", "9100"),
         serial: port("serial", ""),
@@ -257,6 +328,14 @@ pub(super) fn printer(bench: Bench, was: Option<&DeviceDto>, config: &Value) -> 
                         .unwrap_or_default()
                 })),
         )
+        .children(kitchen.then(|| {
+            // It stands on every ticket: "Kitchen", "Bar".
+            labelled(|| t!("common.name"), p.name, || t!("orders.kitchen"))
+        }))
+        .child(when(
+            move || kitchen || bench.desk.till.reads(|p| p.orders),
+            move || tickets(bench, p.route, kitchen),
+        ))
         .child(when(more, move || details(p)).otherwise(move || {
             ui::row().child(ui::button(
                 Look::Ghost,
@@ -270,14 +349,77 @@ pub(super) fn printer(bench: Bench, was: Option<&DeviceDto>, config: &Value) -> 
             move || p.ready(),
             move || {
                 let name = p.name.with_untracked(|n| n.trim().to_owned());
-                let name = if name.is_empty() {
-                    t!("settings.receipt_printer")
-                } else {
-                    name
-                };
+                let name = if name.is_empty() { plain() } else { name };
                 bench.save(name, &p.config());
             },
         ))
+}
+
+/// Which products are ordered on it.
+fn tickets(bench: Bench, r: Route, kitchen: bool) -> impl IntoElement {
+    let all = signal(Vec::<(CategoryId, String)>::new());
+    spawn(async move {
+        if let Ok(found) = bench
+            .desk
+            .till
+            .ask(|s| async move { config::categories_list(&s).await })
+            .await
+        {
+            all.try_set(categories::named(&found));
+        }
+    });
+    let toggle = move |id: CategoryId| {
+        r.categories.update(|c| {
+            if c.contains(&id) {
+                c.retain(|x| *x != id);
+            } else {
+                c.push(id);
+            }
+        });
+    };
+    ui::inset()
+        .p_4()
+        .gap_3()
+        .children((!kitchen).then(|| {
+            ui::tick(
+                || t!("orders.it_prints_tickets_too"),
+                move || r.on.get(),
+                move |on| r.on.set(on),
+            )
+        }))
+        .child(when(r.on, move || {
+            view()
+                .gap_3()
+                .child(ui::strong(|| t!("orders.what_it_prints")))
+                .child(view().flex_row().flex_wrap().gap_x_5().child(each(
+                    move || all.get(),
+                    |(id, _)| *id,
+                    move |c, _| {
+                        let id = untracked(|| c.with(|c| c.0));
+                        view().min_w(px(200.0)).child(ui::tick(
+                            move || c.with(|c| c.1.clone()),
+                            move || r.categories.with(|c| c.contains(&id)),
+                            move |_| toggle(id),
+                        ))
+                    },
+                )))
+                .child(ui::tick(
+                    || t!("orders.everything_else"),
+                    move || r.rest.get(),
+                    move |on| r.rest.set(on),
+                ))
+                .child(pick(
+                    || t!("orders.names_on_the_tickets"),
+                    || {
+                        vec![
+                            ("first".into(), t!("settings.the_first_name")),
+                            ("second".into(), t!("settings.the_second_name")),
+                            ("both".into(), t!("settings.both_names")),
+                        ]
+                    },
+                    r.names,
+                ))
+        }))
 }
 
 fn model(m: &PrinterProfileDto) -> String {

@@ -68,6 +68,24 @@ pub struct SaleLine {
     /// The product's name in the shop's second language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub other_name: Option<String>,
+    /// What was asked for with the item: "no onion".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// It goes on this item of the sale.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra_of: Option<SaleLineId>,
+}
+
+/// Which order of a restaurant or cafe a sale was.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaleOrder {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub takeaway: bool,
 }
 
 /// What was added to a bill for service and as a levy on turnover, and at which rates.
@@ -132,6 +150,9 @@ pub struct SaleSnapshot {
     /// Sold at wholesale prices.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wholesale: bool,
+    /// Left out where the shop takes no orders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<SaleOrder>,
 }
 
 impl SaleCharges {
@@ -187,6 +208,7 @@ impl SaleSnapshot {
         if cart.lines.len() != priced.lines.len() {
             return Err(SaleError::PricingMismatch);
         }
+        let sale_ids: Vec<SaleLineId> = cart.lines.iter().map(|_| SaleLineId::generate(ids)).collect();
         let mut lines = Vec::with_capacity(cart.lines.len());
         for (i, (c, p)) in cart.lines.iter().zip(&priced.lines).enumerate() {
             if c.id != p.line_id {
@@ -194,7 +216,7 @@ impl SaleSnapshot {
             }
             let v = &c.variant;
             lines.push(SaleLine {
-                id: SaleLineId::generate(ids),
+                id: sale_ids[i],
                 line_no: u32::try_from(i + 1).map_err(|_| SaleError::Inconsistent("too many lines"))?,
                 product_id: v.product_id,
                 variant_id: v.variant_id,
@@ -219,6 +241,11 @@ impl SaleSnapshot {
                 service_charge: p.service_charge,
                 levy: p.levy,
                 other_name: v.other_name.clone(),
+                note: c.note.clone(),
+                extra_of: c
+                    .extra_of
+                    .and_then(|of| cart.lines.iter().position(|l| l.id == of))
+                    .map(|at| sale_ids[at]),
             });
         }
         let approver = cart
@@ -269,6 +296,12 @@ impl SaleSnapshot {
                 },
             ),
             wholesale: cart.wholesale,
+            order: Some(SaleOrder {
+                number: cart.order.number,
+                table: cart.order.table.clone(),
+                takeaway: cart.order.takeaway,
+            })
+            .filter(|o| o.number.is_some() || o.table.is_some() || o.takeaway),
         };
         sale.verify()?;
         Ok(sale)

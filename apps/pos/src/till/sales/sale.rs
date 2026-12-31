@@ -2,7 +2,7 @@
 //! them, returns made since, its receipt and its tax invoice.
 
 use super::{correct, tax_invoice};
-use crate::till::checkout::charge_rows;
+use crate::till::checkout::{charge_rows, order};
 use crate::till::receipts::{self, Paper};
 use crate::till::record::{Record, Trail};
 use crate::till::records::load;
@@ -111,9 +111,14 @@ fn details(store: Till, trail: Trail, s: &SaleDetailDto, correcting: Signal<bool
         .iter()
         .map(|l| Brief {
             mark: Some(ui::Mark::Product(l.look)),
-            title: words::item(&l.name, &l.label),
+            title: if l.extra {
+                format!("+ {}", words::item(&l.name, &l.label))
+            } else {
+                words::item(&l.name, &l.label)
+            },
             detail: words::joined([
                 format!("{} × {}", money::quantity(l.quantity), money(l.unit_price)),
+                l.note.clone().unwrap_or_default(),
                 l.sku.clone().unwrap_or_default(),
                 l.deal.clone().unwrap_or_default(),
                 if l.discount.is_zero() {
@@ -185,6 +190,7 @@ fn details(store: Till, trail: Trail, s: &SaleDetailDto, correcting: Signal<bool
                     } else {
                         String::new()
                     },
+                    ordered(s),
                 ])))
                 .child(sync_text::mark(store, s.sale_id, s.mode == "sandbox")),
         )
@@ -210,6 +216,21 @@ fn details(store: Till, trail: Trail, s: &SaleDetailDto, correcting: Signal<bool
                 .child(ui::heading(|| t!("common.returns")))
                 .children(s.returns.iter().map(|r| returned(trail, r, &money)))
         }))
+}
+
+/// "Order 12 · Table 4".
+fn ordered(s: &SaleDetailDto) -> String {
+    let Some(o) = &s.order else {
+        return String::new();
+    };
+    words::joined([
+        o.number.map(|n| t!("orders.order_n", n = n)).unwrap_or_default(),
+        match &o.table {
+            Some(table) => order::table(table),
+            None if o.takeaway => t!("orders.takeaway"),
+            None => String::new(),
+        },
+    ])
 }
 
 fn paid(t: &SaleTenderDto, money: &impl Fn(Money) -> String) -> Brief {

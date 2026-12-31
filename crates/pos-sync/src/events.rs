@@ -449,6 +449,12 @@ pub struct SaleLineV1 {
     pub levy: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub other_name: Option<String>,
+    /// Asked for with it, such as "no onion".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// The line of the item it goes on, if it is an extra.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra_of: Option<Uuid>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
@@ -562,6 +568,21 @@ pub struct SaleCompletedV1 {
     /// Sold at wholesale prices; absent: retail.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wholesale: bool,
+    /// The order of a restaurant or a cafe; absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<SaleOrderV1>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SaleOrderV1 {
+    /// Its number on that day at that register.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub takeaway: bool,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -10,6 +10,7 @@ mod tray;
 pub mod updates;
 
 use super::checkout::cart::Cart;
+use super::checkout::order;
 use super::state::{Services, Till};
 use crate::ui;
 use nsh_core::desktop::{QuitMode, QuitRequestOptions, WindowAttributes};
@@ -17,11 +18,12 @@ use nsh_core::element::desktop as system;
 use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
-use pos_domain::ProductId;
+use pos_domain::{KitchenTicketId, ProductId};
 use pos_runtime::api::device::PrinterStatusDto;
+use pos_runtime::api::orders::{KitchenDto, KitchenTicketDto};
 use pos_runtime::api::sale::WaitingReceiptDto;
 use pos_runtime::api::sync::SyncStatusDto;
-use pos_runtime::{AppServices, api};
+use pos_runtime::{ApiError, AppServices, api};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,6 +32,8 @@ const SYNC: Duration = Duration::from_secs(10);
 /// A printer that reports by itself is only asked now and then.
 const PRINTER: Duration = Duration::from_secs(15);
 const PRINTER_THAT_TELLS: Duration = Duration::from_secs(60);
+/// A cook waits for a ticket that did not print.
+const KITCHEN: Duration = Duration::from_secs(15);
 /// The backup on closing does not keep a till open longer than this.
 const PATIENCE: Duration = Duration::from_secs(30);
 
@@ -84,6 +88,8 @@ pub struct Native {
     /// Receipts that did not reach paper, or nobody knows.
     pub waiting: Signal<Vec<WaitingReceiptDto>>,
     printing: Stored<bool>,
+    /// Tickets the kitchen has not got, or nobody knows.
+    pub tickets: Signal<Vec<KitchenTicketDto>>,
     /// The name of a scanner that is not answering.
     pub scanner_down: Signal<Option<String>>,
     /// A phone's or tablet's camera, to scan with.
@@ -122,6 +128,7 @@ impl Native {
             sync: signal(None),
             waiting: signal(Vec::new()),
             printing: stored(false),
+            tickets: signal(Vec::new()),
             scanner_down: signal(None),
             camera: signal(false),
             customer: signal(Choice::CustomerScreen.on()),
@@ -177,6 +184,7 @@ impl Native {
         self.watch_sync();
         self.watch_scanners();
         self.look_for_waiting();
+        self.watch_kitchen();
         notify::watch(self, cart);
         spawn(async move { self.cart.set(Some(cart)) });
         cleanup(move || {
@@ -185,6 +193,7 @@ impl Native {
                 self.printer.try_set(None);
                 self.sync.try_set(None);
                 self.waiting.try_set(Vec::new());
+                self.tickets.try_set(Vec::new());
                 self.scanner_down.try_set(None);
                 self.reports.try_set(false);
                 self.cart.try_set(None);
@@ -292,6 +301,79 @@ impl Native {
             }
             self.look_for_waiting();
         });
+    }
+
+    // ---- the kitchen ----
+
+    /// Tickets that wait are tried again until the kitchen has them.
+    fn watch_kitchen(self) {
+        spawn(async move {
+            if let Ok(now) = self
+                .till
+                .ask(|s| async move { api::orders::kitchen_waiting(&s).await })
+                .await
+            {
+                self.tickets.set(now.waiting);
+            }
+            loop {
+                timer(KITCHEN).await;
+                let any = self
+                    .tickets
+                    .with_untracked(|t| t.iter().any(|t| t.status != "unknown"));
+                if !any {
+                    continue;
+                }
+                if let Ok(now) = self
+                    .till
+                    .ask(|s| async move { api::orders::kitchen_print(&s, true).await })
+                    .await
+                {
+                    if now.printed > 0 {
+                        self.till.notices.done(t!("orders.the_kitchen_has_its_tickets"));
+                    }
+                    self.tickets.set(now.waiting);
+                }
+            }
+        });
+    }
+
+    /// Prints what was just written for the kitchen. What does not print is said at once: a cook who
+    /// hears nothing does not know that something is missing.
+    pub fn tell_kitchen(self) {
+        self.till.start(async move {
+            let answer = self
+                .till
+                .ask(|s| async move { api::orders::kitchen_print(&s, true).await })
+                .await;
+            self.kitchen_answered(answer);
+        });
+    }
+
+    /// Prints a ticket now, or with `done` says that it is on paper or not needed.
+    pub fn settle_ticket(self, id: KitchenTicketId, done: bool) {
+        self.till.start(async move {
+            let answer = self
+                .till
+                .ask(move |s| async move { api::orders::kitchen_ticket_settle(&s, id, done).await })
+                .await;
+            self.kitchen_answered(answer);
+        });
+    }
+
+    fn kitchen_answered(self, answer: Result<KitchenDto, ApiError>) {
+        match answer {
+            Ok(now) => {
+                if let Some(t) = now.trouble.first() {
+                    self.till.notices.problem(t!(
+                        "orders.station_did_not_print_why",
+                        station = t.station.clone(),
+                        why = order::failure(&t.why)
+                    ));
+                }
+                self.tickets.set(now.waiting);
+            }
+            Err(e) => self.till.report(&e),
+        }
     }
 
     /// Scanners on a port or as a USB device; one that types cannot be asked.

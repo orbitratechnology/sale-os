@@ -11,7 +11,8 @@ use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::VariantId;
 use pos_domain::catalog::Unit;
-use pos_runtime::api::labels::{self, LabelItemDto, LabelOrderDto, LabelPaper, LabelsPrintedDto};
+use pos_runtime::api::device::PrintedDto;
+use pos_runtime::api::labels::{self, LabelItemDto, LabelOrderDto, LabelPaper};
 
 /// As many as a delivery has of one thing.
 const MOST_OF_ONE: u32 = 999;
@@ -173,12 +174,12 @@ impl Labels {
                     .ask(move |s| async move { labels::labels_print(&s, order).await })
                     .await
                     .map(|how| match how {
-                        LabelsPrintedDto::Printed => Some(t!("labels.printed")),
-                        LabelsPrintedDto::Failed { why } => {
+                        PrintedDto::Printed => Some(t!("labels.printed")),
+                        PrintedDto::Failed { why } => {
                             self.wrong(failure(Some(&why)));
                             None
                         }
-                        LabelsPrintedDto::Uncertain => {
+                        PrintedDto::Uncertain => {
                             self.wrong(t!("labels.the_printer_did_not_say"));
                             None
                         }

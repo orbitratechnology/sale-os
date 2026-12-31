@@ -72,6 +72,7 @@ id_type!(
     InventoryDocumentId,
     ReceiptId,
     PrintJobId,
+    KitchenTicketId,
     CashSessionId,
     CashMovementId,
     PaymentCorrectionId,

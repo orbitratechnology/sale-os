@@ -80,3 +80,13 @@ outbox event, and is refused with `CONFLICT_VERSION` if someone changed it meanw
 | `tax.registered` | true / false | `true` | **Registered for VAT.** Off: sales carry no tax and receipts show no tax and no tax number, whatever the rates below; no tax invoices. The rates are kept for when you register. Setup turns it off when no rates are entered. |
 | `charges.service_ppm` | rate (ppm) | `0` | **Service charge.** Added to every bill after its discounts and before tax. 0: none. It can be taken off a sale, such as for takeaway. |
 | `charges.levy_ppm` | rate (ppm) | `0` | **SSCL or another levy on sales.** Added to every bill after the service charge and before VAT, on a line of its own. 0: none. Ask your accountant first. |
+
+## Orders
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `orders.mode` | one of "auto", "on", "off" | `"auto"` | **Tables and orders.** Tables, takeaway, notes and extras on items, and tickets for the kitchen. auto: in a restaurant or a cafe. |
+| `orders.tables` | up to 200 lines × 24 chars | `["1","2","3","4","5","6","7","8","9","10"]` | **Tables.** The tables, in the order they stand on the page: a number or a short name. Empty: orders are only numbered. |
+| `orders.notes` | up to 30 lines × 80 chars | `["Less spicy","Extra spicy","No onion","Less sugar","No sugar","No ice"]` | **Notes to choose from.** Offered when a note is put on an item. Any other note can be typed. |
+| `orders.extras_category` | category id, or null | `null` | **Extras.** The category whose products can be put on another item, such as extra cheese. They have their own price, tax and stock. |
+| `orders.send_when_paid` | true / false | `true` | **Tell the kitchen when the bill is paid.** What was not sent before goes to the kitchen's printers when the bill is paid. Off: only what is sent by hand. |

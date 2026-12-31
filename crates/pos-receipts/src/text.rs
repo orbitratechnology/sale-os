@@ -145,13 +145,18 @@ pub fn render(doc: &ReceiptDocument, width: usize) -> Vec<TextLine> {
         centered(&mut out, "*** SANDBOX - PRACTICE SALE ***");
     }
     rule(&mut out);
+    let bill = doc.kind == DocumentKind::Bill;
     let title = if refund { "Return" } else { "Receipt" };
-    pair(
-        &mut out,
-        &format!("{title} {}", doc.meta.receipt_number),
-        "",
-        Style::Normal,
-    );
+    if bill {
+        pair(&mut out, "BILL", "Not a receipt", Style::Bold);
+    } else {
+        pair(
+            &mut out,
+            &format!("{title} {}", doc.meta.receipt_number),
+            "",
+            Style::Normal,
+        );
+    }
     if let Some(o) = &doc.original_receipt {
         pair(&mut out, &format!("Original receipt {o}"), "", Style::Normal);
     }
@@ -165,6 +170,16 @@ pub fn render(doc: &ReceiptDocument, width: usize) -> Vec<TextLine> {
     if doc.wholesale {
         plain(&mut out, "Wholesale prices");
     }
+    if let Some(place) = doc.order_place() {
+        plain(&mut out, &place);
+    }
+    // The number that is called out.
+    if let Some(n) = doc.order.as_ref().and_then(|o| o.number) {
+        out.push(TextLine {
+            text: center(&format!("Order {n}"), width / 2),
+            style: Style::Large,
+        });
+    }
     rule(&mut out);
 
     for l in &doc.lines {
@@ -173,9 +188,17 @@ pub fn render(doc: &ReceiptDocument, width: usize) -> Vec<TextLine> {
         } else {
             format!("{} {}", l.name, l.variant_label)
         };
-        plain(&mut out, &name);
+        // What goes on an item stands under it.
+        let under = if l.extra { "  " } else { "" };
+        plain(
+            &mut out,
+            &format!("{under}{}{name}", if l.extra { "+ " } else { "" }),
+        );
         if let Some(other) = &l.other_name {
-            plain(&mut out, &format!("  {other}"));
+            plain(&mut out, &format!("{under}  {other}"));
+        }
+        if let Some(note) = &l.note {
+            plain(&mut out, &format!("{under}  > {note}"));
         }
         if refund {
             pair(
@@ -187,7 +210,7 @@ pub fn render(doc: &ReceiptDocument, width: usize) -> Vec<TextLine> {
             continue;
         }
         let each = format!(
-            "  {} x {}{}",
+            "{under}  {} x {}{}",
             l.quantity,
             m(l.unit_price),
             if l.price_overridden { " *" } else { "" }
@@ -280,7 +303,9 @@ pub fn render(doc: &ReceiptDocument, width: usize) -> Vec<TextLine> {
             centered(&mut out, l);
         }
     }
-    barcode(&mut out, &doc.barcode);
+    if !bill {
+        barcode(&mut out, &doc.barcode);
+    }
     for l in &mut out {
         if matches!(l.style, Style::Centered | Style::Barcode) {
             l.text = center(&l.text, width);
@@ -516,7 +541,7 @@ fn take_columns(s: &str, room: usize) -> &str {
 }
 
 /// Left text and right-aligned amount on one line; the left side is cut to fit.
-fn columns(left: &str, right: &str, width: usize) -> String {
+pub(crate) fn columns(left: &str, right: &str, width: usize) -> String {
     let rlen = text_columns(right);
     let room = width.saturating_sub(rlen + if right.is_empty() { 0 } else { 1 });
     let left = take_columns(left, room);

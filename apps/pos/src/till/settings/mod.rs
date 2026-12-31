@@ -4,6 +4,7 @@
 mod about;
 mod backups;
 mod business;
+mod categories;
 mod cloud;
 mod device;
 mod devices;

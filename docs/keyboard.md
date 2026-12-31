@@ -17,13 +17,16 @@ Every checkout action works from the keyboard. The screen is never left to do an
 | `Del` | Remove the selected line | |
 | `↑` / `↓` | Select the previous or next line | |
 | `Numpad +` / `Numpad −` | One more or one fewer of the selected line | Whole-unit items only, never below one |
+| `Ctrl+E` (`⌘E`) | Extras and a note on the selected line | In a restaurant or a cafe (POS-022, POS-023). `Enter` in the note is Done |
+| `Shift+F9` | Send the order to the kitchen | What is new, and what was taken off (POS-024). An order for a table goes back there by itself |
 | `F5` | Park the cart | At once, for the next customer (POS-012). The message offers a name for it, and the way back; at most 20 per till. Not while money is recorded for it |
-| `Shift+F5` | Parked carts | Oldest first; `↑`/`↓` choose, `Enter` resumes (a sale that is open is parked for it; prices are checked again), Discard… asks a reason (a cashier needs a manager); `Esc` closes |
+| `Shift+F5` | Tables | In a restaurant or a cafe: a table's number or name and `Enter` opens it. Elsewhere, and from the tables page: |
+| | Parked carts | Oldest first; `↑`/`↓` choose, `Enter` resumes (a sale that is open is parked for it; prices are checked again), Discard… asks a reason (a cashier needs a manager); `Esc` closes |
 | `F6` | Products | The product list and editor; `Esc` comes back to the till |
 | `F7` | Returns | Find a sale by its receipt number (or scan the receipt), choose what comes back, refund; `Esc` steps back |
 | `F8` | Sales | Sales history: filter by date, receipt number, cashier and payment; open a sale for its detail, receipt, reprint and "Return items"; `Esc` steps back |
 | `F9` | Pay | The payment panel: cash (empty + `Enter` pays exact), card and other external tenders, splits. Its own keys are below |
-| `Ctrl+P` (`⌘P`) | Print the receipt | Of the sale just completed; while selling, of the last one |
+| `Ctrl+P` (`⌘P`) | Print the receipt | Of the sale just completed; while selling, of the last one. With an order for a table open: its bill, for the guests to see before they pay (POS-025) |
 | `F10` | Cash drawer | Open with a float, take cash to the safe, pay in or out, close with a count. Counts are blind (a setting lets managers see the expected cash meanwhile); managers see the variance and the Z summary; `Esc` comes back |
 | `Shift+F6` | Stock | Everyone: stock on hand (OK / Low / Negative) and each item's history. Managers and owners also receive goods, enter opening stock, adjust with a reason and write off; scan to add lines (a second scan adds to the line); `Esc` comes back |
 | `Ctrl+K` (`⌘K`) | Find anything | Type part of a name: a screen, an action or a settings page; `↑`/`↓` choose, `Enter` goes there |

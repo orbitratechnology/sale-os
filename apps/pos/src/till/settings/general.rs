@@ -1,7 +1,7 @@
 //! Settings that are one value each, as the runtime lists them. A switch or a choice is kept at
 //! once; what is typed, when it is saved.
 
-use super::Desk;
+use super::{Desk, categories};
 use crate::till::checkout::layout;
 use crate::till::errors::describe;
 use crate::till::money;
@@ -10,7 +10,7 @@ use crate::till::state::till;
 use crate::ui::{self, Kind, stack};
 use nsh_core::prelude::*;
 use pos_domain::{ErrorCode, Money};
-use pos_runtime::api::app;
+use pos_runtime::api::{app, config};
 use pos_runtime::dto::{SettingDto, SettingKindDto};
 use serde_json::Value;
 
@@ -29,6 +29,33 @@ pub(super) fn group(names: &'static [&'static str]) -> impl IntoElement {
             names
                 .iter()
                 .flat_map(|name| settings.iter().filter(move |s| s.group == **name))
+                .map(|s| row(desk, all, s.clone())),
+        )
+    })
+}
+
+const ORDERS: &str = "orders.mode";
+
+/// Tables, notes, extras and the kitchen; with it off, only the way to switch it on.
+pub(super) fn orders() -> impl IntoElement {
+    view().gap_3().child(some_of(|s| s.key == ORDERS)).child(when(
+        move || till().reads(|p| p.orders),
+        || some_of(|s| s.group == "Orders" && s.key != ORDERS),
+    ))
+}
+
+fn some_of(which: fn(&SettingDto) -> bool) -> impl IntoElement {
+    let desk = Desk::new();
+    let all = records::load(
+        desk.till,
+        || (),
+        |s, ()| async move { app::settings_get(&s).await },
+    );
+    all.show(move |settings| {
+        stack(
+            settings
+                .iter()
+                .filter(|s| which(s))
                 .map(|s| row(desk, all, s.clone())),
         )
     })
@@ -163,6 +190,7 @@ fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
         ),
         // It has a page part of its own.
         SettingKindDto::PaymentCode | SettingKindDto::Products => view().into_element(),
+        SettingKindDto::Category => category(one, name, about),
         SettingKindDto::Lines { max_lines, max_chars } => lines(one, name, about, max_lines, max_chars),
     }
 }
@@ -207,6 +235,50 @@ fn pick(
     .into_element()
 }
 
+/// One of the shop's categories, or none.
+fn category(
+    one: One,
+    name: impl Fn() -> String + Clone + 'static,
+    about: impl Fn() -> String + 'static,
+) -> AnyElement {
+    let all = signal(Vec::new());
+    spawn(async move {
+        if let Ok(found) = one
+            .desk
+            .till
+            .ask(|s| async move { config::categories_list(&s).await })
+            .await
+        {
+            all.try_set(categories::named(&found));
+        }
+    });
+    ui::setting(
+        name.clone(),
+        about,
+        ui::choice(
+            name,
+            move || {
+                std::iter::once((String::new(), t!("common.none")))
+                    .chain(all.get().into_iter().map(|(id, name)| (id.to_string(), name)))
+                    .collect()
+            },
+            move || one.value().as_str().unwrap_or_default().to_owned(),
+            move |id| {
+                one.save(
+                    if id.is_empty() {
+                        Value::Null
+                    } else {
+                        Value::from(id)
+                    },
+                    false,
+                );
+            },
+        )
+        .w(px(220.0)),
+    )
+    .into_element()
+}
+
 /// What an option is called.
 fn option(key: &str, value: &Value) -> String {
     if key == LOCK {
@@ -223,6 +295,13 @@ fn option(key: &str, value: &Value) -> String {
             t!("settings.no_rounding")
         } else {
             till().money(step)
+        };
+    }
+    if key == ORDERS {
+        return match value.as_str() {
+            Some("on") => t!("common.on"),
+            Some("off") => t!("common.off"),
+            _ => t!("server.orders_auto"),
         };
     }
     let plain = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
@@ -405,6 +484,14 @@ fn says(key: &str) -> Option<(&'static str, &'static str)> {
         "payments.cashier_external_tender" => (
             "server.cashiers_may_record_card_and_other",
             "server.off_only_managers_and_owners_can",
+        ),
+        ORDERS => ("server.orders_use", "server.orders_mode_help"),
+        "orders.tables" => ("orders.tables", "server.orders_tables_help"),
+        "orders.notes" => ("server.orders_notes", "server.orders_notes_help"),
+        "orders.extras_category" => ("orders.extras", "server.orders_extras_help"),
+        "orders.send_when_paid" => (
+            "server.orders_send_when_paid",
+            "server.orders_send_when_paid_help",
         ),
         LOCK => (
             "settings.lock_the_till_when_nobody_uses",

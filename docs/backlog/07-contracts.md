@@ -326,7 +326,7 @@ e.g. `ORIGINAL_SALE_PENDING`) is added beside the five listed below.
 
 | Event type | Payload (summary) |
 |---|---|
-| `sale.completed` v1 | The whole sale snapshot: header, lines (with snapshots and tax lines), tenders, stock movements, receipt number, mode. **Self-contained.** The server never looks up current prices (PRD §8.3). |
+| `sale.completed` v1 | The whole sale snapshot: header, lines (with snapshots and tax lines), tenders, stock movements, receipt number, mode. Since 2026-12-31 also, where there are any: a line's `note` and `extraOf`, and the `order` (number, table, takeaway) of a restaurant (ADR-035). **Self-contained.** The server never looks up current prices (PRD §8.3). |
 | `tender.status_changed` v1 | `{ tenderId, saleId, from, to, source, detail }` |
 | `return.completed` v1 | Return header, lines, refunds, stock movements, original sale ID |
 | `inventory.document_posted` v1 | Document header and movements |
@@ -355,7 +355,7 @@ staff.created, staff.updated, staff.deactivated, staff.reactivated, staff.pin_re
 settings.updated, business.created, business.updated, location.upserted, register.updated, mode.changed,
 catalog.product_created, catalog.product_updated, catalog.barcode_added, catalog.product_archived, catalog.product_photo, catalog.import_committed, catalog.category_saved, catalog.deal_saved,
 tax.config_updated,
-cart.cleared, cart.voided, cart.parked, cart.resumed, cart.parked_discarded, cart.price_overridden, cart.discount_applied, cart.wholesale_set, cart.service_charge_set, cart.payments_recorded, cart.recovered, cart.recovery_discarded,
+cart.cleared, cart.voided, cart.parked, cart.resumed, cart.parked_discarded, cart.price_overridden, cart.discount_applied, cart.wholesale_set, cart.service_charge_set, cart.payments_recorded, cart.recovered, cart.recovery_discarded, cart.split, cart.bill_printed, kitchen.cancelled,
 sale.completed, tender.recorded_external, tender.status_changed,
 return.completed, refund.recorded, tax_invoice.issued,
 inventory.opening_posted, inventory.receipt_posted, inventory.adjustment_posted, inventory.write_off_posted, inventory.negative_flagged, inventory.projection_rebuilt,
