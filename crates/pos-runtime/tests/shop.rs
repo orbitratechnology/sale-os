@@ -581,10 +581,8 @@ async fn the_others_sell_on_while_the_main_till_is_off_and_find_it_again() {
     elsewhere.leads_to(&main).await;
     drop(net);
     assert!(second.find_the_main_till(&near).await.unwrap());
-    assert_eq!(
-        texts(&second, "SELECT address FROM main_till").await,
-        ["127.0.0.7"]
-    );
+    let there = texts(&second, "SELECT address || ':' || port FROM main_till").await;
+    assert_eq!(there, [format!("{address}:{port}")]);
     in_step(&[&main, &second]).await;
     assert_eq!(counted(&main).await.get("R02"), Some(&3));
     // And from there on without looking.

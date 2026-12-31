@@ -25,3 +25,15 @@ Memory during the day:
 
 Memory levels off after about 200 sales. Not measured here: Windows, which draws with the graphics card,
 and an old PC of the kind shops have.
+
+## After the third audit
+
+The same day of sales with backups to several places, the recovery sheet, the drives and several tills in
+one shop built in (this till is alone):
+
+| What | Measured | At most |
+|---|---|---|
+| Start, until the window is there | 0.4 s | 5 s |
+| Memory, the most | 205.7 MB | 300 MB |
+| Memory, more after 500 sales than after 50 | 11.4 MB | 30 MB |
+| Processor while nobody does anything | 0.1 % | 1 % |
