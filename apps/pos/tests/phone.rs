@@ -129,6 +129,13 @@ fn misplaced(till: &TestTill, width: f32, height: f32) -> Vec<String> {
         if n.hidden || !(says.as_ref().is_some_and(|s| !s.is_empty()) || n.kind == ViewKind::Image) {
             continue;
         }
+        if let Some(word) = n.text.as_ref().and_then(broken) {
+            let size = n.bounds.size;
+            wrong.push(format!(
+                "a word is broken: {word:?} in {}×{}",
+                size.width.0, size.height.0
+            ));
+        }
         let shown = within(n.bounds, clip);
         let (seen, whole) = (shown.size.width.0, n.bounds.size.width.0);
         let above = n.bounds.origin.y.0 < TOP - 0.5 && shown.size.height.0 > 0.5;
@@ -149,6 +156,16 @@ fn misplaced(till: &TestTill, width: f32, height: f32) -> Vec<String> {
         }
     }
     wrong
+}
+
+/// A text on more lines than it has places to break: "Overvie w".
+fn broken(t: &nsh_testing::LayoutText) -> Option<String> {
+    let line = t.text.spans.first()?.style.line_height.0;
+    let says = &t.text.text;
+    let breaks = |c: char| c.is_whitespace() || "-/–—·,.:…".contains(c);
+    let pieces = says.split(breaks).filter(|p| !p.is_empty()).count();
+    let lines = t.content.size.height.0 / line;
+    (line > 0.0 && lines > pieces.max(1) as f32 + 0.6).then(|| says.to_string())
 }
 
 /// Buttons a finger misses.
@@ -621,7 +638,7 @@ fn the_owners_figures_fit_in_every_language() {
             till.keys(&["shift+f6"]);
             till.settle();
             let order = says(language, "stock", "what_to_order");
-            if width < 760.0 {
+            if width < 900.0 {
                 till.press(&format!("role:combobox[{}]", says(language, "common", "stock")));
                 till.settle();
                 till.press(&format!("role:option[{order}]"));
@@ -637,7 +654,13 @@ fn the_owners_figures_fit_in_every_language() {
             till.press(&format!("role:button[{}]", says(language, "common", "reports")));
             till.see(&says(language, "reports", "payment_mix"));
             till.settle();
-            till.press("role:tab[VAT]");
+            if width < 900.0 {
+                till.press(&format!("role:combobox[{}]", says(language, "common", "reports")));
+                till.settle();
+                till.press("role:option[VAT]");
+            } else {
+                till.press("role:tab[VAT]");
+            }
             till.see(&says(language, "reports", "vat_on_what_you_sold"));
             till.settle();
             look(&till, "the VAT");

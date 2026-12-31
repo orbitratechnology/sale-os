@@ -52,7 +52,7 @@ pub fn pane(store: Till, trail: Trail, id: SaleId) -> AnyElement {
                             Tab::Details,
                             Box::new(|| t!("audit.details")) as Box<dyn Fn() -> String>,
                         ),
-                        (Tab::Receipt, Box::new(|| t!("common.receipt"))),
+                        (Tab::Receipt, Box::new(|| t!("receipts.receipt"))),
                         (Tab::TaxInvoice, Box::new(|| t!("common.tax_invoice"))),
                     ],
                     move |t| tab.set(t),

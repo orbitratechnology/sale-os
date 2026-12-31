@@ -8,7 +8,6 @@ mod on_hand;
 mod order;
 mod post;
 
-use super::shell::phone;
 use super::state::till;
 use crate::ui;
 use nsh_core::prelude::*;
@@ -42,26 +41,18 @@ pub fn stock() -> impl IntoElement {
         store.remember(part);
         shown.set(part);
     };
-    // Side by side where they fit; a menu on a phone.
     let tabs = move || {
         view().children(untracked(|| store.manages()).then(|| {
-            when(phone, move || {
-                ui::choice(
-                    || t!("common.stock"),
-                    || Part::ALL.map(|p| (format!("{p:?}"), p.name())).to_vec(),
-                    move || format!("{:?}", shown.get()),
-                    move |v| {
-                        if let Some(part) = Part::ALL.into_iter().find(|p| format!("{p:?}") == v) {
-                            turn(part);
-                        }
-                    },
-                )
-                .min_w(px(200.0))
-            })
-            .otherwise(move || {
-                let parts = Part::ALL.map(|p| (p, Box::new(move || p.name()) as Box<dyn Fn() -> String>));
-                ui::segmented(move || shown.get(), parts.into(), turn)
-            })
+            ui::parts(
+                || t!("common.stock"),
+                move || shown.get(),
+                || {
+                    Part::ALL
+                        .map(|p| (p, Box::new(move || p.name()) as Box<dyn Fn() -> String>))
+                        .into()
+                },
+                turn,
+            )
         }))
     };
     dynamic(move || {

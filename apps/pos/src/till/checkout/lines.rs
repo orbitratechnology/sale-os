@@ -52,7 +52,7 @@ pub fn lines(narrow: bool) -> impl IntoElement {
                 .flex_1()
                 .min_h(px(0.0))
                 .gap_3()
-                .child(when(shows_newest, move || newest(c)))
+                .child(when(shows_newest, move || newest(c, stacked)))
                 .child(
                     if narrow {
                         view()
@@ -111,8 +111,8 @@ fn nothing_yet(c: Cart, narrow: bool) -> impl IntoElement {
 }
 
 /// The line that was scanned or chosen last, large: whether it was the right one shows from an
-/// arm's length away.
-fn newest(c: Cart) -> impl IntoElement {
+/// arm's length away. `narrow`: its name has the width to itself, and the rest stands under it.
+fn newest(c: Cart, narrow: Memo<bool>) -> impl IntoElement {
     let line = computed(move || c.chosen_line());
     dynamic(move || {
         let id = line.with(|l| l.as_ref().map(|l| l.line_id))?;
@@ -131,62 +131,85 @@ fn newest(c: Cart) -> impl IntoElement {
                 move |f: &dyn Fn(&CartLineDto) -> String| now.with(|l| l.as_ref().map(f).unwrap_or_default());
             let can = computed(move || now.with(|l| l.as_ref().is_some_and(steps)));
             let look = move || now.with(|l| l.as_ref().map_or(first, |l| l.look));
+            let words = move || {
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .gap_1()
+                    .child(
+                        ui::title(move || read(&|l| ui::unbroken(&full_name(&l.name, &l.label))))
+                            .number_of_lines(2),
+                    )
+                    .child(
+                        ui::muted(move || {
+                            read(&|l| format!("{} × {}", amount(l), store.money(l.unit_price)))
+                        })
+                        .tabular_nums(),
+                    )
+            };
+            let stepper = move || {
+                when(can, move || {
+                    ui::row()
+                        .gap_2()
+                        .child(
+                            ui::round_button(
+                                ui::Round::Quiet,
+                                icons::MINUS,
+                                || t!("checkout.one_fewer"),
+                                move || c.step(id, -1),
+                            )
+                            .size(|| px(48.0))
+                            .focusable(false),
+                        )
+                        .child(
+                            ui::sized(ui::figure(move || read(&amount)), 20.0)
+                                .font_weight(FontWeight::BOLD)
+                                .min_w(px(44.0))
+                                .text_center(),
+                        )
+                        .child(
+                            ui::round_button(
+                                ui::Round::Filled,
+                                icons::PLUS,
+                                || t!("checkout.one_more"),
+                                move || c.step(id, 1),
+                            )
+                            .size(|| px(48.0))
+                            .focusable(false),
+                        )
+                })
+            };
+            let total = move |size: f32| ui::big(move || read(&|l| store.money(l.total)), size);
             ui::card()
                 .bind_motion(&motion().entering(ui::arrives()))
-                .flex_row()
-                .items_center()
-                .gap_5()
                 .p_3()
-                .pr_6()
-                .child(ui::picture(look, ui::Slot::Huge))
                 .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .gap_1()
-                        .child(
-                            ui::title(move || read(&|l| ui::unbroken(&full_name(&l.name, &l.label))))
-                                .number_of_lines(2),
-                        )
-                        .child(
-                            ui::muted(move || {
-                                read(&|l| format!("{} × {}", amount(l), store.money(l.unit_price)))
-                            })
-                            .tabular_nums(),
-                        )
-                        .child(when(can, move || {
-                            ui::row()
-                                .gap_2()
-                                .mt_2()
-                                .child(
-                                    ui::round_button(
-                                        ui::Round::Quiet,
-                                        icons::MINUS,
-                                        || t!("checkout.one_fewer"),
-                                        move || c.step(id, -1),
-                                    )
-                                    .size(|| px(48.0))
-                                    .focusable(false),
-                                )
-                                .child(
-                                    ui::sized(ui::figure(move || read(&amount)), 20.0)
-                                        .font_weight(FontWeight::BOLD)
-                                        .min_w(px(44.0))
-                                        .text_center(),
-                                )
-                                .child(
-                                    ui::round_button(
-                                        ui::Round::Filled,
-                                        icons::PLUS,
-                                        || t!("checkout.one_more"),
-                                        move || c.step(id, 1),
-                                    )
-                                    .size(|| px(48.0))
-                                    .focusable(false),
-                                )
-                        })),
+                    when(narrow, move || {
+                        view()
+                            .gap_3()
+                            .child(
+                                ui::row()
+                                    .gap_3()
+                                    .child(ui::picture(look, ui::Slot::Large))
+                                    .child(words()),
+                            )
+                            .child(
+                                ui::row()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(stepper())
+                                    .child(total(26.0)),
+                            )
+                    })
+                    .otherwise(move || {
+                        ui::row()
+                            .gap_5()
+                            .pr_3()
+                            .child(ui::picture(look, ui::Slot::Huge))
+                            .child(words().child(view().mt_1().child(stepper())))
+                            .child(total(32.0))
+                    }),
                 )
-                .child(ui::big(move || read(&|l| store.money(l.total)), 32.0))
                 .into_element()
         }))
     })

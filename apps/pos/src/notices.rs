@@ -172,12 +172,21 @@ pub fn notices(store: Notices) -> impl IntoElement {
                         let (id, notice, _) = untracked(|| item.get());
                         let label = notice.text.clone();
                         let tone = notice.tone;
-                        let line = ui::row()
+                        let words = ui::row()
                             .gap_3()
+                            .flex_1()
+                            .min_w(px(200.0))
                             .child(ui::icon(tone.sign().unwrap_or(ui::icons::INFO), move || {
                                 tone.ink()
                             }))
                             .child(ui::body(notice.text.clone()).flex_1());
+                        // What can be done about it goes under the words where both are long.
+                        let line = ui::row()
+                            .flex_wrap()
+                            .justify_end()
+                            .gap_x_3()
+                            .gap_y_2()
+                            .child(words);
                         let line = line.children(notice.actions.into_iter().map(|(name, act)| {
                             ui::button(ui::Kind::Secondary, name, move || {
                                 store.dismiss(id);

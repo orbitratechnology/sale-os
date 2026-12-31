@@ -178,7 +178,7 @@ pub fn order(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                             t!("stock.n_a_week", n = r.a_week),
                             r.supplier.clone().unwrap_or_default(),
                         ]),
-                        value: many(r),
+                        value: t!("stock.order_n", n = many(r)),
                         state: Some((urgency(r), lasts(r))),
                     },
                 )

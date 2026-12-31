@@ -10,6 +10,7 @@ use nsh_base::{
     SelectElement, SelectEntry, SelectItem, TabsElement, checkbox, input, radio, select, switch, tab, tabs,
     theme,
 };
+use nsh_core::element::measure_text;
 use nsh_core::{LiveRegion, prelude::*};
 use std::rc::Rc;
 use std::time::Duration;
@@ -417,7 +418,19 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
                 .lift(Lift::Resting)
         });
     for (id, label) in items {
+        let label: Rc<dyn Fn() -> String> = label.into();
         let (value, on_change) = (value.clone(), on_change.clone());
+        // No word is taken apart for want of room.
+        let widest = {
+            let label = label.clone();
+            move || {
+                let font = format!("600 {}px Figtree", if touch() { 15 } else { 14 });
+                let words = label();
+                let words = words.split_whitespace().map(|w| measure_text(&font, w).0);
+                words.fold(0.0_f32, f32::max).ceil()
+            }
+        };
+        let side = || if super::phone() { 10.0 } else { 16.0 };
         let selected = {
             let value = value.clone();
             move || value() == id
@@ -429,10 +442,11 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
                 .min_h(tokens::snug_height)
                 .justify_center()
                 .flex_shrink(1.0)
-                .px(|| px(if super::phone() { 10.0 } else { 16.0 }))
+                .px(move || px(side()))
+                .min_w(move || px(widest() + 2.0 * side()))
                 .rounded(px(10.0))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(move || theme().ring))
-                .child(strong(label).text_center().text_color(move || {
+                .child(strong(move || label()).text_center().text_color(move || {
                     if value() == id {
                         theme().foreground
                     } else {
@@ -442,6 +456,48 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
         );
     }
     row
+}
+
+/// The parts of a page: side by side where there is room for their names in every language, else a
+/// menu. `name` is what they are parts of.
+pub fn parts<T: Copy + PartialEq + 'static>(
+    name: impl Fn() -> String + Clone + 'static,
+    value: impl Fn() -> T + Clone + 'static,
+    items: impl Fn() -> Vec<(T, Box<dyn Fn() -> String>)> + Clone + 'static,
+    on_change: impl Fn(T) + Clone + 'static,
+) -> impl IntoElement {
+    when(|| window().width.0 < 900.0, {
+        let (value, items, on_change) = (value.clone(), items.clone(), on_change.clone());
+        move || {
+            let (named, all, now) = (items.clone(), items.clone(), value.clone());
+            let on_change = on_change.clone();
+            choice(
+                name.clone(),
+                move || {
+                    let names = named().into_iter().map(|(_, says)| says());
+                    names.enumerate().map(|(i, says)| (i.to_string(), says)).collect()
+                },
+                {
+                    let items = items.clone();
+                    move || {
+                        let at = items().iter().position(|(id, _)| *id == now());
+                        at.map(|i| i.to_string()).unwrap_or_default()
+                    }
+                },
+                move |chosen| {
+                    let part = chosen
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|i| all().into_iter().nth(i));
+                    if let Some((id, _)) = part {
+                        on_change(id);
+                    }
+                },
+            )
+            .min_w(px(200.0))
+        }
+    })
+    .otherwise(move || segmented(value.clone(), items(), on_change.clone()))
 }
 
 /// Something to tick, with its words.

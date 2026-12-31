@@ -25,8 +25,8 @@ pub use button::{
     tool_button, way_button,
 };
 pub use field::{
-    Typing, choice, entered, field, filter, look_card, none, number_text, option_card, picture_card, search,
-    segmented, text_box, text_input, tick, toggle_row, told_box,
+    Typing, choice, entered, field, filter, look_card, none, number_text, option_card, parts, picture_card,
+    search, segmented, text_box, text_input, tick, toggle_row, told_box,
 };
 pub use icons::{glyph, icon, quiet_icon};
 pub use keypad::{number_pad, pad_key};

@@ -309,6 +309,31 @@ fn result(
     at: impl Fn() -> usize + 'static,
 ) -> impl IntoElement {
     let store = s.cart.till;
+    // Its code and where it stands.
+    let about = move || {
+        hit.with(|h| {
+            let shelf = h.shelf.as_ref().map(|s| t!("catalog.shelf_name", name = s));
+            words::joined([h.sku.clone().unwrap_or_default(), shelf.unwrap_or_default()])
+        })
+    };
+    // How many are left: beside the name, or under it where that needs the width.
+    let stock = move || {
+        when(
+            move || hit.with(|h| h.on_hand.is_some()),
+            move || {
+                let left = computed(move || hit.with(|h| h.on_hand.unwrap_or_default()));
+                let gone = computed(move || money::none_left(left.get()));
+                ui::toned(Tone::Neutral, move || {
+                    if gone.get() {
+                        t!("checkout.none_in_stock")
+                    } else {
+                        t!("checkout.qty_in_stock", qty = money::quantity(left.get()))
+                    }
+                })
+                .style_when(gone, |s| s.text_color(move || Tone::Danger.ink()))
+            },
+        )
+    };
     view()
         .role(AccessibilityRole::Option)
         .accessibility_state(move || AccessibilityState {
@@ -333,37 +358,12 @@ fn result(
                 .min_w(px(0.0))
                 .child(ui::strong(move || hit.with(|h| full_name(&h.name, &h.label))).number_of_lines(1))
                 .child(when(
-                    move || hit.with(|h| h.sku.is_some() || h.shelf.is_some()),
-                    move || {
-                        ui::caption(move || {
-                            hit.with(|h| {
-                                words::joined([
-                                    h.sku.clone().unwrap_or_default(),
-                                    h.shelf
-                                        .as_ref()
-                                        .map(|s| t!("catalog.shelf_name", name = s))
-                                        .unwrap_or_default(),
-                                ])
-                            })
-                        })
-                    },
-                )),
+                    move || !about().is_empty(),
+                    move || ui::caption(about).number_of_lines(1),
+                ))
+                .child(when(ui::phone, stock)),
         )
-        .child(when(
-            move || hit.with(|h| h.on_hand.is_some()),
-            move || {
-                let left = computed(move || hit.with(|h| h.on_hand.unwrap_or_default()));
-                let gone = computed(move || money::none_left(left.get()));
-                ui::toned(Tone::Neutral, move || {
-                    if gone.get() {
-                        t!("checkout.none_in_stock")
-                    } else {
-                        t!("checkout.qty_in_stock", qty = money::quantity(left.get()))
-                    }
-                })
-                .style_when(gone, |s| s.text_color(move || Tone::Danger.ink()))
-            },
-        ))
+        .child(when(|| !ui::phone(), stock))
         .child(
             ui::figure(move || hit.with(|h| store.money(h.price)))
                 .min_w(px(80.0))

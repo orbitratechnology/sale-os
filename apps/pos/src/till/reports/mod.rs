@@ -169,26 +169,24 @@ fn here(
     days: impl IntoElement,
 ) -> impl IntoElement {
     let by = signal(TopByDto::Value);
-    let parts: Vec<Named<Report>> = vec![
-        (Report::Overview, Box::new(|| t!("reports.overview"))),
-        (Report::Sales, Box::new(|| t!("reports.daily_sales"))),
-        (Report::Payments, Box::new(|| t!("reports.payments"))),
-        (Report::Top, Box::new(|| t!("reports.top_products"))),
-        (Report::Vat, Box::new(|| "VAT".into())),
-    ];
+    let parts = || -> Vec<Named<Report>> {
+        vec![
+            (Report::Overview, Box::new(|| t!("reports.overview"))),
+            (Report::Sales, Box::new(|| t!("reports.daily_sales"))),
+            (Report::Payments, Box::new(|| t!("reports.payments"))),
+            (Report::Top, Box::new(|| t!("reports.top_products"))),
+            (Report::Vat, Box::new(|| "VAT".into())),
+        ]
+    };
     let filters = ui::row()
         .flex_wrap()
         .gap_2()
-        .child(
-            // A phone is not wide enough for all of them.
-            scroll()
-                .horizontal()
-                .scrollbar(false)
-                .flex_grow(0.0)
-                .flex_shrink(1.0)
-                .max_w(relative(1.0))
-                .child(ui::segmented(move || report.get(), parts, move |r| report.set(r))),
-        )
+        .child(ui::parts(
+            || t!("common.reports"),
+            move || report.get(),
+            parts,
+            move |r| report.set(r),
+        ))
         .child(days)
         .child(when(
             move || report.get() == Report::Top,
