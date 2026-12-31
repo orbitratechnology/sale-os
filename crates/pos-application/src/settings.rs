@@ -8,6 +8,7 @@ use crate::context::{AppError, CommandContext};
 use crate::queries::QueryError;
 use crate::records::SettingRecord;
 use crate::{LocalStore, OutboxDraft, WriteSet};
+use pos_domain::pricing::RateChange;
 use pos_domain::{ErrorCode, Permission};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -38,7 +39,15 @@ pub enum SettingKind {
     },
     /// A category's id, or `null`.
     Category,
+    /// The rate of another setting from a day on (`pos_domain::pricing::RateChange`), or `null`.
+    RateChange,
 }
+
+/// The rates that can be changed from a day on: the setting, and the one that holds the change.
+const CHANGING: [(&str, &str); 2] = [
+    ("charges.service_ppm", "charges.service_change"),
+    ("charges.levy_ppm", "charges.levy_change"),
+];
 
 #[derive(Copy, Clone, Debug)]
 pub struct SettingDef {
@@ -326,12 +335,28 @@ pub const REGISTRY: &[SettingDef] = &[
         help: "Added to every bill after its discounts and before tax. 0: none. It can be taken off a sale, such as for takeaway.",
     },
     SettingDef {
+        key: "charges.service_change",
+        kind: SettingKind::RateChange,
+        default: "null",
+        group: "Taxes",
+        label: "Another service charge from a day on",
+        help: "The rate above holds until the day before. Sales keep the rate they were made with.",
+    },
+    SettingDef {
         key: "charges.levy_ppm",
         kind: SettingKind::Ppm,
         default: "0",
         group: "Taxes",
         label: "SSCL or another levy on sales",
         help: "Added to every bill after the service charge and before VAT, on a line of its own. 0: none. Ask your accountant first.",
+    },
+    SettingDef {
+        key: "charges.levy_change",
+        kind: SettingKind::RateChange,
+        default: "null",
+        group: "Taxes",
+        label: "Another rate of SSCL from a day on",
+        help: "For a new rate that was announced: the one above holds until the day before. Sales keep the rate they were made with.",
     },
     SettingDef {
         key: "orders.mode",
@@ -458,6 +483,11 @@ pub fn validate(key: &str, value: &Value) -> Result<&'static SettingDef, Setting
                 return wrong(format!("up to {max} products, each once"));
             }
         }
+        SettingKind::RateChange => {
+            if serde_json::from_value::<Option<RateChange>>(value.clone()).is_err() {
+                return wrong("a rate and the day it begins, or nothing".into());
+            }
+        }
         SettingKind::Category => {
             let ok = value.is_null()
                 || value
@@ -508,6 +538,8 @@ pub struct SettingValue {
 pub trait SettingsQueries: Send + Sync {
     /// Every stored setting: `(key, value, version)`.
     async fn stored_settings(&self) -> Result<Vec<(String, Value, u64)>, QueryError>;
+    /// The time zone whose days a rate begins on.
+    async fn shop_zone(&self) -> Result<String, QueryError>;
 }
 
 pub struct SettingsService {
@@ -540,7 +572,38 @@ impl SettingsService {
     /// Every registered setting with its current value (the default if never stored).
     pub async fn list(&self, ctx: &CommandContext) -> Result<Vec<SettingValue>, AppError> {
         ctx.authorize(Permission::SettingsEdit)?;
-        self.current().await
+        let mut all = self.current().await?;
+        for (rate, change) in self.begun(ctx, &all).await? {
+            for s in &mut all {
+                if s.def.key == change {
+                    s.value = Value::Null;
+                } else if s.def.key == rate.0 {
+                    s.value = Value::from(rate.1);
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    /// The changes whose day has come: the setting of the rate with what it is now, and the setting
+    /// that said so. From then on the change is the rate.
+    async fn begun(
+        &self,
+        ctx: &CommandContext,
+        all: &[SettingValue],
+    ) -> Result<Vec<((&'static str, u32), &'static str)>, AppError> {
+        let zone = pos_domain::time::parse_time_zone(&self.settings.shop_zone().await?)
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+        let today = pos_domain::time::business_date(ctx.now(), zone)
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+        Ok(CHANGING
+            .into_iter()
+            .filter_map(|(rate, change)| {
+                let value = all.iter().find(|s| s.def.key == change)?.value.clone();
+                let begun: RateChange = serde_json::from_value(value).ok()?;
+                (begun.from <= today).then_some(((rate, begun.rate.ppm()), change))
+            })
+            .collect())
     }
 
     async fn current(&self) -> Result<Vec<SettingValue>, AppError> {
@@ -573,13 +636,22 @@ impl SettingsService {
     ) -> Result<SettingValue, AppError> {
         ctx.authorize(Permission::SettingsEdit)?;
         let d = validate(key, &value)?;
-        let before = self
-            .current()
-            .await?
-            .into_iter()
+        let all = self.current().await?;
+        let before = all
+            .iter()
             .find(|s| s.def.key == d.key)
-            .map(|s| s.value)
+            .map(|s| s.value.clone())
             .unwrap_or(Value::Null);
+        // A change that has begun is the rate now: with a new rate it is over, and before another
+        // change is planned it becomes the rate.
+        let mut settled: Vec<(&'static str, Value)> = Vec::new();
+        for ((rate, ppm), change) in self.begun(ctx, &all).await? {
+            if d.key == rate {
+                settled.push((change, Value::Null));
+            } else if d.key == change {
+                settled.push((rate, Value::from(ppm)));
+            }
+        }
         let ids = ctx.ids.as_ref();
         let record = SettingRecord {
             business_id: ctx.register.business_id,
@@ -594,11 +666,23 @@ impl SettingsService {
                 SettingKind::PaymentCode => json!({ "key": d.key, "set": !value.is_null() }),
                 _ => json!({ "key": d.key, "from": before, "to": value }),
             });
-        let set = WriteSet::builder(ctx.write_context())
+        let mut set = WriteSet::builder(ctx.write_context())
             .outbox(OutboxDraft::setting_updated(ids, &record)?)
             .put_setting(record.clone(), (base_version > 0).then_some(base_version))
-            .audit(entry)
-            .build()?;
+            .audit(entry);
+        for (key, value) in settled {
+            let version = all.iter().find(|s| s.def.key == key).map_or(0, |s| s.version);
+            let other = SettingRecord {
+                key: key.into(),
+                value,
+                version: version + 1,
+                ..record.clone()
+            };
+            set = set
+                .outbox(OutboxDraft::setting_updated(ids, &other)?)
+                .put_setting(other, (version > 0).then_some(version));
+        }
+        let set = set.build()?;
         self.store.apply(set).await?;
         Ok(SettingValue {
             def: d,
@@ -673,6 +757,7 @@ pub fn settings_doc() -> String {
             SettingKind::PaymentCode => "payment QR code, or null".to_owned(),
             SettingKind::Products { max } => format!("up to {max} product ids"),
             SettingKind::Category => "category id, or null".to_owned(),
+            SettingKind::RateChange => "rate (ppm) and the day it begins, or null".to_owned(),
             SettingKind::Lines { max_lines, max_chars } => {
                 format!("up to {max_lines} lines × {max_chars} chars")
             }

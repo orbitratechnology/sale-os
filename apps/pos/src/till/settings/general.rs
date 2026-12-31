@@ -8,11 +8,12 @@ use crate::till::money;
 use crate::till::records::{self, Loaded};
 use crate::till::state::till;
 use crate::ui::{self, Kind, stack};
+use chrono::NaiveDate;
 use nsh_core::prelude::*;
 use pos_domain::{ErrorCode, Money};
 use pos_runtime::api::{app, config};
 use pos_runtime::dto::{SettingDto, SettingKindDto};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 type All = Loaded<Vec<SettingDto>>;
 
@@ -103,6 +104,7 @@ impl One {
 
     fn save(self, value: Value, said: bool) {
         let (key, version) = self.now.with_untracked(|s| (s.key.clone(), s.version));
+        let key_of_charges = key.starts_with("charges.");
         self.desk.run(
             move |s| async move { app::settings_update(&s, key, value, version).await },
             move |answer| match answer {
@@ -111,6 +113,10 @@ impl One {
                         self.now.set(next);
                         self.problem.set(None);
                     });
+                    // One rate can change what is planned for it, and the other way round.
+                    if key_of_charges {
+                        self.all.again();
+                    }
                     self.desk.till.load_preferences();
                     if said {
                         self.desk.till.notices.done(t!("settings.saved"));
@@ -191,6 +197,7 @@ fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
         // It has a page part of its own.
         SettingKindDto::PaymentCode | SettingKindDto::Products => view().into_element(),
         SettingKindDto::Category => category(one, name, about),
+        SettingKindDto::RateChange => rate_from(one, name, about),
         SettingKindDto::Lines { max_lines, max_chars } => lines(one, name, about, max_lines, max_chars),
     }
 }
@@ -370,6 +377,75 @@ fn typed(
         .into_element()
 }
 
+/// Another rate from a day on. Once its day has come it is the rate, and this is empty again.
+fn rate_from(
+    one: One,
+    name: impl Fn() -> String + Clone + 'static,
+    about: impl Fn() -> String + 'static,
+) -> AnyElement {
+    let kept = computed(move || {
+        let value = one.value();
+        let rate = value.get("ppm").and_then(Value::as_u64);
+        let day = value.get("from").and_then(Value::as_str);
+        (
+            rate.and_then(|n| u32::try_from(n).ok())
+                .map(money::ppm_to_percent)
+                .unwrap_or_default(),
+            day.and_then(|d| d.parse::<NaiveDate>().ok()),
+        )
+    });
+    let before = kept.get_untracked();
+    let (percent, day) = (signal(before.0), signal(before.1));
+    let save = move || {
+        let typed = percent.get_untracked();
+        let Some(ppm) = money::percent_to_ppm(typed.trim().trim_end_matches('%')) else {
+            one.problem.set(Some(t!("settings.enter_a_percentage_from_0_to")));
+            return;
+        };
+        let Some(from) = day.get_untracked() else {
+            one.problem.set(Some(t!("settings.choose_the_day_it_begins")));
+            return;
+        };
+        one.save(json!({ "ppm": ppm, "from": from.to_string() }), true);
+    };
+    let spoken = name.clone();
+    view()
+        .child(ui::setting(
+            name,
+            about,
+            ui::row()
+                .flex_wrap()
+                .max_w(relative(1.0))
+                .gap_2()
+                .child(ui::number_text(spoken, percent).w(px(84.0)))
+                .child(ui::muted(|| t!("settings.percent_from")))
+                .child(view().w(px(170.0)).child(ui::day(
+                    || t!("settings.the_day_it_begins"),
+                    || t!("settings.choose_a_day"),
+                    day,
+                )))
+                .child(when(
+                    move || {
+                        let typed = !percent.with(String::is_empty) || day.get().is_some();
+                        typed && (percent.get(), day.get()) != kept.get()
+                    },
+                    move || ui::button(Kind::Secondary, || t!("common.save"), save),
+                ))
+                .child(when(
+                    move || !one.value().is_null(),
+                    move || {
+                        ui::button(
+                            Kind::Ghost,
+                            || t!("common.remove"),
+                            move || one.save(Value::Null, true),
+                        )
+                    },
+                )),
+        ))
+        .child(complaint(one))
+        .into_element()
+}
+
 fn complaint(one: One) -> impl IntoElement {
     dynamic(move || {
         one.problem.get().map(|p| {
@@ -526,6 +602,11 @@ fn says(key: &str) -> Option<(&'static str, &'static str)> {
         "payments.qr_code" => ("payments.the_shops_code", "payments.the_code_your_bank_gave_you"),
         "charges.service_ppm" => ("server.service_charge", "server.added_to_every_sale_after_the"),
         "charges.levy_ppm" => ("server.levy_on_turnover_sscl", "server.a_line_of_its_own_before"),
+        "charges.service_change" => (
+            "server.another_service_charge",
+            "server.for_a_rate_that_was_announced",
+        ),
+        "charges.levy_change" => ("server.another_levy", "server.for_a_rate_that_was_announced"),
         "cash.rounding_increment" => ("server.round_cash_payments_to", "server.only_what_is_paid_all_in"),
         "discount.below_cost_needs_manager" => (
             "server.selling_below_cost_needs_a_manager",

@@ -129,6 +129,8 @@ pub(crate) struct Services {
     pub cash: CashService,
     pub stock: StockService,
     pub reports: ReportService,
+    /// What to order, on paper and as a file.
+    pub ordering: pos_application::ordering::OrderingService,
     pub exports: ExportService,
     pub imports: ImportService,
     pub audit: AuditService,
@@ -426,6 +428,13 @@ impl AppServices {
                     sales: a.clone(),
                 },
                 reports: ReportService { reports: a.clone() },
+                ordering: pos_application::ordering::OrderingService {
+                    store: a.clone(),
+                    reports: ReportService { reports: a.clone() },
+                    pricing: a.clone(),
+                    receipts: a.clone(),
+                    printer: printer.clone(),
+                },
                 audit: AuditService {
                     audit: a.clone(),
                     pricing: a.clone(),

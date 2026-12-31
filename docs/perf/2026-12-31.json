@@ -1,0 +1,134 @@
+{
+  "date": "2026-12-31",
+  "scale": {
+    "variants": 50000,
+    "sale_lines": 500000,
+    "samples": 100
+  },
+  "machine": "Intel(R) Xeon(R) Processor @ 2.60GHz, 4 threads, 15 GB RAM, linux",
+  "build": "release",
+  "dataset_seconds": 62,
+  "encrypted": true,
+  "measures": [
+    {
+      "key": "barcode_lookup",
+      "name": "Barcode lookup",
+      "target_ms": 50,
+      "samples": 100,
+      "p50_us": 221,
+      "p95_us": 300,
+      "max_us": 2398,
+      "what": "`lookup_code` for a random one of the barcodes (normalise, look up, load the variant)"
+    },
+    {
+      "key": "add_to_cart",
+      "name": "Add item to visible cart",
+      "target_ms": 100,
+      "samples": 100,
+      "p50_us": 7863,
+      "p95_us": 11798,
+      "max_us": 13938,
+      "what": "a scan through `CartService::scan` on a cart of 1 to 20 lines, returning the priced cart"
+    },
+    {
+      "key": "product_search",
+      "name": "Product search",
+      "target_ms": 150,
+      "samples": 100,
+      "p50_us": 17369,
+      "p95_us": 28627,
+      "max_us": 68498,
+      "what": "`search` for 20 results, cycling through typical queries"
+    },
+    {
+      "key": "product_search_misspelled",
+      "name": "Product search, misspelled",
+      "target_ms": 150,
+      "samples": 100,
+      "p50_us": 20829,
+      "p95_us": 23738,
+      "max_us": 27400,
+      "what": "the same with a slip in each query: nothing holds it, the nearest words are looked for"
+    },
+    {
+      "key": "cash_sale_commit",
+      "name": "Cash-sale local commit",
+      "target_ms": 500,
+      "samples": 100,
+      "p50_us": 7177,
+      "p95_us": 7691,
+      "max_us": 10676,
+      "what": "`complete_sale` for 3 lines paid in exact cash (one durable transaction, `synchronous=FULL`)"
+    },
+    {
+      "key": "report_30_days",
+      "name": "30-day sales report",
+      "target_ms": 1000,
+      "samples": 100,
+      "p50_us": 4346,
+      "p95_us": 4541,
+      "max_us": 4808,
+      "what": "`sales_summary` for the last 30 days (figures per day and totals)"
+    },
+    {
+      "key": "vat_30_days",
+      "name": "VAT of 30 days",
+      "target_ms": 1000,
+      "samples": 10,
+      "p50_us": 34734,
+      "p95_us": 35037,
+      "max_us": 35037,
+      "what": "`ReportService::vat` for the last 30 days: by rate, returns and tax invoices"
+    },
+    {
+      "key": "what_to_order",
+      "name": "What to order",
+      "target_ms": 2000,
+      "samples": 10,
+      "p50_us": 1053918,
+      "p95_us": 1068057,
+      "max_us": 1068057,
+      "what": "`ReportService::to_order` from four weeks of sales, every item"
+    },
+    {
+      "key": "stock_overview",
+      "name": "Stock on hand",
+      "target_ms": 2000,
+      "samples": 10,
+      "p50_us": 1000920,
+      "p95_us": 1033902,
+      "max_us": 1033902,
+      "what": "`ReportService::stock_overview`, every item"
+    },
+    {
+      "key": "product_list_page",
+      "name": "Product list page",
+      "target_ms": 300,
+      "samples": 100,
+      "p50_us": 12456,
+      "p95_us": 17373,
+      "max_us": 18167,
+      "what": "`CatalogService::list`, 200 products from anywhere in the list"
+    },
+    {
+      "key": "sales_list_page",
+      "name": "Sales list page",
+      "target_ms": 300,
+      "samples": 100,
+      "p50_us": 1434,
+      "p95_us": 3693,
+      "max_us": 3915,
+      "what": "`SalesService::list`, 50 rows: newest, a date range, a tender, a receipt number"
+    },
+    {
+      "key": "cold_launch",
+      "name": "Cold launch (backend)",
+      "target_ms": 5000,
+      "samples": 100,
+      "p50_us": 7860,
+      "p95_us": 8194,
+      "max_us": 8529,
+      "what": "open the database (migration check, pragmas) and load the sign-in screen's staff list; the window's own start is not included"
+    }
+  ]
+}

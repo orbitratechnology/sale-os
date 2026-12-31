@@ -376,9 +376,7 @@ fn a_cashier_needs_a_manager_for_a_large_discount() {
     till.keys(&["enter"]);
     till.see("This needs approval: a 50% discount.");
     till.see("Nuwan, enter your PIN to approve.");
-    till.settle();
-    till.typed(OWNER_PIN);
-    till.keys(&["enter"]);
+    till.pin(OWNER_PIN);
     till.see("125.00");
     assert_eq!(till.cart().total, Money::from_minor(12_500));
     // Kamala is still the one selling.

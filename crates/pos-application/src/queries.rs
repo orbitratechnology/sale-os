@@ -301,6 +301,8 @@ pub struct PricingSettings {
     pub discount_limit_ppm: u32,
     /// `charges.service_ppm` and `charges.levy_ppm`.
     pub charges: pos_domain::pricing::Charges,
+    /// `charges.service_change` and `charges.levy_change`.
+    pub charge_changes: pos_domain::pricing::ChargeChanges,
     /// `cash.rounding_increment`; `None`: cash is not rounded.
     pub cash_rounding: Option<pos_domain::Money>,
     /// `discount.below_cost_needs_manager`.
@@ -327,7 +329,7 @@ impl PricingSettings {
         day: pos_domain::BusinessDate,
     ) -> pos_domain::pricing::PricingPolicy {
         let mut policy = self.policy();
-        policy.charges = self.charges;
+        policy.charges = self.charges.on(day, &self.charge_changes);
         if cart.no_service_charge {
             policy.charges.service = pos_domain::RatePpm::ZERO;
         }

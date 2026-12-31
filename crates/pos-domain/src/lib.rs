@@ -23,6 +23,7 @@ pub mod payment_qr;
 pub mod pricing;
 pub mod quantity;
 pub mod rate;
+pub mod reorder;
 pub mod returns;
 pub mod rounding;
 pub mod sale;

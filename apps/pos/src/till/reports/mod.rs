@@ -5,6 +5,7 @@
 
 mod cloud;
 mod overview;
+mod vat;
 
 use super::errors::describe;
 use super::native::native;
@@ -35,6 +36,7 @@ enum Report {
     Sales,
     Payments,
     Top,
+    Vat,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,6 +174,7 @@ fn here(
         (Report::Sales, Box::new(|| t!("reports.daily_sales"))),
         (Report::Payments, Box::new(|| t!("reports.payments"))),
         (Report::Top, Box::new(|| t!("reports.top_products"))),
+        (Report::Vat, Box::new(|| "VAT".into())),
     ];
     let filters = ui::row()
         .flex_wrap()
@@ -234,6 +237,11 @@ fn here(
                         |s, r| async move { api::report::reports_tender_mix(&s, r).await },
                     ),
                 ),
+                Report::Vat => vat::vat(load(
+                    store,
+                    move || range(period.get()),
+                    |s, r| async move { api::report::reports_vat(&s, r).await },
+                )),
                 Report::Top => top(
                     store,
                     load(
@@ -581,6 +589,7 @@ fn exports(store: Till, report: Signal<Report>, period: Signal<Period>) -> impl 
                     Report::Overview | Report::Sales => ExportDatasetDto::SalesSummary,
                     Report::Payments => ExportDatasetDto::TenderMix,
                     Report::Top => ExportDatasetDto::TopProducts,
+                    Report::Vat => ExportDatasetDto::Vat,
                 });
             },
         ))
@@ -591,6 +600,10 @@ fn exports(store: Till, report: Signal<Report>, period: Signal<Period>) -> impl 
         ))
         .child(record(|| t!("reports.payments"), ExportDatasetDto::Tenders))
         .child(record(|| t!("common.returns"), ExportDatasetDto::Returns))
+        .child(record(
+            || t!("reports.tax_invoices"),
+            ExportDatasetDto::TaxInvoices,
+        ))
         .child(ui::menu_section(|| t!("reports.as_they_are_now")))
         .child(record(|| t!("common.products"), ExportDatasetDto::Products))
         .child(record(|| t!("common.stock_on_hand"), ExportDatasetDto::Stock))

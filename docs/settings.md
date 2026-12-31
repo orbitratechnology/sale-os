@@ -79,7 +79,9 @@ outbox event, and is refused with `CONFLICT_VERSION` if someone changed it meanw
 |---|---|---|---|
 | `tax.registered` | true / false | `true` | **Registered for VAT.** Off: sales carry no tax and receipts show no tax and no tax number, whatever the rates below; no tax invoices. The rates are kept for when you register. Setup turns it off when no rates are entered. |
 | `charges.service_ppm` | rate (ppm) | `0` | **Service charge.** Added to every bill after its discounts and before tax. 0: none. It can be taken off a sale, such as for takeaway. |
+| `charges.service_change` | rate (ppm) and the day it begins, or null | `null` | **Another service charge from a day on.** The rate above holds until the day before. Sales keep the rate they were made with. |
 | `charges.levy_ppm` | rate (ppm) | `0` | **SSCL or another levy on sales.** Added to every bill after the service charge and before VAT, on a line of its own. 0: none. Ask your accountant first. |
+| `charges.levy_change` | rate (ppm) and the day it begins, or null | `null` | **Another rate of SSCL from a day on.** For a new rate that was announced: the one above holds until the day before. Sales keep the rate they were made with. |
 
 ## Orders
 

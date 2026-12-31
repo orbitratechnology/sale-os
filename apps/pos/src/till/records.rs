@@ -102,6 +102,41 @@ where
     })
 }
 
+/// A list the runtime gives whole, with something about all of it.
+pub fn whole_with<T, X, Q, F>(
+    till: Till,
+    query: impl Fn() -> Q + 'static,
+    ask: impl Fn(Arc<AppServices>, Q) -> F + 'static,
+) -> (Rows<T>, Signal<Option<X>>)
+where
+    T: Clone + PartialEq + Send + 'static,
+    X: PartialEq + Send + 'static,
+    Q: 'static,
+    F: Future<Output = Result<(Vec<T>, X), ApiError>> + Send + 'static,
+{
+    let (rows, about) = (Rows::new(), signal(None));
+    let turn = Turn(stored(0));
+    let ask = Rc::new(ask);
+    effect(move || {
+        let (q, ask, mine) = (query(), ask.clone(), turn.next());
+        untracked(|| rows.asking());
+        spawn(async move {
+            let answer = till.ask(move |s| ask(s, q)).await;
+            if !turn.is(mine) {
+                return;
+            }
+            match answer {
+                Ok((found, all)) => batch(|| {
+                    about.set(Some(all));
+                    rows.all(found);
+                }),
+                Err(e) => rows.failed(describe(&e)),
+            }
+        });
+    });
+    (rows, about)
+}
+
 /// A list read from its start, each page naming the next.
 pub fn paged<T, Q, F>(
     till: Till,

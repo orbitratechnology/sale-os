@@ -1520,6 +1520,7 @@ pub(crate) async fn run_ops(
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(map_sqlx)?;
+                let seq = invoice.seq.map(as_i64).transpose()?.unwrap_or(seq);
                 let number = format!("{}{code}_{seq:05}", invoice.number_prefix);
                 st.step()?;
                 sqlx::query(
@@ -1542,6 +1543,9 @@ pub(crate) async fn run_ops(
                 .await
                 .map_err(map_sqlx)?;
                 applied.receipt_numbers.insert(*number_slot, number);
+                applied
+                    .numbers
+                    .insert(*number_slot, u64::try_from(seq).unwrap_or_default());
             }
             WriteOp::PutDevice(d) => {
                 st.step()?;

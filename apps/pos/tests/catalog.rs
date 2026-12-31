@@ -305,6 +305,8 @@ fn an_icon_and_a_colour_are_chosen_from_the_list_and_can_be_automatic_again() {
         let now = row(till, "Mug").look;
         (now.icon, now.colour) == (Glyph::Umbrella, Tint::Violet)
     });
+    // It is kept before the dialog knows, which then closes.
+    till.settle();
     till.press("Change the picture of Mug");
     till.see("role:dialog >> Automatic");
     till.press("role:dialog >> Automatic");

@@ -200,7 +200,7 @@ pub enum WriteOp {
     },
     /// Records a tax invoice (D-02): the store gives it the register's next sequence and the
     /// number `{prefix}{register code}_{seq:05}`, reported in `receipt_numbers` under
-    /// `number_slot` (so its document, inserted after it, carries the number). Local only.
+    /// `number_slot` (so its document, inserted after it, carries the number).
     InsertTaxInvoice {
         invoice: crate::records::TaxInvoiceRecord,
         number_slot: NumberSlot,
@@ -404,6 +404,9 @@ impl WriteOp {
             WriteOp::CorrectPayment { correction } => SyncKind::Fact {
                 aggregate: sale_aggregate(correction.sale_id),
             },
+            WriteOp::InsertTaxInvoice { invoice, .. } => SyncKind::Fact {
+                aggregate: sale_aggregate(invoice.sale_id),
+            },
             WriteOp::RecordCashMovement { movement } => SyncKind::Fact {
                 aggregate: cash_session_aggregate(movement.session_id),
             },
@@ -417,7 +420,6 @@ impl WriteOp {
             | WriteOp::PutKitchenTicket(_)
             | WriteOp::TakeOrderNumber { .. }
             | WriteOp::PutProductPhoto { .. }
-            | WriteOp::InsertTaxInvoice { .. }
             | WriteOp::PutDevice(_)
             | WriteOp::RemoveDevice(_)
             | WriteOp::CloseCart { .. }

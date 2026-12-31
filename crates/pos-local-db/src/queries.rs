@@ -225,6 +225,10 @@ impl SetupQueries for SqliteStore {
 
 #[async_trait::async_trait]
 impl pos_application::settings::SettingsQueries for SqliteStore {
+    async fn shop_zone(&self) -> Result<String, QueryError> {
+        pos_application::queries::CartQueries::timezone(self).await
+    }
+
     async fn stored_settings(&self) -> Result<Vec<(String, serde_json::Value, u64)>, QueryError> {
         let rows: Vec<(String, String, i64)> =
             sqlx::query_as("SELECT key, value_json, version FROM business_settings ORDER BY key")

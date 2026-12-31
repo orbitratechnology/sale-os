@@ -1,0 +1,102 @@
+{
+  "$defs": {
+    "TaxInvoiceV1": {
+      "additionalProperties": false,
+      "description": "Who a tax invoice was made out to, and when (D-02).",
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "issuedAt": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "issuedBy": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "numberPrefix": {
+          "description": "`YYMMM_`.",
+          "type": "string"
+        },
+        "purchaserAddress": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "purchaserName": {
+          "type": "string"
+        },
+        "purchaserTin": {
+          "description": "Nine digits.",
+          "type": "string"
+        },
+        "saleId": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "saleId",
+        "numberPrefix",
+        "purchaserTin",
+        "purchaserName",
+        "purchaserAddress",
+        "issuedBy",
+        "issuedAt"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "document": {
+      "description": "As it was printed, for a till that is restored. Its number is `invoiceNumber`."
+    },
+    "invoice": {
+      "$ref": "#/$defs/TaxInvoiceV1"
+    },
+    "invoiceNumber": {
+      "type": "string"
+    },
+    "invoiceSeq": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "registerId": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "total": {
+      "format": "int64",
+      "type": "integer"
+    },
+    "valueOfSupply": {
+      "description": "Excluding VAT.",
+      "format": "int64",
+      "type": "integer"
+    },
+    "vat": {
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "registerId",
+    "invoice",
+    "invoiceSeq",
+    "invoiceNumber",
+    "valueOfSupply",
+    "vat",
+    "total",
+    "document"
+  ],
+  "title": "tax_invoice.issued v1",
+  "type": "object",
+  "x-schema-version": 1
+}

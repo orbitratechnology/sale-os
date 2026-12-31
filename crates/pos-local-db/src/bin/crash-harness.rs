@@ -1171,6 +1171,10 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
 /// and 0022 rebuild tables that hold rows). Kept next to
 /// those files' contents; if a later edit breaks it, building the template fails loudly.
 const DOWN_TO_0013: &str = "
+DROP INDEX ix_movements_day;
+DROP INDEX ix_products_name;
+DROP INDEX ix_balances_variant;
+DROP INDEX ix_sales_receipt_seq;
 DROP TABLE kitchen_tickets;
 DROP TABLE order_numbers;
 ALTER TABLE sales DROP COLUMN takeaway;

@@ -56,13 +56,16 @@ impl Period {
 }
 
 /// The spans people ask for most.
-fn spans(today: NaiveDate) -> [Period; 4] {
+fn spans(today: NaiveDate) -> [Period; 5] {
     let back = |days| today.checked_sub_days(Days::new(days)).unwrap_or(today);
+    let first = |day: NaiveDate| day.with_day(1).unwrap_or(day);
+    let before = first(today).pred_opt().unwrap_or(today);
     [
         Period::days(today, today),
         Period::days(back(1), back(1)),
         Period::days(back(6), today),
-        Period::days(today.with_day(1).unwrap_or(today), today),
+        Period::days(first(today), today),
+        Period::days(first(before), before),
     ]
 }
 
@@ -72,6 +75,7 @@ fn named(any: bool, today: NaiveDate) -> Vec<(String, Period)> {
         t!("reports.yesterday"),
         t!("reports.last_7_days"),
         t!("reports.this_month"),
+        t!("reports.last_month"),
     ];
     let mut all: Vec<_> = names.into_iter().zip(spans(today)).collect();
     if any {
@@ -228,11 +232,12 @@ mod tests {
     #[test]
     fn spans_end_today_and_the_month_starts_on_its_first() {
         let day = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
-        let [today, yesterday, week, month] = spans(day(3, 1));
+        let [today, yesterday, week, month, last] = spans(day(3, 1));
         assert_eq!(today, Period::days(day(3, 1), day(3, 1)));
         assert_eq!(yesterday, Period::days(day(2, 28), day(2, 28)));
         assert_eq!(week, Period::days(day(2, 23), day(3, 1)));
         assert_eq!(month, Period::days(day(3, 1), day(3, 1)));
+        assert_eq!(last, Period::days(day(2, 1), day(2, 28)));
         assert_eq!(
             week.texts(),
             (Some("2026-02-23".into()), Some("2026-03-01".into()))

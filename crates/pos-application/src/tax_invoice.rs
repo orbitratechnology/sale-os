@@ -13,22 +13,36 @@
 //! so the invoice agrees with the receipt to the cent.
 //!
 //! One invoice per sale. Issuing records the invoice and its document in one transaction,
-//! audited `tax_invoice.issued`. It is local to this till for now: not synced to the cloud,
-//! carried by backups and the full export.
+//! audited `tax_invoice.issued`, with an event of the same name that carries the whole document:
+//! a till restored from the cloud has its invoices back as they were, and goes on numbering after
+//! them.
 
 use crate::audit::{self, AuditEntry};
 use crate::context::{AppError, CommandContext};
 use crate::queries::{CartQueries, ReceiptQueries, SalesQueries};
 use crate::receipts::{ReceiptService, RenderedReceipt};
 use crate::records::TaxInvoiceRecord;
-use crate::write::NumberSlot;
-use crate::{LocalStore, WriteSet};
+use crate::write::{NumberSlot, sale_aggregate};
+use crate::{LocalStore, OutboxDraft, WriteSet};
 use pos_domain::sale::SaleMode;
 use pos_domain::{ErrorCode, Money, Permission, SaleId, TaxInvoiceId};
 use pos_receipts::{Meta, TaxInvoiceLine, TaxInvoiceSection};
 use std::sync::Arc;
 
 const NUMBER: NumberSlot = NumberSlot("tax_invoice");
+
+/// The `tax_invoice.issued` v1 payload (07-contracts §4). The store adds `invoiceSeq` and
+/// `invoiceNumber`.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TaxInvoiceIssuedV1<'a> {
+    register_id: pos_domain::RegisterId,
+    invoice: &'a TaxInvoiceRecord,
+    value_of_supply: Money,
+    vat: Money,
+    total: Money,
+    document: &'a serde_json::Value,
+}
 
 pub struct TaxInvoiceService {
     pub store: Arc<dyn LocalStore>,
@@ -288,20 +302,36 @@ impl TaxInvoiceService {
                 "totalMinor": total.minor().to_string(),
                 "vatMinor": detail.tax_total.minor().to_string(),
             }));
+        let invoice = TaxInvoiceRecord {
+            id,
+            sale_id: sale,
+            number_prefix: prefix,
+            purchaser_tin,
+            purchaser_name,
+            purchaser_address,
+            issued_by: actor.user_id,
+            issued_at: ctx.now(),
+            seq: None,
+        };
+        let event = OutboxDraft::new(
+            ids,
+            "tax_invoice.issued",
+            1,
+            sale_aggregate(sale),
+            None,
+            &TaxInvoiceIssuedV1 {
+                register_id: ctx.register.register_id,
+                invoice: &invoice,
+                value_of_supply: value,
+                vat: detail.tax_total,
+                total,
+                document: &document,
+            },
+        )?
+        .with_number(NUMBER, "invoiceSeq", "invoiceNumber");
         let set = WriteSet::builder(ctx.write_context())
-            .insert_tax_invoice(
-                TaxInvoiceRecord {
-                    id,
-                    sale_id: sale,
-                    number_prefix: prefix,
-                    purchaser_tin,
-                    purchaser_name,
-                    purchaser_address,
-                    issued_by: actor.user_id,
-                    issued_at: ctx.now(),
-                },
-                NUMBER,
-            )
+            .outbox(event)
+            .insert_tax_invoice(invoice, NUMBER)
             .insert_receipt(
                 pos_domain::ReceiptId::generate(ids),
                 ("tax_invoice", sale.to_string()),

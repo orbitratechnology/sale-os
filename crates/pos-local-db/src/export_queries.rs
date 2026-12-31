@@ -150,7 +150,11 @@ impl ExportQueries for SqliteStore {
                  WHERE v.track_stock = 1 AND v.status = 'active' AND p.status = 'active' AND ?1 = ?2
                  ORDER BY p.name COLLATE NOCASE, v.label",
             ),
-            Dataset::SalesSummary | Dataset::TenderMix | Dataset::TopProducts => {
+            Dataset::SalesSummary
+            | Dataset::TenderMix
+            | Dataset::TopProducts
+            | Dataset::Vat
+            | Dataset::TaxInvoices => {
                 return Err(QueryError("report exports are built from the report queries".into()));
             }
         };

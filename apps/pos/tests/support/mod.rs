@@ -383,11 +383,32 @@ impl TestTill {
     pub fn sign_in(&mut self, name: &str, pin: &str) {
         self.press(name);
         self.see(&format!("role:group[PIN for {name}]"));
-        self.settle();
-        self.typed(pin);
-        self.keys(&["enter"]);
+        self.pin(pin);
         self.see(ENTRY);
         self.settle();
+    }
+
+    /// Types a PIN and Enter. The pad has the keyboard a moment after it is there: like a person,
+    /// this goes on once the first digit shows.
+    #[track_caller]
+    pub fn pin(&mut self, pin: &str) {
+        self.settle();
+        let (first, rest) = pin.split_at(1);
+        self.typed(first);
+        let began = std::time::Instant::now();
+        let has = |till: &Self, n: usize| {
+            let dots = format!("label:{n} digits entered");
+            till.app.screen().count(&dots).unwrap() > 0
+        };
+        while !has(self, 1) {
+            assert!(began.elapsed() < PATIENCE, "the pad takes no digit");
+            self.settle();
+            if has(self, 0) {
+                self.typed(first);
+            }
+        }
+        self.typed(rest);
+        self.keys(&["enter"]);
     }
 
     pub fn cart(&self) -> pos_runtime::dto::CartViewDto {
@@ -493,6 +514,23 @@ impl TestTill {
             .map(|t| t.to_string())
             .collect()
     }
+}
+
+/// The shop is registered for VAT and has said its number.
+pub async fn with_tax_number(s: &AppServices) {
+    let shop = api::config::business_profile_get(s).await.unwrap();
+    let input = pos_runtime::dto::BusinessProfileInputDto {
+        name: shop.name,
+        legal_name: shop.legal_name,
+        tax_registration_no: Some("104567890".into()),
+        address_lines: shop.address_lines,
+        phone: shop.phone,
+        email: shop.email,
+        register_name: shop.register_name,
+    };
+    api::config::business_profile_update(s, input, shop.business_version, shop.register_version)
+        .await
+        .unwrap();
 }
 
 /// What a product is now, ready to be changed and sent back.

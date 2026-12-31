@@ -610,7 +610,8 @@ pub struct StockDocumentLine {
 
 /// A tax invoice to record (D-02). The number is allocated by the store:
 /// `{number_prefix}{register code}_{seq:05}`, e.g. `26NOV_` + `R01` + `_00042`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TaxInvoiceRecord {
     pub id: pos_domain::TaxInvoiceId,
     pub sale_id: pos_domain::SaleId,
@@ -621,6 +622,9 @@ pub struct TaxInvoiceRecord {
     pub purchaser_address: Vec<String>,
     pub issued_by: pos_domain::UserId,
     pub issued_at: Timestamp,
+    /// Known already where it comes back from the cloud; else the next one.
+    #[serde(skip)]
+    pub seq: Option<u64>,
 }
 
 // ---------- cash sessions (E15-T02) ----------

@@ -13,6 +13,7 @@ pub mod escpos;
 pub mod kitchen;
 pub mod labels;
 pub mod logo;
+pub mod order_list;
 pub mod pdf;
 pub mod printer;
 pub mod raster;

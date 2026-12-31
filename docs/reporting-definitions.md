@@ -81,6 +81,38 @@ damaged on hand, low-stock threshold, and status:
 
 Archived products are left out. The low-stock report is the Low and Negative rows.
 
+## VAT (REP-009)
+
+What the sales and returns of the days recorded, never the rates of today (ADR-036). Live only, this device only.
+
+| Measure | Definition |
+|---|---|
+| Sales, VAT, per rate | Σ `taxable` and Σ `tax` of each sale's `tax_breakdown_json`, by name and rate |
+| Refunds, per rate | Σ `return_lines.refund_minor`, its tax shared over the rates of the line it was sold on as that line's tax was |
+| Sales without VAT | Σ `sale_lines.total_minor` of lines with no tax, less Σ refunds of such lines |
+| Tax invoices | Those issued on the days, whenever the sale was: number, day, buyer's TIN and name, value of supply, VAT, total, and the tax of what came back since |
+
+So Σ (sales + VAT) over all rates + sales without VAT = sales total − cash rounding, and the same holds for the
+refunds. A zero-rated sale has a row of its own; an exempt one is without VAT. The service charge and SSCL are in
+the taxable amount of the lines they were added to. VAT on what the shop bought is not known here.
+
+## What to order (INV-012)
+
+Per stock-tracked, active item that sold, or has a low-stock threshold:
+
+| Measure | Definition |
+|---|---|
+| Sold | −Σ of the `sale` and `return_*` movements of the days looked back at (2, 4, 8 or 12 weeks, today included), other tills' included, practice left out |
+| Days | The days looked back at, or since the item's first movement where that is later; at least 7 |
+| Sold a week | Sold ÷ days × 7 |
+| Lasts | On hand ÷ (sold ÷ days), in whole days; what is below zero counts as none |
+| Order | What sells in the weeks asked for (1, 2, 4 or 8), or the threshold where that is more, less what is on hand; rounded up to whole units, for grams and millilitres to hundreds |
+| Supplier | The one named on the last goods received |
+| Cost | Order × the unit cost of the last goods received, or the product's own cost |
+
+Only items to order are listed, those gone soonest first. It is a suggestion: goods already on their way are not
+known, and an item that was sold out for a while sells more than its figures say.
+
 ## Gross margin
 
 Not shown (REP-007, P1): the cost snapshot on sale lines exists, but there is no valuation

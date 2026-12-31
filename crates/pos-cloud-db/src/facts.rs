@@ -19,6 +19,7 @@ pub enum Fact {
     DrawerMoved,
     DrawerClosed,
     PaymentCorrected,
+    TaxInvoice,
     Audit,
 }
 
@@ -32,6 +33,7 @@ impl Fact {
             Fact::DrawerMoved => "drawer_moved",
             Fact::DrawerClosed => "drawer_closed",
             Fact::PaymentCorrected => "payment_corrected",
+            Fact::TaxInvoice => "tax_invoice",
             Fact::Audit => "audit",
         }
     }

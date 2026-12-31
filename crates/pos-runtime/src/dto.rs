@@ -2091,6 +2091,8 @@ pub enum ExportDatasetDto {
     SalesSummary,
     TenderMix,
     TopProducts,
+    Vat,
+    TaxInvoices,
 }
 
 impl ExportDatasetDto {
@@ -2105,6 +2107,180 @@ impl ExportDatasetDto {
             Self::SalesSummary => D::SalesSummary,
             Self::TenderMix => D::TenderMix,
             Self::TopProducts => D::TopProducts,
+            Self::Vat => D::Vat,
+            Self::TaxInvoices => D::TaxInvoices,
+        }
+    }
+}
+
+/// The VAT of a period by rate, and the tax invoices issued in it (REP-009).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VatReportDto {
+    pub scope: ReportScopeDto,
+    pub currency_exponent: u8,
+    /// Off: the shop is not registered for VAT now.
+    pub registered: bool,
+    /// The highest rate first.
+    pub rows: Vec<VatRowDto>,
+    /// Sold without any tax, less what came back of it.
+    pub untaxed: Money,
+    /// All of the rows together; it has no name and no rate.
+    pub total: VatRowDto,
+    pub invoices: Vec<TaxInvoiceRowDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VatRowDto {
+    pub name: String,
+    pub rate_ppm: u32,
+    /// Excluding the tax.
+    pub taxable: Money,
+    pub tax: Money,
+    pub refunded_taxable: Money,
+    pub refunded_tax: Money,
+    /// Both of them: what the buyers got back.
+    pub refunded: Money,
+    pub net_taxable: Money,
+    pub net_tax: Money,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaxInvoiceRowDto {
+    pub sale_id: SaleId,
+    pub number: String,
+    pub issued_on: String,
+    pub purchaser_tin: String,
+    pub purchaser_name: String,
+    pub receipt_number: String,
+    /// Excluding VAT.
+    pub value: Money,
+    pub vat: Money,
+    pub total: Money,
+    /// Brought back since: the buyer is owed a credit note for it.
+    pub refunded_vat: Money,
+}
+
+impl VatReportDto {
+    pub fn from_report(
+        r: pos_application::reports::VatReport,
+        now: pos_domain::Timestamp,
+    ) -> Result<Self, ApiError> {
+        use pos_application::reports::VatRow;
+        let less = |a: Money, b: Money| a.checked_sub(b).map_err(|e| ApiError::from_error(&e));
+        let plus = |a: Money, b: Money| a.checked_add(b).map_err(|e| ApiError::from_error(&e));
+        let sum = |of: fn(&VatRow) -> Money| {
+            Money::checked_sum(r.rows.iter().map(of)).map_err(|e| ApiError::from_error(&e))
+        };
+        let total = VatRow {
+            name: String::new(),
+            rate_ppm: 0,
+            taxable: sum(|v| v.taxable)?,
+            tax: sum(|v| v.tax)?,
+            refunded_taxable: sum(|v| v.refunded_taxable)?,
+            refunded_tax: sum(|v| v.refunded_tax)?,
+        };
+        let row = |v: VatRow| -> Result<VatRowDto, ApiError> {
+            Ok(VatRowDto {
+                net_taxable: less(v.taxable, v.refunded_taxable)?,
+                net_tax: less(v.tax, v.refunded_tax)?,
+                refunded: plus(v.refunded_taxable, v.refunded_tax)?,
+                name: v.name,
+                rate_ppm: v.rate_ppm,
+                taxable: v.taxable,
+                tax: v.tax,
+                refunded_taxable: v.refunded_taxable,
+                refunded_tax: v.refunded_tax,
+            })
+        };
+        Ok(Self {
+            scope: ReportScopeDto::device(now),
+            currency_exponent: r.currency_exponent,
+            registered: r.registered,
+            untaxed: less(r.untaxed, r.refunded_untaxed)?,
+            total: row(total)?,
+            rows: r.rows.into_iter().map(row).collect::<Result<_, _>>()?,
+            invoices: r
+                .invoices
+                .into_iter()
+                .map(|i| TaxInvoiceRowDto {
+                    sale_id: i.sale_id,
+                    number: i.number,
+                    issued_on: i.issued_on.to_string(),
+                    purchaser_tin: i.purchaser_tin,
+                    purchaser_name: i.purchaser_name,
+                    receipt_number: i.receipt_number,
+                    value: i.value,
+                    vat: i.vat,
+                    total: i.total,
+                    refunded_vat: i.refunded_vat,
+                })
+                .collect(),
+        })
+    }
+}
+
+/// What to order (INV-012).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToOrderDto {
+    pub scope: ReportScopeDto,
+    /// The most urgent first.
+    pub rows: Vec<ToOrderRowDto>,
+    /// Everyone something is to be ordered from, whoever was asked for.
+    pub suppliers: Vec<String>,
+    /// What the rows cost about, where the shop knows what things cost.
+    pub cost: Option<Money>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToOrderRowDto {
+    pub variant_id: VariantId,
+    pub look: Look,
+    pub name: String,
+    pub label: String,
+    pub sku: Option<String>,
+    pub shelf: Option<String>,
+    /// Who it last came from.
+    pub supplier: Option<String>,
+    pub unit: Unit,
+    pub on_hand: Quantity,
+    /// Rounded for reading: "14", "0.3".
+    pub a_week: String,
+    /// Whole days until there is none; `null` where it does not sell.
+    pub days_left: Option<u32>,
+    pub order: Quantity,
+    pub cost: Option<Money>,
+}
+
+impl ToOrderDto {
+    pub fn from_list(l: pos_application::ordering::ToOrder, now: pos_domain::Timestamp) -> Self {
+        Self {
+            scope: ReportScopeDto::device(now),
+            cost: l.cost,
+            suppliers: l.suppliers,
+            rows: l
+                .rows
+                .into_iter()
+                .map(|r| ToOrderRowDto {
+                    cost: r.cost(),
+                    on_hand: r.item.selling.on_hand,
+                    a_week: pos_application::ordering::a_week(r.advice.a_week.milli()),
+                    days_left: r.advice.days_left,
+                    order: r.advice.order,
+                    variant_id: r.item.variant_id,
+                    look: r.item.look,
+                    name: r.item.name,
+                    label: r.item.label,
+                    sku: r.item.sku,
+                    shelf: r.item.shelf,
+                    supplier: r.item.supplier,
+                    unit: r.item.unit,
+                })
+                .collect(),
         }
     }
 }
@@ -2319,6 +2495,8 @@ pub enum SettingKindDto {
     Products,
     /// A category's id, or `null`.
     Category,
+    /// Another rate from a day on: `{"ppm": 25000, "from": "2027-01-01"}`, or `null`.
+    RateChange,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -2347,6 +2525,7 @@ impl SettingDto {
                 K::PaymentCode => SettingKindDto::PaymentCode,
                 K::Products { .. } => SettingKindDto::Products,
                 K::Category => SettingKindDto::Category,
+                K::RateChange => SettingKindDto::RateChange,
                 K::Bool => SettingKindDto::Bool,
                 K::Int { min, max } => SettingKindDto::Int {
                     min: i32::try_from(min).map_err(ApiError::internal)?,

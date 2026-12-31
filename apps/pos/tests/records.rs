@@ -229,9 +229,7 @@ fn a_cashiers_return_asks_a_manager() {
     till.see("Refund 250.00");
     till.press("Refund 250.00");
     till.see("Nuwan, enter your PIN to approve.");
-    till.settle();
-    till.typed(OWNER_PIN);
-    till.keys(&["enter"]);
+    till.pin(OWNER_PIN);
     till.see("Return completed");
     till.see(&format!(
         "Return R01-R-000001 for receipt {number} · approved by a manager"
@@ -524,9 +522,7 @@ fn cash_goes_to_the_safe_and_a_manager_allows_the_rest() {
         .unwrap();
     till.keys(&["enter"]);
     till.see("This needs approval: cash in or out without a sale.");
-    till.settle();
-    till.typed(OWNER_PIN);
-    till.keys(&["enter"]);
+    till.pin(OWNER_PIN);
     till.see("−150.00");
     till.see("text:/Window cleaner/");
     let now = till.run(api::cash::cash_session_current(&till.services)).unwrap();

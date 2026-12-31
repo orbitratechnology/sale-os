@@ -51,8 +51,7 @@ fn a_person_signs_in_by_name_and_pin() {
     till.see("label:4 digits entered");
     till.keys(&["enter"]);
     till.see("Wrong PIN. 4 tries left before a temporary lock.");
-    till.typed(CASHIER_PIN);
-    till.keys(&["enter"]);
+    till.pin(CASHIER_PIN);
     till.see("Cash drawer");
     // What a cashier may not open is not offered.
     assert!(!till.app.shows("Reports"), "{:?}", till.texts());
@@ -152,9 +151,7 @@ fn locking_goes_back_to_sign_in() {
     till.see("Audit log");
     till.keys(&["f12"]);
     till.see("role:group[PIN for Nuwan]");
-    till.settle();
-    till.typed(OWNER_PIN);
-    till.keys(&["enter"]);
+    till.pin(OWNER_PIN);
     till.see("Audit log");
 }
 

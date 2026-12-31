@@ -149,7 +149,7 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                             150.0,
                             |r: &StockRowDto| r.sku.clone().unwrap_or_default(),
                         )
-                        .only_when(move || !crowded()),
+                        .only_when(move || !crowded() && list.any(|r| r.sku.is_some())),
                         ui::column(
                             || t!("catalog.shelf"),
                             110.0,

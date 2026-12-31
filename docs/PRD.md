@@ -267,6 +267,7 @@ Offline card processing is not included by default. An offline card payment is o
 | INV-008 | P0 | Support negative stock as a configurable policy; if permitted, clearly flag it. |
 | INV-009 | P0 | On return, allow restock, damaged/non-sellable, or no-stock-change disposition. |
 | INV-010 | P1 | Add cycle counts and stocktake reconciliation. |
+| INV-012 | P1 | Say what to order: what sells in a week, how long the stock lasts and how much to buy for the weeks chosen, by supplier, on paper or as a file. |
 | INV-011 | P2 | Add lot, expiry, serial, IMEI, and warranty tracking as optional specialist extensions. |
 
 Stock on hand is an estimate derived from recorded movements. Barcode scanning does not prove that an item physically exists, and the POS cannot detect unrecorded theft or damage. Physical counts remain necessary.
@@ -324,6 +325,7 @@ No payroll, attendance, job scheduling, leave, or HR records are included.
 | REP-006 | P0 | Allow transaction, product, and basic report export to CSV. |
 | REP-007 | P1 | Add cost-based gross margin reporting after cost history and valuation rules are implemented. |
 | REP-008 | P1 | Add consolidated cloud reports across registered registers. |
+| REP-009 | P1 | Show the VAT of a period by rate, less refunds, and its tax invoices with the buyers' tax numbers, for the shop's return. |
 
 ## 6.11 Cloud account and synchronization
 

@@ -20,9 +20,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// What `end_of_day.rs` checks against the contract (it asserts it produces these).
-const FROM_THE_DAY: [&str; 7] = [
+const FROM_THE_DAY: [&str; 8] = [
     "sale.completed",
     "sale.payment_corrected",
+    "tax_invoice.issued",
     "return.completed",
     "inventory.document_posted",
     "cash_session.opened",

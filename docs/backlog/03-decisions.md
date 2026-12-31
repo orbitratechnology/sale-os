@@ -354,7 +354,7 @@ accountant confirm them before anything is built.
    - It prints, saves as a PDF at receipt width or A4, and is stored immutably with a
      golden of its layout.
    - One per sale.
-   - Local to the till for now.
+   - Sent to the cloud with the sales since 2026-12-31 (ADR-036).
 3. **Per-document VAT rounding** (`TaxRoundingMode::PerDocument`) for Sri Lanka: **not built,
    waiting for the accountant.**
    - Today the invoice states the VAT the sale recorded (rounded per line, ADR-004), which can
@@ -366,6 +366,5 @@ accountant confirm them before anything is built.
 5. **Not built:**
    - an SSCL estimate line in the reports (optional);
    - credit and debit notes for a return against an invoiced sale;
-   - syncing tax invoices to the cloud;
    - e-invoicing (RAMIS).
 

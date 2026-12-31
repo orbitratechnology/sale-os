@@ -124,9 +124,7 @@ fn a_cashier_asks_a_manager_to_add_a_barcode() {
     till.settle();
     till.press("role:button[Ask a manager]");
     till.see("text:/the new barcode 5000159407236/");
-    till.settle();
-    till.typed(OWNER_PIN);
-    till.keys(&["enter"]);
+    till.pin(OWNER_PIN);
     till.see("1 item");
     assert_eq!(till.cart().lines.len(), 1);
 }

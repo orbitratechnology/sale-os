@@ -36,6 +36,7 @@ pub const SYNCABLE: &[(&str, &str, &str)] = &[
     ("stock_movements", "NEW.source_type", "NEW.source_id"),
     ("cash_sessions", "'cash_session'", "NEW.cash_session_id"),
     ("payment_corrections", "'sale'", "NEW.sale_id"),
+    ("tax_invoices", "'sale'", "NEW.sale_id"),
     ("cash_movements", "'cash_session'", "NEW.cash_session_id"),
 ];
 
@@ -80,10 +81,6 @@ pub const LOCAL_ONLY: &[(&str, &str)] = &[
     (
         "receipts",
         "rendered from the sale or return, which travel (a tax invoice's document stays with it)",
-    ),
-    (
-        "tax_invoices",
-        "D-02: kept on the till for now (backups and the full export carry them); syncing is a follow-up",
     ),
     ("print_jobs", "this printer"),
     (

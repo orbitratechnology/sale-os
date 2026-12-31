@@ -629,7 +629,16 @@ impl CatalogQueries for SqliteStore {
             fts = Some(near);
         }
 
-        let mut b = sqlx::QueryBuilder::new(concat!(
+        // First which products, from the index of the names; what belongs to them is then read for one
+        // page, not for all that come before it.
+        let mut b = sqlx::QueryBuilder::new("WITH page AS MATERIALIZED (SELECT p.product_id FROM products p");
+        filtered(&mut b, filter, fts);
+        b.push(" ORDER BY p.name COLLATE NOCASE, p.product_id LIMIT ")
+            .push_bind(i64::from(limit))
+            .push(" OFFSET ")
+            .push_bind(i64::from(offset))
+            .push(") ");
+        b.push(concat!(
             "SELECT p.product_id, p.name, p.status = 'archived', p.version, p.quick_select,
                (SELECT count(*) FROM product_variants v WHERE v.product_id = p.product_id AND v.status = 'active'),
                (SELECT v.sku FROM product_variants v WHERE v.product_id = p.product_id AND v.is_default = 1),
@@ -652,13 +661,9 @@ impl CatalogQueries for SqliteStore {
             at_or_below_threshold!(),
             "), ",
             look_column!(),
-            " FROM products p",
+            " FROM page JOIN products p ON p.product_id = page.product_id
+              ORDER BY p.name COLLATE NOCASE, p.product_id",
         ));
-        filtered(&mut b, filter, fts);
-        b.push(" ORDER BY p.name COLLATE NOCASE, p.product_id LIMIT ")
-            .push_bind(i64::from(limit))
-            .push(" OFFSET ")
-            .push_bind(i64::from(offset));
         type Row = (
             String,
             String,

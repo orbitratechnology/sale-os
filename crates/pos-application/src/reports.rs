@@ -154,8 +154,100 @@ pub struct StockRow {
     pub last_movement_at: Option<pos_domain::Timestamp>,
 }
 
+/// What was sold and brought back at one rate of tax.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VatRow {
+    pub name: String,
+    pub rate_ppm: u32,
+    /// Excluding the tax.
+    pub taxable: Money,
+    pub tax: Money,
+    pub refunded_taxable: Money,
+    pub refunded_tax: Money,
+}
+
+/// The VAT of a period (REP-009), from what every sale and return recorded: so it is the sum of the
+/// receipts, whatever the rates are today.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VatReport {
+    /// The highest rate first.
+    pub rows: Vec<VatRow>,
+    /// Sold without any tax, and brought back of it.
+    pub untaxed: Money,
+    pub refunded_untaxed: Money,
+    pub invoices: Vec<TaxInvoiceRow>,
+    /// Off: the shop is not registered for VAT now.
+    pub registered: bool,
+    pub currency_exponent: u8,
+}
+
+/// A tax invoice as the schedule for the tax office lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaxInvoiceRow {
+    pub sale_id: pos_domain::SaleId,
+    pub number: String,
+    pub issued_on: BusinessDate,
+    pub purchaser_tin: String,
+    pub purchaser_name: String,
+    pub receipt_number: String,
+    /// Excluding the tax.
+    pub value: Money,
+    pub vat: Money,
+    pub total: Money,
+    /// Brought back since: the buyer is owed a credit note for it.
+    pub refunded_vat: Money,
+}
+
+/// An item with what is known for ordering it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SellingRow {
+    pub look: pos_domain::catalog::Look,
+    pub variant_id: VariantId,
+    pub name: String,
+    pub label: String,
+    pub sku: Option<String>,
+    pub shelf: Option<String>,
+    pub unit: pos_domain::catalog::Unit,
+    /// Who it last came from.
+    pub supplier: Option<String>,
+    /// What one cost the last time, or what the product says.
+    pub cost: Option<Money>,
+    pub selling: pos_domain::reorder::Selling,
+}
+
+/// One line of what to order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrderRow {
+    pub item: SellingRow,
+    pub advice: pos_domain::reorder::Advice,
+}
+
+impl OrderRow {
+    /// What it will cost about, where the shop says what one costs.
+    pub fn cost(&self) -> Option<Money> {
+        let each = i128::from(self.item.cost?.minor());
+        let all = each * i128::from(self.advice.order.milli()) / 1000;
+        i64::try_from(all).ok().map(Money::from_minor)
+    }
+}
+
+/// Weeks to look back and to order for, and from whom: nobody named, from everyone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrderFor {
+    pub look_back_weeks: u32,
+    pub cover_weeks: u32,
+    pub supplier: Option<String>,
+}
+
+/// The most weeks either way.
+pub const MOST_WEEKS: u32 = 26;
+
 #[async_trait::async_trait]
 pub trait ReportQueries: Send + Sync {
+    /// The tax rows, what was untaxed, and the tax invoices issued on these days.
+    async fn vat(&self, from: BusinessDate, to: BusinessDate) -> Result<VatReport, QueryError>;
+    /// Every stock-tracked, active item, with what sold in the `days` before `today`.
+    async fn selling(&self, today: BusinessDate, days: u32) -> Result<Vec<SellingRow>, QueryError>;
     /// Per business day in `from..=to`, live sales and returns only.
     async fn daily_figures(
         &self,
@@ -273,5 +365,50 @@ impl ReportService {
         } else {
             rows
         })
+    }
+
+    pub async fn vat(
+        &self,
+        ctx: &CommandContext,
+        from: BusinessDate,
+        to: BusinessDate,
+    ) -> Result<VatReport, AppError> {
+        ctx.authorize(Permission::ReportsView)?;
+        check_range(from, to)?;
+        Ok(self.reports.vat(from, to).await?)
+    }
+
+    /// What to order (INV-012), the most urgent first: what sells and is gone, then what is gone
+    /// soonest, then what is only below the shop's own mark.
+    pub async fn to_order(
+        &self,
+        ctx: &CommandContext,
+        today: BusinessDate,
+        what: &OrderFor,
+    ) -> Result<Vec<OrderRow>, AppError> {
+        ctx.authorize(Permission::ReportsView)?;
+        if !(1..=MOST_WEEKS).contains(&what.look_back_weeks) || !(1..=MOST_WEEKS).contains(&what.cover_weeks)
+        {
+            return Err(AppError::Validation(
+                format!("1 to {MOST_WEEKS} weeks"),
+                ErrorCode::ValidationFailed,
+            ));
+        }
+        let rows = self.reports.selling(today, what.look_back_weeks * 7).await?;
+        let mut all: Vec<OrderRow> = rows
+            .into_iter()
+            .map(|item| OrderRow {
+                advice: pos_domain::reorder::advise(&item.selling, what.cover_weeks * 7, item.unit),
+                item,
+            })
+            .filter(|r| !r.advice.order.is_zero())
+            .collect();
+        all.sort_by(|a, b| {
+            let urgent = |r: &OrderRow| (r.advice.days_left.unwrap_or(u32::MAX), -r.advice.a_week.milli());
+            urgent(a)
+                .cmp(&urgent(b))
+                .then_with(|| a.item.name.to_lowercase().cmp(&b.item.name.to_lowercase()))
+        });
+        Ok(all)
     }
 }

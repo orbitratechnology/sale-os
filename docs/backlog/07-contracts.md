@@ -125,6 +125,9 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | `receipt_print` / `receipt_reprint` | SalesView / ReceiptReprint | `{ receiptId } → PrintJobDto` | E13-T06 |
 | `print_jobs_active` / `print_job_resolve_unknown` | session | `{ jobId, outcome:'printed'\|'not_printed' } → ()` | E13-T06 |
 | `reports_sales_summary` / `reports_tender_mix` / `reports_top_products` / `reports_stock` | ReportsView | `{ range: { from, to } }` (+ `by`, `limit` for top products; `lowOnly` for stock) → … + `scope: { scope: 'device', asOf }`. The `scope: 'cloud'` argument arrives with Stage 3. Definitions: docs/reporting-definitions.md | E14 |
+| `reports_vat` | ReportsView | `{ range } → { registered, rows: [{ name, ratePpm, taxable, tax, refunded…, net… }], total, untaxed, invoices[] }` | REP-009 |
+| `reports_to_order` | ReportsView | `{ what: { lookBackWeeks, coverWeeks, supplier? } } → { rows, suppliers, cost? }`, the most urgent first | INV-012 |
+| `to_order_print` / `to_order_save` | ReportsView / ReportsExport | `{ what } → { result: printed \| failed \| uncertain }`; `{ what, file: pdf \| csv } → { path, fileName } \| null`; audited `report.exported` | INV-012 |
 | `export_csv` | ReportsExport / CatalogExport (products, stock) | `{ dataset, range? } → { path, fileName, rows } \| null`: Rust asks where to save with the system dialog and writes the file (null: cancelled; nothing saved or audited); audited `report.exported` with the saved file's name | E14-T04 |
 | `audit_list` | AuditView | | E15-T01 |
 | `sync_status` | session | `→ SyncStatusDto { linkState, pending, rejected, conflicts, lastPushOkAt, lastPullOkAt, lastError?, clockSkewWarning }` | E17-T09 |
@@ -332,6 +335,7 @@ e.g. `ORIGINAL_SALE_PENDING`) is added beside the five listed below.
 | `inventory.document_posted` v1 | Document header and movements |
 | `cash_session.opened` v1 / `cash_session.closed` v1 | Session fields |
 | `sale.payment_corrected` v1 | A payment of a finished sale that was of another kind: from, to, the whole amount, reference, who, approver. Aggregate: its sale |
+| `tax_invoice.issued` v1 | The invoice (buyer's TIN, name, address, who, when), its number, value of supply, VAT and total, and the whole document as printed. Checked against its sale. Aggregate: its sale |
 | `cash_session.movement` v1 | Cash to the safe, in or out: kind, amount, reason, who, approver. Aggregate: its session |
 | `audit.recorded` v1 | Standalone audit entries that are not embedded in another fact (login failures, lockouts, approvals, reprints, voids, exports) |
 

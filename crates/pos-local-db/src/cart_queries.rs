@@ -7,7 +7,7 @@ use pos_application::queries::{
 };
 use pos_domain::cart::{AddVia, SellableVariant};
 use pos_domain::catalog::Unit;
-use pos_domain::pricing::{Charges, TaxMode, TaxRate, resolve_rates};
+use pos_domain::pricing::{ChargeChanges, Charges, RateChange, TaxMode, TaxRate, resolve_rates};
 use pos_domain::{
     BusinessDate, Currency, CurrencyCode, Money, Quantity, RatePpm, RegisterId, Timestamp, VariantId,
 };
@@ -244,6 +244,7 @@ impl CartQueries for SqliteStore {
         let rows: Vec<(String, String)> = sqlx::query_as(
             "SELECT key, value_json FROM business_settings
              WHERE key IN ('discount.cashier_max_ppm', 'charges.service_ppm', 'charges.levy_ppm',
+                           'charges.service_change', 'charges.levy_change',
                            'cash.rounding_increment', 'prices.wholesale_needs_manager',
                            'discount.below_cost_needs_manager')",
         )
@@ -263,6 +264,15 @@ impl CartQueries for SqliteStore {
             service: rate("charges.service_ppm", 0)?,
             levy: rate("charges.levy_ppm", 0)?,
         };
+        let change = |key: &str| match setting(key) {
+            Some(v) => serde_json::from_str::<Option<RateChange>>(v)
+                .map_err(|_| QueryError(format!("{key} is not a rate from a day on: {v}"))),
+            None => Ok(None),
+        };
+        let charge_changes = ChargeChanges {
+            service: change("charges.service_change")?,
+            levy: change("charges.levy_change")?,
+        };
         let cash_rounding = match setting("cash.rounding_increment") {
             Some(v) => serde_json::from_str::<i64>(v)
                 .map(Money::from_minor)
@@ -274,6 +284,7 @@ impl CartQueries for SqliteStore {
         Ok(PricingSettings {
             discount_limit_ppm,
             charges,
+            charge_changes,
             cash_rounding,
             below_cost_needs_manager: setting("discount.below_cost_needs_manager") != Some("false"),
             wholesale_needs_manager: setting("prices.wholesale_needs_manager") != Some("false"),

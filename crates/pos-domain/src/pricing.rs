@@ -146,7 +146,35 @@ pub struct Charges {
     pub levy: RatePpm,
 }
 
+/// Another rate from a day on, as a government announces one. JSON: `{"ppm": 25000, "from":
+/// "2027-01-01"}`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RateChange {
+    #[serde(rename = "ppm")]
+    pub rate: RatePpm,
+    pub from: BusinessDate,
+}
+
+/// The rates that are to change.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChargeChanges {
+    pub service: Option<RateChange>,
+    pub levy: Option<RateChange>,
+}
+
 impl Charges {
+    /// The rates of `day`: these, until a change begins.
+    pub fn on(self, day: BusinessDate, changes: &ChargeChanges) -> Self {
+        let rate = |now: RatePpm, change: Option<RateChange>| {
+            change.filter(|c| c.from <= day).map_or(now, |c| c.rate)
+        };
+        Self {
+            service: rate(self.service, changes.service),
+            levy: rate(self.levy, changes.levy),
+        }
+    }
+
     pub const NONE: Charges = Charges {
         service: RatePpm::ZERO,
         levy: RatePpm::ZERO,

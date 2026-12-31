@@ -39,5 +39,6 @@ Template: [0000-template.md](0000-template.md)
 | ADR-033 | [A payment is corrected beside its sale](0033-a-payment-is-corrected-beside-its-sale.md) | Accepted |
 | ADR-034 | [Price labels, and the shop's own barcodes](0034-price-labels-and-the-shops-own-barcodes.md) | Accepted |
 | ADR-035 | [An order is a cart, and the kitchen's tickets are kept until they print](0035-orders-are-carts-and-tickets-are-kept.md) | Accepted |
+| ADR-036 | [A new rate waits beside the old one, and tax invoices leave the till](0036-dated-rates-and-tax-invoices-in-the-cloud.md) | Accepted |
 
 The numbers 012, 018 and 021 are retired: ADR-025 replaced what they decided.

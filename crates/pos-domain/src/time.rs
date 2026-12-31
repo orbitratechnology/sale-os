@@ -44,6 +44,20 @@ impl Timestamp {
 pub struct BusinessDate(NaiveDate);
 
 impl BusinessDate {
+    /// So many days earlier; the first day there is, where that is too far.
+    pub fn days_before(self, days: u32) -> Self {
+        let there = self
+            .as_naive()
+            .checked_sub_days(chrono::Days::new(u64::from(days)));
+        Self(there.unwrap_or(NaiveDate::MIN))
+    }
+
+    /// When it began in the zone of UTC.
+    pub fn began_utc(self) -> Timestamp {
+        let midnight = self.as_naive().and_time(chrono::NaiveTime::MIN).and_utc();
+        Timestamp::from_millis(midnight.timestamp_millis())
+    }
+
     pub const fn from_naive(d: NaiveDate) -> Self {
         Self(d)
     }

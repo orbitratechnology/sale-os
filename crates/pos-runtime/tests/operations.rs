@@ -571,6 +571,26 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             json!({"range": {"from": "2026-01-01", "to": "2026-01-31"}, "by": "value", "limit": 10}),
         ),
         ("reports_stock", Perm(ReportsView), json!({"lowOnly": false})),
+        (
+            "reports_vat",
+            Perm(ReportsView),
+            json!({"range": {"from": "2026-01-01", "to": "2026-01-31"}}),
+        ),
+        (
+            "reports_to_order",
+            Perm(ReportsView),
+            json!({"what": {"lookBackWeeks": 4, "coverWeeks": 2}}),
+        ),
+        (
+            "to_order_print",
+            Perm(ReportsView),
+            json!({"what": {"lookBackWeeks": 4, "coverWeeks": 2}}),
+        ),
+        (
+            "to_order_save",
+            Perm(ReportsExport),
+            json!({"what": {"lookBackWeeks": 4, "coverWeeks": 2}, "file": "csv"}),
+        ),
         ("backup_status", Perm(SettingsEdit), json!({})),
         ("backup_now", Perm(SettingsEdit), json!({})),
         ("backup_choose_folder", Perm(SettingsEdit), json!({})),

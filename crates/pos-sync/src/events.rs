@@ -26,6 +26,7 @@ pub const CATALOGUE: &[(&str, u32)] = &[
     ("deal.upserted", 1),
     ("sale.completed", 1),
     ("sale.payment_corrected", 1),
+    ("tax_invoice.issued", 1),
     ("return.completed", 1),
     ("inventory.document_posted", 1),
     ("cash_session.opened", 1),
@@ -835,6 +836,37 @@ pub struct SalePaymentCorrectedV1 {
     pub correction: PaymentCorrectionV1,
 }
 
+/// Who a tax invoice was made out to, and when (D-02).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TaxInvoiceV1 {
+    pub id: Uuid,
+    pub sale_id: Uuid,
+    /// `YYMMM_`.
+    pub number_prefix: String,
+    /// Nine digits.
+    pub purchaser_tin: String,
+    pub purchaser_name: String,
+    pub purchaser_address: Vec<String>,
+    pub issued_by: Uuid,
+    pub issued_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TaxInvoiceIssuedV1 {
+    pub register_id: Uuid,
+    pub invoice: TaxInvoiceV1,
+    pub invoice_seq: u64,
+    pub invoice_number: String,
+    /// Excluding VAT.
+    pub value_of_supply: i64,
+    pub vat: i64,
+    pub total: i64,
+    /// As it was printed, for a till that is restored. Its number is `invoiceNumber`.
+    pub document: serde_json::Value,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CashSessionClosedV1 {
@@ -875,6 +907,7 @@ pub enum Payload {
     CashSessionOpenedV1(CashSessionOpenedV1),
     CashSessionMovementV1(CashSessionMovementV1),
     SalePaymentCorrectedV1(SalePaymentCorrectedV1),
+    TaxInvoiceIssuedV1(Box<TaxInvoiceIssuedV1>),
     CashSessionClosedV1(CashSessionClosedV1),
     AuditRecordedV1(AuditRecordedV1),
 }
@@ -946,6 +979,7 @@ pub fn parse_payload(
         ("inventory.document_posted", 1) => Payload::DocumentPostedV1(Box::new(p(value).map_err(invalid)?)),
         ("cash_session.opened", 1) => Payload::CashSessionOpenedV1(p(value).map_err(invalid)?),
         ("sale.payment_corrected", 1) => Payload::SalePaymentCorrectedV1(p(value).map_err(invalid)?),
+        ("tax_invoice.issued", 1) => Payload::TaxInvoiceIssuedV1(Box::new(p(value).map_err(invalid)?)),
         ("cash_session.movement", 1) => Payload::CashSessionMovementV1(p(value).map_err(invalid)?),
         ("cash_session.closed", 1) => Payload::CashSessionClosedV1(p(value).map_err(invalid)?),
         ("audit.recorded", 1) => Payload::AuditRecordedV1(p(value).map_err(invalid)?),
@@ -978,6 +1012,7 @@ pub fn json_schema(event_type: &str, version: u32) -> Option<serde_json::Value> 
         ("inventory.document_posted", 1) => schema_for!(DocumentPostedV1),
         ("cash_session.opened", 1) => schema_for!(CashSessionOpenedV1),
         ("sale.payment_corrected", 1) => schema_for!(SalePaymentCorrectedV1),
+        ("tax_invoice.issued", 1) => schema_for!(TaxInvoiceIssuedV1),
         ("cash_session.movement", 1) => schema_for!(CashSessionMovementV1),
         ("cash_session.closed", 1) => schema_for!(CashSessionClosedV1),
         ("audit.recorded", 1) => schema_for!(AuditRecordedV1),

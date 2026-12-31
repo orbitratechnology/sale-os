@@ -3,7 +3,7 @@
 What there is, how it is known to work, and what is open. Plans and acceptance criteria are in the
 [stages](README.md#how-the-documents-fit-together); the history is in git.
 
-*Checked on 2026-12-30.*
+*Checked on 2026-12-31.*
 
 ## What there is
 
@@ -20,6 +20,7 @@ What there is, how it is known to work, and what is open. Plans and acceptance c
 | **Slips at the counter**: a payment corrected, card and QR checked at closing, questions about odd amounts, below cost, refunds over the drawer, help with devices | [ADR-033](../adr/0033-a-payment-is-corrected-beside-its-sale.md) | `mistakes.rs`; `cash_sessions.rs`; the crash runs correct payments too |
 | **Finding and labelling goods**: search that forgives slips, unknown barcodes onto existing products, price labels with the shop's own barcodes, quick items that stay, shelves, a CSV import with stock and categories | [ADR-034](../adr/0034-price-labels-and-the-shops-own-barcodes.md) | `goods.rs`; `catalog.rs`, `import.rs`, `labels.rs` in `crates/pos-local-db/tests`; every kind of label read back by a decoder (`labels.rs` in `crates/pos-receipts`) |
 | **Restaurants and cafes**: tables, takeaway, notes, extras, tickets for the kitchen and the bar, the bill before it is paid, split bills | [ADR-035](../adr/0035-orders-are-carts-and-tickets-are-kept.md) | `orders.rs` (core and app), `kitchen.rs`; every screen on phone, tablet and desktop in three languages (`phone.rs`) |
+| **The owner's figures**: what to order, the VAT by rate with its tax invoices, a service charge or SSCL that changes on a day | [ADR-036](../adr/0036-dated-rates-and-tax-invoices-in-the-cloud.md) | `figures.rs` (core and app): the VAT is the sum of the receipts; `restore.rs`: tax invoices come back with their numbers |
 | **After the sale**: receipts, returns, stock, cash sessions, reports, audit, Sri Lankan tax invoices | E11 to E15 | `records.rs`; `crates/pos-receipts/tests`: bytes, PDF, previews |
 | **Devices**: network, serial, USB and system printers, drawers, serial and USB HID scanners, scales, pole displays | E20, E21 | `crates/pos-device-hw/tests`, against emulators; [the list of devices](../hardware/README.md) |
 | **Native**: menus, tray, notifications, a customer's screen, reports in their own window, one copy at a time, a backup before closing | E01, [ADR-025](../adr/0025-native-shell-everywhere.md) | `native.rs`, `window.rs`; the window on a virtual screen (`cargo xtask window-smoke`) |
@@ -60,7 +61,7 @@ report is in [`docs/acceptance`](../acceptance/2026-12-27-linux.md).
 | What | Who |
 |---|---|
 | SSCL as a line on the receipt and the tax invoice: the tax office's rules for invoices do not list it | The shop's accountant |
-| The Sinhala and Tamil texts added on 2026-12-30 and 31, about prices, cash, cards, QR, labels and restaurants | Someone who speaks them |
+| The Sinhala and Tamil texts added on 2026-12-30 and 31, about prices, cash, cards, QR, labels, restaurants and the figures | Someone who speaks them |
 | Per-document VAT rounding, and the Sri Lankan profile as a whole ([D-02](03-decisions.md#d-02-draft-sri-lanka-compliance-profile-2026-11-20-to-be-confirmed)) | The shop's accountant |
 | A penetration test of the cloud (F-10), before it goes beyond the pilot | A third party |
 | Connectors for card terminals (E22-T03) | A provider's agreement |
@@ -69,6 +70,7 @@ report is in [`docs/acceptance`](../acceptance/2026-12-27-linux.md).
 
 - Tables and orders shared between tills and waiters' phones, and a screen in the kitchen (ADR-035).
 - Customers: look-up at the till, their own prices, credit and store credit (POS-014). The owner said "not now" on 2026-12-30.
+- Tax credit notes for goods on a tax invoice that come back; the VAT report says who needs one. The VAT of several tills in one report.
 - The developer's scanner panel (E07-T03): tests type scans into the real screens instead.
 - "Verified" marks in the app from the list of devices (E20-T01): there is nothing verified yet.
 - Owners stay signed in on the web for 15 minutes; more needs a refresh cookie in the API.

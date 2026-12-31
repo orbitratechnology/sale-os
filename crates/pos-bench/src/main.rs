@@ -21,10 +21,12 @@ use pos_application::approval::Approvals;
 use pos_application::auth::{Argon2PinHasher, AuthService, PinHasher};
 use pos_application::cart::CartService;
 use pos_application::cash::CashService;
+use pos_application::catalog::CatalogService;
 use pos_application::checkout::{CheckoutService, CompleteSale};
 use pos_application::context::{Actor, CommandContext};
+use pos_application::queries::ProductFilter;
 use pos_application::queries::{CatalogQueries, SalesFilter};
-use pos_application::reports::ReportService;
+use pos_application::reports::{OrderFor, ReportService};
 use pos_application::sales::SalesService;
 use pos_application::scan::{ScanOutcome, ScanSource};
 use pos_application::setup::{CreateWorkspace, NewTaxRate, SetupService};
@@ -311,6 +313,14 @@ async fn build(scale: Scale, plain: bool) -> Result<Bench> {
     let step = year / i64::try_from(sales).unwrap_or(1);
     let start = now - year;
     let mut tx = store.db().writer().begin().await?;
+    // One rate of tax in every price, as a report by rate finds it.
+    let rate: String = sqlx::query_scalar("SELECT tax_rate_id FROM tax_rates LIMIT 1")
+        .fetch_one(&mut *tx)
+        .await?;
+    let taxed = |taxable: i64, tax: i64| {
+        json!([{"tax_rate_id": &rate, "name": "VAT 20%", "rate": 200_000, "taxable": taxable, "tax": tax}])
+            .to_string()
+    };
     sqlx::query(
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?6)
          INSERT INTO sales (sale_id, business_id, location_id, register_id, receipt_seq, receipt_number, mode,
@@ -318,7 +328,7 @@ async fn build(scale: Scale, plain: bool) -> Result<Bench> {
            order_discount_total_minor, tax_total_minor, total_minor, tendered_total_minor, change_minor,
            tax_breakdown_json, cashier_user_id, occurred_at, business_date, timezone, created_at)
          SELECT printf('00000000-0000-7000-8000-%012d', i), ?1, ?2, ?3, 1000000 + i, printf('R01-%07d', 1000000 + i),
-           'live', 'GBP', 2, 1, 1000, 0, 0, 167, 1000, 1000, 0, '[]', ?4,
+           'live', 'GBP', 2, 1, 1000, 0, 0, 167, 1000, 1000, 0, ?8, ?4,
            ?5 + i * ?7, date((?5 + i * ?7) / 1000, 'unixepoch'), 'Europe/London', ?5 + i * ?7
          FROM n",
     )
@@ -329,6 +339,7 @@ async fn build(scale: Scale, plain: bool) -> Result<Bench> {
     .bind(start)
     .bind(i64::try_from(sales)?)
     .bind(step)
+    .bind(taxed(833, 167))
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -338,11 +349,37 @@ async fn build(scale: Scale, plain: bool) -> Result<Bench> {
            line_discount_minor, order_discount_alloc_minor, tax_minor, total_minor, tax_lines_json)
          SELECT printf('00000000-0000-7000-9000-%012d', i), printf('00000000-0000-7000-8000-%012d', i / 4 + 1), ?1,
            i % 4 + 1, 'p' || (i % 997), 'v' || (i % 997), 'Item ' || (i % 997), '', 'ea', 'stock', 1000, 250, 250,
-           0, 0, 42, 250, '[]'
+           0, 0, 42, 250, ?3
          FROM n",
     )
     .bind(reg.business_id.to_string())
     .bind(i64::try_from(sales * 4)?)
+    .bind(taxed(208, 42))
+    .execute(&mut *tx)
+    .await?;
+    // What each line took from the shelf: every item sells now and then, a few of them often.
+    sqlx::query(
+        "INSERT INTO stock_movements (movement_id, business_id, location_id, variant_id, movement_type,
+           quantity_delta_milli, source_type, source_id, source_line_id, register_id, actor_user_id, occurred_at,
+           business_date, created_at)
+         SELECT printf('00000000-0000-7000-a000-%012d', l.rowid), s.business_id, s.location_id, v.variant_id, 'sale',
+           -1000, 'sale', s.sale_id, l.sale_line_id, s.register_id, s.cashier_user_id, s.occurred_at,
+           s.business_date, s.occurred_at
+         FROM sales s JOIN sale_lines l ON l.sale_id = s.sale_id
+           JOIN product_variants v ON v.rowid = 1 + (l.rowid * 7919) % (CASE l.rowid % 3 WHEN 0 THEN 997 ELSE ?1 END)
+         WHERE s.receipt_seq >= 1000000",
+    )
+    .bind(i64::try_from(scale.variants)?)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO stock_balances (business_id, location_id, variant_id, bucket, on_hand_milli, last_movement_at,
+           updated_at)
+         SELECT ?1, ?2, variant_id, 'sellable', 1000 * (rowid % 40), ?3, ?3 FROM product_variants",
+    )
+    .bind(reg.business_id.to_string())
+    .bind(reg.location_id.to_string())
+    .bind(now)
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -413,6 +450,10 @@ async fn measure(b: &Bench, samples: usize) -> Result<Vec<Measure>> {
         receipts: a.clone(),
     };
     let reports = ReportService { reports: a.clone() };
+    let catalog = CatalogService {
+        store: a.clone(),
+        catalog: a.clone(),
+    };
     let sales = SalesService {
         store: a.clone(),
         sales: a.clone(),
@@ -618,6 +659,104 @@ async fn measure(b: &Bench, samples: usize) -> Result<Vec<Measure>> {
         "30-day sales report",
         1000,
         "`sales_summary` for the last 30 days (figures per day and totals)",
+        d,
+    );
+
+    // The VAT of a month, and what to order from four weeks of sales.
+    let mut d = Vec::with_capacity(samples);
+    for i in 0..samples / 10 + warm {
+        let t = Instant::now();
+        let r = reports
+            .vat(ctx, from, b.today)
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+        let e = t.elapsed();
+        if r.rows.is_empty() {
+            bail!("the VAT report is empty");
+        }
+        if i >= warm {
+            d.push(e);
+        }
+    }
+    record(
+        "vat_30_days",
+        "VAT of 30 days",
+        1000,
+        "`ReportService::vat` for the last 30 days: by rate, returns and tax invoices",
+        d,
+    );
+    let what = OrderFor {
+        look_back_weeks: 4,
+        cover_weeks: 2,
+        supplier: None,
+    };
+    let mut d = Vec::with_capacity(samples);
+    for i in 0..samples / 10 + warm {
+        let t = Instant::now();
+        let rows = reports
+            .to_order(ctx, b.today, &what)
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+        let e = t.elapsed();
+        if rows.is_empty() {
+            bail!("nothing to order");
+        }
+        if i >= warm {
+            d.push(e);
+        }
+    }
+    record(
+        "what_to_order",
+        "What to order",
+        2000,
+        "`ReportService::to_order` from four weeks of sales, every item",
+        d,
+    );
+
+    // The stock screen reads every item; the product list shows what there is of each.
+    let mut d = Vec::with_capacity(samples);
+    for i in 0..samples / 10 + warm {
+        let t = Instant::now();
+        let rows = reports
+            .stock_overview(ctx, false)
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+        let e = t.elapsed();
+        if rows.len() < b.variants.len() {
+            bail!("the stock report lacks items");
+        }
+        if i >= warm {
+            d.push(e);
+        }
+    }
+    record(
+        "stock_overview",
+        "Stock on hand",
+        2000,
+        "`ReportService::stock_overview`, every item",
+        d,
+    );
+    let mut d = Vec::with_capacity(samples);
+    for i in 0..samples + warm {
+        let offset = u32::try_from(rng.below(b.variants.len() - 200))?;
+        let t = Instant::now();
+        let page = catalog
+            .list(ctx, &ProductFilter::default(), offset, 200)
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+        let e = t.elapsed();
+        if page.rows.len() != 200 {
+            bail!("the product list is short");
+        }
+        if i >= warm {
+            d.push(e);
+        }
+    }
+    record(
+        "product_list_page",
+        "Product list page",
+        300,
+        "`CatalogService::list`, 200 products from anywhere in the list",
         d,
     );
 

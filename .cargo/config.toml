@@ -1,2 +1,8 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# With this option, which the crate switches on, all connections of a till share one page cache, and the
+# first to fill it leaves the others almost none: in a large shop every other read took five times as
+# long. Without it each connection has its own (`crates/pos-local-db/tests/reads.rs`).
+[env]
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_MEMORY_MANAGEMENT"

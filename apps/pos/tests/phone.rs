@@ -590,6 +590,107 @@ fn says(language: &str, group: &str, key: &str) -> String {
     all[group][key].as_str().unwrap().to_owned()
 }
 
+/// What to order, the VAT with a tax invoice, and a rate that changes on a day.
+#[test]
+fn the_owners_figures_fit_in_every_language() {
+    let mut problems = Vec::new();
+    for (width, height) in [(360.0, 740.0), (820.0, 1180.0), (1180.0, 820.0)] {
+        for language in ["en-LK", "si-LK", "ta-LK"] {
+            let mut till = device(width, height, language);
+            let mut look = |till: &TestTill, what: &str| {
+                for p in misplaced(till, width, height).into_iter().chain(small(till)) {
+                    problems.push(format!("{width}×{height} {language} {what}: {p}"));
+                }
+            };
+            till.run(api::app::register_go_live(&till.services, OWNER_PIN.into()))
+                .unwrap();
+            till.run(api::cash::cash_session_open(&till.services, Money::from_minor(0)))
+                .unwrap();
+            till.settle();
+            till.open_camera();
+            till.show(&[("ean_13", TEA)]);
+            till.keys(&["escape"]);
+            till.settle();
+            till.keys(&["f9"]);
+            till.settle();
+            till.keys(&["enter"]);
+            till.see(&says(language, "checkout", "sale_completed"));
+            till.keys(&["escape"]);
+            till.settle();
+            till.run(sold_to_a_business(&till.services));
+            till.keys(&["shift+f6"]);
+            till.settle();
+            let order = says(language, "stock", "what_to_order");
+            if width < 760.0 {
+                till.press(&format!("role:combobox[{}]", says(language, "common", "stock")));
+                till.settle();
+                till.press(&format!("role:option[{order}]"));
+            } else {
+                till.press(&format!("role:tab[{order}]"));
+            }
+            till.see(&says(language, "stock", "take_the_list_along"));
+            till.settle();
+            look(&till, "what to order");
+            if width < 760.0 {
+                till.press(&format!("role:button[{}]", says(language, "shell", "more")));
+            }
+            till.press(&format!("role:button[{}]", says(language, "common", "reports")));
+            till.see(&says(language, "reports", "payment_mix"));
+            till.settle();
+            till.press("role:tab[VAT]");
+            till.see(&says(language, "reports", "vat_on_what_you_sold"));
+            till.settle();
+            look(&till, "the VAT");
+            till.keys(&["ctrl+,"]);
+            till.settle();
+            till.press(&says(language, "settings", "taxes"));
+            till.see(&says(language, "server", "another_levy"));
+            till.settle();
+            look(&till, "a new rate");
+        }
+    }
+    assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
+}
+
+/// The last sale gets a tax invoice; there is a supplier for the tea.
+async fn sold_to_a_business(s: &pos_runtime::AppServices) {
+    support::with_tax_number(s).await;
+    let any = pos_runtime::dto::SalesFilterDto {
+        from: None,
+        to: None,
+        receipt: None,
+        cashier_user_id: None,
+        tender: None,
+    };
+    let sales = api::sale::sales_list(s, any, None, None).await.unwrap();
+    let buyer = "The Lanka Oriental Hotels and Resorts (Private) Limited";
+    api::sale::tax_invoice_issue(
+        s,
+        sales.rows[0].sale_id,
+        "114223344".into(),
+        buyer.into(),
+        vec!["1 Galle Face, Colombo 03".into()],
+    )
+    .await
+    .unwrap();
+    let tea = api::sale::catalog_search(s, "Ceylon tea".into(), 1)
+        .await
+        .unwrap();
+    let draft = pos_runtime::dto::DocumentDraftDto {
+        doc_type: pos_domain::stock_docs::DocumentType::Receipt,
+        reason: None,
+        supplier_name: Some("Uva Highlands Tea Distributors".into()),
+        reference: None,
+        note: None,
+        lines: vec![pos_runtime::dto::DocumentLineInputDto {
+            variant_id: tea[0].variant_id,
+            quantity: pos_domain::Quantity::from_whole(1).unwrap(),
+            unit_cost: Some(Money::from_minor(15_000)),
+        }],
+    };
+    api::sale::inventory_post_document(s, draft).await.unwrap();
+}
+
 /// Its charts and cards have something to show only once real sales were made.
 #[test]
 fn a_day_at_a_glance_fits_the_device_in_every_language() {

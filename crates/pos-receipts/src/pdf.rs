@@ -586,21 +586,31 @@ fn a4_grid(doc: &ReceiptDocument) -> Layout {
 const A4_BAR_H: f32 = 12.0 * MM;
 
 /// Builds A4 pages top to bottom, starting a new page when the next block does not fit.
-struct Pager {
-    pages: Vec<Vec<Op>>,
-    y: f32,
-    left: f32,
-    right: f32,
+pub(crate) struct Pager {
+    pub(crate) pages: Vec<Vec<Op>>,
+    pub(crate) y: f32,
+    pub(crate) left: f32,
+    pub(crate) right: f32,
     top: f32,
     bottom: f32,
 }
 
 impl Pager {
+    pub(crate) fn a4(margin: f32) -> Self {
+        Self {
+            pages: vec![Vec::new()],
+            y: margin,
+            left: margin,
+            right: A4.0 - margin,
+            top: margin,
+            bottom: A4.1 - margin,
+        }
+    }
     fn ops(&mut self) -> &mut Vec<Op> {
         self.pages.last_mut().expect("there is always a page")
     }
     /// Makes room for `h` points, on a new page if needed. Returns true on a new page.
-    fn room(&mut self, h: f32) -> bool {
+    pub(crate) fn room(&mut self, h: f32) -> bool {
         if self.y + h <= self.bottom {
             return false;
         }
@@ -608,7 +618,7 @@ impl Pager {
         self.y = self.top;
         true
     }
-    fn text(&mut self, x: f32, text: &str, font: FontId, size: f32, align: Align) {
+    pub(crate) fn text(&mut self, x: f32, text: &str, font: FontId, size: f32, align: Align) {
         let y = self.y;
         self.ops().push(Op::Text {
             x,
@@ -619,7 +629,7 @@ impl Pager {
             align,
         });
     }
-    fn rule(&mut self) {
+    pub(crate) fn rule(&mut self) {
         let (x1, x2, y) = (self.left, self.right, self.y);
         self.ops().push(Op::Rule { x1, x2, y });
     }
@@ -673,21 +683,13 @@ pub(crate) fn wrap_width(text: &str, font: FontId, size: f32, max: f32) -> Vec<S
     lines
 }
 
-const BODY: f32 = 9.5;
-const LINE: f32 = 13.0;
+pub(crate) const BODY: f32 = 9.5;
+pub(crate) const LINE: f32 = 13.0;
 
 /// A sale or refund as an A4 invoice: shop and receipt details, a table of items, totals,
 /// payments and the footer.
 fn a4_invoice(doc: &ReceiptDocument, logo: Option<&crate::logo::Logo>) -> Layout {
-    let margin = 18.0 * MM;
-    let mut p = Pager {
-        pages: vec![Vec::new()],
-        y: margin,
-        left: margin,
-        right: A4.0 - margin,
-        top: margin,
-        bottom: A4.1 - margin,
-    };
+    let mut p = Pager::a4(18.0 * MM);
     let exp = doc.currency_exponent;
     let m = |v| amount(v, exp);
     let refund = doc.kind == DocumentKind::Return;
@@ -987,15 +989,7 @@ impl ZRow {
 /// amount right-aligned in one column and each count in another. It states the same figures
 /// as the printed summary.
 fn a4_z(doc: &ReceiptDocument, z: &ZSection) -> Layout {
-    let margin = 18.0 * MM;
-    let mut p = Pager {
-        pages: vec![Vec::new()],
-        y: margin,
-        left: margin,
-        right: A4.0 - margin,
-        top: margin,
-        bottom: A4.1 - margin,
-    };
+    let mut p = Pager::a4(18.0 * MM);
     let exp = doc.currency_exponent;
     let m = |v: pos_domain::Money| amount(v, exp);
     let neg = |v: pos_domain::Money| {

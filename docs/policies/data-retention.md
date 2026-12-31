@@ -57,8 +57,8 @@ hashes. No card data is ever stored (PCI scope statement, `docs/security/threat-
 - **In the cloud:** deleting a business removes its cloud copy after the grace period. The
   owner exports first (step 1 above), and that export, not the cloud, is what they keep for
   the five years.
-- **Tax invoices** are kept on the till only for now (not yet synced to the cloud). Backups
-  and the full export carry them.
+- **Tax invoices** are on the till, in its backups and in the full export. Since 2026-12-31 a
+  linked till also sends them to the cloud, with the sale they belong to (ADR-036).
 
 ## Gaps before production
 

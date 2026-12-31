@@ -28,6 +28,7 @@ pub fn register(appliers: Appliers) -> Appliers {
         .with(Arc::new(Fact("return.completed")))
         .with(Arc::new(Fact("inventory.document_posted")))
         .with(Arc::new(Fact("sale.payment_corrected")))
+        .with(Arc::new(Fact("tax_invoice.issued")))
         .with(Arc::new(Fact("cash_session.opened")))
         .with(Arc::new(Fact("cash_session.movement")))
         .with(Arc::new(Fact("cash_session.closed")))
@@ -334,6 +335,26 @@ impl EventApplier for Fact {
                     correction.amount,
                 )?;
                 applied(Some(feed(db, me, env, "sale")?))
+            }
+            Payload::TaxInvoiceIssuedV1(t) => {
+                let invoice = &t.invoice;
+                check_place(db, me, env, t.register_id, None, invoice.sale_id)?;
+                check_times(&[invoice.issued_at], &[])?;
+                let Some(sale) = db::sale(db, invoice.sale_id)? else {
+                    return Err(invalid("a tax invoice of a sale that never happened"));
+                };
+                if sale.register_id != t.register_id {
+                    return Err(invalid("a tax invoice of another register's sale"));
+                }
+                if t.value_of_supply + t.vat != t.total || t.vat <= 0 || t.vat != sale.tax_total {
+                    return Err(ApplyError::Rejected {
+                        code: codes::SNAPSHOT_MISMATCH,
+                        detail: "the tax invoice does not add up to its sale".into(),
+                    });
+                }
+                arrived(Id::TaxInvoice, invoice.id)?;
+                // It is of no use to the other tills.
+                applied(None)
             }
             Payload::CashSessionClosedV1(c) => {
                 check_place(db, me, env, c.register_id, None, c.session.id)?;

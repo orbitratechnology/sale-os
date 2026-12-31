@@ -15,7 +15,7 @@ use crate::audit::{self, AuditEntry};
 use crate::checkout::receipt_context;
 use crate::context::AppError;
 use crate::queries::{ReceiptQueries, ReturnQueries, SetupQueries};
-use crate::records::AggregateRef;
+use crate::records::{AggregateRef, TaxInvoiceRecord};
 use crate::write::{
     Counter, NumberSlot, OutboxDraft, Replay, WriteContext, WriteSet, cash_session_aggregate,
     inventory_document_aggregate, return_aggregate, sale_aggregate,
@@ -49,7 +49,7 @@ const NUMBER: NumberSlot = NumberSlot("replayed");
 
 use payloads::{
     ClosedPayload, CorrectionPayload, DocumentPayload, MovementPayload, OpenedPayload, ReturnPayload,
-    SalePayload,
+    SalePayload, TaxInvoicePayload,
 };
 
 /// The payloads as pushed (each event's snapshot with its number and stock movements).
@@ -99,6 +99,14 @@ mod payloads {
     #[derive(Deserialize)]
     pub(super) struct CorrectionPayload {
         pub(super) correction: PaymentCorrection,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(super) struct TaxInvoicePayload {
+        pub(super) invoice: TaxInvoiceRecord,
+        pub(super) invoice_seq: u64,
+        pub(super) document: serde_json::Value,
     }
 
     #[derive(Deserialize)]
@@ -337,6 +345,30 @@ impl ReplayService {
             .build()?)
     }
 
+    /// With its number and as it was printed: a tax invoice is never written anew.
+    async fn tax_invoice(&self, e: &ReplayedEvent) -> Result<WriteSet, AppError> {
+        let p: TaxInvoicePayload = parse(e)?;
+        let invoice = TaxInvoiceRecord {
+            seq: Some(p.invoice_seq),
+            ..p.invoice
+        };
+        let ctx = self.context(Some(invoice.issued_by), invoice.issued_at).await?;
+        let sale = invoice.sale_id;
+        Ok(WriteSet::builder(ctx)
+            .insert_tax_invoice(invoice, NUMBER)
+            .insert_receipt(
+                pos_domain::ReceiptId::generate(self.ids.as_ref()),
+                ("tax_invoice", sale.to_string()),
+                pos_receipts::CONTENT_VERSION,
+                p.document,
+                Some(NUMBER),
+            )
+            .outbox(self.draft(e, sale_aggregate(sale))?)
+            .audit(self.restored(audit::TAX_INVOICE_ISSUED, "sale", sale, e))
+            .replaying(Self::replay_of(e, Vec::new())?)
+            .build()?)
+    }
+
     async fn closed(&self, e: &ReplayedEvent) -> Result<WriteSet, AppError> {
         let p: ClosedPayload = parse(e)?;
         let s = p.session;
@@ -390,6 +422,7 @@ impl Replayer for ReplayService {
             "cash_session.movement" => self.moved(e).await?,
             "cash_session.closed" => self.closed(e).await?,
             "sale.payment_corrected" => self.corrected(e).await?,
+            "tax_invoice.issued" => self.tax_invoice(e).await?,
             _ => self.event_only(e).await?,
         };
         self.store.apply(set).await?;

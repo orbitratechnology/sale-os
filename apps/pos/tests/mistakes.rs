@@ -179,9 +179,7 @@ fn cash_pressed_for_a_card_is_put_right_from_the_sale() {
     till.press("Save");
     till.see("This needs approval: changing how a sale was paid.");
     till.see("Nuwan, enter your PIN to approve.");
-    till.settle();
-    till.typed(OWNER_PIN);
-    till.keys(&["enter"]);
+    till.pin(OWNER_PIN);
     till.see("text:/Recorded as Cash, corrected by Kamala/");
     let sale = &sales(&till)[0];
     assert_eq!(sale.tenders[0].kind, TenderKind::CardExternal);
@@ -268,9 +266,7 @@ fn cash_the_drawer_should_not_hold_goes_back_with_a_managers_word() {
     till.press("The cash is there: go on");
     // One PIN, for the return and for this.
     till.see("Nuwan, enter your PIN to approve.");
-    till.settle();
-    till.typed(OWNER_PIN);
-    till.keys(&["enter"]);
+    till.pin(OWNER_PIN);
     till.see("Return completed");
 }
 
@@ -320,9 +316,7 @@ fn a_discount_below_cost_needs_a_manager_who_sees_it() {
     till.until("4% off", |t| t.cart().total == m(24_000));
     off(&mut till, "5");
     till.see("text:/^This needs approval/");
-    till.settle();
-    till.typed(OWNER_PIN);
-    till.keys(&["enter"]);
+    till.pin(OWNER_PIN);
     till.until("5% off", |t| t.cart().total == m(23_750));
     // Kamala is not told what it cost.
     assert!(!till.app.shows("Below cost"));

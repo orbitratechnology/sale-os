@@ -8,7 +8,7 @@ use crate::queries::QueryError;
 use crate::reports::{ReportQueries, TopBy};
 use crate::{LocalStore, OutboxDraft, WriteSet};
 use pos_domain::time::BusinessDate;
-use pos_domain::{ErrorCode, Permission};
+use pos_domain::{ErrorCode, Money, Permission};
 use std::sync::Arc;
 
 /// One cell, typed so amounts and quantities are formatted exactly.
@@ -20,6 +20,8 @@ pub enum Cell {
     /// Milli-units; written without trailing zeros ("1.25", "2").
     Qty(i64),
     Int(i64),
+    /// Parts per million, written as a percentage: 180000 → "18".
+    Percent(u32),
     Empty,
 }
 
@@ -81,6 +83,10 @@ fn field(cell: &Cell, money_digits: u32) -> String {
         Cell::Money(m) => decimal(*m, money_digits),
         Cell::Qty(q) => quantity(*q),
         Cell::Int(i) => i.to_string(),
+        Cell::Percent(ppm) => decimal(i64::from(*ppm), 4)
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_owned(),
         Cell::Empty => String::new(),
     };
     if raw.contains([',', '"', '\r', '\n']) {
@@ -126,6 +132,10 @@ pub enum Dataset {
     SalesSummary,
     TenderMix,
     TopProducts,
+    /// The tax of the period, one row per rate.
+    Vat,
+    /// One row per tax invoice issued.
+    TaxInvoices,
 }
 
 impl Dataset {
@@ -139,6 +149,8 @@ impl Dataset {
             Dataset::SalesSummary => "sales_summary",
             Dataset::TenderMix => "tender_mix",
             Dataset::TopProducts => "top_products",
+            Dataset::Vat => "vat",
+            Dataset::TaxInvoices => "tax_invoices",
         }
     }
 
@@ -207,7 +219,11 @@ impl ExportService {
         };
         let (_, digits) = self.reports.report_settings().await?;
         let table = match dataset {
-            Dataset::SalesSummary | Dataset::TenderMix | Dataset::TopProducts => {
+            Dataset::SalesSummary
+            | Dataset::TenderMix
+            | Dataset::TopProducts
+            | Dataset::Vat
+            | Dataset::TaxInvoices => {
                 let (from, to) = range.expect("checked above");
                 self.report_table(dataset, from, to).await?
             }
@@ -294,6 +310,89 @@ impl ExportService {
                         .collect(),
                 }
             }
+            Dataset::Vat => {
+                let vat = self.reports.vat(from, to).await?;
+                let net = |a: Money, b: Money| Cell::Money(a.minor() - b.minor());
+                let none = Money::ZERO;
+                let row = |name: &str, rate: Cell, sold: (Money, Money), back: (Money, Money)| {
+                    vec![
+                        Cell::from(name),
+                        rate,
+                        Cell::Money(sold.0.minor()),
+                        Cell::Money(sold.1.minor()),
+                        Cell::Money(back.0.minor()),
+                        Cell::Money(back.1.minor()),
+                        net(sold.0, back.0),
+                        net(sold.1, back.1),
+                    ]
+                };
+                let mut rows: Vec<Vec<Cell>> = vat
+                    .rows
+                    .iter()
+                    .map(|v| {
+                        row(
+                            &v.name,
+                            Cell::Percent(v.rate_ppm),
+                            (v.taxable, v.tax),
+                            (v.refunded_taxable, v.refunded_tax),
+                        )
+                    })
+                    .collect();
+                if !vat.untaxed.is_zero() || !vat.refunded_untaxed.is_zero() {
+                    rows.push(row(
+                        "No tax",
+                        Cell::Empty,
+                        (vat.untaxed, none),
+                        (vat.refunded_untaxed, none),
+                    ));
+                }
+                Table {
+                    header: vec![
+                        "tax",
+                        "rate_percent",
+                        "sales_excl_tax",
+                        "tax_on_sales",
+                        "refunds_excl_tax",
+                        "tax_on_refunds",
+                        "net_excl_tax",
+                        "net_tax",
+                    ],
+                    rows,
+                }
+            }
+            Dataset::TaxInvoices => Table {
+                header: vec![
+                    "issued_on",
+                    "invoice_number",
+                    "purchaser_tin",
+                    "purchaser_name",
+                    "receipt_number",
+                    "value_excl_vat",
+                    "vat",
+                    "total",
+                    "vat_refunded_since",
+                ],
+                rows: self
+                    .reports
+                    .vat(from, to)
+                    .await?
+                    .invoices
+                    .into_iter()
+                    .map(|i| {
+                        vec![
+                            Cell::Text(i.issued_on.to_string()),
+                            Cell::Text(i.number),
+                            Cell::Text(i.purchaser_tin),
+                            Cell::Text(i.purchaser_name),
+                            Cell::Text(i.receipt_number),
+                            Cell::Money(i.value.minor()),
+                            Cell::Money(i.vat.minor()),
+                            Cell::Money(i.total.minor()),
+                            Cell::Money(i.refunded_vat.minor()),
+                        ]
+                    })
+                    .collect(),
+            },
             Dataset::TenderMix => Table {
                 header: vec![
                     "tender",

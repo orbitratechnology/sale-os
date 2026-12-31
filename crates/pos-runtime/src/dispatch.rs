@@ -127,6 +127,10 @@ commands! {
     reports_tender_mix(range: DateRangeDto);
     reports_top_products(range: DateRangeDto, by: TopByDto, limit: u32);
     reports_stock(low_only: bool);
+    reports_vat(range: DateRangeDto);
+    reports_to_order(what: OrderForDto);
+    to_order_print(what: OrderForDto);
+    to_order_save(what: OrderForDto, file: ListFileDto);
     export_csv(dataset: ExportDatasetDto, range: Option<DateRangeDto>);
     audit_list(filter: AuditFilterDto, before: Option<String>, limit: Option<u32>);
     reports_cloud_sales(range: DateRangeDto, group_by: CloudGroupByDto);

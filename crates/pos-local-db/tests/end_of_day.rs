@@ -37,6 +37,7 @@ use pos_application::records::PrintStatus;
 use pos_application::returns::{CreateReturn, ReturnService};
 use pos_application::sales::SalesService;
 use pos_application::stock::StockService;
+use pos_application::tax_invoice::{Purchaser, TaxInvoiceService};
 use pos_device_virtual::printer::{Scenario, VirtualPrinter};
 use pos_domain::cart::AddVia;
 use pos_domain::cash::MovementKind;
@@ -469,6 +470,32 @@ async fn the_stage_2_end_of_day_reconciles() {
         .await
         .unwrap();
 
+    // Somebody registered for VAT wants a tax invoice for it.
+    // The shop's own number is no part of the day: it is written past the till, and past the watch.
+    sqlx::raw_sql(
+        "UPDATE businesses SET tax_registration_no = '104567890';
+         DELETE FROM _sync_coverage WHERE tbl = 'businesses' AND op = 'UPDATE';",
+    )
+    .execute(s.db().writer())
+    .await
+    .unwrap();
+    let invoices = TaxInvoiceService {
+        store: Arc::new(s.clone()),
+        receipts: Arc::new(s.clone()),
+        sales: Arc::new(s.clone()),
+        pricing: Arc::new(s.clone()),
+        printer: None,
+    };
+    let buyer = Purchaser {
+        tin: "114223344".into(),
+        name: "Office Supplies Ltd".into(),
+        address: vec!["45 Duplication Road".into()],
+    };
+    invoices
+        .issue(day.owner(), sale.parse().unwrap(), buyer)
+        .await
+        .unwrap();
+
     // Cash that moves without a sale.
     for (kind, minor, why) in [
         (MovementKind::Drop, 5_000, None),
@@ -642,7 +669,7 @@ async fn the_stage_2_end_of_day_reconciles() {
     let by_type: Vec<(String, i64)> = sqlx::query_as(
         "SELECT event_type, count(*) FROM outbox_events WHERE event_type IN
            ('sale.completed', 'sale.payment_corrected', 'return.completed', 'inventory.document_posted', 'cash_session.opened',
-            'cash_session.movement', 'cash_session.closed')
+            'cash_session.movement', 'cash_session.closed', 'tax_invoice.issued')
          GROUP BY event_type ORDER BY event_type",
     )
     .fetch_all(s.db().readers())
@@ -658,11 +685,12 @@ async fn the_stage_2_end_of_day_reconciles() {
             ("return.completed".to_owned(), 2),
             ("sale.completed".to_owned(), 12),
             ("sale.payment_corrected".to_owned(), 1),
+            ("tax_invoice.issued".to_owned(), 1),
         ]
     );
     assert_eq!(
         day.scalar("SELECT count(*) FROM outbox_events").await - outbox_before,
-        23
+        24
     );
     let (count, min, max): (i64, i64, i64) =
         sqlx::query_as("SELECT count(*), min(local_sequence), max(local_sequence) FROM outbox_events")
@@ -679,6 +707,7 @@ async fn the_stage_2_end_of_day_reconciles() {
     for t in [
         "sale.completed",
         "sale.payment_corrected",
+        "tax_invoice.issued",
         "return.completed",
         "inventory.document_posted",
         "cash_session.opened",

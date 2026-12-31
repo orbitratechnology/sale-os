@@ -124,9 +124,7 @@ fn lock(till: &mut TestTill) {
 /// The shop has one person: the PIN is asked for at once.
 fn unlock(till: &mut TestTill) {
     till.see("role:group[PIN for Nuwan]");
-    till.settle();
-    till.typed(OWNER_PIN);
-    till.keys(&["enter"]);
+    till.pin(OWNER_PIN);
     till.see("This sale");
     till.settle();
 }

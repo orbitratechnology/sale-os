@@ -8,6 +8,7 @@ use common::{cloud, register};
 use pos_application::checkout::{CheckoutService, CompleteSale};
 use pos_application::replay::ReplayService;
 use pos_application::sync::{Next, OsRandom, SyncStore, SyncWorker};
+use pos_application::tax_invoice::{Purchaser, TaxInvoiceService};
 use pos_domain::cart::AddVia;
 use pos_domain::settlement::{TenderInput, TenderKind};
 use pos_domain::{ErrorCode, HasErrorCode, UuidV7Generator};
@@ -41,9 +42,32 @@ async fn a_linked_till_restores_and_gets_its_later_sales_back_from_the_cloud() {
     assert_eq!(made.meta.sales, 3);
 
     // After the backup: two more sales and a new product, all in the cloud.
-    for _ in 0..2 {
-        r.sell(&carts, tea, 2).await;
-    }
+    r.sell(&carts, tea, 2).await;
+    let last = r.sell(&carts, tea, 2).await;
+    // Its buyer is registered for VAT and asks for a tax invoice.
+    sqlx::query("UPDATE businesses SET tax_registration_no = '104567890'")
+        .execute(r.store.db().writer())
+        .await
+        .unwrap();
+    let invoices = |store: &SqliteStore| {
+        let s = Arc::new(store.clone());
+        TaxInvoiceService {
+            store: s.clone(),
+            receipts: s.clone(),
+            sales: s.clone(),
+            pricing: s,
+            printer: None,
+        }
+    };
+    let buyer = Purchaser {
+        tin: "114223344".into(),
+        name: "Ceylon Offices".into(),
+        address: vec!["Colombo 04".into()],
+    };
+    let invoice = invoices(&r.store)
+        .issue(&r.owner, last.sale.id, buyer)
+        .await
+        .unwrap();
     r.product("Scones", 300).await;
     assert_eq!(r.sync().await, Next::Idle);
     let before = receipts(&r.store).await;
@@ -129,6 +153,14 @@ async fn a_linked_till_restores_and_gets_its_later_sales_back_from_the_cloud() {
 
     // The till is as it was: the same five receipts, the new product, nothing waiting.
     assert_eq!(receipts(&store).await, before);
+    // The tax invoice reads as it was handed over, with its number.
+    let again = invoices(&store)
+        .get(&r.owner, last.sale.id, None)
+        .await
+        .unwrap()
+        .expect("the tax invoice is back");
+    assert_eq!(again.document, invoice.document);
+    assert!(again.document.meta.receipt_number.ends_with("_00001"));
     let scones: i64 = sqlx::query_scalar("SELECT count(*) FROM products WHERE name = 'Scones'")
         .fetch_one(store.db().readers())
         .await

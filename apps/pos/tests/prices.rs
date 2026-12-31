@@ -90,9 +90,7 @@ fn one_key_sells_at_wholesale_prices_once_a_manager_allows_it() {
     assert!(!till.app.shows("Wholesale"));
     till.keys(&["shift+f7"]);
     till.see("This needs approval: wholesale prices for this sale.");
-    till.settle();
-    till.typed(OWNER_PIN);
-    till.keys(&["enter"]);
+    till.pin(OWNER_PIN);
     till.see("Wholesale");
     till.until("the wholesale price", |t| t.cart().total == m(20_000));
     // Back to retail is nobody's permission to give.

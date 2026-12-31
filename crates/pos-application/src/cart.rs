@@ -327,8 +327,10 @@ impl CartService {
         cart: Cart,
         repriced: Vec<CartLineId>,
     ) -> Result<CartView, AppError> {
-        let settings = self.carts.pricing_settings().await?;
-        let policy = settings.policy_for(&cart, self.today(ctx, &settings.timezone)?);
+        let mut settings = self.carts.pricing_settings().await?;
+        let today = self.today(ctx, &settings.timezone)?;
+        settings.charges = settings.charges.on(today, &settings.charge_changes);
+        let policy = settings.policy_for(&cart, today);
         let priced = price_cart(&cart.pricing_lines(), cart.order_discount.as_ref(), &policy)
             .map_err(|e| AppError::Validation(e.to_string(), pos_domain::HasErrorCode::error_code(&e)))?;
         let mut short_stock = std::collections::BTreeMap::new();

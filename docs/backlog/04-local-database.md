@@ -319,6 +319,9 @@ CREATE INDEX ix_products_category ON products(category_id) WHERE status = 'activ
 -- cart_lines and sale_lines gain `note` and `extra_of`; sales gain `order_no`, `table_name`,
 -- `takeaway`. New, on this till only: `kitchen_tickets` (what a printer has to print, kept until it
 -- did) and `order_numbers` (the last one given on each day).
+-- 0031: indexes only, for what sold since a day (`stock_movements(business_date)`), what there is of an
+-- item (`stock_balances(variant_id, bucket)`), a page of the product list (`products(name)`) and a
+-- sale by its number (`sales(receipt_seq)`).
 
 CREATE TABLE product_variants (
   variant_id                 TEXT PRIMARY KEY,

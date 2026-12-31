@@ -1,9 +1,10 @@
 //! Device-local reports (E14). Definitions: docs/reporting-definitions.md.
 
 use crate::api::app::err;
+use crate::api::device::PrintedDto;
 use crate::dto::{
-    CloudGroupByDto, CloudSalesReportDto, DateRangeDto, SalesSummaryDto, StockReportDto, TenderMixDto,
-    TopByDto, TopProductsDto,
+    CloudGroupByDto, CloudSalesReportDto, DateRangeDto, SalesSummaryDto, SavedFileDto, StockReportDto,
+    TenderMixDto, ToOrderDto, TopByDto, TopProductsDto, VatReportDto,
 };
 use crate::{ApiError, AppServices, card_guard};
 use serde_json::json;
@@ -70,6 +71,109 @@ pub async fn reports_stock(services: &AppServices, low_only: bool) -> Result<Sto
     let ctx = services.context().await?;
     let rows = services.app()?.reports.stock(&ctx, low_only).await.map_err(err)?;
     Ok(StockReportDto::from_rows(&rows, ctx.now()))
+}
+
+/// The VAT of the range by rate, what was sold without it, and the tax invoices issued (REP-009).
+pub async fn reports_vat(services: &AppServices, range: DateRangeDto) -> Result<VatReportDto, ApiError> {
+    card_guard::check("reports_vat", &json!({"range": &range}))?;
+    let ctx = services.context().await?;
+    let (from, to) = range.parse()?;
+    let report = services.app()?.reports.vat(&ctx, from, to).await.map_err(err)?;
+    VatReportDto::from_report(report, ctx.now())
+}
+
+/// How far to look back at what sold, how long the goods should last, and one supplier's alone.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OrderForDto {
+    pub look_back_weeks: u32,
+    pub cover_weeks: u32,
+    #[serde(default)]
+    pub supplier: Option<String>,
+}
+
+impl From<OrderForDto> for pos_application::reports::OrderFor {
+    fn from(o: OrderForDto) -> Self {
+        Self {
+            look_back_weeks: o.look_back_weeks,
+            cover_weeks: o.cover_weeks,
+            supplier: o.supplier,
+        }
+    }
+}
+
+/// What to order (INV-012), the most urgent first.
+pub async fn reports_to_order(services: &AppServices, what: OrderForDto) -> Result<ToOrderDto, ApiError> {
+    card_guard::check("reports_to_order", &json!({"what": &what}))?;
+    let ctx = services.context().await?;
+    let list = services
+        .app()?
+        .ordering
+        .list(&ctx, &what.into())
+        .await
+        .map_err(err)?;
+    Ok(ToOrderDto::from_list(list, ctx.now()))
+}
+
+/// The list on the receipt printer, by supplier and shelf.
+pub async fn to_order_print(services: &AppServices, what: OrderForDto) -> Result<PrintedDto, ApiError> {
+    card_guard::check("to_order_print", &json!({"what": &what}))?;
+    let ctx = services.context().await?;
+    let done = services
+        .app()?
+        .ordering
+        .print(&ctx, &what.into())
+        .await
+        .map_err(err)?;
+    Ok(done.into())
+}
+
+/// What the list is saved as.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListFileDto {
+    Pdf,
+    Csv,
+}
+
+/// Saves the list where the user says. `null` when the user cancels.
+pub async fn to_order_save(
+    services: &AppServices,
+    what: OrderForDto,
+    file: ListFileDto,
+) -> Result<Option<SavedFileDto>, ApiError> {
+    card_guard::check("to_order_save", &json!({"what": &what}))?;
+    let ctx = services.context().await?;
+    let ordering = &services.app()?.ordering;
+    let (bytes, name, kind, extension) = match file {
+        ListFileDto::Pdf => (
+            ordering.pdf(&ctx, &what.into()).await,
+            "to-order.pdf",
+            "PDF",
+            "pdf",
+        ),
+        ListFileDto::Csv => (
+            ordering.csv(&ctx, &what.into()).await,
+            "to-order.csv",
+            "CSV",
+            "csv",
+        ),
+    };
+    let bytes = bytes.map_err(err)?;
+    let Some(path) = services.save_where(name, kind, extension).await else {
+        return Ok(None);
+    };
+    crate::api::sale::write_replacing(&path, &bytes).map_err(ApiError::internal)?;
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    ordering.saved(&ctx, &file_name).await.map_err(err)?;
+    services.file_dialog.saved(&path);
+    Ok(Some(SavedFileDto {
+        file_name,
+        path: path.display().to_string(),
+    }))
 }
 
 /// Exports a dataset as CSV (RFC 4180, UTF-8 with BOM). Rust asks where to save it with

@@ -24,6 +24,7 @@ pub mod kitchen;
 pub mod labels;
 pub mod link;
 pub mod mode;
+pub mod ordering;
 pub mod payments;
 pub mod printing;
 pub mod queries;
