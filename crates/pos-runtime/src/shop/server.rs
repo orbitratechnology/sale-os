@@ -47,6 +47,11 @@ impl Main {
         .map_err(|e| e.to_string())
     }
 
+    /// Ends it, and waits until its files are closed.
+    pub async fn stop(self) {
+        self.0.stop().await;
+    }
+
     /// Where this till itself reaches it.
     pub fn here(&self) -> MainTill {
         MainTill {

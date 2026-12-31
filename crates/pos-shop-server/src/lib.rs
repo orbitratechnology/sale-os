@@ -89,6 +89,8 @@ struct Inner {
     signer: TokenSigner,
     own: LocalSql,
     inviting: Mutex<Option<Inviting>>,
+    /// The last to go: when this does, the files above are closed.
+    _closed: tokio::sync::oneshot::Sender<()>,
 }
 
 /// The main till at work, until it is dropped.
@@ -96,6 +98,7 @@ pub struct ShopServer {
     inner: Arc<Inner>,
     port: u16,
     listening: tokio::task::AbortHandle,
+    closed: Option<tokio::sync::oneshot::Receiver<()>>,
 }
 
 impl Drop for ShopServer {
@@ -140,12 +143,14 @@ impl ShopServer {
             // Numbers that tills have seen are not given out again for something else.
             pos_cloud_db::sync::skip_ahead(&*cloud.business(id)?.db)?;
         }
+        let (closes, closed) = tokio::sync::oneshot::channel();
         let inner = Arc::new(Inner {
             signer: TokenSigner::from_seed(&identity.token_seed, ISSUER),
             cloud,
             identity,
             own,
             inviting: Mutex::default(),
+            _closed: closes,
         });
         let (port, listening) = door::open(inner.clone(), o.alone, o.port).await?;
         tracing::info!(port, "this is the shop's main till");
@@ -153,7 +158,21 @@ impl ShopServer {
             inner,
             port,
             listening,
+            closed: Some(closed),
         })
+    }
+
+    /// Ends it, and waits until its files are closed: Windows moves no folder in which one is open. A
+    /// question that is being answered may keep them for a moment.
+    pub async fn stop(mut self) {
+        const MOST: std::time::Duration = std::time::Duration::from_secs(10);
+        let closed = self.closed.take();
+        drop(self);
+        if let Some(closed) = closed
+            && tokio::time::timeout(MOST, closed).await.is_err()
+        {
+            tracing::warn!("the main till's files are still open");
+        }
     }
 
     pub fn port(&self) -> u16 {

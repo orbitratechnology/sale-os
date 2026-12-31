@@ -162,6 +162,11 @@ pub(crate) fn replace_file_patient(from: &Path, to: &Path) -> std::io::Result<()
     while_held(to, ONE_OFF_WAIT, || std::fs::rename(from, to))
 }
 
+/// Moves a folder, waiting out a held file in it as `replace_file_patient` does.
+pub fn move_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    while_held(from, ONE_OFF_WAIT, || std::fs::rename(from, to))
+}
+
 /// Writes a small file so that a power cut leaves the old one or the new one, never half of it.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut new = path.as_os_str().to_owned();

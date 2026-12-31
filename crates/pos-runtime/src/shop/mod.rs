@@ -134,7 +134,7 @@ impl Shop {
             Agree::ThereIsMore => drop(backup::begin_replay(db).await.map_err(text)?),
             Agree::No => {
                 tracing::warn!("the shop's shared data is not that of this till; it begins anew");
-                drop(main);
+                main.stop().await;
                 set_aside(&dir)?;
                 main = start().await?;
             }
@@ -279,7 +279,7 @@ pub(crate) async fn agree(main: &Main, store: &SqliteStore, facts: &LinkFacts) -
 pub(crate) fn set_aside(dir: &Path) -> Result<(), String> {
     if dir.exists() {
         let aside = dir.with_file_name(format!("shop-before-{}", crate::backups::now_ms()));
-        std::fs::rename(dir, aside).map_err(|e| e.to_string())?;
+        pos_local_db::move_folder(dir, &aside).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -299,8 +299,10 @@ async fn is_its_own(
     }
     match Main::start(dir, key, false, alone, Some(known.port)).await {
         Ok(main) => {
-            hex(&main.here().certificate) == known.certificate
-                && agree(&main, store, facts).await.is_ok_and(|a| a != Agree::No)
+            let its_own = hex(&main.here().certificate) == known.certificate
+                && agree(&main, store, facts).await.is_ok_and(|a| a != Agree::No);
+            main.stop().await;
+            its_own
         }
         Err(e) => {
             tracing::warn!(error = %e, "the shop's shared data does not open; that of the backup is taken");
@@ -319,7 +321,7 @@ async fn from_the_backup(db: &LocalDb, dir: &Path) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?;
     std::fs::write(coming.join(ANEW), b"").map_err(|e| e.to_string())?;
-    std::fs::rename(&coming, dir).map_err(|e| e.to_string())
+    pos_local_db::move_folder(&coming, dir).map_err(|e| e.to_string())
 }
 
 /// Tells this till when the main till came back from a backup: what that one lost goes there again.

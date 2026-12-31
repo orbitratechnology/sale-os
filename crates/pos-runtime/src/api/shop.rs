@@ -233,7 +233,7 @@ pub async fn shop_make_main(services: &AppServices) -> Result<(), ApiError> {
     let mut main = start().await?;
     if shop::agree(&main, &store, &facts).await.map_err(io)? != Agree::Yes {
         // It was the main till before, and was put back to a backup of an earlier day since.
-        drop(main);
+        main.stop().await;
         shop::set_aside(&folder(&services.data_dir)).map_err(io)?;
         main = start().await?;
     }

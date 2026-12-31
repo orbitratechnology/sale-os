@@ -280,3 +280,24 @@ async fn the_files_open_with_the_key_only() {
     assert!(ShopServer::start(other).await.is_err());
     assert!(ShopServer::start(options(dir.path(), false)).await.is_ok());
 }
+
+/// Where the shop's data is moved aside, nothing may be open in it any more: Windows does not move such a
+/// folder. Also not by a till that is still connected.
+#[tokio::test(flavor = "multi_thread")]
+async fn once_it_has_stopped_its_files_are_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("shop");
+    for n in 0..20 {
+        let shop = Shop::open(&folder).await;
+        let (main, joined) = join(&shop.invite(), stranger()).await.unwrap();
+        let (session, _) = session(&main, &joined).await;
+        session.ack().await.unwrap();
+        shop.server.stop().await;
+        #[cfg(target_os = "linux")]
+        for open in std::fs::read_dir("/proc/self/fd").unwrap().filter_map(Result::ok) {
+            let file = std::fs::read_link(open.path()).unwrap_or_default();
+            assert!(!file.starts_with(&folder), "{file:?} is open, round {n}");
+        }
+        std::fs::rename(&folder, dir.path().join(format!("before-{n}"))).unwrap();
+    }
+}
