@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use support::{At, OWNER_PIN, TestTill};
+use support::{At, Drive, OWNER_PIN, TestTill};
 
 const TEA: &str = "4791234567891";
 const OPENS: &str = "role:button[/camera|කැමරා|கேமரா/] >> nth=0";
@@ -576,6 +576,81 @@ fn the_owners_key_and_data_fit_in_every_language() {
             till.settle();
             look(&till, "the export");
             dir = till.gone();
+        }
+    }
+    assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
+}
+
+/// The code to sign in to a drive with, and a drive that wants its owner again, that is full, or that a
+/// backup goes to.
+#[test]
+fn the_owners_drive_fits_in_every_language() {
+    let keys = Arc::new(MemoryDbKey::default());
+    let first = TestTill::keyed(tempfile::tempdir().unwrap(), keys.clone());
+    first.set_up();
+    first.run(api::backup::backup_now(&first.services)).unwrap();
+    let drive = Drive::new(&first, drive_stand_in::Of::Microsoft);
+    let dir = first.gone();
+    let of = |id: &str, owner: &str, trouble: serde_json::Value| {
+        serde_json::json!({ "id": id, "online": true, "trouble": trouble,
+            "to": { "kind": "drive", "company": "microsoft", "owner": owner },
+            "last": { "backup": "x", "madeAt": 1_798_000_000_000_i64, "at": 1_798_000_000_000_i64, "sequence": 0 } })
+    };
+    let places = [
+        of(
+            "a",
+            "nu…@nuwanstores.example.com",
+            serde_json::json!({ "kind": "signIn" }),
+        ),
+        of(
+            "b",
+            "ka…@example.com",
+            serde_json::json!({ "kind": "full", "at": 4_000_000_000_000_i64 }),
+        ),
+        of("c", "Nuwan Perera", serde_json::json!({ "kind": "away" })),
+    ];
+    let kept = serde_json::json!({ "places": places, "since": 1 }).to_string();
+    std::fs::write(dir.path().join("backup-config.json"), kept).unwrap();
+    // Nothing there changes meanwhile.
+    drive.there.offline(true);
+    let mut dir = dir;
+    let mut problems = Vec::new();
+    for (width, height) in [(360.0, 740.0), (820.0, 1180.0), (1180.0, 820.0)] {
+        for language in ["en-LK", "si-LK", "ta-LK"] {
+            let look = configured(width, height, language);
+            let mut till = TestTill::keyed_beside(&drive, dir, keys.clone(), At::Till, look);
+            let mut look = |till: &TestTill, what: &str| {
+                for p in misplaced(till, width, height).into_iter().chain(small(till)) {
+                    problems.push(format!("{width}×{height} {language} {what}: {p}"));
+                }
+            };
+            till.keys(&["ctrl+,"]);
+            till.settle();
+            till.press(&format!(
+                "text:{} >> nth=0",
+                says(language, "settings", "backups")
+            ));
+            till.see(&says(language, "drives", "no_room_there"));
+            till.settle();
+            look(&till, "the places");
+            drive.there.offline(false);
+            till.press("role:button[OneDrive…]");
+            till.see("GQVQ-JKEC");
+            drive.there.offline(true);
+            look(&till, "the code");
+            dir = till.gone();
+
+            drive.there.offline(false);
+            let empty = tempfile::tempdir().unwrap();
+            let shape = configured(width, height, language);
+            let mut new = TestTill::keyed_beside(&drive, empty, Arc::default(), At::SignIn, shape);
+            new.press(&says(language, "recover", "bring_a_till_back"));
+            new.settle();
+            look(&new, "the ways back");
+            new.press("role:button[OneDrive]");
+            new.see("GQVQ-JKEC");
+            drive.there.offline(true);
+            look(&new, "the code on a new device");
         }
     }
     assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());

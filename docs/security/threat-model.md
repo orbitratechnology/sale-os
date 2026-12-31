@@ -71,6 +71,9 @@
 | | *Denial of service*: uploads fill the store | 1 GB for each backup, seven for each till, 9 GB for all | One business can use up the room of all; the owner is told, and backups on the tills go on |
 | | Credential stuffing on sign-in | Per-email and per-IP rate limits; the same answer and timing for a wrong password and an unknown email | — |
 | | *Information disclosure* in errors | Problem+JSON with codes; another business's records answer as not found | — |
+| **The owner's drive** | *Information disclosure*: the company, or whoever gets into the account, reads the backups | Encrypted on the till; the key never goes there. The till sees only its own files ([ADR-040](../adr/0040-the-owners-drive-with-a-code.md)) | They see when a shop makes copies and how large they are |
+| | *Spoofing*: someone else's drive is signed in to at an open till | Only an owner can; the place shows whose it is, and the copies there open with the recovery key only | — |
+| | *Elevation*: the permission is stolen from the till | In the system's keychain; it opens nothing but Sale OS's own files | The owner takes it back in their Google or Microsoft account |
 | **Supply chain** | Vulnerable dependencies | `cargo deny` (advisories, licenses, sources) in CI. No JavaScript package ships with, builds or tests the app (F-04) | — |
 | | Malicious update | Updates are off until there is a key. When on: a manifest signed with it, HTTPS, size and SHA-256, never an older version (NSH updater; docs/releasing.md) | **F-09**: packages are not code-signed yet |
 
@@ -95,8 +98,8 @@
 
 **What the till's process may do.** It is a native program with its user's rights: files, network,
 devices. Nothing in it runs code that it did not ship: no web view, no script engine, no plug-ins.
-It opens no port. It talks to the cloud address it was built for (or `POS_CLOUD_URL`), over HTTPS,
-and to the printers and devices that an owner chose.
+It opens no port. It talks to the cloud address it was built for (or `POS_CLOUD_URL`), to Google or
+Microsoft once an owner signed in to a drive there, all over HTTPS, and to the printers and devices that an owner chose.
 
 **Content policy of the back office** (`apps/cloud-api/src/web.rs`). `default-src 'none'`;
 `script-src 'self' 'wasm-unsafe-eval'` (WebAssembly may be compiled; `eval` may not);

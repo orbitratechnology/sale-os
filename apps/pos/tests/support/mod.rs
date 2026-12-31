@@ -152,6 +152,36 @@ impl Cloud {
     }
 }
 
+/// The owner's Google Drive or OneDrive, on this computer.
+pub struct Drive {
+    pub there: drive_stand_in::StandIn,
+    permissions: Arc<pos_runtime::drives::MemoryDriveKeys>,
+}
+
+impl Drive {
+    pub fn new(till: &TestTill, of: drive_stand_in::Of) -> Self {
+        let drive = Self {
+            there: till.runtime.block_on(drive_stand_in::StandIn::start(of)),
+            permissions: Arc::default(),
+        };
+        drive.known_to(&till.services);
+        drive
+    }
+
+    /// The till was registered with this company.
+    pub fn known_to(&self, till: &AppServices) {
+        use pos_runtime::drives::{Addresses, Company, DriveApp};
+        let (sign_in, api) = self.there.addresses();
+        let (company, secret) = match self.there.of() {
+            drive_stand_in::Of::Google => (Company::Google, Some(drive_stand_in::CLIENT_SECRET)),
+            drive_stand_in::Of::Microsoft => (Company::Microsoft, None),
+        };
+        let at = Addresses { sign_in, api };
+        let app = DriveApp::new(company, drive_stand_in::CLIENT_ID, secret, Some(at)).unwrap();
+        till.use_drives(vec![app], self.permissions.clone());
+    }
+}
+
 /// How far the shop is when the window opens.
 #[derive(Clone, Copy, PartialEq)]
 pub enum At {
@@ -248,7 +278,7 @@ impl TestTill {
         keys: Arc<MemoryDbKey>,
         configure: impl FnOnce(&mut EngineConfig),
     ) -> Self {
-        Self::keyed_at(dir, keys, At::SignIn, configure)
+        Self::keyed_at(dir, keys, At::SignIn, None, configure)
     }
 
     /// The same, with its owner signed in already.
@@ -257,13 +287,25 @@ impl TestTill {
         keys: Arc<MemoryDbKey>,
         configure: impl FnOnce(&mut EngineConfig),
     ) -> Self {
-        Self::keyed_at(dir, keys, At::Till, configure)
+        Self::keyed_at(dir, keys, At::Till, None, configure)
+    }
+
+    /// One that was registered with this drive's company from the start.
+    pub fn keyed_beside(
+        drive: &Drive,
+        dir: tempfile::TempDir,
+        keys: Arc<MemoryDbKey>,
+        at: At,
+        configure: impl FnOnce(&mut EngineConfig),
+    ) -> Self {
+        Self::keyed_at(dir, keys, at, Some(drive), configure)
     }
 
     fn keyed_at(
         dir: tempfile::TempDir,
         keys: Arc<MemoryDbKey>,
         at: At,
+        drive: Option<&Drive>,
         configure: impl FnOnce(&mut EngineConfig),
     ) -> Self {
         let runtime: &'static Runtime = Box::leak(Box::new(Runtime::new().unwrap()));
@@ -273,6 +315,9 @@ impl TestTill {
             let s = AppServices::start_with(dir.path(), None, hasher, keys)
                 .await
                 .with_file_dialog(Arc::new(files.clone()));
+            if let Some(drive) = drive {
+                drive.known_to(&s);
+            }
             if at == At::Till {
                 let who = api::app::auth_list_users(&s).await.unwrap();
                 api::app::auth_login(&s, who[0].user_id, OWNER_PIN.into())
@@ -282,6 +327,10 @@ impl TestTill {
             s
         });
         let mut till = Self::window(runtime, dir, files, Arc::new(services), configure);
+        if at == At::Till {
+            // Its keys are heard once it is there.
+            till.see(ENTRY);
+        }
         till.settle();
         till
     }

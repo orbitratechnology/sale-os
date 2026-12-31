@@ -11,7 +11,9 @@
 use crate::ApiError;
 use crate::cloud_backups::{self, CloudCopies, Sent};
 use crate::db_key::{DbKeyStore, Slot};
-use crate::phone_folder::{self, Fetched, Known, PhoneFolder};
+use crate::drives::{Drives, SignedIn};
+use crate::far_folder::{Fetched, Known};
+use crate::phone_folder::{self, PhoneFolder};
 use crate::places::{self, Checked, Copied, Place, Reach, To, Trouble};
 use pos_domain::ErrorCode;
 use pos_local_db::LocalDb;
@@ -20,7 +22,7 @@ use pos_local_db::crypto::{self, FileKind};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
@@ -87,7 +89,7 @@ impl Config {
         {
             let online = match &to {
                 To::Folder { path } => places::goes_online(path, &places::drives()),
-                To::Phone { .. } => false,
+                To::Phone { .. } | To::Drive { .. } => false,
             };
             let mut place = Place::new(to, online);
             // The same each time it is read, until something is written.
@@ -146,12 +148,22 @@ pub enum BackupNotice {
     Old { days: u32 },
 }
 
+/// What the places do just now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CopiesNow {
+    /// Goes up whenever something is noted of a place: a copy arrived, or did not.
+    pub changes: u64,
+    /// The drives a backup goes to, by the id of their place, with how many hundredths are there.
+    pub sending: Vec<(String, u8)>,
+}
+
 pub(crate) struct Backups {
     db: LocalDb,
     data_dir: PathBuf,
     config_path: PathBuf,
     /// One change to that file at a time.
     changing: Mutex<()>,
+    changes: AtomicU64,
     /// The way to the cloud, when this app has one.
     cloud: Option<CloudCopies>,
     /// For copies that are looked into, and what is fetched.
@@ -161,6 +173,13 @@ pub(crate) struct Backups {
     known: Mutex<HashMap<String, Known>>,
     /// Places that something is copied to just now.
     copying: Mutex<HashSet<String>>,
+    /// The owner's drives on the web.
+    drives: Arc<Drives>,
+    /// What is in them, as last heard: a page does not wait for the network.
+    in_drives: Mutex<HashMap<String, Vec<BackupInfo>>>,
+    /// Drives that the owner wants a copy in now, and what wakes their worker.
+    asked: Mutex<HashSet<String>>,
+    bell: Arc<tokio::sync::Notify>,
     /// The last attempt made no backup.
     failed: AtomicBool,
     /// The database turned out to be damaged.
@@ -224,6 +243,7 @@ impl Backups {
         db: LocalDb,
         data_dir: &Path,
         cloud: Option<CloudCopies>,
+        drives: Arc<Drives>,
         damaged: Arc<AtomicBool>,
     ) -> Arc<Self> {
         let work = work_in(data_dir);
@@ -234,11 +254,16 @@ impl Backups {
             data_dir: data_dir.to_owned(),
             config_path: data_dir.join(REMEMBERED),
             changing: Mutex::default(),
+            changes: AtomicU64::new(0),
             cloud,
             work,
             phone: OnceLock::new(),
             known: Mutex::default(),
             copying: Mutex::default(),
+            drives,
+            in_drives: Mutex::default(),
+            asked: Mutex::default(),
+            bell: Arc::default(),
             failed: AtomicBool::new(false),
             damaged,
             old: AtomicI64::new(0),
@@ -274,6 +299,159 @@ impl Backups {
                 tokio::time::sleep(TICK).await;
             }
         });
+        let (me, bell) = (Arc::downgrade(self), self.bell.clone());
+        tokio::spawn(async move {
+            let mut wait = Duration::from_secs(150);
+            loop {
+                tokio::select! {
+                    () = tokio::time::sleep(wait) => {}
+                    () = bell.notified() => {}
+                }
+                let Some(me) = me.upgrade() else { return };
+                me.tend_drives(now_ms()).await;
+                wait = TICK;
+            }
+        });
+    }
+
+    /// Brings the owner's drives up to date, side by side: an upload that was cut off goes on, and
+    /// each gets its backup of the day.
+    pub(crate) async fn tend_drives(&self, now: i64) {
+        let here = self.to_copy();
+        let mut wanting = Vec::new();
+        for place in self.places().into_iter().filter(|p| p.company().is_some()) {
+            if held(&self.copying).contains(&place.id) {
+                continue;
+            }
+            let asked = held(&self.asked).remove(&place.id);
+            if place.rests(now) && !asked {
+                continue;
+            }
+            let begun = self.drives.uploads.backup_for(&place.id);
+            let begun = here.iter().find(|b| !asked && Some(&b.id) == begun.as_ref());
+            let next = here.first().filter(|newest| place.wants(newest, now, asked));
+            let Some(this) = begun.or(next) else { continue };
+            if crypto::file_kind(&this.path) == FileKind::Encrypted {
+                wanting.push((place, this.clone()));
+            } else {
+                tracing::error!(file = %this.id, "not encrypted, so not sent");
+                self.note(&place.id, |p| {
+                    p.trouble = Some(Trouble::Failed {
+                        says: "the backup is not encrypted".into(),
+                        at: now,
+                    });
+                });
+            }
+        }
+        if wanting.is_empty() {
+            return;
+        }
+        let ids: Vec<String> = wanting.iter().map(|(p, _)| p.id.clone()).collect();
+        self.copy_to(wanting, now).await;
+        for id in ids {
+            self.look_into_drive(&id).await;
+        }
+        self.refresh().await;
+    }
+
+    /// Hears what is in a drive.
+    async fn look_into_drive(&self, id: &str) {
+        let Some(place) = self.place(id) else { return };
+        let mut known = held(&self.known).get(id).cloned().unwrap_or_default();
+        let reach = self.reach();
+        let found = blocking(move || place.list(&reach, &mut known).map(|all| (all, known))).await;
+        match found {
+            Ok((all, known)) => {
+                held(&self.known).entry(id.to_owned()).or_default().extend(known);
+                held(&self.in_drives).insert(id.to_owned(), all);
+            }
+            Err(e) => tracing::info!(error = %e, "a drive could not be read"),
+        }
+    }
+
+    /// Hears what is in all of them.
+    pub(crate) async fn look_into_drives(&self) {
+        for place in self.places().iter().filter(|p| p.company().is_some()) {
+            self.look_into_drive(&place.id).await;
+        }
+    }
+
+    /// Hundredths of the backup that goes to this drive now; `None` when none does.
+    pub(crate) fn sending(&self, id: &str) -> Option<u8> {
+        let under_way = held(&self.copying).contains(id);
+        under_way.then(|| self.drives.uploads.hundredths(id).unwrap_or(0))
+    }
+
+    pub(crate) fn under_way(&self) -> CopiesNow {
+        let mut ids: Vec<String> = held(&self.copying).iter().cloned().collect();
+        ids.sort();
+        CopiesNow {
+            changes: self.changes.load(Ordering::Relaxed),
+            sending: ids
+                .into_iter()
+                .filter_map(|id| Some((id.clone(), self.drives.uploads.hundredths(&id)?)))
+                .collect(),
+        }
+    }
+
+    /// The owner signed in: a new place, or one that goes on. Its copy goes there by itself.
+    pub(crate) async fn signed_in(&self, done: SignedIn) -> Result<(), AddError> {
+        let to = To::Drive {
+            company: done.company,
+            owner: done.owner.clone(),
+        };
+        let places = self.places();
+        // The same drive once more is a permission renewed, not a second place.
+        let same = |p: &&Place| done.place.as_ref() == Some(&p.id) || done.owner.is_some() && p.to == to;
+        let id = match places.iter().find(same) {
+            Some(there) => there.id.clone(),
+            None if places.len() >= places::MOST => return Err(AddError::TooMany),
+            None => String::new(),
+        };
+        let place = Place::new(to.clone(), true);
+        let new = id.is_empty();
+        let id = if new { place.id.clone() } else { id };
+        self.drives.keep(&id, &done).await.map_err(AddError::Failed)?;
+        self.change(|c| {
+            c.forgotten = false;
+            if new {
+                c.places.push(place);
+            } else if let Some(p) = c.place(&id) {
+                // Another person's drive has none of the copies.
+                if p.to != to {
+                    p.to = to;
+                    p.last = None;
+                    p.checked = None;
+                }
+                p.trouble = None;
+            }
+        })
+        .map_err(|e| AddError::Failed(e.to_string()))?;
+        self.ask_for_a_copy(&id);
+        Ok(())
+    }
+
+    /// A till that was brought back from its owner's drive keeps it as a place.
+    pub(crate) async fn goes_on_in(&self, from: &Place, backup: &BackupInfo) {
+        let mut place = Place::new(from.to.clone(), true);
+        place.last = Some(Copied {
+            backup: backup.id.clone(),
+            made_at: backup.meta.created_at,
+            at: backup.meta.created_at,
+            sequence: backup.meta.outbox_sequence,
+        });
+        let kept = match self.drives.stay(&place.id).await {
+            Ok(()) => self.change(|c| c.places.push(place)).map_err(|e| e.to_string()),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = kept {
+            tracing::warn!(error = %e, "the drive the till came back from gets no more copies");
+        }
+    }
+
+    fn ask_for_a_copy(&self, id: &str) {
+        held(&self.asked).insert(id.to_owned());
+        self.bell.notify_one();
     }
 
     /// The device this till is linked as, when it is.
@@ -438,33 +616,42 @@ impl Backups {
 
     /// Copies a backup to every place that should get it now, all at once.
     async fn hand_out(&self, made: &BackupInfo, now: i64, asked: bool) {
-        let wanting = self
+        let (drives, wanting): (Vec<Place>, Vec<Place>) = self
             .config()
             .places
             .into_iter()
-            .filter(|p| p.wants(made, now, asked) && (asked || !p.rests(now)));
-        self.copy_to(wanting.collect(), made, now).await;
+            .filter(|p| p.wants(made, now, asked) && (asked || !p.rests(now)))
+            .partition(|p| p.company().is_some());
+        // On their own: a slow line must not hold up the backups made here.
+        if asked {
+            drives.iter().for_each(|p| self.ask_for_a_copy(&p.id));
+        } else if !drives.is_empty() {
+            self.bell.notify_one();
+        }
+        self.copy_to(wanting.into_iter().map(|p| (p, made.clone())).collect(), now)
+            .await;
     }
 
-    async fn copy_to(&self, wanting: Vec<Place>, made: &BackupInfo, now: i64) {
+    async fn copy_to(&self, wanting: Vec<(Place, BackupInfo)>, now: i64) {
         let mut under_way = tokio::task::JoinSet::new();
-        for place in wanting {
+        for (place, made) in wanting {
             // A place that has not answered yet is not asked a second time.
             if !held(&self.copying).insert(place.id.clone()) {
                 continue;
             }
             let known = held(&self.known).remove(&place.id).unwrap_or_default();
-            let (made, reach) = (made.clone(), self.reach());
+            let reach = self.reach();
             under_way.spawn(async move {
-                let (done, known) = places::copied(place.clone(), made, reach, known, now).await;
-                (place, done, known)
+                let (done, known) = places::copied(place.clone(), made.clone(), reach, known, now).await;
+                (place, made, done, known)
             });
         }
         while let Some(finished) = under_way.join_next().await {
-            let Ok((place, done, known)) = finished else {
+            let Ok((place, made, done, known)) = finished else {
                 continue;
             };
             held(&self.copying).remove(&place.id);
+            self.drives.uploads.rests(&place.id);
             held(&self.known).insert(place.id.clone(), known);
             if done.is_ok() {
                 self.renew(&place).await;
@@ -539,8 +726,12 @@ impl Backups {
     /// Reads the last copy in a place back, all of it. `Ok(false)`: it is not whole, and a new one
     /// goes there next.
     pub(crate) async fn check(&self, id: &str, now: i64) -> Result<bool, String> {
-        let _one = self.running.lock().await;
         let place = self.place(id).ok_or("no such place")?;
+        // What comes over the internet can take long.
+        let _one = match place.company() {
+            None => Some(self.running.lock().await),
+            Some(_) => None,
+        };
         let last = place.last.clone().ok_or("nothing was copied there yet")?;
         let (there, reach) = (place.clone(), self.reach());
         let fetched = blocking(move || {
@@ -628,6 +819,7 @@ impl Backups {
     fn reach(&self) -> Reach {
         Reach {
             phone: self.phone(),
+            drives: self.drives.clone(),
             work: self.work.clone(),
         }
     }
@@ -669,7 +861,7 @@ impl Backups {
 
     /// What the owner should hear of, the most pressing first.
     pub(crate) fn notice(&self) -> Option<BackupNotice> {
-        let bad = |p: &Place| matches!(p.trouble, Some(Trouble::Failed { .. } | Trouble::Damaged));
+        let bad = |p: &Place| !matches!(p.trouble, None | Some(Trouble::Away));
         let config = self.config();
         if self.failed.load(Ordering::Relaxed)
             || config.forgotten
@@ -711,7 +903,7 @@ impl Backups {
             let _one = self.running.lock().await;
             match (self.to_copy().first(), self.place(&id)) {
                 (Some(newest), Some(place)) => {
-                    self.copy_to(vec![place], newest, now_ms()).await;
+                    self.copy_to(vec![(place, newest.clone())], now_ms()).await;
                     self.place(&id).and_then(|p| p.trouble)
                 }
                 _ => None,
@@ -738,19 +930,29 @@ impl Backups {
             Some(c.places.remove(at))
         })?;
         held(&self.known).remove(id);
-        if let (Some(phone), Some(To::Phone { place })) = (self.phone(), gone.map(|p| p.to)) {
-            phone.forget(&place);
+        held(&self.in_drives).remove(id);
+        match (gone.map(|p| p.to), self.phone()) {
+            (Some(To::Phone { place }), Some(phone)) => phone.forget(&place),
+            (Some(To::Drive { .. }), _) => {
+                let (drives, id) = (self.drives.clone(), id.to_owned());
+                tokio::spawn(async move { drives.forget(&id).await });
+            }
+            _ => {}
         }
         Ok(())
     }
 
-    /// Brings one place up to date now.
+    /// Brings one place up to date now; a drive by itself, while the owner goes on.
     pub(crate) async fn copy_now(&self, id: &str) -> Result<(), String> {
+        if self.place(id).is_some_and(|p| p.company().is_some()) {
+            self.ask_for_a_copy(id);
+            return Ok(());
+        }
         {
             let _one = self.running.lock().await;
             let place = self.place(id).ok_or("no such place")?;
             if let Some(newest) = self.to_copy().first() {
-                self.copy_to(vec![place], newest, now_ms()).await;
+                self.copy_to(vec![(place, newest.clone())], now_ms()).await;
             }
         }
         self.refresh().await;
@@ -786,6 +988,7 @@ impl Backups {
         let out = change(&mut config);
         let text = serde_json::to_vec_pretty(&config).map_err(std::io::Error::other)?;
         pos_local_db::write_whole(&self.config_path, &text)?;
+        self.changes.fetch_add(1, Ordering::Relaxed);
         Ok(out)
     }
 
@@ -829,6 +1032,15 @@ impl Backups {
         let mut out: Vec<(BackupInfo, At)> = self.db.backups().into_iter().map(|b| (b, At::Here)).collect();
         let mut listed: HashSet<String> = out.iter().map(|(b, _)| b.id.clone()).collect();
         for place in self.places() {
+            if place.company().is_some() {
+                let there = held(&self.in_drives).get(&place.id).cloned().unwrap_or_default();
+                for b in there {
+                    if listed.insert(b.id.clone()) {
+                        out.push((b, At::Place(place.clone())));
+                    }
+                }
+                continue;
+            }
             let known = held(&self.known).get(&place.id).cloned().unwrap_or_default();
             let (there, reach) = (place.clone(), self.reach());
             let found = blocking(move || {

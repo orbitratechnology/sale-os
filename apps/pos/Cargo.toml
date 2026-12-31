@@ -67,6 +67,7 @@ frust-file-dialogs = "=0.6.10"
 nsh-platform-android = { version = "0.11.1", default-features = false }
 
 [dev-dependencies]
+drive-stand-in.workspace = true
 # A real cloud in the process, for a till that is brought back from it.
 axum = { workspace = true, features = ["http1", "tokio"] }
 cloud-api = { path = "../cloud-api", features = ["local"] }

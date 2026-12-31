@@ -7,6 +7,7 @@
 
 pub mod client;
 pub mod credentials;
+pub mod drives;
 pub mod keychain;
 pub mod session;
 

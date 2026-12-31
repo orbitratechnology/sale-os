@@ -63,7 +63,8 @@ The steps below are for Windows, where the pilot is; the others are the same but
 5. **Logo.** Settings → Business → Choose a logo… (PNG or JPEG). It is printed on receipts
    saved as PDF.
 6. **Where copies go.** Settings → Backups → Add a place: a USB stick, and the shop's own OneDrive, Google Drive or
-   Dropbox if it is on this computer. Two places are better than one. Phones and tablets have it too: make a folder on
+   Dropbox if it is on this computer. On any device, *Google Drive…* and *OneDrive…* sign in with a code on the owner's
+   phone (where the build has them: [drives](../drives.md)). Two places are better than one. Phones and tablets have it too: make a folder on
    the stick first.
 7. **Practise** a few sales, a return, and a drawer open and close. Then **Go live** (the
    SANDBOX banner → Go live…). Sandbox sales stay excluded from reports.

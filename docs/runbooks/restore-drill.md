@@ -57,7 +57,7 @@ sessions after the backup come back from the cloud.
 ## On a new device
 
 For a till that is lost, stolen or broken. Needed: a backup (a stick, the second folder, or one file that
-came by email or from a drive on the web) and the **recovery key** the owner wrote down.
+came by email or from a drive on the web, or the owner's phone to sign in to their Google Drive or OneDrive) and the **recovery key** the owner wrote down.
 
 1. Install Sale OS. On "Set up Sale OS" choose **Bring a till back from a backup**.
 2. Choose where the backup is, then the backup. The newest is usually right.

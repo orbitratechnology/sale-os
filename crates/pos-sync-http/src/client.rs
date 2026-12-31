@@ -301,7 +301,7 @@ fn piece_path(backup_id: &str, n: u64) -> String {
 
 /// E19-T05: tokens and passwords only travel over TLS. Plain HTTP is allowed to this
 /// computer alone (development and tests).
-fn check_base_url(base_url: &str) -> Result<(), String> {
+pub(crate) fn check_base_url(base_url: &str) -> Result<(), String> {
     let lower = base_url.to_ascii_lowercase();
     if lower.starts_with("https://") {
         return Ok(());

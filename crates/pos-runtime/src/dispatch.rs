@@ -3,6 +3,7 @@
 //! [`crate::api`] directly.
 
 use crate::api::*;
+use crate::drives::Company;
 use crate::dto::*;
 use crate::{ApiError, AppServices};
 use pos_domain::{
@@ -65,6 +66,8 @@ commands! {
     backup_status();
     backup_now();
     backup_add_folder();
+    backup_drive_sign_in(company: Company, place_id: Option<String>);
+    backup_drive_signed_in();
     backup_add_drive(drive_id: String);
     backup_remove_place(place_id: String);
     backup_copy_now(place_id: String);
@@ -79,6 +82,8 @@ commands! {
     recover_look_here();
     recover_choose_folder();
     recover_choose_file();
+    recover_drive_sign_in(company: Company);
+    recover_drive_signed_in();
     recover_check(backup_id: String, recovery_key: Option<String>);
     recover_here(backup_id: String, recovery_key: Option<String>);
     repair_offer();

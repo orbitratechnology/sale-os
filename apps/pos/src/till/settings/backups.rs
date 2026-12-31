@@ -5,19 +5,28 @@ use super::Desk;
 use super::export::export_dialog;
 use super::owners_key::{key_dialog, new_key_dialog};
 use crate::clock;
+use crate::till::drives;
 use crate::till::errors::{describe, describe_code};
 use crate::till::records::{self, Loaded};
 use crate::till::start::key::{key_field, typed};
 use crate::till::words::{file_size, key_changed, restored, sales, without_a_copy};
 use crate::ui::{self, Kind, Tone, Width, icons, part, setting, stack};
+use nsh_base::ButtonElement;
 use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_domain::catalog::Tint;
 use pos_runtime::ApiError;
+use pos_runtime::CopiesNow;
 use pos_runtime::api::backup;
-use pos_runtime::api::backup::{BackupCheckDto, BackupDto, BackupPlaceDto, BackupStatusDto, RecoveryKeyDto};
+use pos_runtime::api::backup::{
+    BackupCheckDto, BackupDto, BackupPlaceDto, BackupStatusDto, DriveAnswerDto, DriveCodeDto, RecoveryKeyDto,
+};
+use pos_runtime::drives::Company;
+use std::time::Duration;
 
+/// How often the page looks what the copies do.
+const LOOK: Duration = Duration::from_secs(1);
 /// How many are listed before "Show more".
 const FIRST: usize = 8;
 
@@ -27,6 +36,8 @@ enum Open {
     NewKey,
     Export,
     Restore(BackupDto),
+    /// The owner lets Sale OS into their drive.
+    Drive(DriveCodeDto),
 }
 
 /// Why the app starts again.
@@ -43,6 +54,7 @@ struct Safe {
     open: Signal<Option<Open>>,
     checks: Signal<Vec<(String, BackupCheckDto)>>,
     restarting: Signal<Option<Again>>,
+    copies: Signal<CopiesNow>,
 }
 
 fn why(kind: &str) -> String {
@@ -100,6 +112,66 @@ impl Safe {
         );
     }
 
+    /// How far the uploads are; the page is read anew when a copy arrived, or did not.
+    fn watch_copies(self) {
+        let now = self.desk.till.with_services(pos_runtime::AppServices::copies_now);
+        let before = self.copies.get_untracked();
+        if before == now {
+            return;
+        }
+        let news = before.changes != now.changes || before.sending.len() != now.sending.len();
+        self.copies.set(now);
+        if news {
+            self.now.again();
+        }
+    }
+
+    /// Asks for a code, then waits until the owner has answered on their phone.
+    fn sign_in(self, company: Company, place: Option<String>) {
+        self.desk.run(
+            move |s| async move { backup::backup_drive_sign_in(&s, company, place).await },
+            move |answer| match answer {
+                Ok(code) => {
+                    self.ask(Open::Drive(code.clone()));
+                    self.wait_for_the_owner(code);
+                }
+                Err(e) => self.desk.problem.set(Some(drives::wrong(&e))),
+            },
+        );
+    }
+
+    fn wait_for_the_owner(self, code: DriveCodeDto) {
+        let till = self.desk.till;
+        self.desk.start(async move {
+            loop {
+                let answer = till
+                    .ask(|s| async move { backup::backup_drive_signed_in(&s).await })
+                    .await;
+                // Closed, or there is another code by now.
+                let this = Open::Drive(code.clone());
+                if self.open.with_untracked(|open| *open != Some(this)) {
+                    return;
+                }
+                let trouble = match answer {
+                    Ok(DriveAnswerDto::Waiting) => continue,
+                    Ok(DriveAnswerDto::Done) => {
+                        let drive = code.company.drive();
+                        till.notices.done(t!("drives.copies_go_there_now", drive = drive));
+                        None
+                    }
+                    Ok(other) => drives::trouble(other),
+                    Err(e) => Some(drives::wrong(&e)),
+                };
+                batch(|| {
+                    self.open.set(None);
+                    self.desk.problem.set(trouble);
+                });
+                self.now.again();
+                return;
+            }
+        });
+    }
+
     /// Which backups the cloud has is asked apart, so the page does not wait for the network.
     fn look_in_cloud(self) {
         let till = self.desk.till;
@@ -108,7 +180,7 @@ impl Safe {
             if let Ok(found) = till
                 .ask(|s| async move { backup::backup_look_in_cloud(&s).await })
                 .await
-                && found.cloud.is_some()
+                && (found.cloud.is_some() || found.places.iter().any(|p| p.company.is_some()))
             {
                 self.now.again();
             }
@@ -243,7 +315,9 @@ pub(super) fn backups() -> impl IntoElement {
         open: signal(None),
         checks: signal(Vec::new()),
         restarting: signal(None),
+        copies: signal(desk.till.with_services(pos_runtime::AppServices::copies_now)),
     };
+    set_interval(LOOK, move || safe.watch_copies());
     safe.look_in_cloud();
     let again = move || {
         ui::banner(Tone::Good, move || match safe.restarting.get() {
@@ -277,6 +351,16 @@ pub(super) fn backups() -> impl IntoElement {
                     .into_element(),
                     Open::Export => export_dialog(desk, close).into_element(),
                     Open::Restore(b) => restore_dialog(safe, &b).into_element(),
+                    Open::Drive(code) => ui::modal(
+                        move || t!("drives.sign_in_to", drive = code.company.drive()),
+                        Width::Medium,
+                        close,
+                        view()
+                            .gap_5()
+                            .child(drives::code(&code))
+                            .child(drives::what_it_sees()),
+                    )
+                    .into_element(),
                 }))
             }))
     })
@@ -378,6 +462,7 @@ fn panels(safe: Safe, now: &BackupStatusDto) -> View {
                             )
                         },
                         ui::row()
+                            .flex_shrink(1.0)
                             .flex_wrap()
                             .gap_2()
                             .child(press(|| t!("settings.show_recovery_key"), Safe::key))
@@ -451,13 +536,14 @@ fn places(safe: Safe, now: &BackupStatusDto) -> View {
             None => t!("settings.no_backups_yet_the_first_is"),
         },
         None,
+        None,
         ui::row(),
     );
     let rows = std::iter::once(device).chain(now.places.iter().map(|p| place(safe, p.clone())));
     let rows: Vec<AnyElement> = rows.map(IntoElement::into_element).collect();
-    let (drives, room) = (now.drives.clone(), now.room);
+    let (folders, companies, room) = (now.drives.clone(), now.sign_in_to.clone(), now.room);
     let add = room.then(|| {
-        let others = drives.into_iter().map(move |d| {
+        let others = folders.into_iter().map(move |d| {
             let (id, name) = (d.id, d.name);
             ui::button(Kind::Secondary, name, move || {
                 let id = id.clone();
@@ -466,6 +552,15 @@ fn places(safe: Safe, now: &BackupStatusDto) -> View {
                     || Some(t!("backups.copies_go_there_now")),
                 );
             })
+            .disabled(move || safe.desk.busy.get())
+        });
+        let sign_in = companies.into_iter().map(move |of| {
+            ui::icon_button(
+                Kind::Secondary,
+                icons::CLOUD,
+                move || t!("drives.sign_in_to_button", drive = of.drive()),
+                move || safe.sign_in(of, None),
+            )
             .disabled(move || safe.desk.busy.get())
         });
         setting(
@@ -480,6 +575,7 @@ fn places(safe: Safe, now: &BackupStatusDto) -> View {
                 _ => t!("backups.add_a_place_help"),
             },
             ui::row()
+                .flex_shrink(1.0)
                 .flex_wrap()
                 .gap_2()
                 .child(
@@ -492,7 +588,8 @@ fn places(safe: Safe, now: &BackupStatusDto) -> View {
                     )
                     .disabled(move || safe.desk.busy.get()),
                 )
-                .children(others),
+                .children(others)
+                .children(sign_in),
         )
         .into_element()
     });
@@ -504,6 +601,7 @@ fn place_row(
     name: impl IntoReactive<SharedString>,
     detail: impl IntoReactive<SharedString>,
     state: Option<(Tone, fn() -> String)>,
+    help: Option<ButtonElement>,
     end: impl IntoElement,
 ) -> View {
     ui::row()
@@ -519,18 +617,25 @@ fn place_row(
                 .gap_1()
                 .child(ui::strong(name))
                 .child(ui::caption(detail))
-                .children(state.map(|(tone, says)| ui::row().child(ui::badge(tone, says)))),
+                .children(state.map(|(tone, says)| ui::row().child(ui::badge(tone, says))))
+                .children(help.map(|button| ui::row().pt_1().child(button))),
         )
         .child(end)
 }
 
 fn place(safe: Safe, p: BackupPlaceDto) -> View {
-    let state: Option<(Tone, fn() -> String)> = if p.damaged {
+    let state: Option<(Tone, fn() -> String)> = if p.sign_in {
+        Some((Tone::Warning, || t!("drives.sign_in_again")))
+    } else if p.full {
+        Some((Tone::Danger, || t!("drives.no_room_there")))
+    } else if p.damaged {
         Some((Tone::Danger, || t!("backups.the_copy_is_damaged")))
     } else if p.problem.is_some() {
         Some((Tone::Danger, || t!("backups.the_last_copy_failed")))
     } else if p.same_disk {
         Some((Tone::Warning, || t!("backups.on_the_same_disk")))
+    } else if p.away && p.company.is_some() {
+        Some((Tone::Neutral, || t!("drives.no_connection_now")))
     } else if p.away {
         Some((Tone::Neutral, || t!("backups.not_there_now")))
     } else {
@@ -552,7 +657,14 @@ fn place(safe: Safe, p: BackupPlaceDto) -> View {
                 all.push(t!("backups.one_a_day"));
             }
             let mut says = all.join(" · ");
-            if let Some(why) = &p.problem {
+            let under_way = safe
+                .copies
+                .with(|c| c.sending.iter().find(|(id, _)| *id == p.id).map(|(_, n)| *n));
+            if let Some(n) = under_way {
+                says = t!("drives.n_percent_is_there", n = n);
+            } else if p.sign_in {
+                says = format!("{says}\n{}", t!("drives.why_sign_in_again"));
+            } else if let Some(why) = &p.problem {
                 says = format!("{says}\n{why}");
             } else if p.same_disk {
                 says = format!("{says}\n{}", t!("backups.if_the_disk_dies"));
@@ -562,6 +674,16 @@ fn place(safe: Safe, p: BackupPlaceDto) -> View {
     };
     let (named, copy, check, gone) = (p.name.clone(), p.id.clone(), p.id.clone(), p.id.clone());
     let busy = move || safe.desk.busy.get();
+    let again = p.company.filter(|_| p.sign_in).map(|of| {
+        let id = p.id.clone();
+        ui::button(
+            Kind::Secondary,
+            || t!("drives.sign_in_again"),
+            move || safe.sign_in(of, Some(id.clone())),
+        )
+        .disabled(busy)
+    });
+    let on_its_own = p.company.is_some();
     let menu = ui::more_menu(move || t!("backups.actions_for", name = named))
         .child(ui::menu_action(
             icons::HISTORY,
@@ -571,7 +693,8 @@ fn place(safe: Safe, p: BackupPlaceDto) -> View {
                 let id = copy.clone();
                 safe.change(
                     move |s| async move { backup::backup_copy_now(&s, id).await },
-                    || Some(t!("backups.copied")),
+                    // A drive's goes there while the page is used.
+                    move || (!on_its_own).then(|| t!("backups.copied")),
                 );
             },
         ))
@@ -594,7 +717,7 @@ fn place(safe: Safe, p: BackupPlaceDto) -> View {
             },
         ));
     let mark = if p.online { icons::CLOUD } else { icons::HARD_DRIVE };
-    place_row(mark, p.name, detail, state, menu)
+    place_row(mark, p.name, detail, state, again, menu)
 }
 
 fn saved(safe: Safe, now: &BackupStatusDto) -> View {

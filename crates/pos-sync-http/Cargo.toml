@@ -12,10 +12,11 @@ async-trait.workspace = true
 pos-application.workspace = true
 pos-domain.workspace = true
 pos-sync.workspace = true
-reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls-no-provider", "http2"] }
+reqwest = { version = "0.13", default-features = false, features = ["form", "json", "query", "rustls-no-provider", "http2"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 tokio = { workspace = true, features = ["sync", "time"] }
 tracing.workspace = true
 uuid.workspace = true
@@ -40,4 +41,6 @@ keyring-core = "1"
 workspace = true
 
 [dev-dependencies]
+drive-stand-in.workspace = true
 serde_yaml_ng.workspace = true
+tempfile.workspace = true

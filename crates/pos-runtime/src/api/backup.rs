@@ -4,6 +4,7 @@
 use crate::api::app::err;
 use crate::api::device::PrintedDto;
 use crate::backups::{AddError, At, Backups, Opened, now_ms};
+use crate::drives::{Company, Step};
 use crate::places::{self, To, Trouble};
 use crate::{ApiError, AppServices, card_guard};
 use pos_application::queries::ReceiptQueries;
@@ -12,6 +13,7 @@ use pos_domain::{ErrorCode, Permission, Timestamp};
 use pos_local_db::backup::{self, BackupInfo, BackupKind};
 use pos_local_db::crypto::DbKey;
 use pos_local_db::{LocalDb, SqliteStore};
+use pos_sync_http::drives::{Code, DriveError};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
@@ -54,6 +56,8 @@ pub struct BackupStatusDto {
     pub places: Vec<BackupPlaceDto>,
     /// Drives on the web whose folders are on this computer and get no copies yet.
     pub drives: Vec<FoundDriveDto>,
+    /// Drives that the owner can sign in to. None while the data is not encrypted.
+    pub sign_in_to: Vec<Company>,
     /// Another place can be added.
     pub room: bool,
     /// Where the copies went is not known any more: the note of it was damaged.
@@ -98,6 +102,35 @@ pub struct BackupPlaceDto {
     pub damaged: bool,
     /// The last copy failed with this.
     pub problem: Option<String>,
+    /// Whose drive it is, when the owner signed in to one.
+    pub company: Option<Company>,
+    /// The owner has to sign in there again.
+    pub sign_in: bool,
+    /// There is no room.
+    pub full: bool,
+    /// A backup goes there just now: so many hundredths of it.
+    pub sending: Option<u8>,
+}
+
+/// What the owner does on their phone to let Sale OS put backups in their drive.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveCodeDto {
+    pub company: Company,
+    /// Opened on the phone, and the code typed in there.
+    pub page: String,
+    pub user_code: String,
+    pub minutes: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DriveAnswerDto {
+    Waiting,
+    Declined,
+    /// The code was not used in time.
+    Expired,
+    Done,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -193,6 +226,7 @@ async fn status(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
         })
         .collect();
     let room = kept.len() < places::MOST;
+    let encrypted = b.db().key().is_some();
     Ok(BackupStatusDto {
         backups: b
             .all()
@@ -210,6 +244,10 @@ async fn status(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
                 checked_at: p.checked.as_ref().filter(|c| c.good).map(|c| at(c.at)),
                 away: p.trouble == Some(Trouble::Away),
                 damaged: p.trouble == Some(Trouble::Damaged),
+                company: p.company(),
+                sign_in: p.trouble == Some(Trouble::SignIn),
+                full: matches!(p.trouble, Some(Trouble::Full { .. })),
+                sending: b.sending(&p.id),
                 problem: match p.trouble {
                     Some(Trouble::Failed { says, .. }) => Some(says),
                     _ => None,
@@ -218,6 +256,11 @@ async fn status(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
             })
             .collect(),
         drives,
+        sign_in_to: if encrypted {
+            services.drives.offered()
+        } else {
+            Vec::new()
+        },
         room,
         places_forgotten: b.forgotten(),
         safe_at: b.safe_at().await.map(at),
@@ -227,7 +270,7 @@ async fn status(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
         },
         remind_after: b.remind_after(),
         linked,
-        encrypted: b.db().key().is_some(),
+        encrypted,
         encryption_problem: match &services.encryption {
             crate::db_key::Encryption::Off(why) => Some(why.clone()),
             crate::db_key::Encryption::On => None,
@@ -241,6 +284,7 @@ async fn status(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
 /// Apart from it, so the page does not wait for the network.
 pub async fn backup_look_in_cloud(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
     owner(services).await?;
+    backups(services)?.look_into_drives().await;
     let now = status(services).await?;
     let Some(cloud) = backups(services)?.cloud().filter(|_| now.linked) else {
         return Ok(now);
@@ -338,6 +382,69 @@ pub async fn backup_add_folder(services: &AppServices) -> Result<BackupStatusDto
         b.add(To::Folder { path }, online).await.map_err(not_added)?;
     }
     status(services).await
+}
+
+pub(super) fn drive_error(e: DriveError) -> ApiError {
+    let code = match e {
+        DriveError::Offline | DriveError::Busy => ErrorCode::SyncOffline,
+        DriveError::SignIn | DriveError::Full | DriveError::Refused(_) => ErrorCode::StoreIo,
+    };
+    ApiError::coded(code, e.to_string())
+}
+
+pub(super) fn drive_code(company: Company, code: Code) -> DriveCodeDto {
+    DriveCodeDto {
+        company,
+        page: code.page,
+        user_code: code.user_code,
+        minutes: u32::try_from(code.lasts.as_secs() / 60).unwrap_or(15),
+    }
+}
+
+/// Asks Google or Microsoft for a code with which the owner lets Sale OS put its backups in their
+/// drive, from their phone: no password is typed on the till. `place_id`: for a place that wants its
+/// owner again. Only encrypted backups go to a drive.
+pub async fn backup_drive_sign_in(
+    services: &AppServices,
+    company: Company,
+    place_id: Option<String>,
+) -> Result<DriveCodeDto, ApiError> {
+    card_guard::check("backup_drive_sign_in", &json!({"placeId": &place_id}))?;
+    owner(services).await?;
+    let b = backups(services)?;
+    the_key(services)?;
+    let known = place_id
+        .as_deref()
+        .map(|id| b.place(id).and_then(|p| p.company()));
+    match known {
+        Some(of) if of != Some(company) => {
+            return Err(ApiError::coded(ErrorCode::NotFound, "no such place"));
+        }
+        None if b.places().len() >= places::MOST => return Err(not_added(AddError::TooMany)),
+        _ => {}
+    }
+    let code = services
+        .drives
+        .sign_in(company, place_id)
+        .await
+        .map_err(drive_error)?;
+    Ok(drive_code(company, code))
+}
+
+/// Waits a few seconds, then says whether the owner has agreed by now; asked again until it is no
+/// longer waiting. Once done, the first copy goes there by itself.
+pub async fn backup_drive_signed_in(services: &AppServices) -> Result<DriveAnswerDto, ApiError> {
+    owner(services).await?;
+    let b = backups(services)?;
+    match services.drives.signed_in().await.map_err(drive_error)? {
+        Step::Waiting => Ok(DriveAnswerDto::Waiting),
+        Step::Declined => Ok(DriveAnswerDto::Declined),
+        Step::Expired => Ok(DriveAnswerDto::Expired),
+        Step::Done(done) => {
+            b.signed_in(done).await.map_err(not_added)?;
+            Ok(DriveAnswerDto::Done)
+        }
+    }
 }
 
 /// Copies a backup a day into the folder that a drive on the web keeps on this computer, in one of

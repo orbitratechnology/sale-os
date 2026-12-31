@@ -60,6 +60,8 @@ pub struct AppServices {
     closing: std::sync::atomic::AtomicBool,
     /// The way to a phone's folders, also while the database does not open.
     pub(crate) phone: std::sync::OnceLock<Arc<dyn crate::PhoneFolder>>,
+    /// The owner's drives on the web, also while the database does not open.
+    pub(crate) drives: Arc<crate::drives::Drives>,
     /// The till's data is damaged: it did not open, or a check or a backup found it.
     damaged: Arc<std::sync::atomic::AtomicBool>,
     /// A till being brought back here from a backup.
@@ -264,6 +266,16 @@ impl AppServices {
             backups.set_phone(folder.clone());
         }
         let _ = self.phone.set(folder);
+    }
+
+    /// What the places of backups do just now; cheap enough to ask every second.
+    pub fn copies_now(&self) -> crate::CopiesNow {
+        self.backups.as_ref().map(|b| b.under_way()).unwrap_or_default()
+    }
+
+    /// Uses other companies' drives and another keychain for them (tests).
+    pub fn use_drives(&self, apps: Vec<crate::drives::DriveApp>, keys: Arc<dyn crate::drives::DriveKeys>) {
+        self.drives.use_these(apps, keys);
     }
 
     /// Prints on the USB printers of `bus` (Android, where the system has no printer driver).
@@ -581,8 +593,10 @@ impl AppServices {
             (None, _) => (None, None),
         };
         // E19-T03: hourly (when something changed), daily and on shutdown.
+        let drives = crate::drives::Drives::new(data_dir);
         let backups = db.as_ref().ok().map(|db| {
-            let b = crate::backups::Backups::new(db.clone(), data_dir, copies, damaged.clone());
+            let b =
+                crate::backups::Backups::new(db.clone(), data_dir, copies, drives.clone(), damaged.clone());
             b.start(db_keys.clone());
             b
         });
@@ -601,6 +615,7 @@ impl AppServices {
             backups,
             closing: std::sync::atomic::AtomicBool::new(false),
             phone: std::sync::OnceLock::new(),
+            drives,
             damaged,
             recovering: tokio::sync::Mutex::default(),
             hasher: for_recovery,
@@ -642,13 +657,13 @@ impl AppServices {
 
     /// One round of what the backups do by themselves every few minutes (tests).
     pub async fn look_after_backups(&self, now: pos_domain::Timestamp) -> Result<(), ApiError> {
-        match &self.backups {
-            Some(b) => b
-                .look(now.as_millis())
+        if let Some(b) = &self.backups {
+            b.look(now.as_millis())
                 .await
-                .map_err(|e| ApiError::from_error(&e)),
-            None => Ok(()),
+                .map_err(|e| ApiError::from_error(&e))?;
+            b.tend_drives(now.as_millis()).await;
         }
+        Ok(())
     }
 
     /// Sends a backup to the cloud if one is due or was cut off, without waiting for the next look.

@@ -25,6 +25,7 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
     ("pos-sync-http", &["pos-domain", "pos-application", "pos-sync"]),
     ("pos-cloud-client", &["pos-domain", "pos-sync"]),
     ("pos-testkit", &["pos-domain"]),
+    ("drive-stand-in", &[]),
     ("pos-observability", &[]),
     (
         "pos-runtime",

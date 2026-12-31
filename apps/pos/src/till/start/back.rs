@@ -6,6 +6,7 @@ use super::centred;
 use super::key::{key_field, number, typed};
 use super::restore::{account, restore};
 use crate::clock;
+use crate::till::drives;
 use crate::till::errors::describe;
 use crate::till::state::{Till, till};
 use crate::till::words::{file_size, restored, sales};
@@ -13,9 +14,11 @@ use crate::ui::{self, Kind, Tone, icons, setting, stack};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_domain::catalog::Tint;
+use pos_runtime::api::backup::{DriveAnswerDto, DriveCodeDto};
 use pos_runtime::api::recover as api;
 use pos_runtime::api::recover::{FoundBackupDto, RecoverWaysDto, TillInBackupDto};
 use pos_runtime::api::restore::cloud_restore_sign_in;
+use pos_runtime::drives::Company;
 use pos_runtime::{ApiError, AppServices};
 use std::sync::Arc;
 
@@ -29,6 +32,8 @@ enum At {
     /// The till was linked to the cloud, and the owner signs in there first.
     SignIn(TillInBackupDto),
     Cloud,
+    /// The owner lets this device into their drive.
+    Drive(DriveCodeDto),
 }
 
 /// Asking the runtime one thing at a time, with what went wrong.
@@ -148,6 +153,49 @@ impl Back {
         );
     }
 
+    fn drive(self, company: Company) {
+        self.asking.ask(
+            move |s| async move { api::recover_drive_sign_in(&s, company).await },
+            move |answer| match answer {
+                Ok(code) => {
+                    self.at.set(At::Drive(code.clone()));
+                    self.wait_for_the_owner(code);
+                }
+                Err(e) => self.asking.problem.set(Some(drives::wrong(&e))),
+            },
+        );
+    }
+
+    /// Until the owner has answered on their phone, or goes back.
+    fn wait_for_the_owner(self, code: DriveCodeDto) {
+        let store = self.asking.store;
+        store.start(async move {
+            loop {
+                let answer = store
+                    .ask(|s| async move { api::recover_drive_signed_in(&s).await })
+                    .await;
+                let this = At::Drive(code.clone());
+                if untracked(|| self.at.try_get()) != Some(this) {
+                    return;
+                }
+                let trouble = match answer {
+                    Ok(a) if a.answer == DriveAnswerDto::Waiting => continue,
+                    Ok(a) if a.answer == DriveAnswerDto::Done && !a.found.is_empty() => {
+                        self.listed(a.found);
+                        return;
+                    }
+                    Ok(a) => drives::trouble(a.answer).or_else(|| Some(t!("drives.no_backups_there"))),
+                    Err(e) => Some(drives::wrong(&e)),
+                };
+                batch(|| {
+                    self.at.set(At::Ways);
+                    self.asking.problem.set(trouble);
+                });
+                return;
+            }
+        });
+    }
+
     /// Opens a backup: first with what this device has, then with the key that was typed.
     fn look(self, of: FoundBackupDto, typed: bool) {
         let key = typed.then(|| self.key.get_untracked());
@@ -243,6 +291,14 @@ pub fn back(ways: RecoverWaysDto, leave: impl Fn() + Copy + 'static) -> impl Int
                                     previous,
                                 ),
                                 At::Cloud => view(),
+                                At::Drive(code) => ui::card()
+                                    .p_6()
+                                    .gap_5()
+                                    .child(ui::heading(move || {
+                                        t!("drives.sign_in_to", drive = code.company.drive())
+                                    }))
+                                    .child(drives::code(&code))
+                                    .child(ui::row().child(leaving(b, previous))),
                             }))
                         }))
                     }),
@@ -253,6 +309,10 @@ pub fn back(ways: RecoverWaysDto, leave: impl Fn() + Copy + 'static) -> impl Int
 
 fn leaving(b: Back, previous: impl Fn() + 'static) -> impl IntoElement {
     ui::button(Kind::Secondary, || t!("common.back"), previous).disabled(b.asking.busy)
+}
+
+fn drive_help() -> String {
+    t!("drives.sign_in_on_your_phone")
 }
 
 fn choose_way(b: Back, ways: RecoverWaysDto, previous: impl Fn() + Copy + 'static) -> View {
@@ -289,6 +349,20 @@ fn choose_way(b: Back, ways: RecoverWaysDto, previous: impl Fn() + Copy + 'stati
             || t!("recover.one_file_help"),
             Back::file,
         )),
+        ways.google.then(|| {
+            way(
+                || Company::Google.drive().into(),
+                drive_help,
+                |b| b.drive(Company::Google),
+            )
+        }),
+        ways.microsoft.then(|| {
+            way(
+                || Company::Microsoft.drive().into(),
+                drive_help,
+                |b| b.drive(Company::Microsoft),
+            )
+        }),
         ways.cloud.then(|| {
             way(
                 || t!("common.cloud"),

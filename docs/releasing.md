@@ -38,6 +38,7 @@ repository's settings (Secrets and variables → Actions).
 | Android | `ANDROID_KEYSTORE` (base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` | `keytool -genkeypair -keystore release.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`. **Keep it: an installed app only accepts updates signed with the same key** |
 | Updates | `UPDATE_KEY`; variable `UPDATE_BASE_URL` | See below |
 | The cloud | variable `POS_CLOUD_URL`, such as `https://pos.example.com` | The cloud's address ([runbook](runbooks/cloud.md)). A package remembers the address it was built with; `POS_CLOUD_URL` in the environment wins over it |
+| Google Drive and OneDrive | variables `POS_GOOGLE_CLIENT_ID`, `POS_ONEDRIVE_CLIENT_ID`; secret `POS_GOOGLE_CLIENT_SECRET` | Registering Sale OS with both ([steps](drives.md)). Without them a till offers no sign-in to a drive |
 
 Uploading to Google Play and App Store Connect is `nsh publish android` and `nsh publish ios`
 ([NSH: Publishing](https://nsh.dev/docs/publish)). They need the store records first, so the

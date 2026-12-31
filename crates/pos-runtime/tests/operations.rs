@@ -599,6 +599,13 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             Perm(SettingsEdit),
             json!({"driveId": "/no/such/drive"}),
         ),
+        // Not registered with any company in these tests: refused after the role is.
+        (
+            "backup_drive_sign_in",
+            Perm(SettingsEdit),
+            json!({"company": "google", "placeId": null}),
+        ),
+        ("backup_drive_signed_in", Perm(SettingsEdit), json!({})),
         (
             "backup_remove_place",
             Perm(SettingsEdit),
@@ -636,6 +643,8 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         ("recover_look_here", Public, json!({})),
         ("recover_choose_folder", Public, json!({})),
         ("recover_choose_file", Public, json!({})),
+        ("recover_drive_sign_in", Public, json!({"company": "microsoft"})),
+        ("recover_drive_signed_in", Public, json!({})),
         (
             "recover_check",
             Public,

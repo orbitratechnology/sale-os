@@ -1,6 +1,7 @@
 //! Settings: who sees what, that a change is kept, and settling what the cloud disagrees with.
 mod support;
 
+use drive_stand_in::Of;
 use pos_application::sync::{PushRecord, SyncStore};
 use pos_domain::{Money, Timestamp};
 use pos_local_db::SqliteStore;
@@ -9,7 +10,7 @@ use pos_runtime::db_key::MemoryDbKey;
 use pos_runtime::dto::{ProductFilterDto, ProductStatusDto, StaffDto};
 use pos_sync::{EventResult, ResultStatus};
 use std::sync::Arc;
-use support::{At, CASHIER_PIN, OWNER_PIN, TestTill};
+use support::{At, CASHIER_PIN, Drive, OWNER_PIN, TestTill};
 
 fn settings(page: &str) -> TestTill {
     let mut till = TestTill::stocked(At::Till);
@@ -536,4 +537,45 @@ fn an_older_copy_comes_back_with_the_old_key() {
     till.fill("label:Recovery key", &old.text);
     till.press("Restore and restart");
     till.see("Restored. Sale OS is restarting…");
+}
+
+/// The owner signs in on their phone; the till shows the code, waits, and sends the first copy.
+#[test]
+fn backups_go_to_the_owners_drive() {
+    let mut till = with_a_key("Business");
+    till.run(api::backup::backup_now(&till.services)).unwrap();
+    let drive = Drive::new(&till, Of::Google);
+    till.press("Backups");
+    till.settle();
+    till.press("Google Drive…");
+    till.see("Sign in to Google Drive");
+    till.see("google.com/device");
+    till.see("GQVQ-JKEC");
+    till.see("text:/Sale OS sees only the files it puts there itself.*/");
+    drive.there.decline();
+    till.see("text:/It was not allowed on the phone.*/");
+    till.press("Google Drive…");
+    till.see("GQVQ-JKEC");
+    drive.there.approve();
+    till.see("text:/Backups go to Google Drive now.*/");
+    till.see("Google Drive · nu…@example.com");
+    till.see("text:/^Last copy .* one a day$/");
+    assert_eq!(drive.there.files().len(), 2, "a backup and its description");
+    till.see("text:/The last copy outside this till is from .*/");
+
+    // The permission is taken back: the page says so, and the owner gives it again there.
+    drive.there.revoke();
+    till.press("Back up now");
+    till.see("text:/It does not let Sale OS in any more.*/");
+    till.press("role:button[Sign in again]");
+    till.see("GQVQ-JKEC");
+    drive.there.approve();
+    till.until("the copy is there", |_| drive.there.files().len() == 4);
+    till.until("nothing is asked any more", |t| {
+        !t.texts().iter().any(|t| t.contains("does not let Sale OS in"))
+    });
+
+    drive.there.offline(true);
+    till.press("Google Drive…");
+    till.see("text:/There is no connection to it.*/");
 }

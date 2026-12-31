@@ -783,6 +783,7 @@ Known gaps by design: USB HID-POS scanners (most can be switched to keyboard or 
 | BAK-007 | P0 | Give the owner the recovery key as a printed sheet or to write down, find a slip in it by its group while it is typed, read it from the sheet's QR code, and take it as kept only once two groups were typed back from the paper. |
 | BAK-008 | P1 | Replace the recovery key by a new one with the owner's PIN. A till that is switched off at any moment of it opens again. |
 | BAK-009 | P1 | Lock the export of all data with a password unless the owner decides otherwise, in a form that common programs open. |
+| BAK-011 | P1 | Copy one encrypted backup a day to the owner's Google Drive or OneDrive, signed in to with a code on their phone, seeing only Sale OS's own files there. An upload that is cut off goes on where it stopped. A lost till comes back from there. |
 | BAK-010 | P1 | Say on one page where the shop's data is, what leaves the device and who can read it, as it is on that till. |
 
 # 14. Non-functional requirements and quality targets

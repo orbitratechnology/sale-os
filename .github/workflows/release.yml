@@ -38,6 +38,10 @@ env:
   CARGO_INCREMENTAL: 0
   NSH_VERSION: v0.11.1
   POS_CLOUD_URL: ${{ vars.POS_CLOUD_URL }}
+  # Sale OS as Google and Microsoft know it (docs/drives.md). Without them a till offers no sign-in to a drive.
+  POS_GOOGLE_CLIENT_ID: ${{ vars.POS_GOOGLE_CLIENT_ID }}
+  POS_GOOGLE_CLIENT_SECRET: ${{ secrets.POS_GOOGLE_CLIENT_SECRET }}
+  POS_ONEDRIVE_CLIENT_ID: ${{ vars.POS_ONEDRIVE_CLIENT_ID }}
 
 jobs:
   windows:

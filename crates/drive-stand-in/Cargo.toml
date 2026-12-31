@@ -1,0 +1,16 @@
+[package]
+name = "drive-stand-in"
+description = "Stands in for Google Drive and OneDrive in tests: signing in with a code, tokens, files and uploads in pieces, by the companies' published rules."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { workspace = true, features = ["http1", "tokio", "json"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

@@ -1,9 +1,12 @@
 //! Where a till's backups are kept besides the till itself: a stick, another disk, a network
-//! folder, the folder of a drive on the web, or a folder that a phone opens for the app. Each is
+//! folder, the folder of a drive on the web, a folder that a phone opens for the app, or the owner's
+//! drive that they signed in to ([`crate::drives`]). Each is
 //! remembered with its last copy, its last check and what went wrong, in `backup-config.json`.
 
 use crate::backups::blocking;
-use crate::phone_folder::{self, Fetched, Known, PhoneFolder};
+use crate::drives::{self, Company, Drives};
+use crate::far_folder::{self, FarFolder, Fetched, Known};
+use crate::phone_folder::{self, OnPhone, PhoneFolder};
 use pos_local_db::backup::{self, BackupInfo, BackupKind, Keep};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -28,6 +31,13 @@ pub(crate) enum To {
     /// One the system opens for the app ([`crate::phone_folder`]).
     Phone {
         place: phone_folder::Place,
+    },
+    /// The owner's drive, without a folder on this computer.
+    Drive {
+        company: Company,
+        /// Whose, shortened.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<String>,
     },
 }
 
@@ -65,6 +75,29 @@ pub(crate) enum Trouble {
     },
     /// The copy was read back and is not whole.
     Damaged,
+    /// The owner has to sign in to the drive again.
+    SignIn,
+    /// The drive has no room.
+    Full {
+        /// Epoch ms.
+        at: i64,
+    },
+}
+
+impl Trouble {
+    /// Out of what a folder said.
+    fn of(e: &std::io::Error, now: i64) -> Self {
+        use pos_sync_http::drives::DriveError;
+        match drives::said(e) {
+            Some(DriveError::Offline) => Self::Away,
+            Some(DriveError::SignIn) => Self::SignIn,
+            Some(DriveError::Full) => Self::Full { at: now },
+            _ => Self::Failed {
+                says: e.to_string(),
+                at: now,
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +120,7 @@ pub(crate) struct Place {
 #[derive(Clone)]
 pub(crate) struct Reach {
     pub phone: Option<Arc<dyn PhoneFolder>>,
+    pub drives: Arc<Drives>,
     /// For copies that are looked into, and what is fetched.
     pub work: PathBuf,
 }
@@ -108,7 +142,33 @@ impl Place {
         match &self.to {
             To::Folder { path } => path.display().to_string(),
             To::Phone { place } => place.name.clone(),
+            To::Drive { company, owner: None } => company.drive().to_owned(),
+            To::Drive {
+                company,
+                owner: Some(owner),
+            } => format!("{} · {owner}", company.drive()),
         }
+    }
+
+    /// The company whose drive it is, when the owner signed in to one.
+    pub fn company(&self) -> Option<Company> {
+        match &self.to {
+            To::Drive { company, .. } => Some(*company),
+            _ => None,
+        }
+    }
+
+    /// The place as a folder without a path; `None` for one that has one.
+    fn far<'a>(&'a self, reach: &'a Reach) -> std::io::Result<Option<Box<dyn FarFolder + 'a>>> {
+        Ok(match &self.to {
+            To::Folder { .. } => None,
+            To::Phone { place } => {
+                let phone = reach.phone.as_deref();
+                let phone = phone.ok_or_else(|| std::io::Error::other("this device opens no folders"))?;
+                Some(Box::new(OnPhone { phone, place }))
+            }
+            To::Drive { company, .. } => Some(Box::new(reach.drives.folder(*company, &self.id)?)),
+        })
     }
 
     /// Whether it should get this backup now. `asked`: a person wants a copy everywhere.
@@ -123,9 +183,14 @@ impl Place {
         asked || !self.online || !(0..20 * HOUR_MS).contains(&(now - last.at))
     }
 
-    /// One that failed is tried again after an hour; one that was away, whenever it is looked at.
+    /// One that failed is tried again after an hour; one that was away, whenever it is looked at; one
+    /// that needs its owner, not before they did something.
     pub fn rests(&self, now: i64) -> bool {
-        matches!(&self.trouble, Some(Trouble::Failed { at, .. }) if (0..HOUR_MS).contains(&(now - at)))
+        match &self.trouble {
+            Some(Trouble::Failed { at, .. } | Trouble::Full { at }) => (0..HOUR_MS).contains(&(now - at)),
+            Some(Trouble::SignIn) => true,
+            Some(Trouble::Away | Trouble::Damaged) | None => false,
+        }
     }
 
     /// Whether its copy is due to be read back. `quiet`: the till does nothing just now.
@@ -140,12 +205,12 @@ impl Place {
             To::Folder { path } => same_disk(data_dir, path),
             // Android's own storage; anything else it names by its serial number.
             To::Phone { place } => place.key.contains("tree/primary%3A"),
+            To::Drive { .. } => false,
         }
     }
 
     /// Copies a backup there. It blocks.
     pub fn copy(&self, made: &BackupInfo, reach: &Reach, known: &mut Known, now: i64) -> Result<(), Trouble> {
-        let failed = |e: String| Trouble::Failed { says: e, at: now };
         let mut made = made.clone();
         let keep = if self.online {
             // Beside it, anyone with the drive reads how busy the shop is.
@@ -154,49 +219,61 @@ impl Place {
         } else {
             Keep::ByKind
         };
-        match &self.to {
-            To::Folder { path } if !path.is_dir() => Err(Trouble::Away),
-            To::Folder { path } => backup::copy_to(&made, path, keep)
-                .map(drop)
-                .map_err(|e| failed(e.to_string())),
-            To::Phone { place } => {
-                let Some(phone) = &reach.phone else {
-                    return Err(Trouble::Away);
-                };
-                if let Err(e) = phone.files(place) {
-                    tracing::info!(error = %e, "the backup folder is not there");
-                    return Err(Trouble::Away);
-                }
-                phone_folder::copy(phone.as_ref(), place, &made, &reach.work, known, now)
-                    .map_err(|e| failed(e.to_string()))
+        if let To::Folder { path } = &self.to {
+            if !path.is_dir() {
+                return Err(Trouble::Away);
             }
+            return backup::copy_to(&made, path, keep)
+                .map(drop)
+                .map_err(|e| Trouble::Failed {
+                    says: e.to_string(),
+                    at: now,
+                });
         }
+        let folder = match self.far(reach) {
+            Ok(Some(folder)) => folder,
+            Ok(None) => return Err(Trouble::Away),
+            Err(e) => {
+                tracing::info!(error = %e, "the backup folder is not there");
+                return Err(Trouble::Away);
+            }
+        };
+        if matches!(self.to, To::Phone { .. })
+            && let Err(e) = folder.files()
+        {
+            tracing::info!(error = %e, "the backup folder is not there");
+            return Err(Trouble::Away);
+        }
+        far_folder::copy(folder.as_ref(), &made, &reach.work, keep, known, now)
+            .map_err(|e| Trouble::of(&e, now))
     }
 
     /// The backups there, newest first. It blocks.
     pub fn list(&self, reach: &Reach, known: &mut Known) -> Result<Vec<BackupInfo>, String> {
-        match &self.to {
-            To::Folder { path } if !path.is_dir() => Err("it is not there".into()),
-            To::Folder { path } => Ok(backup::list(path)),
-            To::Phone { place } => match &reach.phone {
-                None => Err("this device opens no folders".into()),
-                Some(phone) => {
-                    phone_folder::list(phone.as_ref(), place, &reach.work, known).map_err(|e| e.to_string())
-                }
-            },
+        if let To::Folder { path } = &self.to {
+            return if path.is_dir() {
+                Ok(backup::list(path))
+            } else {
+                Err("it is not there".into())
+            };
+        }
+        match self.far(reach) {
+            Ok(Some(folder)) => {
+                far_folder::list(folder.as_ref(), &reach.work, known).map_err(|e| e.to_string())
+            }
+            Ok(None) => Ok(Vec::new()),
+            Err(e) => Err(e.to_string()),
         }
     }
 
     /// A backup from there as a file in a folder of our own. It blocks.
     pub fn fetch(&self, backup: &BackupInfo, reach: &Reach) -> Result<(PathBuf, Fetched), String> {
-        match &self.to {
-            To::Folder { .. } => own_copy(&backup.path, &reach.work),
-            To::Phone { place } => match &reach.phone {
-                None => Err("this device opens no folders".into()),
-                Some(phone) => {
-                    phone_folder::fetch(phone.as_ref(), place, backup, &reach.work).map_err(|e| e.to_string())
-                }
-            },
+        match self.far(reach) {
+            Ok(Some(folder)) => {
+                far_folder::fetch(folder.as_ref(), backup, &reach.work).map_err(|e| e.to_string())
+            }
+            Ok(None) => own_copy(&backup.path, &reach.work),
+            Err(e) => Err(e.to_string()),
         }
     }
 }
@@ -227,14 +304,15 @@ pub(crate) async fn copied(
     mut known: Known,
     now: i64,
 ) -> (Result<(), Trouble>, Known) {
-    /// A network folder can keep a program waiting for ever.
-    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(900);
+    // A network folder can keep a program waiting for ever. A drive on the web ends each of its
+    // calls itself, and a long upload is no reason to give up.
+    let patience = std::time::Duration::from_secs(if place.company().is_some() { 86_400 } else { 900 });
     let work = blocking(move || {
         let done = place.copy(&made, &reach, &mut known, now);
         Ok((done, known))
     });
     let failed = |says: String| (Err(Trouble::Failed { says, at: now }), Known::new());
-    match tokio::time::timeout(PATIENCE, work).await {
+    match tokio::time::timeout(patience, work).await {
         Ok(Ok(done)) => done,
         Ok(Err(e)) => failed(e),
         Err(_) => failed("it did not answer".into()),

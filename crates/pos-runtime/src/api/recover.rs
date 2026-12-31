@@ -6,10 +6,12 @@
 //! Nobody is signed in here. A damaged till still has its key, so there the PIN of an owner who is
 //! in the backup is asked for.
 
+use super::backup::{DriveAnswerDto, DriveCodeDto, drive_code, drive_error};
 use super::restore::moved_here;
 use crate::backups;
 use crate::db_key::Encryption;
-use crate::phone_folder::{self, Fetched};
+use crate::drives::{Company, GUEST, Step};
+use crate::far_folder::{self, Fetched};
 use crate::places::{self, Place, Reach, To};
 use crate::services::Cloud;
 use crate::{ApiError, AppServices, ErrorDetails, card_guard};
@@ -67,6 +69,17 @@ pub struct RecoverWaysDto {
     /// Backups of a till are on this device, though its database is gone.
     pub here: bool,
     pub cloud: bool,
+    /// The owner can sign in to their drive.
+    pub google: bool,
+    pub microsoft: bool,
+}
+
+/// Whether the owner has agreed on their phone, and then the backups in their drive.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoverDriveDto {
+    pub answer: DriveAnswerDto,
+    pub found: Vec<FoundBackupDto>,
 }
 
 /// The till in a backup.
@@ -207,6 +220,7 @@ fn work(services: &AppServices) -> PathBuf {
 fn reach(services: &AppServices) -> Reach {
     Reach {
         phone: services.phone.get().cloned(),
+        drives: services.drives.clone(),
         work: work(services),
     }
 }
@@ -228,6 +242,8 @@ pub async fn recover_ways(services: &AppServices) -> Result<RecoverWaysDto, ApiE
         possible: true,
         here: !of_a_till(services).await.is_empty(),
         cloud: super::restore::cloud_restore_offered(services).await?,
+        google: services.drives.offered().contains(&Company::Google),
+        microsoft: services.drives.offered().contains(&Company::Microsoft),
     })
 }
 
@@ -268,7 +284,7 @@ pub async fn recover_choose_folder(services: &AppServices) -> Result<Option<Vec<
         };
         let place = Place::new(To::Phone { place }, false);
         let (there, reach) = (place.clone(), reach(services));
-        let all = backups::blocking(move || there.list(&reach, &mut phone_folder::Known::new()))
+        let all = backups::blocking(move || there.list(&reach, &mut far_folder::Known::new()))
             .await
             .map_err(io)?;
         all.into_iter().map(|b| (b, Some(place.clone()))).collect()
@@ -283,6 +299,53 @@ pub async fn recover_choose_folder(services: &AppServices) -> Result<Option<Vec<
     let out = found.iter().map(|(b, _)| dto(b)).collect();
     services.recovering.lock().await.found = found;
     Ok(Some(out))
+}
+
+/// Asks Google or Microsoft for a code with which the owner opens their drive to this device, from
+/// their phone.
+pub async fn recover_drive_sign_in(
+    services: &AppServices,
+    company: Company,
+) -> Result<DriveCodeDto, ApiError> {
+    here(services).await?;
+    let code = services.drives.sign_in(company, None).await;
+    Ok(drive_code(company, code.map_err(drive_error)?))
+}
+
+/// Waits a few seconds, then says whether the owner has agreed by now, and lists the backups in their
+/// drive once they have.
+pub async fn recover_drive_signed_in(services: &AppServices) -> Result<RecoverDriveDto, ApiError> {
+    here(services).await?;
+    let done = match services.drives.signed_in().await.map_err(drive_error)? {
+        Step::Done(done) => done,
+        other => {
+            return Ok(RecoverDriveDto {
+                answer: match other {
+                    Step::Declined => DriveAnswerDto::Declined,
+                    Step::Expired => DriveAnswerDto::Expired,
+                    _ => DriveAnswerDto::Waiting,
+                },
+                found: Vec::new(),
+            });
+        }
+    };
+    let to = To::Drive {
+        company: done.company,
+        owner: done.owner.clone(),
+    };
+    let mut place = Place::new(to, true);
+    place.id = GUEST.into();
+    services.drives.keep(GUEST, &done).await.map_err(io)?;
+    let (there, reach) = (place.clone(), reach(services));
+    let all = backups::blocking(move || there.list(&reach, &mut far_folder::Known::new()))
+        .await
+        .map_err(io)?;
+    let found = all.iter().map(dto).collect();
+    services.recovering.lock().await.found = all.into_iter().map(|b| (b, Some(place.clone()))).collect();
+    Ok(RecoverDriveDto {
+        answer: DriveAnswerDto::Done,
+        found,
+    })
 }
 
 /// Asks for one file, whatever it is called now; `None` when it was cancelled.
@@ -452,6 +515,12 @@ pub async fn recover_here(
     {
         // The app then starts locked, and asks for the same recovery key.
         tracing::error!(error = %e, "the till's key was not kept");
+    }
+    let from = r.found.iter().find(|(b, _)| b.id == known.info.id);
+    if let Some((_, Some(place))) = from
+        && place.company().is_some()
+    {
+        b.goes_on_in(place, &known.info).await;
     }
     *r = Recovering::default();
     tracing::warn!("a till was brought back from its backup; restarting");

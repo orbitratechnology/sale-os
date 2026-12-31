@@ -7,7 +7,7 @@ use pos_runtime::api::{self, app};
 use pos_runtime::db_key::MemoryDbKey;
 use pos_runtime::dto::NewStaffInput;
 use std::sync::Arc;
-use support::{At, CASHIER_PIN, OWNER_PIN, TestTill};
+use support::{At, CASHIER_PIN, Drive, OWNER_PIN, TestTill};
 
 #[test]
 fn a_new_shop_is_set_up_with_the_keyboard_alone() {
@@ -305,4 +305,49 @@ fn damage_that_is_found_while_the_till_runs_is_said_over_every_screen() {
     till.press("Repair…");
     till.see("A good backup was found");
     till.see("Nothing was sold since then.");
+}
+
+/// The till is gone; its owner has their phone and the paper.
+#[test]
+fn a_lost_till_comes_back_from_the_owners_drive() {
+    use drive_stand_in::Of;
+    let old = TestTill::keyed(tempfile::tempdir().unwrap(), Arc::new(MemoryDbKey::default()));
+    old.set_up();
+    let drive = Drive::new(&old, Of::Microsoft);
+    let key = old.run(async {
+        let s = &old.services;
+        backup::backup_now(s).await.unwrap();
+        backup::backup_drive_sign_in(s, pos_runtime::drives::Company::Microsoft, None)
+            .await
+            .unwrap();
+        drive.there.approve();
+        backup::backup_drive_signed_in(s).await.unwrap();
+        while drive.there.files().len() < 2 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        backup::security_recovery_key(s).await.unwrap()
+    });
+    old.gone();
+
+    let empty = tempfile::tempdir().unwrap();
+    let mut new = TestTill::keyed_beside(&drive, empty, Arc::default(), At::SignIn, |_| {});
+    new.see("Set up Sale OS");
+    new.press("Bring a till back from a backup");
+    new.press("role:button[OneDrive]");
+    new.see("microsoft.com/devicelogin");
+    drive.there.let_the_code_run_out();
+    new.see("text:/The code was not used in time.*/");
+    new.press("role:button[OneDrive]");
+    new.see("GQVQ-JKEC");
+    drive.there.approve();
+    new.press("label:/Choose the backup of .*/");
+    new.see(&format!(
+        "It opens with key {}. The number is on the paper.",
+        key.number
+    ));
+    new.fill("label:Recovery key", &key.text);
+    new.press("Next");
+    new.see("Is this the till?");
+    new.press("Bring it back here");
+    new.see("Restored. Sale OS is restarting…");
 }

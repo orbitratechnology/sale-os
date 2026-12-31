@@ -3,7 +3,7 @@
 //! never gets the key, so there it is safe but unreadable.
 
 use crate::ApiError;
-use crate::phone_folder::Fetched;
+use crate::far_folder::Fetched;
 use pos_application::context::AppError;
 use pos_application::link::LinkError;
 use pos_application::sync::TransportError;

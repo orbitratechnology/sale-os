@@ -1105,6 +1105,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
+name = "drive-stand-in"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4168,6 +4177,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "cloud-api",
+ "drive-stand-in",
  "frust-file-dialogs",
  "image",
  "log",
@@ -4426,6 +4436,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "drive-stand-in",
  "flate2",
  "image",
  "pos-application",
@@ -4467,6 +4478,7 @@ version = "0.1.0"
 dependencies = [
  "android-native-keyring-store",
  "async-trait",
+ "drive-stand-in",
  "keyring",
  "keyring-core",
  "pos-application",
@@ -4477,6 +4489,8 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "tracing",
  "uuid",

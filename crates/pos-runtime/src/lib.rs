@@ -9,8 +9,10 @@ mod cloud_backups;
 pub mod db_key;
 #[cfg(feature = "dispatch")]
 mod dispatch;
+pub mod drives;
 pub mod dto;
 mod error;
+mod far_folder;
 mod phone_folder;
 mod places;
 mod services;
@@ -25,9 +27,10 @@ pub mod usb {
     };
 }
 
-pub use backups::BackupNotice;
+pub use backups::{BackupNotice, CopiesNow};
 #[cfg(feature = "dispatch")]
 pub use dispatch::{COMMANDS, dispatch};
 pub use error::{ApiError, ErrorDetails};
-pub use phone_folder::{Chosen, FolderFile, PhoneFolder, Place};
+pub use far_folder::FolderFile;
+pub use phone_folder::{Chosen, PhoneFolder, Place};
 pub use services::{AppServices, CloudAt, FileDialog, Session};

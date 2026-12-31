@@ -10,6 +10,7 @@ mod cash;
 mod catalog;
 pub mod checkout;
 mod conflicts;
+mod drives;
 pub mod errors;
 mod finder;
 #[cfg(target_os = "ios")]
