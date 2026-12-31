@@ -229,7 +229,7 @@ async fn a_lost_till_comes_back_from_a_stick_with_its_recovery_key() {
         (Some(other), ErrorCode::StoreLocked),
         (Some(key[..20].to_owned()), ErrorCode::ValidationFailed),
     ] {
-        let e = api::recover::recover_here(&s, id.clone(), wrong)
+        let e = api::recover::recover_here(&s, id.clone(), wrong, None)
             .await
             .unwrap_err();
         assert_eq!(e.code, code);
@@ -243,7 +243,7 @@ async fn a_lost_till_comes_back_from_a_stick_with_its_recovery_key() {
         ("Nuwan Stores", "Till 1", 2)
     );
     assert_eq!(till.last_receipt.as_ref(), sold.last());
-    api::recover::recover_here(&s, id, Some(key.clone()))
+    api::recover::recover_here(&s, id, Some(key.clone()), None)
         .await
         .unwrap();
     assert_eq!(new.restarted(), 1);
@@ -283,7 +283,9 @@ async fn one_file_will_do_and_a_plain_one_is_encrypted_here() {
     new.pick(&file);
     let found = api::recover::recover_choose_file(&s).await.unwrap().unwrap();
     assert_eq!(found.sales, None, "its description did not come along");
-    api::recover::recover_here(&s, found.id, None).await.unwrap();
+    api::recover::recover_here(&s, found.id, None, None)
+        .await
+        .unwrap();
     drop(s);
     let s = new.start().await;
     assert_eq!(receipts(&s).await.len(), 1);
@@ -411,7 +413,7 @@ async fn backups_that_are_still_here_are_offered_when_the_database_is_gone() {
     let found = api::recover::recover_look_here(&s).await.unwrap();
     assert_eq!(found.len(), 1, "{found:?}");
     // This device still has the key.
-    api::recover::recover_here(&s, found[0].id.clone(), None)
+    api::recover::recover_here(&s, found[0].id.clone(), None, None)
         .await
         .unwrap();
     drop(s);

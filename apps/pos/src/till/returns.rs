@@ -110,8 +110,11 @@ impl Returning {
                     match found {
                         Ok(sale) => self.open(sale),
                         Err(e) if e.code == ErrorCode::ValidationFailed => {
-                            self.problem
-                                .set(Some(t!("returns.no_sale_with_that_receipt_number")));
+                            let at = e.details.filter(|d| d.field.as_deref() == Some("register"));
+                            self.problem.set(Some(match at.and_then(|d| d.value) {
+                                Some(code) => t!("returns.it_was_sold_at_till", code = code),
+                                None => t!("returns.no_sale_with_that_receipt_number"),
+                            }));
                         }
                         Err(e) => self.problem.set(Some(describe(&e))),
                     }

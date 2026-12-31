@@ -366,7 +366,7 @@ async fn a_lost_till_comes_back_from_its_owners_drive() {
             .iter()
             .find(|b| b.key.as_ref() == Some(&key.number))
             .expect("the paper says which");
-        let e = recover::recover_here(&n, mine.id.clone(), None)
+        let e = recover::recover_here(&n, mine.id.clone(), None, None)
             .await
             .unwrap_err();
         assert_eq!(e.code, ErrorCode::StoreLocked);
@@ -374,7 +374,7 @@ async fn a_lost_till_comes_back_from_its_owners_drive() {
             .await
             .unwrap();
         assert_eq!(whose.business, "Nuwan Stores");
-        recover::recover_here(&n, mine.id.clone(), Some(key.text.clone()))
+        recover::recover_here(&n, mine.id.clone(), Some(key.text.clone()), None)
             .await
             .unwrap();
         assert_eq!(new.restarts.load(Ordering::Relaxed), 1);

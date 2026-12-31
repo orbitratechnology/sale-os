@@ -12,12 +12,13 @@ use crate::extract::ApiQuery;
 use axum::Json;
 use axum::extract::State;
 use pos_cloud_db::business::record_unsent;
+use pos_cloud_db::facts::stock;
 use pos_cloud_db::master::{Kind, snapshot_page};
-use pos_cloud_db::now_ms;
 use pos_cloud_db::sync::{ack, changes_after, feed_position, own_events};
+use pos_cloud_db::{DbError, now_ms, transaction};
 use pos_sync::pull::{
-    BootstrapEntity, BootstrapPage, Change, ChangeKind, ChangesResponse, ReplayPage, ReplayedEvent, cursor,
-    parse_cursor,
+    BootstrapEntity, BootstrapPage, Change, ChangeKind, ChangesResponse, ReplayPage, ReplayedEvent,
+    StockTaken, cursor, parse_cursor,
 };
 use serde::Deserialize;
 
@@ -125,7 +126,7 @@ impl PageToken {
 }
 
 pub async fn bootstrap(
-    _: DevicePrincipal,
+    me: DevicePrincipal,
     State(b): State<Business>,
     ApiQuery(q): ApiQuery<BootstrapQuery>,
 ) -> Result<Json<BootstrapPage>, Problem> {
@@ -133,14 +134,27 @@ pub async fn bootstrap(
     if !(1..=PAGE_MAX).contains(&size) {
         return Err(Problem::validation(format!("size is 1 to {PAGE_MAX}")));
     }
-    let mut at = match q.page.as_deref() {
-        None | Some("") => PageToken {
-            snapshot: feed_position(&*b.db)?,
-            kind: 0,
-            after: String::new(),
-        },
+    let (stock, mut at) = match q.page.as_deref() {
+        None | Some("") => {
+            // Of one moment: whatever moves after it is in the feed after this position.
+            let (stock, snapshot) = transaction(&*b.db, || {
+                let stock = StockTaken {
+                    ack_sequence: u64::try_from(ack(&*b.db, me.register_id)?).unwrap_or(0),
+                    items: stock(&*b.db)?,
+                };
+                Ok::<_, DbError>((stock, feed_position(&*b.db)?))
+            })?;
+            let start = PageToken {
+                snapshot,
+                kind: 0,
+                after: String::new(),
+            };
+            (Some(stock), start)
+        }
         Some(p) => {
-            PageToken::decode(p).ok_or_else(|| Problem::validation("page is not one this server issued"))?
+            let at = PageToken::decode(p)
+                .ok_or_else(|| Problem::validation("page is not one this server issued"))?;
+            (None, at)
         }
     };
     let mut entities = Vec::new();
@@ -173,6 +187,7 @@ pub async fn bootstrap(
         snapshot_cursor: cursor(at.snapshot),
         entities,
         next_page,
+        stock,
     }))
 }
 

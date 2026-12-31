@@ -10,6 +10,7 @@ use nsh_testing::{Headless, windowed_root_with};
 use pos_app::till::state::Services;
 use pos_domain::Money;
 use pos_domain::catalog::{BarcodeQualifier, ProductType, Unit};
+use pos_local_db::main_till;
 use pos_runtime::db_key::MemoryDbKey;
 use pos_runtime::dto::{
     BarcodeInputDto, CreateWorkspaceInput, NewStaffInput, ProductInputDto, TaxRateInput, VariantInputDto,
@@ -149,6 +150,51 @@ impl Cloud {
         let credentials = Arc::new(pos_sync_http::MemoryCredentials::default());
         let at = pos_runtime::CloudAt::new(&self.url, credentials).unwrap();
         AppServices::start_on(dir, None, hasher, Arc::new(MemoryDbKey::default()), Some(at)).await
+    }
+}
+
+/// What a device of a shop with several tills keeps in its keychain.
+#[derive(Clone, Default)]
+pub struct Keychain {
+    pub keys: Arc<MemoryDbKey>,
+    pub pass: Arc<pos_sync_http::MemoryCredentials>,
+}
+
+/// A till of the shop at work that nobody looks at: only one window with a camera can be open.
+pub struct Behind {
+    pub services: AppServices,
+    runtime: Runtime,
+    dir: tempfile::TempDir,
+}
+
+impl Behind {
+    pub fn start(dir: tempfile::TempDir, chain: &Keychain) -> Self {
+        let runtime = Runtime::new().unwrap();
+        let hasher = Arc::new(pos_application::auth::Argon2PinHasher::with_params(8, 1, 1));
+        let (keys, pass) = (chain.keys.clone(), chain.pass.clone());
+        let services = runtime.block_on(async {
+            let s = AppServices::start_in(dir.path(), None, hasher, keys, None, pass, true).await;
+            let who = api::app::auth_list_users(&s).await.unwrap();
+            api::app::auth_login(&s, who[0].user_id, OWNER_PIN.into())
+                .await
+                .unwrap();
+            s
+        });
+        Self {
+            services,
+            runtime,
+            dir,
+        }
+    }
+
+    pub fn run<T>(&self, work: impl Future<Output = T>) -> T {
+        self.runtime.block_on(work)
+    }
+
+    pub fn gone(self) -> tempfile::TempDir {
+        let db = self.services.db.clone().unwrap();
+        self.runtime.block_on(db.close());
+        self.dir
     }
 }
 
@@ -301,6 +347,20 @@ impl TestTill {
         Self::keyed_at(dir, keys, at, Some(drive), configure)
     }
 
+    /// One of several tills, that find each other on this computer alone.
+    pub fn of_a_shop(
+        dir: tempfile::TempDir,
+        chain: &Keychain,
+        at: At,
+        configure: impl FnOnce(&mut EngineConfig),
+    ) -> Self {
+        let hasher = Arc::new(pos_application::auth::Argon2PinHasher::with_params(8, 1, 1));
+        let (keys, pass) = (chain.keys.clone(), chain.pass.clone());
+        Self::with_services(dir, at, configure, async |dir| {
+            AppServices::start_in(dir, None, hasher, keys, None, pass, true).await
+        })
+    }
+
     fn keyed_at(
         dir: tempfile::TempDir,
         keys: Arc<MemoryDbKey>,
@@ -308,16 +368,35 @@ impl TestTill {
         drive: Option<&Drive>,
         configure: impl FnOnce(&mut EngineConfig),
     ) -> Self {
-        let runtime: &'static Runtime = Box::leak(Box::new(Runtime::new().unwrap()));
-        let files = Files::default();
-        let services = runtime.block_on(async {
-            let hasher = Arc::new(pos_application::auth::Argon2PinHasher::with_params(8, 1, 1));
-            let s = AppServices::start_with(dir.path(), None, hasher, keys)
-                .await
-                .with_file_dialog(Arc::new(files.clone()));
+        let hasher = Arc::new(pos_application::auth::Argon2PinHasher::with_params(8, 1, 1));
+        Self::with_services(dir, at, configure, async |dir| {
+            let s = AppServices::start_with(dir, None, hasher, keys).await;
             if let Some(drive) = drive {
                 drive.known_to(&s);
             }
+            s
+        })
+    }
+
+    /// The main till has another address now, as this one would find by itself.
+    pub fn moved_to(&self, main: &AppServices) {
+        self.run(async {
+            let there = main_till::get(main.db.as_ref().unwrap()).await.unwrap().unwrap();
+            let here = self.services.db.as_ref().unwrap();
+            main_till::moved(here, "127.0.0.1", there.port).await.unwrap();
+        });
+    }
+
+    fn with_services(
+        dir: tempfile::TempDir,
+        at: At,
+        configure: impl FnOnce(&mut EngineConfig),
+        start: impl AsyncFnOnce(&std::path::Path) -> AppServices,
+    ) -> Self {
+        let runtime: &'static Runtime = Box::leak(Box::new(Runtime::new().unwrap()));
+        let files = Files::default();
+        let services = runtime.block_on(async {
+            let s = start(dir.path()).await.with_file_dialog(Arc::new(files.clone()));
             if at == At::Till {
                 let who = api::app::auth_list_users(&s).await.unwrap();
                 api::app::auth_login(&s, who[0].user_id, OWNER_PIN.into())

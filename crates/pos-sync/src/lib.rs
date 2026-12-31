@@ -15,6 +15,7 @@ pub mod envelope;
 pub mod events;
 pub mod pull;
 pub mod reports;
+pub mod shop;
 pub mod upcast;
 pub mod verify;
 

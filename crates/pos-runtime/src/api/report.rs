@@ -230,7 +230,7 @@ pub async fn audit_list(
     Ok(crate::dto::AuditPageDto::from_page(page))
 }
 
-/// Sales across every register, from the cloud (E14-T05). Offline, the figures last fetched
+/// Sales across every register, from the cloud or the shop's main till (E14-T05). Offline, the figures last fetched
 /// for the same range and grouping, marked stale; `SYNC_OFFLINE` when there are none, and
 /// `SYNC_NOT_LINKED` before this register is linked.
 pub async fn reports_cloud_sales(
@@ -243,7 +243,7 @@ pub async fn reports_cloud_sales(
     // The role first, as every command: then whether there is a cloud at all.
     ctx.authorize(pos_domain::Permission::ReportsView).map_err(err)?;
     let (from, to) = range.parse()?;
-    let cloud = crate::api::sync::cloud(services)?;
+    let cloud = crate::api::sync::server(services)?;
     let r = cloud
         .reports
         .sales(&ctx, from, to, group_by.into())

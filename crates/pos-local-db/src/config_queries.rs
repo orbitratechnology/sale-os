@@ -14,6 +14,20 @@ fn q(e: impl std::fmt::Display) -> QueryError {
     QueryError(e.to_string())
 }
 
+impl SqliteStore {
+    /// `code`, as it is written, when another till of the shop has it.
+    pub async fn another_till(&self, code: &str) -> Result<Option<String>, QueryError> {
+        sqlx::query_scalar(
+            "SELECT code FROM registers WHERE code = upper(?)
+                AND register_id <> (SELECT register_id FROM device_identity WHERE id = 1)",
+        )
+        .bind(code)
+        .fetch_optional(self.db().readers())
+        .await
+        .map_err(q)
+    }
+}
+
 #[async_trait::async_trait]
 impl ConfigQueries for SqliteStore {
     async fn business(&self) -> Result<Option<BusinessRecord>, QueryError> {

@@ -10,6 +10,7 @@ pub mod credentials;
 pub mod drives;
 pub mod keychain;
 pub mod session;
+pub mod shop;
 
 pub use client::CloudClient;
 pub use credentials::{KeychainCredentials, MemoryCredentials};

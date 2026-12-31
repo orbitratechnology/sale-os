@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use support::{At, Drive, OWNER_PIN, TestTill};
+use support::{At, Behind, Drive, Keychain, OWNER_PIN, TestTill};
 
 const TEA: &str = "4791234567891";
 const OPENS: &str = "role:button[/camera|කැමරා|கேமரா/] >> nth=0";
@@ -576,6 +576,99 @@ fn the_owners_key_and_data_fit_in_every_language() {
             till.settle();
             look(&till, "the export");
             dir = till.gone();
+        }
+    }
+    assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
+}
+
+/// The main till with its code and the others, a till that joined it, one that was removed, and the
+/// first page's way into the shop.
+#[test]
+fn several_tills_fit_in_every_language() {
+    let (one, two) = (Keychain::default(), Keychain::default());
+    let of = |dir, chain: &Keychain, at, look: (f32, f32, &str)| {
+        TestTill::of_a_shop(dir, chain, at, configured(look.0, look.1, look.2))
+    };
+    let new = of(
+        tempfile::tempdir().unwrap(),
+        &one,
+        At::SignIn,
+        (360.0, 740.0, "en-LK"),
+    );
+    new.set_up();
+    let mut main_dir = new.gone();
+    let mut problems = Vec::new();
+    for (width, height) in [(360.0, 740.0), (820.0, 1180.0), (1180.0, 820.0)] {
+        for language in ["en-LK", "si-LK", "ta-LK"] {
+            let size = (width, height, language);
+            let mut look = |till: &TestTill, what: &str| {
+                for p in misplaced(till, width, height).into_iter().chain(small(till)) {
+                    problems.push(format!("{width}×{height} {language} {what}: {p}"));
+                }
+            };
+            let button = |group: &str, key: &str| format!("role:button[{}]", says(language, group, key));
+            let page = |till: &mut TestTill| {
+                till.keys(&["ctrl+,"]);
+                till.settle();
+                let name = says(language, "tills", "several_tills");
+                till.press(&format!("text:{name} >> nth=0"));
+                till.settle();
+            };
+            let mut main = of(main_dir, &one, At::Till, size);
+            page(&mut main);
+            main.see(&says(language, "tills", "sell_at_several_tills"));
+            look(&main, "on its own");
+            main.press(&button("tills", "make_it"));
+            main.settle();
+            look(&main, "before it is the main till");
+            main.run(api::shop::shop_make_main(&main.services)).unwrap();
+
+            let main = Behind::start(main.gone(), &one);
+            let mut first = of(
+                tempfile::tempdir().unwrap(),
+                &Keychain::default(),
+                At::SignIn,
+                size,
+            );
+            look(&first, "the first page");
+            first.press(&button("tills", "join_another_till_of_your_shop"));
+            first.settle();
+            look(&first, "joining");
+            first.gone();
+            let code = main.run(api::shop::shop_invite(&main.services)).unwrap();
+            let second = of(tempfile::tempdir().unwrap(), &two, At::SignIn, size);
+            second
+                .run(api::shop::shop_join(&second.services, code.scan))
+                .unwrap();
+            let mut second = of(second.gone(), &two, At::Till, size);
+            page(&mut second);
+            look(&second, "joined");
+            second.press(&button("tills", "leave_the_shop"));
+            second.settle();
+            look(&second, "leaving");
+            let joined = second.gone();
+
+            let mut main = of(main.gone(), &one, At::Till, size);
+            main.run(api::shop::shop_invite(&main.services)).unwrap();
+            page(&mut main);
+            main.see(&says(language, "tills", "this_one"));
+            main.settle();
+            look(&main, "the main till");
+            let away = main.run(api::shop::shop_status(&main.services)).unwrap().tills;
+            let away = away.into_iter().find(|t| !t.itself).unwrap().device_id;
+            main.run(api::shop::shop_send_away(&main.services, away)).unwrap();
+            let main = Behind::start(main.gone(), &one);
+            // The main till has another port each time here; on a shop's network it is looked for.
+            let second = of(joined, &two, At::Till, size);
+            second.moved_to(&main.services);
+            let mut second = of(second.gone(), &two, At::Till, size);
+            page(&mut second);
+            second.see(&says(language, "tills", "it_was_removed"));
+            second.settle();
+            look(&second, "removed");
+            second.gone();
+            main.run(api::shop::shop_leave(&main.services)).unwrap();
+            main_dir = main.gone();
         }
     }
     assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());

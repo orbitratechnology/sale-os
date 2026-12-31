@@ -15,6 +15,7 @@ pub mod errors;
 mod finder;
 #[cfg(target_os = "ios")]
 mod ios;
+mod join;
 mod marks;
 pub mod native;
 mod photos;

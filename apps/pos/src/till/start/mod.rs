@@ -9,6 +9,7 @@ mod setup;
 mod sign_in;
 mod unlock;
 
+pub(super) use back::Asking;
 pub use pin_pad::pin_pad;
 pub use repair::repair;
 pub use setup::setup;

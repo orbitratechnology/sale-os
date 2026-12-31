@@ -72,6 +72,21 @@ impl BackupKind {
     }
 }
 
+/// The room that a till's backups may take in one folder. A busy till grows by about a gigabyte a year:
+/// as many backups as [`BackupKind::keep`] says would fill a small disk, and a full disk stops selling.
+pub const ROOM: u64 = 6 * 1024 * 1024 * 1024;
+
+/// What goes when they take more, the first kind first, and how many of it stay whatever they take. The
+/// daily ones reach back the furthest, so they go last.
+const GIVES_WAY: [(BackupKind, usize); 6] = [
+    (BackupKind::Hourly, 2),
+    (BackupKind::Shutdown, 1),
+    (BackupKind::PreMigration, 1),
+    (BackupKind::Manual, 2),
+    (BackupKind::PreRestore, 1),
+    (BackupKind::Daily, 3),
+];
+
 /// The description written next to each backup (`<backup>.json`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -308,6 +323,7 @@ pub(crate) async fn create(
     dir: &Path,
     kind: BackupKind,
     key: Option<&DbKey>,
+    files: &[PathBuf],
 ) -> Result<BackupInfo, StoreError> {
     std::fs::create_dir_all(dir).map_err(io("create backups directory"))?;
     let created_at = now_ms();
@@ -315,13 +331,24 @@ pub(crate) async fn create(
     // Written under a temporary name, so a crash part-way never leaves a file that looks
     // like a backup.
     let partial = dir.join(format!("pos.{}.{created_at}.db.partial", kind.as_str()));
-    let _ = std::fs::remove_file(&partial);
-    sqlx::query("VACUUM INTO ?")
-        .bind(partial.to_string_lossy().into_owned())
-        .execute(readers)
-        .await
-        .map_err(StoreError::from_sqlx)?;
-    crate::sync_file(&partial).map_err(io("sync backup"))?;
+    // What a power cut left of an earlier one. One backup is made at a time.
+    clear_partial(dir, None);
+    let written = async {
+        sqlx::query("VACUUM INTO ?")
+            .bind(partial.to_string_lossy().into_owned())
+            .execute(readers)
+            .await
+            .map_err(StoreError::from_sqlx)?;
+        if !files.is_empty() {
+            crate::main_till::put_into(&partial, key, files).await?;
+        }
+        crate::sync_file(&partial).map_err(io("sync backup"))
+    };
+    if let Err(e) = written.await {
+        // Half a backup helps nobody, and on a full disk it is in the way.
+        let _ = std::fs::remove_file(&partial);
+        return Err(e);
+    }
     crate::replace_file(&partial, &path).map_err(io("name backup"))?;
     let meta = describe(&path, kind, created_at, key).await?;
     write_meta(&path, &meta)?;
@@ -441,6 +468,8 @@ pub struct TillIn {
     /// `unlinked`, `linking`, `linked` or `revoked`.
     pub link_state: String,
     pub outbox_sequence: i64,
+    /// What it was in a shop with several tills and no cloud.
+    pub part: Option<crate::main_till::Role>,
 }
 
 /// Which till a database file is of; `None` when no shop was ever set up in it. The file is read
@@ -473,6 +502,19 @@ pub async fn till_in(path: &Path, key: Option<&DbKey>, work: &Path) -> Result<Op
         )
         .fetch_one(&mut c)
         .await?;
+        // Not in a backup from before there were main tills.
+        let known: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'main_till')",
+        )
+        .fetch_one(&mut c)
+        .await?;
+        let role: Option<String> = if known {
+            sqlx::query_scalar("SELECT role FROM main_till WHERE id = 1")
+                .fetch_optional(&mut c)
+                .await?
+        } else {
+            None
+        };
         let (last_receipt, last_sale_at) = last.unzip();
         Ok(Some(TillIn {
             business_id,
@@ -484,6 +526,7 @@ pub async fn till_in(path: &Path, key: Option<&DbKey>, work: &Path) -> Result<Op
             last_sale_at,
             link_state,
             outbox_sequence,
+            part: role.as_deref().map(crate::main_till::Role::of),
         }))
     }
     .await
@@ -731,10 +774,63 @@ fn prune(dir: &Path, newest: &BackupMeta, keep: Keep) -> Result<(), StoreError> 
         .filter(|b| b.meta.same_till(newest) && of_kind.is_none_or(|k| b.meta.kind == k))
         .skip(n)
     {
-        std::fs::remove_file(&old.path).map_err(io("remove old backup"))?;
-        let _ = std::fs::remove_file(meta_path(&old.path));
+        gone(&old)?;
+    }
+    if keep == Keep::ByKind {
+        fit(dir, newest, ROOM)?;
     }
     Ok(())
+}
+
+fn gone(old: &BackupInfo) -> Result<(), StoreError> {
+    std::fs::remove_file(&old.path).map_err(io("remove old backup"))?;
+    let _ = std::fs::remove_file(meta_path(&old.path));
+    Ok(())
+}
+
+/// Clears away older backups of this till until they take no more than `room`, in the order of
+/// [`GIVES_WAY`].
+fn fit(dir: &Path, newest: &BackupMeta, room: u64) -> Result<(), StoreError> {
+    let mut there = list(dir);
+    there.retain(|b| b.meta.same_till(newest));
+    let mut takes: u64 = there.iter().map(|b| b.size_bytes).sum();
+    for (kind, stay) in GIVES_WAY {
+        while takes > room {
+            let of_kind: Vec<usize> = (0..there.len()).filter(|i| there[*i].meta.kind == kind).collect();
+            if of_kind.len() <= stay {
+                break;
+            }
+            // The list is newest first.
+            let old = there.remove(of_kind[of_kind.len() - 1]);
+            gone(&old)?;
+            takes -= old.size_bytes;
+        }
+    }
+    Ok(())
+}
+
+/// Makes room on a disk that is full: only what always stays is left.
+pub fn make_room(dir: &Path) -> Result<(), StoreError> {
+    match list(dir).first() {
+        Some(newest) => fit(dir, &newest.meta, 0),
+        None => Ok(()),
+    }
+}
+
+/// Removes copies that were cut off: all, or those that nobody wrote to for as long as `idle`.
+fn clear_partial(dir: &Path, idle: Option<std::time::Duration>) {
+    for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = file.file_name().to_string_lossy().into_owned();
+        let old = idle.is_none_or(|idle| {
+            let written = file.metadata().and_then(|m| m.modified()).ok();
+            written
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > idle)
+        });
+        if old && name.starts_with("pos.") && name.ends_with(".db.partial") {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
 }
 
 /// Copies a backup (and its description) into another folder, such as one on a USB drive, and
@@ -743,8 +839,15 @@ fn prune(dir: &Path, newest: &BackupMeta, keep: Keep) -> Result<(), StoreError> 
 pub fn copy_to(backup: &BackupInfo, folder: &Path, keep: Keep) -> Result<BackupInfo, StoreError> {
     let target = folder.join(&backup.id);
     let partial = folder.join(format!("{}.partial", backup.id));
-    std::fs::copy(&backup.path, &partial).map_err(io("copy backup"))?;
-    crate::sync_file(&partial).map_err(io("sync backup copy"))?;
+    // Another till may be writing to the same folder just now.
+    clear_partial(folder, Some(std::time::Duration::from_secs(24 * 60 * 60)));
+    let copied = std::fs::copy(&backup.path, &partial)
+        .map_err(io("copy backup"))
+        .and_then(|_| crate::sync_file(&partial).map_err(io("sync backup copy")));
+    if let Err(e) = copied {
+        let _ = std::fs::remove_file(&partial);
+        return Err(e);
+    }
     crate::replace_file(&partial, &target).map_err(io("name backup copy"))?;
     write_meta(&target, &backup.meta)?;
     prune(folder, &backup.meta, keep)?;
@@ -1098,7 +1201,88 @@ async fn keep_current(opts: &DbOptions) -> Result<BackupInfo, StoreError> {
 
 #[cfg(test)]
 mod tests {
-    use super::stage;
+    use super::*;
+
+    /// A backup by its name and its size; nothing is in it.
+    fn fake(dir: &Path, kind: BackupKind, at: i64, size: u64) {
+        let path = dir.join(format!("pos.{}.{at}.db", kind.as_str()));
+        std::fs::File::create(&path).unwrap().set_len(size).unwrap();
+        let meta = BackupMeta {
+            kind,
+            created_at: at,
+            schema_version: 1,
+            outbox_sequence: 0,
+            sales: None,
+            app_version: String::new(),
+            till: Some("one".into()),
+            key: None,
+        };
+        write_meta(&path, &meta).unwrap();
+    }
+
+    fn kept(dir: &Path) -> Vec<(BackupKind, i64)> {
+        list(dir)
+            .iter()
+            .map(|b| (b.meta.kind, b.meta.created_at))
+            .collect()
+    }
+
+    #[test]
+    fn large_backups_give_way_and_the_daily_ones_last() {
+        use BackupKind::{Daily, Hourly, Manual};
+        let dir = tempfile::TempDir::new().unwrap();
+        for day in 0..5 {
+            fake(dir.path(), Daily, day * 100, 10);
+        }
+        for hour in 0..6 {
+            fake(dir.path(), Hourly, 410 + hour, 10);
+        }
+        fake(dir.path(), Manual, 250, 10);
+        let newest = list(dir.path())[0].meta.clone();
+        fit(dir.path(), &newest, 1_000).unwrap();
+        assert_eq!(kept(dir.path()).len(), 12, "there is room");
+        fit(dir.path(), &newest, 85).unwrap();
+        let now = kept(dir.path());
+        assert_eq!(now.len(), 8);
+        assert_eq!(now[..2], [(Hourly, 415), (Hourly, 414)]);
+        assert!(now.contains(&(Daily, 0)) && now.contains(&(Manual, 250)));
+        // However large they are, some always stay.
+        make_room(dir.path()).unwrap();
+        let least = [
+            (Hourly, 415),
+            (Hourly, 414),
+            (Daily, 400),
+            (Daily, 300),
+            (Manual, 250),
+            (Daily, 200),
+        ];
+        assert_eq!(kept(dir.path()), least);
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            12,
+            "each with its description"
+        );
+    }
+
+    #[test]
+    fn what_was_cut_off_is_cleared_away() {
+        let dir = tempfile::TempDir::new().unwrap();
+        for name in [
+            "pos.daily.1.db.partial",
+            "pos.daily.1.db",
+            "someone else's.partial",
+        ] {
+            std::fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        clear_partial(dir.path(), Some(std::time::Duration::from_secs(60)));
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            3,
+            "it may be under way"
+        );
+        clear_partial(dir.path(), None);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
 
     #[test]
     fn a_staged_copy_is_private_and_removed() {

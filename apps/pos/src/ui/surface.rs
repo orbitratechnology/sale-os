@@ -519,14 +519,15 @@ pub fn pane_actions() -> View {
         .border_color(move || theme().border)
 }
 
-/// A name and its value, facing each other.
+/// A name and its value, facing each other; a long value stands under its name on a phone.
 pub fn fact(name: impl IntoReactive<SharedString>, value: impl IntoReactive<SharedString>) -> View {
     row()
+        .flex_wrap()
         .justify_between()
-        .gap_4()
+        .gap_x_4()
         .py(px(3.0))
         .child(muted(name).flex_shrink(1.0))
-        .child(super::typography::figure(value))
+        .child(super::typography::figure(value).flex_shrink(1.0))
 }
 
 /// The one [`fact`] that counts.

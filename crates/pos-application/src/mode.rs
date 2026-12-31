@@ -28,6 +28,21 @@ fn refuse(msg: &str) -> AppError {
     AppError::Validation(msg.into(), ErrorCode::ValidationFailed)
 }
 
+/// A till that joins a shop which sells for real does so too, from its first sale: a till in practice
+/// beside live ones would sell, and nothing of it would count.
+pub async fn live_as_its_shop(store: &dyn LocalStore, ctx: &CommandContext) -> Result<(), AppError> {
+    let ids = ctx.ids.as_ref();
+    let entry = AuditEntry::new(ids, audit::MODE_CHANGED, "register", ctx.register.register_id)
+        .with_metadata(serde_json::json!({ "from": "sandbox", "to": "live", "joined": true }));
+    let set = WriteSet::builder(ctx.write_context())
+        .set_register_mode(RegisterMode::Sandbox, RegisterMode::Live)
+        .outbox(OutboxDraft::audit_recorded(ids, &entry)?)
+        .audit(entry)
+        .build()?;
+    store.apply(set).await?;
+    Ok(())
+}
+
 impl ModeService {
     /// The owner switches this till from sandbox to live, confirming with their own PIN.
     pub async fn go_live(&self, ctx: &CommandContext, pin: Pin) -> Result<(), AppError> {

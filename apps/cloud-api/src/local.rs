@@ -161,6 +161,8 @@ struct Inner {
     appliers: Arc<Appliers>,
     /// Where the databases are kept; in memory without one.
     files: Option<PathBuf>,
+    /// They are encrypted with this (the shop's main till).
+    key: Option<String>,
     rooms: Mutex<HashMap<Uuid, Arc<Room>>>,
     desks: Mutex<HashMap<String, Desk>>,
     hasher: Arc<Hasher>,
@@ -183,10 +185,29 @@ impl Cloud {
 
     /// With another applier set, or with the databases in the folder `files`.
     pub fn with(config: Config, appliers: Appliers, files: Option<PathBuf>) -> Result<Self, DbError> {
+        Self::of(config, appliers, files, None)
+    }
+
+    /// With the databases in the folder `files`, encrypted with `key` as SQLCipher takes it.
+    pub fn keyed(
+        config: Config,
+        appliers: Appliers,
+        files: PathBuf,
+        key: Option<String>,
+    ) -> Result<Self, DbError> {
+        Self::of(config, appliers, Some(files), key)
+    }
+
+    fn of(
+        config: Config,
+        appliers: Appliers,
+        files: Option<PathBuf>,
+        key: Option<String>,
+    ) -> Result<Self, DbError> {
         let config = Arc::new(config);
         let directory = match &files {
             None => LocalSql::in_memory()?,
-            Some(dir) => LocalSql::at(&dir.join("directory.sqlite"))?,
+            Some(dir) => LocalSql::keyed(&dir.join("directory.sqlite"), key.as_deref())?,
         };
         let directory = Arc::new(directory.with_directory()?);
         let inner = Arc::new(Inner {
@@ -199,6 +220,7 @@ impl Cloud {
                 ..LocalVault::default()
             }),
             files,
+            key,
             rooms: Mutex::default(),
             desks: Mutex::default(),
         });
@@ -271,7 +293,7 @@ impl Inner {
         }
         let db = Arc::new(match &self.files {
             None => LocalSql::in_memory()?,
-            Some(dir) => LocalSql::at(&dir.join(format!("{id}.sqlite")))?,
+            Some(dir) => LocalSql::keyed(&dir.join(format!("{id}.sqlite")), self.key.as_deref())?,
         });
         let host = Arc::new(LocalHost {
             db: db.clone(),

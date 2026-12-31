@@ -65,6 +65,12 @@
 | | *Tampering* in transit | TLS (rustls, OS roots); **F-02, fixed:** HTTPS enforced; **F-03, fixed:** no redirects | — |
 | | *Repudiation* | Every event carries register, actor and sequence; inbox is idempotent | — |
 | | Replay of old events | Idempotent by event id; per-register sequence; restore replay re-creates only this register's own events | — |
+| **Main till** (several tills without a cloud, [ADR-041](../adr/0041-one-till-is-the-main-till.md)) | *Spoofing* a till: a stranger in the shop's network joins | A code from the owner's screen, 60 random bits, good once and for ten minutes; five wrong ones take it back | Whoever photographs the code within ten minutes and is in the network can use it; the owner sees the new till in the list and removes it |
+| | *Spoofing* the main till | Both sides prove the code over the certificate, without sending it; then only that certificate is accepted, wherever it is | — |
+| | *Information disclosure*: someone listens in the shop's network | TLS; the test listens to everything between three tills and finds no name, amount or token | That Sale OS runs there, and when it is busy, can be seen |
+| | *Tampering* with the shared data on its disk | Encrypted with the till's key; the calls a till may make are a short list, checked for each till | A local admin on the main till has all of it, as on any till |
+| | *Denial of service*: many connections | 64 at a time, ten seconds to say who they are; selling on the main till does not wait for them | Someone in the network can keep the others from syncing; they sell on |
+| | *Elevation*: a till that was removed goes on asking | Its token ends within 15 minutes, its pass at once | — |
 | **Cloud API** | *Elevation* across tenants | A database for each business, chosen by the signed token; AT-12 isolation tests per route; made-up requests against the contract | **F-10**: no external pen test yet |
 | | *Tampering*: a stolen till or account deletes the backups | No call deletes one; only newer ones push it out, and the bucket holds every file for a week | The holder of Cloudflare's account can lift the lock |
 | | *Information disclosure*: the stored backups are read | Encrypted on the till (ADR-023); the cloud has no key | A recovery key and the owner's password together open them |
@@ -98,8 +104,9 @@
 
 **What the till's process may do.** It is a native program with its user's rights: files, network,
 devices. Nothing in it runs code that it did not ship: no web view, no script engine, no plug-ins.
-It opens no port. It talks to the cloud address it was built for (or `POS_CLOUD_URL`), to Google or
-Microsoft once an owner signed in to a drive there, all over HTTPS, and to the printers and devices that an owner chose.
+It opens no port, except on a computer that an owner made the shop's main till: there it listens on 47811 (or one of
+the next three) for the other tills, over TLS, for as long as that is switched on. It talks to the cloud address it was built for (or `POS_CLOUD_URL`), to Google or
+Microsoft once an owner signed in to a drive there, all over HTTPS, to the main till it joined, and to the printers and devices that an owner chose.
 
 **Content policy of the back office** (`apps/cloud-api/src/web.rs`). `default-src 'none'`;
 `script-src 'self' 'wasm-unsafe-eval'` (WebAssembly may be compiled; `eval` may not);

@@ -53,6 +53,7 @@ pub const LOCAL_ONLY: &[(&str, &str)] = &[
     ),
     ("outbox_events", "the outbox itself"),
     ("sync_state", "sync bookkeeping"),
+    ("main_till", "what this till is in a shop with several"),
     ("staff_login_throttle", "device-local throttle"),
     ("staff_sessions", "device-local sessions"),
     ("units", "seed data"),

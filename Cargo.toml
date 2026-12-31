@@ -23,6 +23,7 @@ pos-application = { path = "crates/pos-application" }
 pos-local-db = { path = "crates/pos-local-db" }
 pos-cloud-client = { path = "crates/pos-cloud-client" }
 pos-cloud-db = { path = "crates/pos-cloud-db" }
+pos-shop-server = { path = "crates/pos-shop-server" }
 pos-sync = { path = "crates/pos-sync" }
 pos-device-ports = { path = "crates/pos-device-ports" }
 pos-device-virtual = { path = "crates/pos-device-virtual" }

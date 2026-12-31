@@ -2,7 +2,7 @@
 
 On 2026-12-30 the owner sent a second list: what goes wrong with point-of-sale systems, in general and in
 Sri Lanka. The [first audit](audit-best-practices.md) had covered much of it. This is what it added, and what
-applies to Sale OS.
+applies to Sale OS. The [third](audit-private-data-and-backups.md) is about private data and backups.
 
 ## Already right
 

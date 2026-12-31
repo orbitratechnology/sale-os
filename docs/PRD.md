@@ -342,6 +342,9 @@ No payroll, attendance, job scheduling, leave, or HR records are included.
 | SYN-009 | P0 | Keep sales and stock movements append-only; do not resolve them with last-write-wins. |
 | SYN-010 | P0 | Detect concurrent master-data edits using entity version/base-version checks and expose conflicts. |
 | SYN-011 | P1 | Support additional locations and stronger multi-register coordination. |
+| SYN-012 | P1 | Let several tills of one shop share goods, prices, staff, settings and stock over the shop's own network, without a cloud. One computer is the main till; each other till joins it with a code that is good once and for ten minutes. |
+| SYN-013 | P1 | Count each sale once and show the same stock at every till: also on a till that joins later, and after the main till or another one came back from a backup. |
+| SYN-014 | P1 | Go on selling while the main till is off, and find it again when its address changed. Accept no other computer in its place. |
 
 # 7. Core business workflows
 

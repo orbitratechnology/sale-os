@@ -8,6 +8,7 @@ use super::restore::{account, restore};
 use crate::clock;
 use crate::till::drives;
 use crate::till::errors::describe;
+use crate::till::join;
 use crate::till::state::{Till, till};
 use crate::till::words::{file_size, restored, sales};
 use crate::ui::{self, Kind, Tone, icons, setting, stack};
@@ -18,8 +19,10 @@ use pos_runtime::api::backup::{DriveAnswerDto, DriveCodeDto};
 use pos_runtime::api::recover as api;
 use pos_runtime::api::recover::{FoundBackupDto, RecoverWaysDto, TillInBackupDto};
 use pos_runtime::api::restore::cloud_restore_sign_in;
+use pos_runtime::api::shop::ShopPart;
 use pos_runtime::drives::Company;
 use pos_runtime::{ApiError, AppServices};
+use std::rc::Rc;
 use std::sync::Arc;
 
 #[derive(Clone, PartialEq)]
@@ -38,7 +41,7 @@ enum At {
 
 /// Asking the runtime one thing at a time, with what went wrong.
 #[derive(Clone, Copy)]
-pub(super) struct Asking {
+pub(in crate::till) struct Asking {
     pub store: Till,
     pub busy: Signal<bool>,
     pub problem: Signal<Option<String>>,
@@ -210,13 +213,16 @@ impl Back {
         );
     }
 
-    fn bring(self, of: TillInBackupDto) {
+    /// `code`: from the main till, for one that was among several.
+    fn bring(self, of: TillInBackupDto, code: Option<String>) {
         let (id, key) = (of.backup.id.clone(), self.key.get_untracked());
+        let with_a_code = code.is_some();
         self.asking.ask(
-            move |s| async move { api::recover_here(&s, id, Some(key)).await },
+            move |s| async move { api::recover_here(&s, id, Some(key), code).await },
             move |answer| match answer {
                 Ok(()) => self.done.set(true),
                 Err(e) if e.code == ErrorCode::AuthRequired => self.at.set(At::SignIn(of)),
+                Err(e) if with_a_code => self.asking.problem.set(Some(join::wrong(&e))),
                 Err(e) => self.asking.failed(&e),
             },
         );
@@ -233,7 +239,7 @@ impl Back {
         self.asking.ask(
             move |s| async move { cloud_restore_sign_in(&s, email, password).await },
             move |answer| match answer {
-                Ok(_) => self.bring(of),
+                Ok(_) => self.bring(of, None),
                 Err(e) => self.asking.problem.set(Some(describe(&e))),
             },
         );
@@ -472,9 +478,21 @@ pub(super) fn facts(of: &TillInBackupDto) -> View {
 }
 
 fn sure(b: Back, of: TillInBackupDto, previous: impl Fn() + Copy + 'static) -> View {
-    let bring = of.clone();
+    let (part, whole, alone) = (of.part, of.clone(), of.clone());
+    // One of several takes its place again with a code.
+    let joined = part == ShopPart::Joined;
+    let code = signal(String::new());
     let ready = element_ref();
-    ui::focus_as_it_appears(ready);
+    if !joined {
+        ui::focus_as_it_appears(ready);
+    }
+    let go: Rc<dyn Fn()> = Rc::new(move || {
+        let typed = code.with_untracked(|c| c.trim().to_owned());
+        if !joined || !typed.is_empty() {
+            b.bring(whole.clone(), joined.then_some(typed));
+        }
+    });
+    let entered = go.clone();
     ui::card()
         .p_6()
         .gap_4()
@@ -485,6 +503,22 @@ fn sure(b: Back, of: TillInBackupDto, previous: impl Fn() + Copy + 'static) -> V
         ))
         .child(facts(&of))
         .child(ui::banner(Tone::Warning, || t!("recover.use_only_one_of_them")))
+        .children((part == ShopPart::Main).then(|| {
+            ui::banner(Tone::Neutral, || {
+                if os().is_desktop() {
+                    t!("tills.it_was_the_main_till")
+                } else {
+                    t!("tills.only_a_computer_is_the_main_till")
+                }
+            })
+        }))
+        .children(joined.then(|| {
+            view()
+                .gap_3()
+                .child(ui::body(|| t!("tills.it_was_one_of_several")))
+                .child(join::code_field(code, move || entered()))
+                .child(ui::caption(|| t!("tills.alone_help")))
+        }))
         .child(when(b.asking.busy, || {
             ui::muted(|| t!("setup.bringing_the_till_back"))
         }))
@@ -494,14 +528,20 @@ fn sure(b: Back, of: TillInBackupDto, previous: impl Fn() + Copy + 'static) -> V
                 .justify_end()
                 .gap_2()
                 .child(leaving(b, previous))
-                .child(
+                .children(joined.then(|| {
                     ui::button(
-                        Kind::Primary,
-                        || t!("recover.bring_it_back"),
-                        move || b.bring(bring.clone()),
+                        Kind::Secondary,
+                        || t!("tills.bring_it_back_alone"),
+                        move || b.bring(alone.clone(), None),
                     )
-                    .element_ref(&ready)
-                    .disabled(b.asking.busy),
+                    .disabled(b.asking.busy)
+                }))
+                .child(
+                    ui::button(Kind::Primary, || t!("recover.bring_it_back"), move || go())
+                        .element_ref(&ready)
+                        .disabled(move || {
+                            b.asking.busy.get() || joined && code.with(|c| c.trim().is_empty())
+                        }),
                 ),
         )
 }

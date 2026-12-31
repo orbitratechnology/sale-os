@@ -9,6 +9,7 @@ use crate::ui::{self, Kind, icons, part, stack};
 use nsh_core::prelude::*;
 use pos_domain::catalog::Tint;
 use pos_runtime::api::backup::{self, BackupStatusDto};
+use pos_runtime::api::shop::ShopPart;
 use pos_runtime::api::sync::{self, SyncStatusDto};
 
 pub(super) fn your_data() -> impl IntoElement {
@@ -51,6 +52,11 @@ pub(super) fn your_data() -> impl IntoElement {
                     ))
                     .child(ui::button(
                         Kind::Secondary,
+                        || t!("tills.several_tills"),
+                        move || open("tills"),
+                    ))
+                    .child(ui::button(
+                        Kind::Secondary,
                         || t!("common.cloud"),
                         move || open("cloud"),
                     )),
@@ -60,11 +66,16 @@ pub(super) fn your_data() -> impl IntoElement {
 
 /// Whether the cloud has this till's sales.
 fn linked(cloud: &SyncStatusDto) -> bool {
-    matches!(cloud.link_state.as_str(), "linked" | "linking")
+    matches!(cloud.link_state.as_str(), "linked" | "linking") && !shop(cloud)
+}
+
+/// Whether it is one of several tills that need no cloud.
+fn shop(cloud: &SyncStatusDto) -> bool {
+    cloud.part != ShopPart::Alone
 }
 
 fn in_short(backups: &BackupStatusDto, cloud: &SyncStatusDto) -> View {
-    let (linked, encrypted) = (linked(cloud), backups.encrypted);
+    let (linked, shop, encrypted) = (linked(cloud), shop(cloud), backups.encrypted);
     let good = encrypted && !linked;
     ui::card().p_5().child(ui::marked(
         if encrypted { icons::LOCK } else { icons::LOCK_OPEN },
@@ -75,12 +86,16 @@ fn in_short(backups: &BackupStatusDto, cloud: &SyncStatusDto) -> View {
             .child(ui::strong(move || {
                 if linked {
                     t!("data.here_and_in_your_cloud")
+                } else if shop {
+                    t!("data.on_the_shops_tills")
                 } else {
                     t!("data.it_stays_with_you")
                 }
             }))
             .child(ui::muted(move || {
-                if good {
+                if good && shop {
+                    t!("data.on_the_shops_tills_what")
+                } else if good {
                     t!("data.no_account_no_cloud")
                 } else if linked {
                     t!("data.the_cloud_has_the_sales")
@@ -114,7 +129,7 @@ fn says(
 }
 
 fn places(backups: &BackupStatusDto, cloud: &SyncStatusDto) -> impl Iterator<Item = View> + use<> {
-    let encrypted = backups.encrypted;
+    let (encrypted, part) = (backups.encrypted, cloud.part);
     let device = says(
         if os().is_desktop() {
             icons::MONITOR
@@ -149,7 +164,20 @@ fn places(backups: &BackupStatusDto, cloud: &SyncStatusDto) -> impl Iterator<Ite
             || t!("data.what_the_cloud_has"),
         )
     });
-    std::iter::once(device).chain(copies).chain(cloud)
+    let others = match part {
+        ShopPart::Alone => None,
+        ShopPart::Main => Some(says(
+            icons::MONITOR_SMARTPHONE,
+            || t!("data.the_other_tills"),
+            || t!("data.the_other_tills_what"),
+        )),
+        ShopPart::Joined => Some(says(
+            icons::MONITOR,
+            || t!("data.the_main_till"),
+            || t!("data.the_main_till_what"),
+        )),
+    };
+    std::iter::once(device).chain(others).chain(copies).chain(cloud)
 }
 
 fn internet(backups: &BackupStatusDto, cloud: &SyncStatusDto) -> impl Iterator<Item = View> + use<> {

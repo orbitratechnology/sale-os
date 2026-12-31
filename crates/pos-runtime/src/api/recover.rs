@@ -8,6 +8,7 @@
 
 use super::backup::{DriveAnswerDto, DriveCodeDto, drive_code, drive_error};
 use super::restore::moved_here;
+use crate::api::shop::ShopPart;
 use crate::backups;
 use crate::db_key::Encryption;
 use crate::drives::{Company, GUEST, Step};
@@ -24,6 +25,7 @@ use pos_domain::staff::{FREE_ATTEMPTS, Pin, lockout_duration_ms};
 use pos_domain::{ErrorCode, Role, SessionId, Timestamp};
 use pos_local_db::backup::{self, BackupInfo, BackupKind, Later, TillIn};
 use pos_local_db::crypto::{self, BadRecoveryKey, DbKey, FileKind, KeyTyped};
+use pos_local_db::main_till::{self, Role as Part};
 use pos_local_db::{DbOptions, LocalDb, SqliteStore, StoreError};
 use serde::Serialize;
 use serde_json::json;
@@ -96,6 +98,9 @@ pub struct TillInBackupDto {
     pub last_sale_at: Option<String>,
     /// It was linked to the cloud, so the owner has to sign in there first.
     pub needs_cloud: bool,
+    /// What it was in a shop with several tills. One that joined a main till needs a code from it to
+    /// be of the shop again.
+    pub part: ShopPart,
 }
 
 /// What a damaged till can come back to.
@@ -457,7 +462,8 @@ fn till_dto(services: &AppServices, k: &Known) -> TillInBackupDto {
             .till
             .last_sale_at
             .map(|ms| Timestamp::from_millis(ms).to_rfc3339()),
-        needs_cloud: k.till.link_state == "linked" && services.cloud.is_some(),
+        needs_cloud: k.till.link_state == "linked" && k.till.part.is_none() && services.cloud.is_some(),
+        part: k.till.part.map(ShopPart::from).unwrap_or_default(),
     }
 }
 
@@ -477,13 +483,18 @@ pub async fn recover_check(
 
 /// Puts the till in a backup on this device, where no shop is set up, then restarts the app.
 /// Nothing is changed until the backup was opened with its key and found whole. One that was
-/// linked to the cloud takes its place there again: the owner is signed in to it.
+/// linked to the cloud takes its place there again: the owner is signed in to it. One that joined a
+/// main till does with `shop_code`, a new code from there; without one it goes on alone.
 pub async fn recover_here(
     services: &AppServices,
     backup_id: String,
     recovery_key: Option<String>,
+    shop_code: Option<String>,
 ) -> Result<(), ApiError> {
-    card_guard::check("recover_here", &json!({"backupId": &backup_id}))?;
+    card_guard::check(
+        "recover_here",
+        &json!({"backupId": &backup_id, "shopCode": &shop_code}),
+    )?;
     if here(services).await? != Here::New {
         return Err(refused("A shop is already set up on this device."));
     }
@@ -497,10 +508,10 @@ pub async fn recover_here(
     let ready = match services
         .cloud
         .as_ref()
-        .filter(|_| known.till.link_state == "linked")
+        .filter(|_| known.till.link_state == "linked" && known.till.part.is_none())
     {
         Some(cloud) => back_in_the_cloud(cloud, &known, own.dir()).await?,
-        None => made_ready(services, &known, own.dir()).await?,
+        None => made_ready(services, &known, own.dir(), shop_code.as_deref()).await?,
     };
     let _no_backup = b.hold().await;
     let db = b.db().clone();
@@ -544,7 +555,12 @@ async fn back_in_the_cloud(cloud: &Cloud, known: &Known, dir: &Path) -> Result<P
 
 /// The till's database brought up to date in a folder of our own, as one file: what it says there
 /// is written before it takes its place.
-async fn made_ready(services: &AppServices, known: &Known, dir: &Path) -> Result<PathBuf, ApiError> {
+async fn made_ready(
+    services: &AppServices,
+    known: &Known,
+    dir: &Path,
+    shop_code: Option<&str>,
+) -> Result<PathBuf, ApiError> {
     let mut opts = DbOptions::in_dir(dir);
     opts.reader_connections = 1;
     opts.key = match &known.key {
@@ -555,9 +571,18 @@ async fn made_ready(services: &AppServices, known: &Known, dir: &Path) -> Result
     std::fs::copy(&known.file, &opts.path).map_err(io)?;
     let db = LocalDb::open(&opts).await.map_err(store)?;
     let made = async {
+        if let (Some(Part::Joined), Some(code)) = (known.till.part, shop_code) {
+            // Nothing is written that its main till might have under the same number.
+            super::shop::back_in_the_shop(services, &db, code).await?;
+            return db.backup(BackupKind::Manual).await.map_err(store);
+        }
         backup::on_a_new_device(&db, &Uuid::now_v7().to_string())
             .await
             .map_err(store)?;
+        if known.till.part == Some(Part::Joined) || !crate::shop::POSSIBLE {
+            main_till::leave(&db).await.map_err(store)?;
+            main_till::drop_files(&db).await.map_err(store)?;
+        }
         let audit = BackupAudit {
             store: Arc::new(SqliteStore::new(db.clone())),
         };
@@ -575,7 +600,7 @@ async fn made_ready(services: &AppServices, known: &Known, dir: &Path) -> Result
 }
 
 /// For writing into a till's database that is not the one in use.
-async fn context(
+pub(super) async fn context(
     services: &AppServices,
     db: &LocalDb,
     actor: Option<Actor>,

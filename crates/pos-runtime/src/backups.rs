@@ -28,6 +28,7 @@ use std::time::Duration;
 
 const HOUR_MS: i64 = 3_600_000;
 const DAY_MS: i64 = 24 * HOUR_MS;
+const HALF_A_GIGABYTE: u64 = 512 * 1024 * 1024;
 /// How often the worker looks.
 const TICK: Duration = Duration::from_secs(300);
 /// Days without a copy outside the till before the owner is reminded.
@@ -175,6 +176,8 @@ pub(crate) struct Backups {
     copying: Mutex<HashSet<String>>,
     /// The owner's drives on the web.
     drives: Arc<Drives>,
+    /// This is the shop's main till: its backups hold what the tills share.
+    shop: OnceLock<Arc<crate::shop::Main>>,
     /// What is in them, as last heard: a page does not wait for the network.
     in_drives: Mutex<HashMap<String, Vec<BackupInfo>>>,
     /// Drives that the owner wants a copy in now, and what wakes their worker.
@@ -205,7 +208,8 @@ fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// What the worker should do now, given the backups there are, the time and the last outbox
 /// sequence: a daily copy once a day; otherwise an hourly one if an hour has passed since the
-/// newest backup and something was written since.
+/// newest backup and something was written since. Of a till with years of sales in it they come
+/// further apart: an hour more for every half gigabyte.
 pub(crate) fn due(backups: &[BackupInfo], now: i64, outbox_sequence: i64) -> Option<BackupKind> {
     let newest = |kinds: &[BackupKind]| {
         backups
@@ -222,7 +226,8 @@ pub(crate) fn due(backups: &[BackupInfo], now: i64, outbox_sequence: i64) -> Opt
         BackupKind::Shutdown,
         BackupKind::Manual,
     ])?;
-    (now - last.meta.created_at >= HOUR_MS && outbox_sequence != last.meta.outbox_sequence)
+    let hours = 1 + i64::try_from(last.size_bytes / HALF_A_GIGABYTE).unwrap_or(0);
+    (now - last.meta.created_at >= hours * HOUR_MS && outbox_sequence != last.meta.outbox_sequence)
         .then_some(BackupKind::Hourly)
 }
 
@@ -261,6 +266,7 @@ impl Backups {
             known: Mutex::default(),
             copying: Mutex::default(),
             drives,
+            shop: OnceLock::new(),
             in_drives: Mutex::default(),
             asked: Mutex::default(),
             bell: Arc::default(),
@@ -604,7 +610,14 @@ impl Backups {
 
     async fn make_at(&self, kind: BackupKind, now: i64) -> Result<BackupInfo, pos_local_db::StoreError> {
         let _one = self.running.lock().await;
-        let made = self.db.backup(kind).await;
+        let mut made = self.write(kind).await;
+        if matches!(made, Err(pos_local_db::StoreError::DiskFull)) {
+            tracing::warn!("the disk is full: older backups give way to a new one");
+            if let Err(e) = backup::make_room(self.db.backups_dir()) {
+                tracing::warn!(error = %e, "older backups could not be removed");
+            }
+            made = self.write(kind).await;
+        }
         self.failed.store(made.is_err(), Ordering::Relaxed);
         if matches!(made, Err(pos_local_db::StoreError::Corrupt(_))) {
             self.damaged.store(true, Ordering::Relaxed);
@@ -612,6 +625,36 @@ impl Backups {
         let made = made?;
         self.hand_out(&made, now, kind == BackupKind::Manual).await;
         Ok(made)
+    }
+
+    async fn write(&self, kind: BackupKind) -> Result<BackupInfo, pos_local_db::StoreError> {
+        match self.shared().await {
+            Ok(Some((files, _own))) => self.db.backup_with(kind, &files).await,
+            Ok(None) => self.db.backup(kind).await,
+            Err(message) => Err(pos_local_db::StoreError::Io {
+                context: "back up what the shop's tills share",
+                message,
+            }),
+        }
+    }
+
+    /// This is the shop's main till.
+    pub(crate) fn of_the_shop(&self, main: Arc<crate::shop::Main>) {
+        let _ = self.shop.set(main);
+    }
+
+    /// What the shop's tills share, as files of its moment: taken before the till's own data, so that
+    /// this till never has less than the shop knows of it.
+    async fn shared(&self) -> Result<Option<(Vec<PathBuf>, Fetched)>, String> {
+        let Some(main) = self.shop.get().cloned() else {
+            return Ok(None);
+        };
+        let work = self.work.clone();
+        blocking(move || {
+            let own = Fetched::new(&work).map_err(|e| e.to_string())?;
+            main.copy_to(own.dir()).map(|files| Some((files, own)))
+        })
+        .await
     }
 
     /// Copies a backup to every place that should get it now, all at once.
@@ -1011,8 +1054,8 @@ impl Backups {
             let _one = self.running.lock().await;
             backup::change_key(self.db.backups_dir(), &old, new).await
         };
-        if left > 0 {
-            tracing::warn!(left, "some backups still need the old key; tried again later");
+        if left > 0 || !crate::shop::all_open(&self.data_dir, new).await {
+            tracing::warn!(left, "some files still need the old key; tried again later");
             return false;
         }
         if let Err(e) = self.make(BackupKind::Manual).await {
@@ -1175,6 +1218,11 @@ mod tests {
         );
         let yesterday = [b(BackupKind::Daily, now - DAY_MS, 40)];
         assert_eq!(due(&yesterday, now, 40), Some(BackupKind::Daily));
+        // One that takes a gigabyte is written every third hour.
+        let mut large = today;
+        large[0].size_bytes = 2 * HALF_A_GIGABYTE;
+        assert_eq!(due(&large, now, 41), None);
+        assert_eq!(due(&large, now + HOUR_MS, 41), Some(BackupKind::Hourly));
     }
 
     #[test]

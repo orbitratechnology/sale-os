@@ -14,6 +14,7 @@ use pos_domain::PrintJobId;
 use pos_domain::catalog::Tint;
 use pos_runtime::api;
 use pos_runtime::api::device::PrinterStatusDto;
+use pos_runtime::api::shop::ShopPart;
 
 type Part = (ImageAsset, fn() -> String, Tone, String);
 
@@ -71,7 +72,14 @@ fn parts(c: Cart) -> Vec<Part> {
         Some(s) => (sync_text::tone(s), sync_text::indicator(s)),
         None => (Tone::Neutral, t!("common.not_linked_saved_on_this_computer")),
     });
-    all.push((icons::CLOUD, || t!("common.cloud"), tone, says));
+    let shop = native
+        .sync
+        .with(|s| s.as_ref().is_some_and(|s| s.part != ShopPart::Alone));
+    all.push(if shop {
+        (icons::MONITOR_SMARTPHONE, || t!("tills.main_till"), tone, says)
+    } else {
+        (icons::CLOUD, || t!("common.cloud"), tone, says)
+    });
     if conflicts(c) {
         all.push((
             icons::ARROW_RIGHT_LEFT,

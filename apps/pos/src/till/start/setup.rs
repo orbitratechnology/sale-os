@@ -6,7 +6,9 @@ use super::centred;
 use super::sign_in::{is_pin, pin_field};
 use crate::till::checkout::layout;
 use crate::till::errors::describe;
+use crate::till::join;
 use crate::till::money::percent_to_ppm;
+use crate::till::shell::phone;
 use crate::till::state::till;
 use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
@@ -244,6 +246,8 @@ pub fn Setup() -> impl IntoElement {
     // A till that has a backup can come back here instead.
     let ways = signal(api::recover::RecoverWaysDto::default());
     let restoring = signal(false);
+    // Or the shop is on another till already.
+    let joining = signal(false);
     store.start(async move {
         let found = store
             .ask(|s| async move { api::recover::recover_ways(&s).await })
@@ -314,93 +318,117 @@ pub fn Setup() -> impl IntoElement {
         super::back::back(ways.get_untracked(), move || restoring.set(false))
     })
     .otherwise(move || {
-        centred(
-            view()
-                .w(relative(1.0))
-                .max_w(px(640.0))
-                .gap_6()
-                .child(
-                    view()
-                        .gap_3()
-                        .child(ui::title(|| t!("setup.set_up_sale_os")).text_2xl())
-                        .child(ui::muted(|| {
-                            t!(
-                                "setup.not_linked_to_the_cloud_everything",
-                                mode = t!("setup.sandbox_mode")
-                            )
-                        }))
-                        // Whose backups are still here most likely wants them, not a new shop.
-                        .child(when(
-                            move || ways.get().here,
-                            || ui::banner(Tone::Good, || t!("recover.backups_are_still_here")),
-                        ))
-                        .child(when(
-                            move || ways.get().possible,
-                            move || {
-                                ui::icon_button(
-                                    Kind::Secondary,
-                                    icons::HISTORY,
-                                    || t!("recover.bring_a_till_back"),
-                                    move || restoring.set(true),
+        let leave = move || joining.set(false);
+        when(joining, move || {
+            centred(view().w(relative(1.0)).max_w(px(560.0)).child(join::card(leave)))
+        })
+        .otherwise(move || {
+            centred(
+                view()
+                    .w(relative(1.0))
+                    .max_w(px(640.0))
+                    .gap_6()
+                    .child(
+                        view()
+                            .gap_3()
+                            .child(ui::title(|| t!("setup.set_up_sale_os")).text_2xl())
+                            .child(ui::muted(|| {
+                                t!(
+                                    "setup.not_linked_to_the_cloud_everything",
+                                    mode = t!("setup.sandbox_mode")
                                 )
-                                .self_start()
-                            },
-                        )),
-                )
-                .child(steps(step))
-                .child(
-                    ui::card()
-                        .p_6()
-                        .gap_4()
-                        .child(dynamic(move || {
-                            let now = step.get();
-                            Some(ui::marked(now.icon(), Tint::Blue, ui::heading(now.name())).into_element())
-                        }))
-                        .child(dynamic(move || {
-                            let now = step.get();
-                            Some(untracked(|| fields(draft, now, next)))
-                        }))
-                        .child(when(
-                            move || problem.with(Option::is_some),
-                            move || ui::banner(Tone::Danger, move || problem.get().unwrap_or_default()),
-                        ))
-                        .child(
-                            ui::row()
-                                .justify_end()
-                                .gap_2()
-                                .child(when(
-                                    move || step.get() != Step::Business,
-                                    move || {
-                                        ui::button(Kind::Secondary, || t!("common.back"), back).disabled(busy)
-                                    },
-                                ))
-                                .child(
-                                    ui::button(
-                                        Kind::Primary,
+                            }))
+                            // Whose backups are still here most likely wants them, not a new shop.
+                            .child(when(
+                                move || ways.get().here,
+                                || ui::banner(Tone::Good, || t!("recover.backups_are_still_here")),
+                            ))
+                            .child(
+                                ui::row()
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .child(when(
+                                        move || ways.get().possible,
                                         move || {
-                                            if busy.get() {
-                                                t!("setup.creating")
-                                            } else if step.get() == Step::Review {
-                                                t!("setup.create_and_sign_in")
-                                            } else {
-                                                t!("common.next")
-                                            }
+                                            ui::icon_button(
+                                                Kind::Secondary,
+                                                icons::HISTORY,
+                                                || t!("recover.bring_a_till_back"),
+                                                move || restoring.set(true),
+                                            )
+                                            .flex_shrink(1.0)
                                         },
-                                        next,
-                                    )
-                                    .element_ref(&forward)
-                                    .disabled(busy),
-                                ),
-                        ),
-                )
-                .child(view().items_center().child(ui::language_picker())),
-        )
+                                    ))
+                                    .child(
+                                        ui::icon_button(
+                                            Kind::Secondary,
+                                            icons::MONITOR_SMARTPHONE,
+                                            || t!("tills.join_another_till_of_your_shop"),
+                                            move || joining.set(true),
+                                        )
+                                        .flex_shrink(1.0),
+                                    ),
+                            ),
+                    )
+                    .child(steps(step))
+                    .child(
+                        ui::card()
+                            .p_6()
+                            .gap_4()
+                            .child(dynamic(move || {
+                                let now = step.get();
+                                Some(
+                                    ui::marked(now.icon(), Tint::Blue, ui::heading(now.name()))
+                                        .into_element(),
+                                )
+                            }))
+                            .child(dynamic(move || {
+                                let now = step.get();
+                                Some(untracked(|| fields(draft, now, next)))
+                            }))
+                            .child(when(
+                                move || problem.with(Option::is_some),
+                                move || ui::banner(Tone::Danger, move || problem.get().unwrap_or_default()),
+                            ))
+                            .child(
+                                ui::row()
+                                    .justify_end()
+                                    .gap_2()
+                                    .child(when(
+                                        move || step.get() != Step::Business,
+                                        move || {
+                                            ui::button(Kind::Secondary, || t!("common.back"), back)
+                                                .disabled(busy)
+                                        },
+                                    ))
+                                    .child(
+                                        ui::button(
+                                            Kind::Primary,
+                                            move || {
+                                                if busy.get() {
+                                                    t!("setup.creating")
+                                                } else if step.get() == Step::Review {
+                                                    t!("setup.create_and_sign_in")
+                                                } else {
+                                                    t!("common.next")
+                                                }
+                                            },
+                                            next,
+                                        )
+                                        .element_ref(&forward)
+                                        .disabled(busy),
+                                    ),
+                            ),
+                    )
+                    .child(view().items_center().child(ui::language_picker())),
+            )
+        })
     })
 }
 
 /// Where setup is up to: a bar per step, filled as they are done.
 fn steps(step: Signal<Step>) -> impl IntoElement {
-    ui::row()
+    let bars = ui::row()
         .gap_2()
         .accessible(true)
         .label(move || SharedString::from(t!("setup.step_n_of_m", n = step.get().at() + 1, m = STEPS.len())))
@@ -418,8 +446,13 @@ fn steps(step: Signal<Step>) -> impl IntoElement {
                             |s| s.bg(move || theme().primary),
                         ),
                 )
-                .child(ui::caption(move || s.name()))
-        }))
+                // A phone has no room for five names beside each other.
+                .child(when(|| !phone(), move || ui::caption(move || s.name())))
+        }));
+    view()
+        .gap_1()
+        .child(bars)
+        .child(when(phone, move || ui::caption(move || step.get().name())))
 }
 
 fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {

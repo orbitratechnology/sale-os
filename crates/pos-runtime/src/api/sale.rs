@@ -1051,13 +1051,26 @@ pub async fn return_find(
 ) -> Result<crate::dto::ReturnableSaleDto, ApiError> {
     card_guard::check("return_find", &json!({"receiptNumber": &receipt_number}))?;
     let ctx = services.context().await?;
-    let sale = services
-        .app()?
-        .returns
-        .find(&ctx, &receipt_number)
-        .await
-        .map_err(err)?;
-    Ok(crate::dto::ReturnableSaleDto::from_sale(&sale))
+    let app = services.app()?;
+    match app.returns.find(&ctx, &receipt_number).await {
+        Ok(sale) => Ok(crate::dto::ReturnableSaleDto::from_sale(&sale)),
+        Err(e) => {
+            let mut e = err(e);
+            // "R02-000123" was sold at R02, if the shop has such a till; goods come back there.
+            let there = match receipt_number.trim().split_once('-') {
+                Some((code, _)) => app.queries.another_till(code).await.unwrap_or_default(),
+                None => None,
+            };
+            if e.code == pos_domain::ErrorCode::ValidationFailed && there.is_some() {
+                e.details = Some(Box::new(crate::ErrorDetails {
+                    field: Some("register".into()),
+                    value: there,
+                    ..crate::ErrorDetails::default()
+                }));
+            }
+            Err(e)
+        }
+    }
 }
 
 /// What returning `lines` would refund. Nothing is written.

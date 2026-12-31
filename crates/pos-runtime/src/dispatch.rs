@@ -85,7 +85,7 @@ commands! {
     recover_drive_sign_in(company: Company);
     recover_drive_signed_in();
     recover_check(backup_id: String, recovery_key: Option<String>);
-    recover_here(backup_id: String, recovery_key: Option<String>);
+    recover_here(backup_id: String, recovery_key: Option<String>, shop_code: Option<String>);
     repair_offer();
     repair_check(backup_id: String, recovery_key: Option<String>);
     repair(backup_id: String, recovery_key: Option<String>, pin: String);
@@ -240,6 +240,13 @@ commands! {
     stock_document_get(document_id: pos_domain::InventoryDocumentId);
     stock_history(variant_id: VariantId, limit: u32);
     sync_retry_now();
+    shop_status();
+    shop_make_main();
+    shop_invite();
+    shop_take_back();
+    shop_send_away(device_id: String);
+    shop_leave();
+    shop_join(code: String);
     sync_status();
     sync_link_start(email: String, password: String);
     sync_link_complete(mode: LinkMode, business_id: Option<String>, replace_existing: bool);

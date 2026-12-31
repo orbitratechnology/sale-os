@@ -424,6 +424,14 @@ pub struct Backoff {
     pub cap: Duration,
 }
 
+impl Backoff {
+    /// For a server in the same room, that is switched off at night and on in the morning.
+    pub const NEAR: Self = Self {
+        base: Duration::from_secs(1),
+        cap: Duration::from_secs(15),
+    };
+}
+
 impl Default for Backoff {
     fn default() -> Self {
         Self {
@@ -650,8 +658,13 @@ impl SyncWorker {
     /// stopped. `Next::Idle` once the snapshot is complete (the cursor is then set).
     pub async fn bootstrap_step(&self) -> Result<PullReport, QueryError> {
         let state = self.store.pull_state().await?;
-        // An empty token is "from the first page" (a bootstrap started after a restore).
-        let page = state.bootstrap_page.clone().filter(|p| !p.is_empty());
+        // An empty token is "from the first page" (a bootstrap started after a restore). A mark before it
+        // is the store's own.
+        let page = state
+            .bootstrap_page
+            .as_deref()
+            .map(|p| p.trim_start_matches('!').to_owned())
+            .filter(|p| !p.is_empty());
         match self.transport.bootstrap(page).await {
             Err(e) => {
                 self.store.record_push_failure(e.code(), self.clock.now()).await?;

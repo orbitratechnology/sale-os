@@ -20,6 +20,7 @@ use pos_domain::Money;
 use pos_domain::catalog::Tint;
 use pos_domain::sale::SaleCharges;
 use pos_runtime::api;
+use pos_runtime::api::shop::ShopPart;
 use pos_runtime::dto::{
     DateRangeDto, DayFiguresDto, ExportDatasetDto, ReportScopeDto, SalesFiguresDto, SalesSummaryDto,
     TenderMixDto, TenderMixRowDto, TopByDto, TopProductDto, TopProductsDto,
@@ -80,7 +81,8 @@ fn screen(apart: bool) -> impl IntoElement {
         || (),
         |s, ()| async move {
             let now = api::sync::sync_status(&s).await?;
-            Ok(now.cloud_configured && now.link_state == "linked")
+            let several = now.cloud_configured || now.part != ShopPart::Alone;
+            Ok(several && now.link_state == "linked")
         },
     );
     let linked = computed(move || linked.get().is_some_and(|l| *l));

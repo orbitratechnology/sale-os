@@ -313,24 +313,24 @@ impl ErrorCode {
                 "Sign in to the cloud again.",
             ),
             SyncRegisterInUse => (
-                "Another device is linked to this register; linking this one disconnects it.",
-                "Ask the owner to confirm replacing the other device.",
+                "Another device is linked to this register; linking this one disconnects it. At a main till: this till is a copy of one that is there.",
+                "Ask the owner to confirm replacing the other device. A copy sells on alone.",
             ),
             SyncBusinessIdTaken => (
                 "Another cloud account already owns a business with this ID.",
                 "Explain; link to another business or contact support.",
             ),
             SyncOffline => (
-                "The cloud could not be reached (no connection, a timeout, or a server error).",
+                "The cloud or the shop's main till could not be reached (no connection, a timeout, or a server error).",
                 "Check the connection and try again; local sales continue.",
             ),
             SyncReplayPending => (
-                "After a restore, this linked till is bringing back its own sales from the cloud. Nothing new is saved until that is done (the cart is kept).",
-                "Say so and keep the cart; it needs the internet. Try again when the status bar shows it is done.",
+                "After a restore, this till is bringing back its own sales from the cloud or the main till. Nothing new is saved until that is done (the cart is kept).",
+                "Say so and keep the cart; it needs its connection. Try again when the status bar shows it is done.",
             ),
             SyncJoinNotAllowed => (
-                "This register already has live sales or products, so it cannot join another business (joining replaces its data).",
-                "Explain; offer to create a cloud business from this register instead.",
+                "This register already has live sales or products, so it cannot join another business or main till (joining replaces its data).",
+                "Explain; offer to make the cloud business or the main till from this register instead.",
             ),
             SyncBackupsFull => (
                 "The cloud has no room for more backups of tills.",

@@ -1,6 +1,7 @@
 //! Sync commands (E17): status, retry, and the link wizard (E17-T08).
 
 use crate::api::app::err;
+use crate::api::shop::ShopPart;
 use crate::{ApiError, AppServices, card_guard};
 use pos_application::link::LinkPath;
 use pos_domain::{ErrorCode, Secret, Timestamp};
@@ -23,6 +24,8 @@ pub struct SyncStatusDto {
     pub link_state: String,
     /// Whether this app has a cloud to link to.
     pub cloud_configured: bool,
+    /// What this till is in a shop with several and no cloud: the rest is then said of its main till.
+    pub part: ShopPart,
     /// Events not yet acknowledged by the cloud.
     pub pending: u32,
     /// RFC 3339.
@@ -63,7 +66,8 @@ pub async fn sync_status(services: &AppServices) -> Result<SyncStatusDto, ApiErr
         rejected: small(s.rejected + s.blocked),
         conflicts: small(s.conflicts),
         link_state: s.link_state,
-        cloud_configured: services.cloud.is_some(),
+        part: part(services),
+        cloud_configured: services.cloud.is_some() && services.shop.known.is_none(),
         pending: u32::try_from(s.pending).unwrap_or(u32::MAX),
         last_push_ok_at: at(s.last_push_ok_at),
         last_pull_ok_at: at(s.last_pull_ok_at),
@@ -73,7 +77,28 @@ pub async fn sync_status(services: &AppServices) -> Result<SyncStatusDto, ApiErr
     })
 }
 
+fn part(services: &AppServices) -> ShopPart {
+    services
+        .shop
+        .known
+        .as_ref()
+        .map(|k| k.role.into())
+        .unwrap_or_default()
+}
+
+/// The cloud to link to. A main till is none that anyone signs in to.
 pub(crate) fn cloud(services: &AppServices) -> Result<&crate::services::Cloud, ApiError> {
+    server(services).and_then(|cloud| match services.shop.known {
+        None => Ok(cloud),
+        Some(_) => Err(ApiError::coded(
+            ErrorCode::SyncOffline,
+            "this shop has a main till in place of a cloud",
+        )),
+    })
+}
+
+/// Where this till's events go: the cloud, or the shop's main till.
+pub(crate) fn server(services: &AppServices) -> Result<&crate::services::Cloud, ApiError> {
     services
         .cloud
         .as_ref()

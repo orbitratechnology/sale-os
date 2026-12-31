@@ -25,6 +25,7 @@ mod label_queries;
 mod link_store;
 pub mod locked_zip;
 mod look;
+pub mod main_till;
 mod migrate;
 mod payment_queries;
 mod pragmas;
@@ -34,6 +35,7 @@ mod report_queries;
 mod return_queries;
 mod sales_queries;
 mod stock_queries;
+mod stock_taken;
 mod store;
 mod sync_store;
 pub use sync_store::{ConflictSummary, RepairEvent, SyncStatusRecord};
@@ -381,7 +383,26 @@ impl LocalDb {
 
     /// Makes a backup now (E19-T03). Uses a read-only connection: sales carry on meanwhile.
     pub async fn backup(&self, kind: backup::BackupKind) -> Result<backup::BackupInfo, StoreError> {
-        backup::create(&self.readers, &self.backups_dir, kind, self.key.as_ref()).await
+        self.backup_with(kind, &[]).await
+    }
+
+    /// A copy of the database as it is now, to work on elsewhere. It opens with the same key.
+    pub async fn copy_to(&self, path: &Path) -> Result<(), StoreError> {
+        sqlx::query("VACUUM INTO ?")
+            .bind(path.to_string_lossy().into_owned())
+            .execute(&self.readers)
+            .await
+            .map(drop)
+            .map_err(StoreError::from_sqlx)
+    }
+
+    /// The same with files of the shop's main till inside ([`main_till`]).
+    pub async fn backup_with(
+        &self,
+        kind: backup::BackupKind,
+        files: &[std::path::PathBuf],
+    ) -> Result<backup::BackupInfo, StoreError> {
+        backup::create(&self.readers, &self.backups_dir, kind, self.key.as_ref(), files).await
     }
 
     /// The backups in [`LocalDb::backups_dir`], newest first.

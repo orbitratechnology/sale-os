@@ -1331,7 +1331,8 @@ paths:
         Pages list aggregates that others refer to first (business, locations, registers, tax
         rates and categories, categories, settings, staff, products). Every page carries the
         same `snapshotCursor`, the feed position when the first page was read; after the last
-        page, pull changes from it. `nextPage` resumes an interrupted bootstrap.
+        page, pull changes from it. `nextPage` resumes an interrupted bootstrap. The first page also
+        carries all there is in stock at exactly that position.
       security:
         - deviceToken: []
       parameters:
@@ -1846,6 +1847,28 @@ components:
           type: array
           items: { $ref: "#/components/schemas/BootstrapEntity" }
         nextPage: { type: string }
+        stock: { $ref: "#/components/schemas/StockTaken" }
+    StockTaken:
+      type: object
+      description: The whole shop's stock at `snapshotCursor`; items with nothing are left out.
+      additionalProperties: false
+      required: [ackSequence, items]
+      properties:
+        ackSequence:
+          type: integer
+          minimum: 0
+          description: The asking register's events up to here are in it.
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [locationId, variantId, bucket, onHand]
+            properties:
+              locationId: { type: string, format: uuid }
+              variantId: { type: string, format: uuid }
+              bucket: { type: string, enum: [sellable, damaged] }
+              onHand: { type: integer, description: Signed milli-units. }
     Problem:
       type: object
       description: RFC 9457 problem details with a catalogued error code.

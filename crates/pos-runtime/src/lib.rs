@@ -16,6 +16,7 @@ mod far_folder;
 mod phone_folder;
 mod places;
 mod services;
+mod shop;
 mod sync_loop;
 
 /// What the app fills in where it drives USB printers itself (Android): see

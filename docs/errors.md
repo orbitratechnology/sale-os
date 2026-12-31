@@ -53,11 +53,11 @@ to the action below.
 | `AUTH_EMAIL_TAKEN` |  | A cloud account with this email already exists. | Offer to sign in instead. |
 | `AUTH_RATE_LIMITED` |  | Too many cloud sign-in attempts. The `Retry-After` header says when to try again. | Show when to try again. |
 | `AUTH_REQUIRED` |  | The cloud request has no valid token (missing, expired or wrong kind). | Sign in to the cloud again. |
-| `SYNC_REGISTER_IN_USE` |  | Another device is linked to this register; linking this one disconnects it. | Ask the owner to confirm replacing the other device. |
+| `SYNC_REGISTER_IN_USE` |  | Another device is linked to this register; linking this one disconnects it. At a main till: this till is a copy of one that is there. | Ask the owner to confirm replacing the other device. A copy sells on alone. |
 | `SYNC_BUSINESS_ID_TAKEN` |  | Another cloud account already owns a business with this ID. | Explain; link to another business or contact support. |
-| `SYNC_OFFLINE` |  | The cloud could not be reached (no connection, a timeout, or a server error). | Check the connection and try again; local sales continue. |
-| `SYNC_REPLAY_PENDING` |  | After a restore, this linked till is bringing back its own sales from the cloud. Nothing new is saved until that is done (the cart is kept). | Say so and keep the cart; it needs the internet. Try again when the status bar shows it is done. |
-| `SYNC_JOIN_NOT_ALLOWED` |  | This register already has live sales or products, so it cannot join another business (joining replaces its data). | Explain; offer to create a cloud business from this register instead. |
+| `SYNC_OFFLINE` |  | The cloud or the shop's main till could not be reached (no connection, a timeout, or a server error). | Check the connection and try again; local sales continue. |
+| `SYNC_REPLAY_PENDING` |  | After a restore, this till is bringing back its own sales from the cloud or the main till. Nothing new is saved until that is done (the cart is kept). | Say so and keep the cart; it needs its connection. Try again when the status bar shows it is done. |
+| `SYNC_JOIN_NOT_ALLOWED` |  | This register already has live sales or products, so it cannot join another business or main till (joining replaces its data). | Explain; offer to make the cloud business or the main till from this register instead. |
 | `SYNC_BACKUPS_FULL` |  | The cloud has no room for more backups of tills. | Say so in Settings, Backups. The backups on this device go on as before. |
 | `NOT_FOUND` |  | No such cloud record for this account or device (also the answer for another business's records). | Refresh the list. |
 | `CONFLICT_VERSION` |  | Someone else changed this record first. | Open the conflict view. |

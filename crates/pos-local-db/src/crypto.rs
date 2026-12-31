@@ -232,6 +232,11 @@ impl DbKey {
         Ok(Self(k))
     }
 
+    /// The key as SQLCipher takes it, for the shop's main till: its files have the till's key.
+    pub fn for_sqlcipher(&self) -> String {
+        self.pragma()
+    }
+
     /// The `PRAGMA key` value: a raw key, `"x'…'"`.
     pub(crate) fn pragma(&self) -> String {
         format!("\"x'{}'\"", self.hex())

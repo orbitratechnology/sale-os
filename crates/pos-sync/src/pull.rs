@@ -5,6 +5,7 @@
 //! the client stores it to resume an interrupted bootstrap, and the first page's
 //! `snapshotCursor` is where the pull continues once the snapshot is complete.
 
+use crate::events::StockBucket;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -69,6 +70,29 @@ pub struct BootstrapPage {
     /// The next page's token; absent on the last page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_page: Option<String>,
+    /// On the first page: all there is in stock, exactly as of `snapshotCursor`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stock: Option<StockTaken>,
+}
+
+/// The stock of the whole shop at one point of the feed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StockTaken {
+    /// The asking register's events up to here are in it.
+    pub ack_sequence: u64,
+    pub items: Vec<StockOnHand>,
+}
+
+/// What there is of one item at one place. Items with nothing are left out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StockOnHand {
+    pub location_id: Uuid,
+    pub variant_id: Uuid,
+    pub bucket: StockBucket,
+    /// Signed milli-units.
+    pub on_hand: i64,
 }
 
 /// The cursor for a feed position.

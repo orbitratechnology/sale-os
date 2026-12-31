@@ -111,6 +111,7 @@ impl LinkStore for SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(q)?;
+        crate::stock_taken::keep(&mut tx, page).await.map_err(q)?;
         for e in &page.entities {
             sqlx::query("INSERT INTO bootstrap_staging (entity_json) VALUES (?)")
                 .bind(serde_json::to_string(e).map_err(q)?)
@@ -149,6 +150,7 @@ impl LinkStore for SqliteStore {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(q)?;
+        let stock = crate::stock_taken::kept(&mut tx).await.map_err(q)?;
         let staged: Vec<String> =
             sqlx::query_scalar("SELECT entity_json FROM bootstrap_staging ORDER BY position")
                 .fetch_all(&mut *tx)
@@ -178,6 +180,7 @@ impl LinkStore for SqliteStore {
             register: p.register_id,
             ctx: ctx.clone(),
             ack: 0,
+            over: false,
         };
         let mut report = InboundReport::default();
         for json in staged {
@@ -238,6 +241,9 @@ impl LinkStore for SqliteStore {
         .execute(&mut *tx)
         .await
         .map_err(q)?;
+        if let Some(stock) = stock {
+            crate::stock_taken::take(&mut tx, &stock, at).await.map_err(q)?;
+        }
         sqlx::query(
             "UPDATE sync_state SET link_state = 'linked', device_id = ?, last_ack_sequence = 0, last_pull_cursor = ?,
                last_pull_ok_at = ?, last_push_ok_at = NULL, bootstrap_page = NULL, link_progress = NULL,

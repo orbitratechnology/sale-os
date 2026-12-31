@@ -8,11 +8,13 @@ use pos_sync::backups::{BackupProgress, CloudBackup, NewBackup};
 use pos_sync::pull::{BootstrapPage, ChangesResponse, ReplayPage};
 use pos_sync::reports::{GroupBy, SalesReport};
 use pos_sync::{PushRequest, PushResponse};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Refresh this long before the access token expires.
 const MARGIN: Duration = Duration::from_secs(60);
+
+type HearsEpoch = Box<dyn Fn(&str) + Send + Sync>;
 
 /// A linked register's connection: the cached device token, refreshed with the refresh
 /// token from the credential store when it is about to expire or is refused.
@@ -23,6 +25,8 @@ pub struct DeviceSession {
     /// One refresh at a time: two concurrent rotations of one refresh token would look like
     /// reuse to the cloud, which revokes the device.
     refreshing: tokio::sync::Mutex<()>,
+    /// Hears the main till's epoch with each new token.
+    epoch: OnceLock<HearsEpoch>,
 }
 
 impl DeviceSession {
@@ -32,7 +36,18 @@ impl DeviceSession {
             credentials,
             access: Mutex::new(None),
             refreshing: tokio::sync::Mutex::new(()),
+            epoch: OnceLock::new(),
         }
+    }
+
+    /// `hears` is told the main till's epoch whenever this till gets a new token. The first stays.
+    pub fn when_told_the_epoch(&self, hears: impl Fn(&str) + Send + Sync + 'static) {
+        let _ = self.epoch.set(Box::new(hears));
+    }
+
+    /// The last of this register's events that the server has.
+    pub async fn ack(&self) -> Result<u64, TransportError> {
+        self.call(|t| async move { self.client.ack(&t).await }).await
     }
 
     fn cached(&self) -> Option<Secret<String>> {
@@ -74,6 +89,9 @@ impl DeviceSession {
             return Err(TransportError::Unauthorized);
         }
         self.seed(fresh.access_token.clone(), fresh.expires_in);
+        if let (Some(epoch), Some(hears)) = (&fresh.epoch, self.epoch.get()) {
+            hears(epoch);
+        }
         Ok(fresh.access_token)
     }
 

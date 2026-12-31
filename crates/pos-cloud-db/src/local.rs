@@ -43,6 +43,21 @@ impl LocalSql {
         Self::set_up(rusqlite::Connection::open(path).map_err(failed)?)
     }
 
+    /// A file of the shop's main till: encrypted with the till's key (as SQLCipher takes it), and safe
+    /// against a power cut while others read.
+    pub fn keyed(path: &Path, key: Option<&str>) -> Result<Self, DbError> {
+        let c = rusqlite::Connection::open(path).map_err(failed)?;
+        if let Some(key) = key {
+            c.execute_batch(&format!("PRAGMA key = {key};")).map_err(failed)?;
+        }
+        // The first look at the file: a wrong key shows here.
+        c.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
+            .map_err(failed)?;
+        c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;")
+            .map_err(failed)?;
+        Self::set_up(c)
+    }
+
     fn set_up(c: rusqlite::Connection) -> Result<Self, DbError> {
         // On in Durable Objects and D1 too.
         c.pragma_update(None, "foreign_keys", true).map_err(failed)?;

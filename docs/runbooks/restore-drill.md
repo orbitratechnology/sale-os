@@ -14,6 +14,9 @@ shop goes live and again after any change to backups or the database.
 | Made by hand ("Back up now") | `pos.manual.<time>.db` | 20 |
 | The database a restore replaced | `pos.pre_restore.<time>.db` | 5 |
 
+When they take more than 6 GB in one folder, as after some years of busy days, older ones go: hourly ones first, the
+daily ones last. On a full disk only the newest stay, so that there is room to go on.
+
 `<app data>` is `%APPDATA%\dev.saleos.pos` on Windows. Each backup has a `.json`
 description beside it (when, why, schema version, last outbox sequence, number of sales).
 Settings → Backups says **where copies go**: up to five places, such as a USB stick that goes home at night,
@@ -70,6 +73,18 @@ came by email or from a drive on the web, or the owner's phone to sign in to the
 
 Sales made after the backup are only on the old device. If its disk can still be read, its `pos.db` is as good
 as a backup: choose it as **One file**.
+
+### One of several tills without a cloud
+
+The page says what the till was ([ADR-041](../adr/0041-one-till-is-the-main-till.md)).
+
+- **The main till:** the steps above, on a computer. Nothing is to be done at the other tills: they look for it, find it
+  within minutes also at another address, and send again what its backup lacks. Leave the old computer off.
+- **A till that had joined:** show a code on the main till (Settings → Several tills → Show a code) and type or scan it
+  where the page asks. The till then gets what it did after the backup from the main till. **Bring it back alone** is for
+  when there is no main till any more; it cannot join again later.
+- What the main till itself sold after its last backup is on its old disk only. Give it a place for copies that is always
+  there, or a drive on the web.
 
 ## When the till says its data is damaged
 
@@ -168,6 +183,9 @@ Automated, run on every CI build:
   that was not made, and mostly with everything.
 - `crates/pos-runtime/tests/recover.rs`: a new device takes a till from a stick and from a renamed file; a
   damaged one is repaired with the owner's PIN; a database that is gone comes back from the backups beside it.
+- `crates/pos-runtime/tests/shop.rs`: three tills sell over a network that fails, and each sale counts once; the main
+  till is lost, comes back on another device from a backup of the morning, and has what the others did since; a joined
+  till comes back with a code; tills are killed on their way into the shop.
 - `crates/pos-runtime/tests/places.rs`: sticks and a drive side by side, one that is out, one whose copy went bad,
   and the reminder after a week.
 - `apps/pos/tests` (the settings' backups page): "Back up now", Check and the

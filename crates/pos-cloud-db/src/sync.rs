@@ -152,6 +152,22 @@ pub fn append_change(db: &dyn Sql, c: &NewChange<'_>) -> Result<i64, DbError> {
     .map_or(Err(DbError::Failed("no feed row".into())), |r| r.int(0))
 }
 
+/// Leaves a gap in the feed's numbers: after a backup took the database's place, registers have seen
+/// numbers that would otherwise be given out again for something else. The row in between says
+/// nothing new: the business as it is.
+pub fn skip_ahead(db: &dyn Sql) -> Result<(), DbError> {
+    /// More than any shop writes between two backups.
+    const GAP: i64 = 100_000_000;
+    db.query(
+        "INSERT INTO feed (server_seq, event_type, schema_version, aggregate_type, aggregate_id, version, change_kind,
+                           snapshot)
+         SELECT (SELECT max(server_seq) FROM feed) + ?, 'business.updated', 1, kind, id, version, 'upsert', snapshot
+           FROM master WHERE kind = 'business' AND snapshot IS NOT NULL AND EXISTS (SELECT 1 FROM feed) LIMIT 1",
+        vec![GAP.into()],
+    )
+    .map(drop)
+}
+
 /// One row of the feed, as a register pulls it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {

@@ -44,5 +44,6 @@ Template: [0000-template.md](0000-template.md)
 | ADR-038 | [Copies of the backups go to several places, and are read back](0038-copies-go-to-several-places.md) | Accepted |
 | ADR-039 | [The owner's key is on paper, checked, and can be changed](0039-the-owners-key-on-paper.md) | Accepted |
 | ADR-040 | [Backups go to the owner's Google Drive or OneDrive, with a code on their phone](0040-the-owners-drive-with-a-code.md) | Accepted |
+| ADR-041 | [Several tills in one shop work together through a main till, without a cloud](0041-one-till-is-the-main-till.md) | Accepted |
 
 The numbers 012, 018 and 021 are retired: ADR-025 replaced what they decided.

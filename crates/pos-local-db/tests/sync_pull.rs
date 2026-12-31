@@ -15,7 +15,10 @@ use pos_domain::catalog::{ProductInput, ProductType, Unit, VariantInput};
 use pos_domain::staff::Pin;
 use pos_domain::{Money, Role, Timestamp};
 use pos_local_db::SqliteStore;
-use pos_sync::pull::{BootstrapEntity, BootstrapPage, Change, ChangeKind, ChangesResponse};
+use pos_sync::events::StockBucket;
+use pos_sync::pull::{
+    BootstrapEntity, BootstrapPage, Change, ChangeKind, ChangesResponse, StockOnHand, StockTaken,
+};
 use pos_sync::{PushRequest, PushResponse};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -439,6 +442,7 @@ async fn a_bootstrap_resumes_where_it_was_interrupted_and_then_pulls_from_its_cu
             snapshot_cursor: "v1:77".into(),
             entities: (0..4).map(|j| category(&format!("Category {i}-{j}"))).collect(),
             next_page: (i < 2).then(|| format!("p{}", i + 1)),
+            stock: None,
         })
         .collect();
     let transport = Arc::new(Pages {
@@ -513,6 +517,148 @@ impl SyncTransport for Feed {
         let has_more = self.0.iter().any(|c| c.server_seq > next);
         Ok(page(rest, &pos_sync::pull::cursor(next), has_more))
     }
+}
+
+/// The main till came back from a backup (ADR-041): the stock is what it has then, and what this till has
+/// not sent. A sale of another till that comes again counts again, as the stock was taken without it.
+#[tokio::test]
+async fn the_stock_is_taken_at_one_moment_and_every_fact_after_it_counts_once() {
+    let shop = common::shop().await;
+    let store = &shop.store;
+    let a = Arc::new(store.clone());
+    let catalog = CatalogService {
+        store: a.clone(),
+        catalog: a,
+    };
+    let tea = catalog
+        .create(&shop.owner, product_input("Tea", 100, shop.tax_category))
+        .await
+        .unwrap();
+    let variant = tea.variants[0].id.to_string();
+    let location: String = sqlx::query_scalar("SELECT location_id FROM locations")
+        .fetch_one(store.db().readers())
+        .await
+        .unwrap();
+    link_and_ack_everything(store).await;
+    let ack = store.push_state().await.unwrap().last_ack_sequence;
+    let at = Timestamp::from_millis(1_767_225_700_000);
+    let elsewhere = foreign_sale(&location, &variant, 2000);
+    let sold = |seq| {
+        let id = elsewhere["id"].as_str().unwrap();
+        let of = change(
+            seq,
+            Some(Uuid::now_v7()),
+            "sale.completed",
+            "sale",
+            id,
+            None,
+            elsewhere.clone(),
+        );
+        page(vec![of], &format!("v1:{seq}"), false)
+    };
+    store.apply_changes(&sold(14), at).await.unwrap();
+    assert_eq!(balance(store, &variant).await, -2000);
+
+    // One sold here that the main till has not heard of.
+    let own = Uuid::now_v7().to_string();
+    for sql in [
+        "INSERT INTO outbox_events (event_id, business_id, location_id, register_id, local_sequence, event_type,
+           schema_version, aggregate_type, aggregate_id, occurred_at, payload_json, created_at)
+         SELECT lower(hex(randomblob(16))), d.business_id, ?1, d.register_id, (SELECT max(local_sequence) + 1 FROM outbox_events),
+           'sale.completed', 1, 'sale', ?3, 1, '{}', 1 FROM device_identity d WHERE ?2 = ?2",
+        "INSERT INTO stock_movements (movement_id, business_id, location_id, variant_id, bucket, movement_type,
+           quantity_delta_milli, source_type, source_id, register_id, actor_user_id, occurred_at, business_date, created_at)
+         SELECT lower(hex(randomblob(16))), business_id, ?1, ?2, 'sellable', 'sale', -1000, 'sale', ?3, register_id, '', 1,
+           '2026-01-01', 1 FROM device_identity",
+        "UPDATE stock_balances SET on_hand_milli = on_hand_milli - 1000 WHERE location_id = ?1 AND variant_id = ?2 AND ?3 = ?3",
+    ] {
+        sqlx::query(sql)
+            .bind(&location)
+            .bind(&variant)
+            .bind(&own)
+            .execute(store.db().writer())
+            .await
+            .unwrap();
+    }
+    assert_eq!(balance(store, &variant).await, -3000);
+
+    let taken = |ack_sequence, on_hand: Option<i64>, more: bool| BootstrapPage {
+        snapshot_cursor: "v1:100".into(),
+        entities: Vec::new(),
+        next_page: more.then(|| "v1:100:3:".to_owned()),
+        stock: Some(StockTaken {
+            ack_sequence,
+            items: on_hand
+                .map(|on_hand| StockOnHand {
+                    location_id: location.parse().unwrap(),
+                    variant_id: variant.parse().unwrap(),
+                    bucket: StockBucket::Sellable,
+                    on_hand,
+                })
+                .into_iter()
+                .collect(),
+        }),
+    };
+    let again = async || {
+        sqlx::query("UPDATE sync_state SET bootstrap_page = '!' WHERE id = 1")
+            .execute(store.db().writer())
+            .await
+            .unwrap();
+    };
+    let ledger = async || -> i64 {
+        sqlx::query_scalar("SELECT coalesce(sum(quantity_delta_milli), 0) FROM stock_movements")
+            .fetch_one(store.db().readers())
+            .await
+            .unwrap()
+    };
+    again().await;
+    // Not before every page is in: the items may be in a later one.
+    store
+        .apply_bootstrap(&taken(ack, Some(7000), true), at)
+        .await
+        .unwrap();
+    assert_eq!(balance(store, &variant).await, -3000);
+    let last = BootstrapPage {
+        stock: None,
+        ..taken(ack, None, false)
+    };
+    store.apply_bootstrap(&last, at).await.unwrap();
+    assert_eq!(
+        balance(store, &variant).await,
+        6000,
+        "seven, and the one not sent"
+    );
+    assert_eq!(ledger().await, 6000, "the ledger adds up to it");
+
+    for _ in 0..2 {
+        store.apply_changes(&sold(1_000_014), at).await.unwrap();
+        assert_eq!(
+            balance(store, &variant).await,
+            4000,
+            "it comes again, and counts once"
+        );
+    }
+    assert_eq!(ledger().await, 4000);
+
+    // The answer to the push was lost: the server says that it has this till's sale already.
+    again().await;
+    store
+        .apply_bootstrap(&taken(ack + 1, Some(4000), false), at)
+        .await
+        .unwrap();
+    assert_eq!(balance(store, &variant).await, 4000);
+    // Nothing left there is nothing left here.
+    again().await;
+    store
+        .apply_bootstrap(&taken(ack + 1, None, false), at)
+        .await
+        .unwrap();
+    assert_eq!((balance(store, &variant).await, ledger().await), (0, 0));
+    let staged: i64 = sqlx::query_scalar("SELECT count(*) FROM bootstrap_staging")
+        .fetch_one(store.db().readers())
+        .await
+        .unwrap();
+    assert_eq!(staged, 0);
 }
 
 #[tokio::test]
@@ -618,6 +764,7 @@ async fn bench_bootstrap_fifty_thousand_variants() {
             snapshot_cursor: "v1:1".into(),
             entities,
             next_page: (p + 1 < total / 2000).then(|| format!("p{}", p + 1)),
+            stock: None,
         };
         bytes += serde_json::to_vec(&page).unwrap().len();
         let t = std::time::Instant::now();

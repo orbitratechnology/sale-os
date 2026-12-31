@@ -24,6 +24,11 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
     ("pos-cloud-db", &["pos-domain", "pos-sync"]),
     ("pos-sync-http", &["pos-domain", "pos-application", "pos-sync"]),
     ("pos-cloud-client", &["pos-domain", "pos-sync"]),
+    // The cloud's API on the main till's own files (ADR-041).
+    (
+        "pos-shop-server",
+        &["cloud-api", "pos-cloud-db", "pos-domain", "pos-sync"],
+    ),
     ("pos-testkit", &["pos-domain"]),
     ("drive-stand-in", &[]),
     ("pos-observability", &[]),
@@ -40,6 +45,8 @@ pub const ALLOWED: &[(&str, &[&str])] = &[
             "pos-device-hw",
             "pos-receipts",
             "pos-observability",
+            // On computers: this till can be the shop's main till.
+            "pos-shop-server",
         ],
     ),
     // The user interface reaches the till only through pos-runtime (and the value types of

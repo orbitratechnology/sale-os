@@ -133,6 +133,10 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | `sync_status` | session | `→ SyncStatusDto { linkState, pending, rejected, conflicts, lastPushOkAt, lastPullOkAt, lastError?, clockSkewWarning }` | E17-T09 |
 | `sync_link_start` / `sync_link_complete` | DeviceLink | Owner email + password → link result | E17-T08 |
 | `sync_retry_now` | session | | E17-T03 |
+| `shop_status` | DeviceLink (owner) | `→ { part: alone \| main \| joined, mayBeMain, inACloud, shop, tills[], invitation?, problem?, sentAway, addresses[] }` | SYN-012 |
+| `shop_make_main` / `shop_leave` | DeviceLink (owner) | `() → ()`; then the app starts again. Leaving keeps everything | SYN-012 |
+| `shop_invite` / `shop_take_back` / `shop_send_away` | DeviceLink (owner), on the main till | `→ { code, scan, until }`; `() → ()`; `{ deviceId } → status` | SYN-012 |
+| `shop_join` | DeviceLink (owner); anyone where no shop is set up | `{ code }`, typed or scanned `→ { shop, registerCode, again }`; then the app starts again. `SYNC_OFFLINE`: no main till found; `AUTH_CREDENTIALS_INVALID`: the code; `SYNC_JOIN_NOT_ALLOWED`: own sales or products; `SYNC_REGISTER_IN_USE`: a copy of a till that is there | SYN-012, SYN-013 |
 | `sync_conflicts_list` / `sync_conflict_resolve` | ConflictResolve | `{ conflictId, choice: per-field 'local'\|'server'\|value } → ()` | E18-T02 |
 | `sync_repair_queue` / `sync_repair_action` | SyncManage | | E17-T09 |
 | `backup_now` / `backup_list` / `backup_restore` | SettingsEdit (owner) | `backup_restore { backupId, confirmLoss, recoveryKey? }`: the key only for a backup from before a new one (`oldKey`) | E19-T03, BAK-008 |
@@ -144,7 +148,7 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | `backup_remind_after` / `backup_save_copy` | SettingsEdit (owner) | `{ days }`; `{ backupId? } → name?` | BAK-005, BAK-006 |
 | `recover_ways` / `recover_look_here` / `recover_choose_folder` / `recover_choose_file` | nobody signed in; only where no shop is set up or the data is damaged | `→ { possible, here, cloud }`; `→ [{ id, createdAt, sizeKb, sales? }]` | BAK-002 |
 | `recover_drive_sign_in` / `recover_drive_signed_in` | the same | `{ company }`; `→ { answer, found[] }` | BAK-011 |
-| `recover_check` / `recover_here` | the same, with the recovery key unless the device has it | `{ backupId, recoveryKey? } → { business, register, code, sales, lastReceipt?, lastSaleAt?, needsCloud }`; then the app starts again as that till | BAK-002 |
+| `recover_check` / `recover_here` | the same, with the recovery key unless the device has it | `{ backupId, recoveryKey?, shopCode? } → { business, register, code, sales, lastReceipt?, lastSaleAt?, needsCloud, part }`; then the app starts again as that till. `shopCode`: from the main till, for one that had joined it | BAK-002, SYN-013 |
 | `repair_offer` / `repair_check` / `repair` | the data is damaged; `repair` with the PIN of an owner in the backup | `→ { till, salesSince, whole }`; `{ backupId, recoveryKey?, pin } → { salesBack, whole }` | BAK-003 |
 | `data_export_full` | SettingsEdit (owner) | `{ password? } → { path, fileName, tables, rows } \| null`: Rust asks where to save (ZIP) and writes every table as CSV plus `manifest.json` (`docs/export-format.md`); no PIN hashes; audited `data.exported` (null: cancelled) | E19-T04 |
 | `diagnostics_export` | session | `{} → { path, fileName, files, integrityOk, stockDrift } \| null`: Rust asks where to save the ZIP (null: cancelled) | E19-T07 |
@@ -237,7 +241,7 @@ the action available (PRD §5.1).
 | `POST /v1/auth/device/refresh` | refresh token | `{ refreshToken } → { accessToken, refreshToken, expiresIn }` | Rotation. Reuse ⇒ the device is revoked (`401 SYNC_DEVICE_REVOKED`). |
 | `POST /v1/devices/{deviceId}/revoke` | user | `→ 204` | |
 | `GET /v1/devices` | user | `→ [DeviceDto]` | |
-| `GET /v1/sync/bootstrap?page=` | device | `→ { snapshotCursor, entities:{ business, locations, registers, settings, staff, taxRates, taxCategories, categories, products }, nextPage? }` | Paged by about 2,000 aggregates. `snapshotCursor` is the change_log position taken at the start of the snapshot. |
+| `GET /v1/sync/bootstrap?page=` | device | `→ { snapshotCursor, entities:{ business, locations, registers, settings, staff, taxRates, taxCategories, categories, products }, nextPage?, stock? }` | Paged by about 2,000 aggregates. `snapshotCursor` is the change_log position taken at the start of the snapshot. `stock` is on the first page: all there is at exactly that position, with the asking register's events up to `ackSequence` in it (SYN-013). |
 | `GET /v1/sync/changes?cursor=&limit=` | device | `→ { changes:[Change], nextCursor, hasMore }` | `Change = { serverSeq, aggregateType, aggregateId, version?, kind, originRegisterId?, snapshot }` |
 | `POST /v1/sync/events` | device | `PushRequest → PushResponse` (see below) | Up to 200 events or 2 MB per request |
 | `GET /v1/sync/ack` | device | `→ { registerId, ackSequence, serverTime }` | `registerId` comes from the token. The query parameter in the PRD is dropped as redundant. |

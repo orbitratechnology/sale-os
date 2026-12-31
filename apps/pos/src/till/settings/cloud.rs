@@ -9,6 +9,7 @@ use crate::till::sync_text;
 use crate::ui::{self, Kind, Tone, Width, icons, part, setting, stack};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
+use pos_runtime::api::shop::ShopPart;
 use pos_runtime::api::sync;
 use pos_runtime::api::sync::{
     CloudBusinessDto, LinkMode, LinkOptionsDto, RepairAction, RepairEventDto, RepairQueueDto, SyncStatusDto,
@@ -124,7 +125,7 @@ impl Cloud {
     }
 }
 
-pub(super) fn cloud() -> impl IntoElement {
+fn page() -> Cloud {
     let desk = Desk::new();
     let c = Cloud {
         desk,
@@ -149,9 +150,54 @@ pub(super) fn cloud() -> impl IntoElement {
         payload: signal(None),
     };
     set_interval(LOOK, move || c.now.again());
+    c
+}
+
+/// How a till of a shop with a main till stands with it: what it has sent and got, and what is to be
+/// settled.
+pub(super) fn sending() -> impl IntoElement {
+    let c = page();
+    view()
+        .gap_5()
+        .child(c.desk.trouble())
+        .child(when(move || c.now.get().is_some(), move || linked(c)))
+        .child(sent(c))
+}
+
+/// The same on the main till itself, which has nobody to send to: only what is to be settled.
+pub(super) fn settling() -> impl IntoElement {
+    let c = page();
+    view()
+        .gap_5()
+        .child(c.desk.trouble())
+        .child(to_settle(c))
+        .child(sent(c))
+}
+
+/// One record as it was sent, when it is asked for.
+fn sent(c: Cloud) -> impl IntoElement {
+    dynamic(move || {
+        c.payload.get().map(|(n, json)| {
+            ui::modal(
+                move || t!("settings.what_was_sent_for_n", n = n),
+                Width::Large,
+                move || c.payload.set(None),
+                ui::card()
+                    .p_3()
+                    .child(ui::caption(json).selectable(true).tabular_nums()),
+            )
+            .into_element()
+        })
+    })
+}
+
+pub(super) fn cloud() -> impl IntoElement {
+    let c = page();
     let state = computed(move || {
         c.now.get().map(|n| {
-            if n.0.cloud_configured {
+            if n.0.part != ShopPart::Alone {
+                "shop".to_owned()
+            } else if n.0.cloud_configured {
                 n.0.link_state.clone()
             } else {
                 "none".to_owned()
@@ -173,6 +219,11 @@ pub(super) fn cloud() -> impl IntoElement {
                         || t!("settings.not_linked_to_a_cloud"),
                         || t!("settings.no_cloud_is_set_up_for"),
                     ),
+                    "shop" => ui::empty(
+                        icons::MONITOR_SMARTPHONE,
+                        || t!("tills.this_shop_has_a_main_till"),
+                        || t!("tills.no_cloud_is_needed"),
+                    ),
                     "linked" => linked(c),
                     other => unlinked(c, other),
                 })
@@ -184,19 +235,7 @@ pub(super) fn cloud() -> impl IntoElement {
                 .get()
                 .map(|b| untracked(|| join_dialog(c, b)).into_element())
         }))
-        .child(dynamic(move || {
-            c.payload.get().map(|(n, json)| {
-                ui::modal(
-                    move || t!("settings.what_was_sent_for_n", n = n),
-                    Width::Large,
-                    move || c.payload.set(None),
-                    ui::card()
-                        .p_3()
-                        .child(ui::caption(json).selectable(true).tabular_nums()),
-                )
-                .into_element()
-            })
-        }))
+        .child(sent(c))
 }
 
 fn linked(c: Cloud) -> View {
@@ -261,6 +300,13 @@ fn linked(c: Cloud) -> View {
                     move || c.support(),
                 )),
         )
+        .child(to_settle(c))
+}
+
+/// What was changed at two tills at once, and what was refused.
+fn to_settle(c: Cloud) -> View {
+    view()
+        .gap_5()
         .child(dynamic(move || {
             let n = c.now.get().map_or(0, |n| n.0.conflicts);
             (n > 0).then(|| {

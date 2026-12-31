@@ -5,7 +5,8 @@
 
 use crate::sql::{DbError, Sql};
 use pos_sync::Payload;
-use pos_sync::events::{SaleCompletedV1, StockMovementV1};
+use pos_sync::events::{SaleCompletedV1, StockBucket, StockMovementV1};
+use pos_sync::pull::StockOnHand;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -155,6 +156,27 @@ pub fn move_stock(db: &dyn Sql, movements: &[StockMovementV1]) -> Result<Vec<Wen
         }
     }
     Ok(negative)
+}
+
+/// All there is in stock now.
+pub fn stock(db: &dyn Sql) -> Result<Vec<StockOnHand>, DbError> {
+    db.query(
+        "SELECT location_id, variant_id, bucket, on_hand_milli FROM balances WHERE on_hand_milli <> 0",
+        vec![],
+    )?
+    .iter()
+    .map(|r| {
+        Ok(StockOnHand {
+            location_id: r.uuid(0)?,
+            variant_id: r.uuid(1)?,
+            bucket: match r.text(2)?.as_str() {
+                "damaged" => StockBucket::Damaged,
+                _ => StockBucket::Sellable,
+            },
+            on_hand: r.int(3)?,
+        })
+    })
+    .collect()
 }
 
 /// An item with less than nothing in stock: something was sold, or counted, wrong.

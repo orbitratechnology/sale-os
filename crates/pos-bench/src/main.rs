@@ -289,6 +289,7 @@ async fn build(scale: Scale, plain: bool) -> Result<Bench> {
             snapshot_cursor: "v1:0".into(),
             entities,
             next_page: (p + 1 < pages).then(|| format!("p{}", p + 1)),
+            stock: None,
         };
         store
             .apply_bootstrap(&page, at)

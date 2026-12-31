@@ -212,6 +212,7 @@ fn state(indicator: &str) -> SyncStatusDto {
     SyncStatusDto {
         link_state: "linked".into(),
         cloud_configured: true,
+        part: api::shop::ShopPart::Alone,
         pending: 3,
         last_push_ok_at: None,
         last_pull_ok_at: None,
@@ -268,7 +269,7 @@ fn pending_and_synchronized_never_read_the_same() {
             "Not linked · saved on this computer",
             "Synced",
             "Saved on this device · Sync pending",
-            "Saved on this device · The cloud refused it: see Settings → Cloud",
+            "Saved on this device · It was refused: see the settings",
             "Saved on this device · Not linked to the cloud",
             "Saved on this device",
         ]

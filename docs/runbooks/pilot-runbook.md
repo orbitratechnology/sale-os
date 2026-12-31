@@ -85,6 +85,27 @@ Only when the shop uses the cloud (several tills, or reports away from the shop)
 - **Linking needs the internet.** Afterwards the till sells offline as before and sends when it
   can.
 
+### Several tills without a cloud
+
+For one shop on one network ([ADR-041](../adr/0041-one-till-is-the-main-till.md)).
+
+1. Choose the computer that is on whenever the shop is open, and that has the products. Turn its sleep off in Windows'
+   power settings. Settings → **Several tills** →
+   **Make it the main till**. Windows asks whether Sale OS may use the network: tick private networks, **Allow**. If the
+   question did not come, or was answered no: Windows Security → Firewall → Allow an app → Sale OS, private networks.
+2. **Show a code**. On the other till choose **Join another till of your shop** on its first page (or Settings → Several
+   tills → Join), and scan or type it. It is good once and for ten minutes.
+3. The new till starts again; sign in with a PIN of the shop. Sell one thing there and see it under Reports → All tills on
+   the main till, and the stock go down on both.
+4. Give the **main till** a place for copies first of all (Settings → Backups): its backups hold what all tills share.
+
+- **"Main till: Offline (n pending)"** in the status: the main till is off, or on another network (a guest Wi-Fi, a
+  second router). The till sells on and sends later. After ten minutes with both on: is the network of the main till
+  still "private" in Windows? A new router makes it "public", where the firewall closes the door.
+- **Updates:** the main till first, then the others.
+- **Goods come back** at the till that sold them; the receipt number begins with its code. Photos of products, parked
+  sales and printers stay on each till.
+
 ## 4. The daily close
 
 1. **F10** (Cash drawer) → **Count the drawer** → **Close the drawer**.

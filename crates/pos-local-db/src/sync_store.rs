@@ -3,13 +3,15 @@
 //! one short transaction, so it never waits behind or holds up a sale for long.
 
 use crate::SqliteStore;
-use pos_application::queries::QueryError;
+use crate::main_till::OVER;
+use pos_application::queries::{CatalogQueries, QueryError};
 use pos_application::sync::{
     InboundOutcome, InboundReport, PullState, PushRecord, PushState, SyncStore, inbound_master,
     inbound_movements, master_table,
 };
 use pos_application::{AppliedWriteSet, WriteContext};
 use pos_domain::Timestamp;
+use pos_domain::catalog::Product;
 use pos_sync::pull::{BootstrapPage, ChangeKind, ChangesResponse};
 use pos_sync::{EventEnvelope, EventResult, ResultStatus};
 use sqlx::Row;
@@ -272,15 +274,36 @@ impl SyncStore for SqliteStore {
         page: &BootstrapPage,
         at: Timestamp,
     ) -> Result<InboundReport, QueryError> {
+        // The main till came back from a backup: what it has counts, older or not.
+        let over = self
+            .pull_state()
+            .await?
+            .bootstrap_page
+            .is_some_and(|p| p.starts_with(OVER));
+        let mut differ = std::collections::HashSet::new();
+        for e in page
+            .entities
+            .iter()
+            .filter(|e| over && e.aggregate_type == "product")
+        {
+            let there: Option<Product> = serde_json::from_value(e.snapshot.clone()).ok();
+            let id = e.aggregate_id.parse().map_err(q)?;
+            let here = self.product(id).await?;
+            if here.is_some() && here != there {
+                differ.insert(e.aggregate_id.clone());
+            }
+        }
         let mut tx = self
             .db()
             .writer()
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(q)?;
-        let here = Here::load(&mut tx, at).await?;
+        let mut here = Here::load(&mut tx, at).await?;
+        crate::stock_taken::keep(&mut tx, page).await.map_err(q)?;
         let mut report = InboundReport::default();
         for e in &page.entities {
+            here.over = over && (e.aggregate_type != "product" || differ.contains(&e.aggregate_id));
             let outcome = apply_master(
                 &mut tx,
                 &here,
@@ -294,13 +317,23 @@ impl SyncStore for SqliteStore {
             .await?;
             report.add(outcome);
         }
+        if page.next_page.is_none()
+            && let Some(stock) = crate::stock_taken::kept(&mut tx).await.map_err(q)?
+        {
+            // Every item is here now.
+            crate::stock_taken::take(&mut tx, &stock, at).await.map_err(q)?;
+        }
         // Resume from the next page; after the last, pull the feed from the snapshot's start.
         match &page.next_page {
             Some(next) => sqlx::query(
                 "INSERT INTO sync_state (id, bootstrap_page) VALUES (1, ?1)
                  ON CONFLICT (id) DO UPDATE SET bootstrap_page = ?1",
             )
-            .bind(next),
+            .bind(if over {
+                format!("{OVER}{next}")
+            } else {
+                next.clone()
+            }),
             None => sqlx::query(
                 "INSERT INTO sync_state (id, bootstrap_page, last_pull_cursor, last_pull_ok_at) VALUES (1, NULL, ?1, ?2)
                  ON CONFLICT (id) DO UPDATE SET bootstrap_page = NULL, last_pull_cursor = ?1, last_pull_ok_at = ?2",
@@ -440,6 +473,8 @@ pub(crate) struct Here {
     pub(crate) ctx: WriteContext,
     /// Events up to here are acknowledged; later ones are edits the cloud has not seen.
     pub(crate) ack: i64,
+    /// The next change counts even when it is not newer than what is here.
+    pub(crate) over: bool,
 }
 
 impl Here {
@@ -465,6 +500,7 @@ impl Here {
                 occurred_at: at,
             },
             ack: ack.unwrap_or(0),
+            over: false,
         })
     }
 }
@@ -502,7 +538,7 @@ pub(crate) async fn apply_master(
         .await
         .map_err(q)?;
     let local = local.map(|v| u64::try_from(v).unwrap_or(0));
-    if local.is_some_and(|l| version <= l) {
+    if !here.over && local.is_some_and(|l| version <= l) {
         return Ok(InboundOutcome::SkippedOlder);
     }
     let op = inbound_master(event_type, schema_version, snapshot, local, here.ctx.business_id).map_err(q)?;
@@ -562,19 +598,39 @@ async fn apply_fact(
             MovementSource::Return { return_id, line_id } => ("return", *return_id, Some(*line_id)),
             MovementSource::InventoryDocument { document_id } => ("inventory_document", *document_id, None),
         };
+        // A product that could not be taken over here, or that a main till that came back from its
+        // backup no longer has. It must not hold up everything after it.
+        let known: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM product_variants WHERE variant_id = ?)")
+                .bind(m.variant_id.to_string())
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(q)?;
+        if !known {
+            tracing::warn!(movement = %m.id, "a movement of a product that is not here was left out");
+            continue;
+        }
+        // Each fact is in the feed once. One that is here already comes a second time only when the main
+        // till lost it and got it again: the stock was then taken as the main till had it, without.
+        let had: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM stock_movements WHERE movement_id = ?)")
+                .bind(m.id.to_string())
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(q)?;
+        let id = if had { uuid::Uuid::now_v7() } else { m.id };
         let tag = |v: &dyn erased::Tag| v.tag();
         let business: String = sqlx::query_scalar("SELECT business_id FROM device_identity WHERE id = 1")
             .fetch_one(&mut *tx)
             .await
             .map_err(q)?;
-        let inserted = sqlx::query(
+        sqlx::query(
             "INSERT INTO stock_movements (movement_id, business_id, location_id, variant_id, bucket, movement_type,
                quantity_delta_milli, unit_cost_minor, source_type, source_id, source_line_id, register_id,
                actor_user_id, occurred_at, business_date, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (movement_id) DO NOTHING",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(m.id.to_string())
+        .bind(id.to_string())
         .bind(&business)
         .bind(m.location_id.to_string())
         .bind(m.variant_id.to_string())
@@ -592,34 +648,31 @@ async fn apply_fact(
         .bind(at.as_millis())
         .execute(&mut *tx)
         .await
-        .map_err(q)?
-        .rows_affected();
-        if inserted == 1 {
-            sqlx::query(
-                "INSERT INTO stock_balances (business_id, location_id, variant_id, bucket, on_hand_milli,
-                   last_movement_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT (location_id, variant_id, bucket) DO UPDATE SET
-                   on_hand_milli = on_hand_milli + ?5,
-                   last_movement_at = max(last_movement_at, ?6), updated_at = ?7",
-            )
-            .bind(&business)
-            .bind(m.location_id.to_string())
-            .bind(m.variant_id.to_string())
-            .bind(tag(&m.bucket))
-            .bind(m.delta)
-            .bind(m.occurred_at)
-            .bind(at.as_millis())
-            .execute(&mut *tx)
-            .await
-            .map_err(q)?;
-        }
+        .map_err(q)?;
+        sqlx::query(
+            "INSERT INTO stock_balances (business_id, location_id, variant_id, bucket, on_hand_milli,
+               last_movement_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (location_id, variant_id, bucket) DO UPDATE SET
+               on_hand_milli = on_hand_milli + ?5,
+               last_movement_at = max(last_movement_at, ?6), updated_at = ?7",
+        )
+        .bind(&business)
+        .bind(m.location_id.to_string())
+        .bind(m.variant_id.to_string())
+        .bind(tag(&m.bucket))
+        .bind(m.delta)
+        .bind(m.occurred_at)
+        .bind(at.as_millis())
+        .execute(&mut *tx)
+        .await
+        .map_err(q)?;
     }
     Ok(InboundOutcome::Applied)
 }
 
 /// The wire name of an enum value (`"return_restock"`).
-mod erased {
+pub(crate) mod erased {
     pub trait Tag {
         fn tag(&self) -> String;
     }

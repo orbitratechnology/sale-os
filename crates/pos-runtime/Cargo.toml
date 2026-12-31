@@ -33,6 +33,10 @@ tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
+# A phone or tablet joins a main till, and is none.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+pos-shop-server.workspace = true
+
 [dev-dependencies]
 drive-stand-in.workspace = true
 # Its own tests drive every operation by name.

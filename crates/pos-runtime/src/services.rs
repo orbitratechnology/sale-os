@@ -58,6 +58,10 @@ pub struct AppServices {
     pub(crate) backups: Option<Arc<crate::backups::Backups>>,
     /// The backup on closing was asked for.
     closing: std::sync::atomic::AtomicBool,
+    /// What this till is in a shop with several (ADR-041).
+    pub(crate) shop: crate::shop::Shop,
+    /// Looks for the main till when it is not where it was; ends with this.
+    finding: Option<tokio::task::AbortHandle>,
     /// The way to a phone's folders, also while the database does not open.
     pub(crate) phone: std::sync::OnceLock<Arc<dyn crate::PhoneFolder>>,
     /// The owner's drives on the web, also while the database does not open.
@@ -191,6 +195,14 @@ impl CloudAt {
         Ok(Self { client, credentials })
     }
 
+    /// The shop's main till in place of a cloud.
+    pub(crate) fn of(
+        client: pos_sync_http::CloudClient,
+        credentials: Arc<dyn pos_application::link::CredentialStore>,
+    ) -> Self {
+        Self { client, credentials }
+    }
+
     /// The one this app was built for or is told to use, with the keychain.
     fn configured() -> Option<Self> {
         let url = std::env::var("POS_CLOUD_URL")
@@ -212,6 +224,14 @@ pub struct Session {
     pub actor: Actor,
     pub display_name: String,
     pub must_change_pin: bool,
+}
+
+impl Drop for AppServices {
+    fn drop(&mut self) {
+        if let Some(finding) = &self.finding {
+            finding.abort();
+        }
+    }
 }
 
 impl AppServices {
@@ -273,6 +293,15 @@ impl AppServices {
         self.backups.as_ref().map(|b| b.under_way()).unwrap_or_default()
     }
 
+    /// Looks once whether the main till has another address, among the neighbours of `own` (tests; the
+    /// till does it by itself while the main till does not answer).
+    pub async fn find_the_main_till(&self, own: &[std::net::Ipv4Addr]) -> Result<bool, String> {
+        let (Ok(db), Some(cloud)) = (&self.db, &self.cloud) else {
+            return Ok(false);
+        };
+        crate::shop::find(db, &cloud.client, own).await
+    }
+
     /// Uses other companies' drives and another keychain for them (tests).
     pub fn use_drives(&self, apps: Vec<crate::drives::DriveApp>, keys: Arc<dyn crate::drives::DriveKeys>) {
         self.drives.use_these(apps, keys);
@@ -312,6 +341,23 @@ impl AppServices {
         hasher: Arc<dyn PinHasher>,
         db_keys: Arc<dyn crate::db_key::DbKeyStore>,
         cloud: Option<CloudAt>,
+    ) -> Self {
+        // One for each data folder: two tills on one computer are two tills.
+        let account = format!("shop#{}", data_dir.display());
+        let credentials = Arc::new(pos_sync_http::KeychainCredentials::new(&account));
+        Self::start_in(data_dir, log, hasher, db_keys, cloud, credentials, false).await
+    }
+
+    /// As [`AppServices::start_on`], with where the main till's pass is kept (tests: in memory), and
+    /// whether this computer alone is the shop's network (tests).
+    pub async fn start_in(
+        data_dir: &Path,
+        log: Option<LogGuard>,
+        hasher: Arc<dyn PinHasher>,
+        db_keys: Arc<dyn crate::db_key::DbKeyStore>,
+        cloud: Option<CloudAt>,
+        shop_credentials: Arc<dyn pos_application::link::CredentialStore>,
+        alone: bool,
     ) -> Self {
         let mut opts = DbOptions::in_dir(data_dir);
         let (key, encryption) = crate::db_key::key_for_start(db_keys.as_ref(), &opts.path).await;
@@ -540,6 +586,20 @@ impl AppServices {
                 approvals,
             }
         });
+        // A shop with several tills and no cloud: its main till is the cloud to this one.
+        let shop = match db.as_ref() {
+            Ok(db) => crate::shop::Shop::start(db, data_dir, db_keys.as_ref(), shop_credentials, alone).await,
+            Err(_) => crate::shop::Shop {
+                known: None,
+                main: None,
+                problem: None,
+                credentials: shop_credentials,
+                alone,
+            },
+        };
+        let in_a_shop = shop.known.is_some();
+        let cloud = if in_a_shop { shop.at() } else { cloud };
+        let mut finding = None;
         // The cloud, when one is configured: one session (and keychain entry) for this app.
         let mut copies = None;
         let (sync, cloud) = match (store.as_ref(), cloud) {
@@ -548,13 +608,28 @@ impl AppServices {
                     client.clone(),
                     credentials.clone(),
                 ));
-                copies = Some(crate::cloud_backups::CloudCopies::new(session.clone()));
+                // A copy on the main till's disk is no safer than one here; each till has its places.
+                if !in_a_shop {
+                    copies = Some(crate::cloud_backups::CloudCopies::new(session.clone()));
+                }
+                if in_a_shop {
+                    crate::shop::hear_of_a_return(&session, s.db());
+                }
                 let runner = crate::sync_loop::SyncRunner::start(
                     s.clone(),
                     session.clone(),
                     clock.clone(),
                     Some(credentials.clone()),
+                    if in_a_shop {
+                        crate::sync_loop::Pace::near()
+                    } else {
+                        crate::sync_loop::Pace::far()
+                    },
                 );
+                if in_a_shop && shop.main.is_none() && !alone {
+                    let retry = runner.retrying();
+                    finding = Some(crate::shop::keep_finding(s.db().clone(), client.clone(), retry));
+                }
                 let reports = pos_application::cloud_reports::CloudReportService {
                     transport: session.clone(),
                     sync: Arc::new(s.clone()),
@@ -587,6 +662,7 @@ impl AppServices {
                     Arc::new(crate::sync_loop::NotLinked),
                     clock.clone(),
                     None,
+                    crate::sync_loop::Pace::far(),
                 )),
                 None,
             ),
@@ -597,6 +673,9 @@ impl AppServices {
         let backups = db.as_ref().ok().map(|db| {
             let b =
                 crate::backups::Backups::new(db.clone(), data_dir, copies, drives.clone(), damaged.clone());
+            if let Some(main) = &shop.main {
+                b.of_the_shop(main.clone());
+            }
             b.start(db_keys.clone());
             b
         });
@@ -613,6 +692,8 @@ impl AppServices {
             file_dialog: Arc::new(NoDialog),
             usb,
             backups,
+            shop,
+            finding,
             closing: std::sync::atomic::AtomicBool::new(false),
             phone: std::sync::OnceLock::new(),
             drives,

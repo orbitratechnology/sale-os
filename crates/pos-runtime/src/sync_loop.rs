@@ -8,7 +8,7 @@
 use pos_application::link::CredentialStore;
 use pos_application::queries::QueryError;
 use pos_application::replay::{ReplayService, Replayer};
-use pos_application::sync::{Next, OsRandom, SyncTransport, SyncWorker, TransportError};
+use pos_application::sync::{Backoff, Next, OsRandom, SyncTransport, SyncWorker, TransportError};
 use pos_domain::Clock;
 use pos_local_db::SqliteStore;
 use pos_sync::{PushRequest, PushResponse};
@@ -16,8 +16,29 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Notify;
 
-/// While events are pending but nothing else happens, look again this often.
-const TICK: Duration = Duration::from_secs(30);
+/// How often a till asks for what is new, and tries again after a failure.
+pub(crate) struct Pace {
+    pub tick: Duration,
+    pub backoff: Backoff,
+}
+
+impl Pace {
+    /// The cloud's.
+    pub fn far() -> Self {
+        Self {
+            tick: Duration::from_secs(30),
+            backoff: Backoff::default(),
+        }
+    }
+
+    /// The shop's main till's.
+    pub fn near() -> Self {
+        Self {
+            tick: Duration::from_secs(5),
+            backoff: Backoff::NEAR,
+        }
+    }
+}
 
 pub(crate) struct SyncRunner {
     worker: Arc<SyncWorker>,
@@ -41,13 +62,11 @@ impl SyncRunner {
         transport: Arc<dyn SyncTransport>,
         clock: Arc<dyn Clock>,
         credentials: Option<Arc<dyn CredentialStore>>,
+        pace: Pace,
     ) -> Self {
-        let worker = Arc::new(SyncWorker::new(
-            Arc::new(store.clone()),
-            transport,
-            clock,
-            Arc::new(OsRandom),
-        ));
+        let mut worker = SyncWorker::new(Arc::new(store.clone()), transport, clock, Arc::new(OsRandom));
+        worker.backoff = pace.backoff;
+        let worker = Arc::new(worker);
         let wake = Arc::new(Notify::new());
         // Commits that append to the outbox wake the worker.
         let mut notices = store.subscribe();
@@ -70,11 +89,27 @@ impl SyncRunner {
             returns: shared,
             ids: Arc::new(pos_domain::UuidV7Generator),
         });
-        let syncing = tokio::spawn(run(worker.clone(), wake.clone(), store, credentials, replayer));
+        let syncing = tokio::spawn(run(
+            worker.clone(),
+            wake.clone(),
+            store,
+            credentials,
+            replayer,
+            pace.tick,
+        ));
         Self {
             worker,
             wake,
             tasks: [listening.abort_handle(), syncing.abort_handle()],
+        }
+    }
+
+    /// The same for a task that outlives the call.
+    pub fn retrying(&self) -> impl Fn() + Send + Sync + 'static {
+        let (worker, wake) = (self.worker.clone(), self.wake.clone());
+        move || {
+            worker.reset_backoff();
+            wake.notify_one();
         }
     }
 
@@ -91,18 +126,19 @@ async fn run(
     store: SqliteStore,
     credentials: Option<Arc<dyn CredentialStore>>,
     replayer: Arc<dyn Replayer>,
+    tick: Duration,
 ) {
     loop {
         let next = match cycle(&worker, replayer.as_ref()).await {
             Ok(next) => next,
             Err(e) => {
                 tracing::warn!(error = %e, "sync push could not read or record the outbox");
-                Next::RetryAfter(TICK)
+                Next::RetryAfter(tick)
             }
         };
         let wait = match next {
             Next::Immediately => continue,
-            Next::Idle => Some(TICK),
+            Next::Idle => Some(tick),
             Next::RetryAfter(d) => Some(d),
             Next::Stopped(code) => {
                 tracing::warn!(code, "sync stopped until the register is relinked or updated");

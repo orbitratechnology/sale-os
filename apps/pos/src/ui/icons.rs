@@ -85,6 +85,7 @@ icons! {
     MAP_PIN = "icons/map-pin.svg",
     MINUS = "icons/minus.svg",
     MONITOR = "icons/monitor.svg",
+    MONITOR_SMARTPHONE = "icons/monitor-smartphone.svg",
     PACKAGE_MINUS = "icons/package-minus.svg",
     PACKAGE_PLUS = "icons/package-plus.svg",
     PACKAGE_SEARCH = "icons/package-search.svg",

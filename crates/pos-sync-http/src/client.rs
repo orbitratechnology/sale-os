@@ -12,6 +12,7 @@ use pos_sync::{PushRequest, PushResponse};
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -22,7 +23,8 @@ const PIECE_TIMEOUT: Duration = Duration::from_secs(300);
 #[derive(Clone)]
 pub struct CloudClient {
     http: reqwest::Client,
-    base: String,
+    /// Changes when the shop's main till has another address.
+    base: Arc<RwLock<String>>,
     app_version: String,
 }
 
@@ -31,6 +33,8 @@ pub struct DeviceTokens {
     pub access_token: Secret<String>,
     pub refresh_token: Secret<String>,
     pub expires_in: i64,
+    /// The main till's: another one once it came back from a backup.
+    pub epoch: Option<String>,
 }
 
 /// A failed call: the status and the problem's `code`, or no answer at all.
@@ -59,17 +63,41 @@ impl CloudClient {
             .timeout(Duration::from_secs(60))
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Self {
+        Ok(Self::with(http, base_url, app_version))
+    }
+
+    /// The shop's main till (ADR-041): it speaks the same API, and is known by its certificate alone.
+    pub fn of_main_till(main: &crate::shop::MainTill, app_version: &str) -> Result<Self, String> {
+        Ok(Self::with(
+            crate::shop::pinned(main.certificate)?,
+            &main.url(),
+            app_version,
+        ))
+    }
+
+    fn with(http: reqwest::Client, base_url: &str, app_version: &str) -> Self {
+        Self {
             http,
-            base: base_url.trim_end_matches('/').to_owned(),
+            base: Arc::new(RwLock::new(base_url.trim_end_matches('/').to_owned())),
             app_version: app_version.to_owned(),
-        })
+        }
+    }
+
+    /// The main till was found at another address: every copy of this client goes there now.
+    pub fn move_to(&self, main: &crate::shop::MainTill) {
+        *self.base.write().unwrap_or_else(PoisonError::into_inner) = main.url();
     }
 
     fn request(&self, method: Method, path: &str, token: Option<&Secret<String>>) -> RequestBuilder {
         let mut r = self
             .http
-            .request(method, format!("{}{path}", self.base))
+            .request(
+                method,
+                format!(
+                    "{}{path}",
+                    self.base.read().unwrap_or_else(PoisonError::into_inner)
+                ),
+            )
             .header("x-app-version", &self.app_version);
         if let Some(t) = token {
             r = r.bearer_auth(t.expose());
@@ -173,6 +201,15 @@ impl CloudClient {
     }
 
     /// `GET /v1/sync/replay`: this register's own events after `after` (E19-T03).
+    /// The last of this register's events that the server has.
+    pub async fn ack(&self, access: &Secret<String>) -> Result<u64, TransportError> {
+        let r = self.request(Method::GET, "/v1/sync/ack", Some(access));
+        let (_, v): (_, Value) = self.send(r).await.map_err(transport)?;
+        v["ackSequence"]
+            .as_u64()
+            .ok_or_else(|| TransportError::Decode("no ackSequence".into()))
+    }
+
     pub async fn replay(
         &self,
         token: &Secret<String>,
@@ -293,6 +330,15 @@ impl CloudClient {
         })?;
         tokens(&v).ok_or_else(|| TransportError::Decode("refresh reply".into()))
     }
+
+    /// Gives this till's place at its main till back.
+    pub async fn leave_the_shop(&self, pass: &Secret<String>) -> Result<(), TransportError> {
+        let r = self
+            .request(Method::POST, "/shop/leave", None)
+            .json(&json!({"refreshToken": pass.expose()}))
+            .timeout(Duration::from_secs(5));
+        self.answer(r).await.map(drop).map_err(transport)
+    }
 }
 
 fn piece_path(backup_id: &str, n: u64) -> String {
@@ -331,6 +377,7 @@ fn tokens(v: &Value) -> Option<DeviceTokens> {
         access_token: Secret::new(v["accessToken"].as_str()?.to_owned()),
         refresh_token: Secret::new(v["refreshToken"].as_str()?.to_owned()),
         expires_in: v["expiresIn"].as_i64()?,
+        epoch: v["epoch"].as_str().map(str::to_owned),
     })
 }
 

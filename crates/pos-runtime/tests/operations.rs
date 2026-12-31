@@ -22,6 +22,8 @@ enum Need {
     Session,
     /// A signed-in user whose role holds the permission.
     Perm(Permission),
+    /// The same, but anyone while no shop is set up on the device.
+    PermOnceSetUp(Permission),
 }
 
 const UNKNOWN_ID: &str = "0190a5b0-0000-7000-8000-000000000000";
@@ -67,6 +69,22 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             "sync_link_complete",
             Perm(DeviceLink),
             json!({"mode": "create", "businessId": null, "replaceExisting": false}),
+        ),
+        ("shop_status", Perm(DeviceLink), json!({})),
+        // Not invoked here: for the owner it does it. `only_an_owner_makes_the_main_till` does.
+        ("shop_make_main", Perm(DeviceLink), Value::Null),
+        ("shop_invite", Perm(DeviceLink), json!({})),
+        ("shop_take_back", Perm(DeviceLink), json!({})),
+        (
+            "shop_send_away",
+            Perm(DeviceLink),
+            json!({"deviceId": UNKNOWN_ID}),
+        ),
+        ("shop_leave", Perm(DeviceLink), json!({})),
+        (
+            "shop_join",
+            PermOnceSetUp(DeviceLink),
+            json!({"code": "no such code"}),
         ),
         ("sync_repair_queue", Perm(SyncManage), json!({})),
         (
@@ -653,7 +671,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         (
             "recover_here",
             Public,
-            json!({"backupId": "pos.daily.1.db", "recoveryKey": null}),
+            json!({"backupId": "pos.daily.1.db", "recoveryKey": null, "shopCode": "K7MP-4QXR-9TWH"}),
         ),
         ("repair_offer", Public, json!({})),
         (
@@ -975,14 +993,14 @@ fn each_role_gets_exactly_what_the_matrix_grants() {
                     "{role:?} {cmd}: {res:?}"
                 ),
                 Need::SetupOnly => assert_eq!(got.as_deref(), Some("PERMISSION_DENIED"), "{role:?} {cmd}"),
-                Need::Perm(p) if role_has(*role, p) => assert!(
+                Need::Perm(p) | Need::PermOnceSetUp(p) if role_has(*role, p) => assert!(
                     !matches!(
                         got.as_deref(),
                         Some("SESSION_LOCKED" | "PERMISSION_DENIED" | "APPROVAL_REQUIRED")
                     ),
                     "{role:?} holds {p:?} but {cmd} refused: {res:?}"
                 ),
-                Need::Perm(p) => assert!(
+                Need::Perm(p) | Need::PermOnceSetUp(p) => assert!(
                     got.as_deref().is_some_and(|c| REFUSED.contains(&c)),
                     "{role:?} lacks {p:?} but {cmd} gave {res:?}"
                 ),
@@ -991,7 +1009,7 @@ fn each_role_gets_exactly_what_the_matrix_grants() {
         // Signing out locks everything that needs a session.
         invoke(&w, "auth_logout", json!({})).unwrap();
         for (cmd, need, args) in cases() {
-            if matches!(need, Need::Session | Need::Perm(_)) && !args.is_null() {
+            if !matches!(need, Need::Public | Need::SetupOnly) && !args.is_null() {
                 let res = invoke(&w, cmd, args);
                 assert_eq!(
                     code(cmd, &res).as_deref(),
@@ -1008,6 +1026,31 @@ fn each_role_gets_exactly_what_the_matrix_grants() {
     let cart = invoke(&w, "cart_current", json!({})).unwrap();
     assert_eq!(cart["lines"].as_array().unwrap().len(), 1);
     assert_eq!(cart["lines"][0]["quantity"], 1000);
+}
+
+#[test]
+fn only_an_owner_makes_the_main_till() {
+    let (_dir, w) = start();
+    let input = json!({"input": workspace_input("Shop", "1234")});
+    let created = invoke(&w, "setup_create_workspace", input).unwrap();
+    invoke(
+        &w,
+        "auth_login",
+        json!({"userId": created["ownerUserId"], "pin": "1234"}),
+    )
+    .unwrap();
+    for (role, pin) in [("manager", "2222"), ("cashier", "3333")] {
+        let input = json!({"input": {"displayName": role, "role": role, "pin": pin}});
+        let who = invoke(&w, "staff_create", input).unwrap()["userId"].clone();
+        let mine = json!({"userId": created["ownerUserId"], "pin": "1234"});
+        invoke(&w, "auth_login", json!({"userId": who, "pin": pin})).unwrap();
+        let e = invoke(&w, "shop_make_main", json!({})).unwrap_err();
+        assert_eq!(e["code"], "PERMISSION_DENIED", "{role}: {e}");
+        invoke(&w, "auth_login", mine).unwrap();
+    }
+    invoke(&w, "auth_logout", json!({})).unwrap();
+    let e = invoke(&w, "shop_make_main", json!({})).unwrap_err();
+    assert_eq!(e["code"], "SESSION_LOCKED", "{e}");
 }
 
 #[test]
