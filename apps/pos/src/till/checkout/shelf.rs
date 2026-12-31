@@ -191,6 +191,7 @@ fn products(
                         } else {
                             v.label.clone()
                         },
+                        detail: stock(std::slice::from_ref(&v)),
                         price: c.till.money(v.price),
                         act: Box::new(move || add(&v)),
                     })

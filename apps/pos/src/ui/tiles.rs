@@ -204,6 +204,8 @@ pub struct Tile {
 /// One thing to choose from the menu of a tile.
 pub struct Choice {
     pub name: String,
+    /// "4 in stock"; empty where nobody counts.
+    pub detail: String,
     pub price: String,
     pub act: Box<dyn Fn()>,
 }
@@ -487,8 +489,13 @@ fn tile(of: Memo<Tile>, made: Made, press: Press) -> AnyElement {
                 pressable!(view(), on, round).child(face(of, made, true)),
             )
             .children(choices.into_iter().map(|c| {
-                let Choice { name, price, act } = c;
-                menu::menu_choice(name, price, act)
+                let Choice {
+                    name,
+                    detail,
+                    price,
+                    act,
+                } = c;
+                menu::menu_choice(name, detail, price, act)
             }))
             .into_element(),
             None,

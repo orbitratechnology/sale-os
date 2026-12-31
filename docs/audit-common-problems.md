@@ -41,6 +41,7 @@ applies to Sale OS.
 | A menu's last line under a phone's home bar | **A fault found on the way**, fixed | `phone.rs` |
 | A quantity typed just before a scan could undo the scan on a slow computer | **A fault found on the way**, fixed: changes to a bill keep the order they were asked for | `cart.rs`, `safeguards.rs` |
 | A power cut in the first second of a new till left a file it then called encrypted | **A fault found on the way**, fixed: a file nothing was written to is made anew | `encryption.rs`, crash runs on Windows |
+| "Do you have it in blue?" means a walk to the shelf | The menu of sizes and colours says how many are left of each | `goods.rs` |
 | Reordering by guesswork | "What to order": what sells in a week, how long the stock lasts, how much to buy, by supplier; printed, as PDF or CSV | `figures.rs` |
 | VAT added up by hand at month's end | The VAT of any days by rate and the tax invoices with the buyers' numbers, for the accountant ([ADR-036](adr/0036-dated-rates-and-tax-invoices-in-the-cloud.md)) | `figures.rs`: equal to the sum of the receipts |
 | SSCL changes on a date | A new rate, also of the service charge, is entered ahead with its day | `figures.rs` |

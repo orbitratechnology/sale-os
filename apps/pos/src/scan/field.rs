@@ -33,6 +33,9 @@ pub struct Burst {
     /// When the till was done with it.
     done: Option<Instant>,
     before: String,
+    /// The tests say what time it is: how long a computer sleeps is its own affair.
+    #[cfg(test)]
+    time: Instant,
 }
 
 impl Default for Burst {
@@ -43,6 +46,8 @@ impl Default for Burst {
             last: time::now(),
             done: None,
             before: String::new(),
+            #[cfg(test)]
+            time: time::now(),
         }
     }
 }
@@ -102,7 +107,19 @@ impl Burst {
 
     /// The till has done what the last key asked of it, and waits for the next.
     pub fn done(&mut self) {
-        self.done.get_or_insert_with(time::now);
+        let now = self.time();
+        self.done.get_or_insert(now);
+    }
+
+    #[cfg(not(test))]
+    #[allow(clippy::unused_self)] // As in the tests.
+    fn time(&self) -> Instant {
+        time::now()
+    }
+
+    #[cfg(test)]
+    fn time(&self) -> Instant {
+        self.time
     }
 
     /// Nothing was typed for a while: the end of a scan where the scanner sends no key after it.
@@ -130,7 +147,7 @@ impl Burst {
 
     /// Now, by a clock that stands still while the till is busy.
     fn now(&mut self) -> i64 {
-        let now = time::now();
+        let now = self.time();
         let waited = self
             .done
             .take()
@@ -148,6 +165,10 @@ impl Burst {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn wait(b: &mut Burst, ms: u64) {
+        b.time += Duration::from_millis(ms);
+    }
 
     fn type_in(b: &mut Burst, held: &mut String, text: &str) {
         for c in text.chars() {
@@ -177,7 +198,7 @@ mod tests {
         b.set_up(Config::default());
         let mut held = String::new();
         type_in(&mut b, &mut held, "4");
-        std::thread::sleep(Duration::from_millis(400));
+        wait(&mut b, 400);
         type_in(&mut b, &mut held, "4791234567891");
         assert_eq!(b.ended(false).unwrap().before, "4");
     }
@@ -194,7 +215,7 @@ mod tests {
         for c in "123456".chars() {
             b.typed(&c.to_string(), String::new);
             b.done();
-            std::thread::sleep(Duration::from_millis(60));
+            wait(&mut b, 60);
         }
         assert_eq!(b.ended(false), None);
     }
@@ -206,7 +227,7 @@ mod tests {
         b.set_up(Config::default());
         for c in "123456".chars() {
             b.typed(&c.to_string(), String::new);
-            std::thread::sleep(Duration::from_millis(70));
+            wait(&mut b, 70);
             b.done();
         }
         assert_eq!(b.ended(false).unwrap().scan.raw, "123456");
@@ -229,7 +250,7 @@ mod tests {
             ..Config::default()
         });
         type_in(&mut b, &mut held, "4791234567891");
-        std::thread::sleep(Duration::from_millis(220));
+        wait(&mut b, 220);
         assert_eq!(b.silence().unwrap().scan.raw, "4791234567891");
     }
 }

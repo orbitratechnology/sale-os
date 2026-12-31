@@ -3,9 +3,12 @@
 mod support;
 
 use pos_domain::Quantity;
+use pos_domain::stock_docs::DocumentType;
 use pos_runtime::api;
 use pos_runtime::api::sale::ShelfDto;
-use pos_runtime::dto::{ProductDto, ProductFilterDto, ProductStatusDto};
+use pos_runtime::dto::{
+    DocumentDraftDto, DocumentLineInputDto, ProductDto, ProductFilterDto, ProductStatusDto,
+};
 use support::{At, CASHIER_PIN, OWNER_PIN, TestTill, edited};
 
 const NEW_CODE: &str = "5000159407236";
@@ -264,4 +267,60 @@ fn escape_leaves_the_question_about_a_barcode() {
     // The next scan is heard.
     till.scan("4791234567891");
     till.see("1 item");
+}
+
+/// "Do you have it in blue?" is answered at the till, without a walk to the shelf.
+#[test]
+fn the_menu_of_sizes_says_how_many_are_left_of_each() {
+    let mut till = open(At::Till);
+    let mug = product(&till, "Mug");
+    let mut input = edited(&mug);
+    input.quick_select = true;
+    input.variants[0].track_stock = true;
+    input.variants[0].options = [("Colour".to_owned(), "Red".to_owned())].into();
+    let mut blue = input.variants[0].clone();
+    blue.variant_id = None;
+    blue.sku = None;
+    blue.barcodes.clear();
+    blue.options = [("Colour".to_owned(), "Blue".to_owned())].into();
+    input.variants.push(blue);
+    let mug = till
+        .run(api::sale::product_update(
+            &till.services,
+            mug.product_id,
+            mug.version,
+            input,
+        ))
+        .unwrap();
+    let red = mug
+        .variants
+        .iter()
+        .find(|v| v.options["Colour"] == "Red")
+        .unwrap();
+    let draft = DocumentDraftDto {
+        doc_type: DocumentType::Opening,
+        reason: None,
+        supplier_name: None,
+        reference: None,
+        note: None,
+        lines: vec![DocumentLineInputDto {
+            variant_id: red.variant_id,
+            quantity: Quantity::from_whole(4).unwrap(),
+            unit_cost: None,
+        }],
+    };
+    till.run(api::sale::inventory_post_document(&till.services, draft))
+        .unwrap();
+    // Back from another screen the till shows its quick items as they are now.
+    till.keys(&["f6"]);
+    till.see("role:header[Products]");
+    till.keys(&["escape"]);
+    till.settle();
+    till.press("role:button[/^Mug/]");
+    till.see("4 in stock");
+    till.see("None in stock");
+    till.press("Red");
+    till.until("the red mug", |t| {
+        t.cart().lines.first().is_some_and(|l| l.label == "Red")
+    });
 }

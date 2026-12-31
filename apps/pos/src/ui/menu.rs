@@ -130,8 +130,13 @@ pub(super) fn from_tile(name: impl Fn() -> String + 'static, tile: View) -> Menu
         .trigger(tile.role(AccessibilityRole::Button).label(name))
 }
 
-/// One of a few, with what it costs.
-pub(super) fn menu_choice(name: String, price: String, act: Box<dyn Fn()>) -> impl IntoElement {
+/// One of a few: how many there are of it, and what it costs.
+pub(super) fn menu_choice(
+    name: String,
+    detail: String,
+    price: String,
+    act: Box<dyn Fn()>,
+) -> impl IntoElement {
     menu_item()
         .on_select(act)
         .flex_row()
@@ -142,7 +147,12 @@ pub(super) fn menu_choice(name: String, price: String, act: Box<dyn Fn()>) -> im
         .min_h(tokens::tall_height)
         .rounded(px(10.0))
         .focus(|s| s.bg(move || theme().accent))
-        .child(super::typography::strong(name))
+        .child(
+            view()
+                .flex_shrink(1.0)
+                .child(super::typography::strong(name))
+                .children((!detail.is_empty()).then(|| caption(detail))),
+        )
         .child(super::typography::figure(price))
 }
 
