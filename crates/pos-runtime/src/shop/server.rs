@@ -126,6 +126,11 @@ impl Main {
             .collect())
     }
 
+    /// How many of a till's events are there, and which one is number `n`.
+    pub fn has(&self, register: Uuid, n: u64) -> Result<(u64, Option<Uuid>), String> {
+        self.0.has(register, n).map_err(|e| e.to_string())
+    }
+
     pub fn send_away(&self, device: Uuid) -> Result<bool, String> {
         self.0.send_away(device).map_err(|e| e.to_string())
     }

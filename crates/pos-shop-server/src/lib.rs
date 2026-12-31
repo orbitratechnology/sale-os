@@ -264,6 +264,22 @@ impl ShopServer {
             .collect())
     }
 
+    /// How many of a till's events are here, and which one is number `n`.
+    pub fn has(&self, register: Uuid, n: u64) -> Result<(u64, Option<Uuid>), ShopError> {
+        let Some((_, shop)) = self.inner.shop()? else {
+            return Ok((0, None));
+        };
+        let ack = pos_cloud_db::sync::ack(&*shop.db, register)?;
+        let before = i64::try_from(n).unwrap_or(i64::MAX) - 1;
+        let there = if before < 0 {
+            None
+        } else {
+            let events = pos_cloud_db::sync::own_events(&*shop.db, register, before, 1)?;
+            events.first().map(|e| e.event_id)
+        };
+        Ok((u64::try_from(ack).unwrap_or(0), there))
+    }
+
     /// A till is no longer of the shop: it hears so at its next question, and goes on alone.
     pub fn send_away(&self, device: Uuid) -> Result<bool, ShopError> {
         let Some((_, shop)) = self.inner.shop()? else {

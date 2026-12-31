@@ -3,7 +3,7 @@
 
 use crate::api::app::err;
 use crate::far_folder::Fetched;
-use crate::shop::{self, Main, NoAccount, OwnAccount, POSSIBLE, folder};
+use crate::shop::{self, Agree, Main, NoAccount, OwnAccount, POSSIBLE, folder};
 use crate::{ApiError, AppServices, card_guard};
 use pos_application::context::{Actor, AppError, CommandContext};
 use pos_application::link::{LinkFacts, LinkPath, LinkProgress, LinkService, LinkStore, SessionSeed};
@@ -219,9 +219,24 @@ pub async fn shop_make_main(services: &AppServices) -> Result<(), ApiError> {
         ));
     }
     let key = db.key().map(|k| k.for_sqlcipher());
-    let main = Main::start(&folder(&services.data_dir), key, false, services.shop.alone, None)
+    let start = async || {
+        Main::start(
+            &folder(&services.data_dir),
+            key.clone(),
+            false,
+            services.shop.alone,
+            None,
+        )
         .await
-        .map_err(|e| ApiError::coded(ErrorCode::StoreIo, format!("The main till could not start: {e}")))?;
+        .map_err(|e| ApiError::coded(ErrorCode::StoreIo, format!("The main till could not start: {e}")))
+    };
+    let mut main = start().await?;
+    if shop::agree(&main, &store, &facts).await.map_err(io)? != Agree::Yes {
+        // It was the main till before, and was put back to a backup of an earlier day since.
+        drop(main);
+        shop::set_aside(&folder(&services.data_dir)).map_err(io)?;
+        main = start().await?;
+    }
     let main = Arc::new(main);
     let here = main.here();
     let local = Arc::new(store.clone());
@@ -545,13 +560,16 @@ async fn start_with_what_is_there(services: &AppServices, new: bool, there: &The
     let db = b.db().clone();
     let opts = db.options();
     db.close().await;
-    if new {
+    let placed = if new {
         backup::install(&opts, opts.key.as_ref(), &ready).await
     } else {
         backup::restore(&opts, &ready).await
+    };
+    if placed.is_err() {
+        // The database is closed; the app opens it again as it was.
+        (services.restart)();
     }
-    .map(drop)
-    .map_err(sql)
+    placed.map(drop).map_err(sql)
 }
 
 async fn take_the_shops_goods(

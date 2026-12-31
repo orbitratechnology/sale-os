@@ -15,10 +15,11 @@ use crate::db_key::{DbKeyStore, Slot};
 use crate::services::CloudAt;
 use pos_application::link::{CloudAccount, CloudBusiness, CredentialStore, DeviceRegistration, LinkError};
 use pos_application::link::{LinkFacts, LinkStore, NewCloudBusiness, OwnerSession, Registered};
+use pos_application::sync::SyncStore;
 use pos_domain::Secret;
 use pos_local_db::crypto::{self, FileKind};
 use pos_local_db::main_till::{self, MainTill as Known, Role};
-use pos_local_db::{LocalDb, SqliteStore};
+use pos_local_db::{LocalDb, SqliteStore, backup};
 use pos_sync::shop::{hex, unhex};
 use pos_sync_http::shop::{self as network, MainTill};
 use pos_sync_http::{CloudClient, DeviceSession};
@@ -88,6 +89,13 @@ impl Shop {
         let opens = with_todays_key(&folder(data_dir), db, keys).await;
         let Some(known) = known else { return shop };
         shop.known = Some(known.clone());
+        if known.role == Role::Joined && matches!(shop.credentials.get_refresh_token().await, Ok(None)) {
+            // It left, and came back from a backup of before: the main till does not let it in like that.
+            let store = SqliteStore::new(db.clone());
+            if let Err(e) = store.mark_revoked().await {
+                tracing::error!(error = %e, "that this till has to join again was not noted");
+            }
+        }
         if known.role == Role::Main {
             let main = match opens {
                 Ok(()) => shop.open(db, data_dir, &known).await,
@@ -107,27 +115,32 @@ impl Shop {
     async fn open(&mut self, db: &LocalDb, data_dir: &Path, known: &Known) -> Result<Main, String> {
         let text = |e: pos_local_db::StoreError| e.to_string();
         let dir = folder(data_dir);
-        let key = db.key().cloned();
+        let key = db.key().map(|k| k.for_sqlcipher());
+        let store = SqliteStore::new(db.clone());
+        let facts = store.link_facts().await.map_err(|e| e.to_string())?;
         if main_till::has_files(db).await.map_err(text)? {
-            if !is_its_own(&dir, key.as_ref().map(|k| k.for_sqlcipher()), known, self.alone).await {
+            if !is_its_own(&dir, key.clone(), known, self.alone, &store, &facts).await {
                 from_the_backup(db, &dir).await?;
             }
             main_till::drop_files(db).await.map_err(text)?;
         }
         let anew = dir.join(ANEW).exists();
-        let main = Main::start(
-            &dir,
-            key.map(|k| k.for_sqlcipher()),
-            anew,
-            self.alone,
-            Some(known.port),
-        )
-        .await?;
+        let start = async || Main::start(&dir, key.clone(), anew, self.alone, Some(known.port)).await;
+        let mut main = start().await?;
         let _ = std::fs::remove_file(dir.join(ANEW));
+        match agree(&main, &store, &facts).await? {
+            Agree::Yes => {}
+            // It was put back to a backup: what it did since then is there.
+            Agree::ThereIsMore => drop(backup::begin_replay(db).await.map_err(text)?),
+            Agree::No => {
+                tracing::warn!("the shop's shared data is not that of this till; it begins anew");
+                drop(main);
+                set_aside(&dir)?;
+                main = start().await?;
+            }
+        }
 
         // Its own place, which a new computer or a lost folder does not have.
-        let store = SqliteStore::new(db.clone());
-        let facts = store.link_facts().await.map_err(|e| e.to_string())?;
         main.make(&facts.business).await?;
         let here = main.here();
         let pass = self.credentials.get_refresh_token().await.ok().flatten();
@@ -229,14 +242,62 @@ fn files_in(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Whether the shop's data goes with this till's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Agree {
+    Yes,
+    /// It has all of this till's events, and later ones that are not here.
+    ThereIsMore,
+    /// It has others under the same numbers: this till went on from an older backup.
+    No,
+}
+
+pub(crate) async fn agree(main: &Main, store: &SqliteStore, facts: &LinkFacts) -> Result<Agree, String> {
+    let text = |e: pos_application::queries::QueryError| e.to_string();
+    let mine = store.push_state().await.map_err(text)?.max_sequence;
+    let (has, _) = main.has(facts.register_id, 0)?;
+    let both = has.min(mine);
+    if both > 0 {
+        let (_, theirs) = main.has(facts.register_id, both)?;
+        let ours = store.outbox_batch(both - 1, 1, usize::MAX).await.map_err(text)?;
+        if theirs != ours.first().map(|e| e.event_id) {
+            return Ok(Agree::No);
+        }
+    }
+    Ok(if has > mine {
+        Agree::ThereIsMore
+    } else {
+        Agree::Yes
+    })
+}
+
+/// Keeps the shop's data beside its place, which is empty then.
+pub(crate) fn set_aside(dir: &Path) -> Result<(), String> {
+    if dir.exists() {
+        let aside = dir.with_file_name(format!("shop-before-{}", crate::backups::now_ms()));
+        std::fs::rename(dir, aside).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Whether the shop's data on this computer is that of the main till this one is, and opens: then
 /// it is newer than what is in a backup.
-async fn is_its_own(dir: &Path, key: Option<String>, known: &Known, alone: bool) -> bool {
+async fn is_its_own(
+    dir: &Path,
+    key: Option<String>,
+    known: &Known,
+    alone: bool,
+    store: &SqliteStore,
+    facts: &LinkFacts,
+) -> bool {
     if !dir.join(server::OWN).exists() || dir.join(ANEW).exists() {
         return false;
     }
     match Main::start(dir, key, false, alone, Some(known.port)).await {
-        Ok(main) => hex(&main.here().certificate) == known.certificate,
+        Ok(main) => {
+            hex(&main.here().certificate) == known.certificate
+                && agree(&main, store, facts).await.is_ok_and(|a| a != Agree::No)
+        }
         Err(e) => {
             tracing::warn!(error = %e, "the shop's shared data does not open; that of the backup is taken");
             false
@@ -246,10 +307,7 @@ async fn is_its_own(dir: &Path, key: Option<String>, known: &Known, alone: bool)
 
 /// Puts the shop's files of a backup in their place. What was there is kept beside them.
 async fn from_the_backup(db: &LocalDb, dir: &Path) -> Result<(), String> {
-    if dir.exists() {
-        let aside = dir.with_file_name(format!("shop-before-{}", crate::backups::now_ms()));
-        std::fs::rename(dir, aside).map_err(|e| e.to_string())?;
-    }
+    set_aside(dir)?;
     // Under another name until all of it is there.
     let coming = dir.with_file_name("shop-coming");
     let _ = std::fs::remove_dir_all(&coming);

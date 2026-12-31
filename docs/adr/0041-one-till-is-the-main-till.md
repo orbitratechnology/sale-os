@@ -37,6 +37,10 @@ the tests (`apps/cloud-api/src/local.rs`), and a till already knows how to talk 
 - **A joined till that is lost** comes back with a new code from the main till, and gets what it did after its backup from
   there. Without a code it goes on alone. A till that sold on alone from an old backup cannot join again: its numbers are
   taken twice, and that is found by comparing its last event.
+- **An older backup and the shared data are never mixed.** At each start the main till compares its last event with what
+  the tills share. More there: it comes back first. Others under the same numbers: the shared data of the backup is taken,
+  or it begins anew, and the old stays beside it (`shop-before-…`). A joined till without its pass says that it has to
+  join again.
 - **A pass for a till does not change** with each use, as the cloud's do. It says all there is to know of the till,
   sealed by the main till, so that one whose backup is from before that till joined lets it in all the same.
 

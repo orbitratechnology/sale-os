@@ -384,10 +384,18 @@ async fn counted(main: &AppServices) -> BTreeMap<String, u32> {
         from: today.clone(),
         to: today,
     };
-    let report = api::report::reports_cloud_sales(main, days, CloudGroupByDto::Register)
-        .await
-        .unwrap();
-    assert_eq!(report.freshness, "fully_synchronized", "{report:?}");
+    let ask = || api::report::reports_cloud_sales(main, days.clone(), CloudGroupByDto::Register);
+    // The main till knows that nothing is missing once each till has asked again.
+    until("the figures are whole", || async {
+        let now = ask().await.unwrap().freshness;
+        if now == "fully_synchronized" {
+            Ok(())
+        } else {
+            Err(now)
+        }
+    })
+    .await;
+    let report = ask().await.unwrap();
     let code = |name: &str| {
         let of = report
             .registers
@@ -556,7 +564,13 @@ async fn the_others_sell_on_while_the_main_till_is_off_and_find_it_again() {
     // It is known by its certificate alone: something else that answers there is not it.
     let other = Device::new();
     let stranger = main_till(&other).await;
-    let elsewhere = Network::at(Ipv4Addr::new(127, 0, 0, 7), net.port).await;
+    // A Mac has one address of its own only: there it moves to another port.
+    let (address, port) = if cfg!(target_os = "macos") {
+        (Ipv4Addr::LOCALHOST, pos_sync::shop::PORT + 1)
+    } else {
+        (Ipv4Addr::new(127, 0, 0, 7), net.port)
+    };
+    let elsewhere = Network::at(address, port).await;
     elsewhere.leads_to(&stranger).await;
     let near = [Ipv4Addr::new(127, 0, 0, 1)];
     assert!(!second.find_the_main_till(&near).await.unwrap());
@@ -800,6 +814,90 @@ async fn a_till_leaves_and_comes_again() {
     in_step(&[&main]).await;
     assert_eq!(counted(&main).await.get("R02"), Some(&2));
     assert_eq!(counted(&main).await.get("R01"), Some(&2));
+}
+
+/// The owner goes back to older backups at odd moments. What the tills share is never mixed with what does
+/// not go with it, and a till that cannot be let in says that it has to join again.
+#[tokio::test(flavor = "multi_thread")]
+async fn older_backups_and_what_the_tills_share_do_not_mix() {
+    let (one, two) = (Device::new(), Device::new());
+    let s = one.start().await;
+    shop_that_sells(&s).await;
+    sell(&s).await;
+    let made = async |s: &AppServices| api::backup::backup_now(s).await.unwrap().id;
+    let before_it_was = made(&s).await;
+    api::shop::shop_make_main(&s).await.unwrap();
+    let main = one.again(s).await;
+    let net = Network::new().await;
+    net.leads_to(&main).await;
+    let second = joined(&two, &main, &net).await;
+    sell(&main).await;
+    sell(&second).await;
+    in_step(&[&main, &second]).await;
+    let as_main = made(&main).await;
+    let as_joined = made(&second).await;
+    sell(&main).await;
+    in_step(&[&main, &second]).await;
+    assert_eq!(counted(&main).await.get("R01"), Some(&3));
+
+    // Back to a backup while it is the main till: the later sale comes back from what the tills share.
+    let main = put_back(&one, main, &as_main).await;
+    net.leads_to(&main).await;
+    in_step(&[&main, &second]).await;
+    assert_eq!(
+        (status(&main).await.part, count(&main, "sales").await),
+        (ShopPart::Main, 3)
+    );
+
+    // Back to it after it was alone for a while and sold: only what is in the backup.
+    api::shop::shop_leave(&main).await.unwrap();
+    let main = one.again(main).await;
+    sell(&main).await;
+    let main = put_back(&one, main, &as_main).await;
+    let now = status(&main).await;
+    assert_eq!((now.part, now.problem), (ShopPart::Main, None));
+    sell(&main).await;
+    net.leads_to(&main).await;
+    in_step(&[&main, &second]).await;
+    let each = [("R01", 3), ("R02", 1)].map(|(c, n)| (c.to_owned(), n));
+    assert_eq!(counted(&main).await, BTreeMap::from(each.clone()));
+
+    // Back to one from before there were several, and the main till once more.
+    api::shop::shop_leave(&main).await.unwrap();
+    let main = one.again(main).await;
+    let main = put_back(&one, main, &before_it_was).await;
+    assert_eq!(status(&main).await.part, ShopPart::Alone);
+    sell(&main).await;
+    api::shop::shop_make_main(&main).await.unwrap();
+    let main = one.again(main).await;
+    in_step(&[&main]).await;
+    assert_eq!(counted(&main).await, BTreeMap::from([("R01".to_owned(), 2)]));
+    // The other one kept everything, and brings it along with a new code.
+    net.leads_to(&main).await;
+    let code = api::shop::shop_invite(&main).await.unwrap();
+    let there = api::shop::shop_join(&second, net.through(&code.scan))
+        .await
+        .unwrap();
+    assert!(there.again);
+    let second = two.again(second).await;
+    in_step(&[&main, &second]).await;
+    assert_eq!(counted(&main).await.get("R02"), Some(&1));
+
+    // A till that left goes back to when it was in: it says that it has to join again, and sells.
+    api::shop::shop_leave(&second).await.unwrap();
+    let second = two.again(second).await;
+    let second = put_back(&two, second, &as_joined).await;
+    let now = status(&second).await;
+    assert_eq!((now.part, now.sent_away), (ShopPart::Joined, true));
+    sell(&second).await;
+}
+
+/// This till goes back to one of its backups, as its owner asks for.
+async fn put_back(d: &Device, s: AppServices, backup: &str) -> AppServices {
+    api::backup::backup_restore(&s, backup.to_owned(), true, None)
+        .await
+        .unwrap();
+    d.again(s).await
 }
 
 /// A shop that was set up but never used joins as an empty device does. With a new recovery key at the

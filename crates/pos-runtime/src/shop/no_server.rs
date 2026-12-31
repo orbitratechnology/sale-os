@@ -55,6 +55,9 @@ impl Main {
     pub fn tills(&self) -> Result<Vec<super::Till>, String> {
         match *self {}
     }
+    pub fn has(&self, _: Uuid, _: u64) -> Result<(u64, Option<Uuid>), String> {
+        match *self {}
+    }
     pub fn send_away(&self, _: Uuid) -> Result<bool, String> {
         match *self {}
     }
