@@ -26,6 +26,7 @@ outbox event, and is refused with `CONFLICT_VERSION` if someone changed it meanw
 |---|---|---|---|
 | `catalog.default_unit` | one of "ea", "kg", "g", "l", "ml", "m", "cm", "box", "pack" | `"ea"` | **Unit for new products.** What a new product is sold by, in the product editor and for CSV rows without a unit. |
 | `catalog.default_track_stock` | true / false | `true` | **Track stock for new products.** Off: new products are not stock-tracked unless you turn it on (editor) or the CSV says so. |
+| `catalog.quick_order` | up to 2000 product ids | `[]` | **Order of the quick items.** Kept by "Arrange quick items". A new quick item goes last, so the others stay where hands know them. |
 
 ## Payments
 

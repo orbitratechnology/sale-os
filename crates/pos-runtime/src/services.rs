@@ -13,6 +13,7 @@ use pos_application::config::ConfigService;
 use pos_application::context::{Actor, ApprovalToken, CommandContext};
 use pos_application::export::ExportService;
 use pos_application::import::ImportService;
+use pos_application::labels::LabelService;
 use pos_application::mode::ModeService;
 use pos_application::printing::{DEFAULT_PRINT_TIMEOUT, PrintService};
 use pos_application::queries::SetupQueries;
@@ -117,6 +118,7 @@ pub(crate) struct Services {
     pub settings: SettingsService,
     pub config: ConfigService,
     pub catalog: CatalogService,
+    pub labels: LabelService,
     pub carts: Arc<CartService>,
     pub checkout: CheckoutService,
     pub receipts: ReceiptService,
@@ -388,6 +390,15 @@ impl AppServices {
                 catalog: CatalogService {
                     store: a.clone(),
                     catalog: a.clone(),
+                },
+                labels: LabelService {
+                    store: a.clone(),
+                    labels: a.clone(),
+                    catalog: a.clone(),
+                    carts: a.clone(),
+                    setup: a.clone(),
+                    receipts: a.clone(),
+                    printer: printer.clone(),
                 },
                 carts: carts.clone(),
                 checkout: CheckoutService {

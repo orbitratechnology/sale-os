@@ -5,9 +5,12 @@ use crate::context::{AppError, CommandContext};
 use crate::queries::{
     CatalogHit, CatalogQueries, ProductFilter, ProductPage, Shelf, ShelfPage, TaxCategorySummary,
 };
+use crate::records::SettingRecord;
+use crate::settings::QUICK_ORDER;
+use crate::write::WriteSetBuilder;
 use crate::{LocalStore, OutboxDraft, WriteSet};
-use pos_domain::catalog::{CatalogError, Product, ProductInput};
-use pos_domain::{Permission, ProductId};
+use pos_domain::catalog::{BarcodeInput, BarcodeQualifier, CatalogError, Product, ProductInput};
+use pos_domain::{Permission, ProductId, Quantity, VariantId};
 use std::sync::Arc;
 
 pub struct CatalogService {
@@ -166,6 +169,70 @@ impl CatalogService {
         Ok(product)
     }
 
+    /// A barcode nobody knew, on a product the shop has (BAR-006): another maker's code, a new
+    /// design, or a pack of `pack_qty`. A cashier needs a manager's approval for exactly this
+    /// barcode.
+    pub async fn add_scanned_barcode(
+        &self,
+        ctx: &CommandContext,
+        id: ProductId,
+        variant: VariantId,
+        barcode: &str,
+        pack_qty: Option<Quantity>,
+    ) -> Result<Product, AppError> {
+        ctx.authorize(Permission::CatalogView)?;
+        let barcode = barcode.trim();
+        let approver = if pos_domain::role_has(ctx.actor()?.role, Permission::CatalogEdit) {
+            None
+        } else {
+            ctx.authorize_with_approval(Permission::BarcodeCreateFromScan, barcode, None)?
+        };
+        let mut product = self.catalog.product(id).await?.ok_or(CatalogError::NotFound)?;
+        let base = product.version;
+        let mut code = BarcodeInput::alias(barcode);
+        if let Some(q) = pack_qty.filter(|q| *q != Quantity::ONE) {
+            code.qualifier = BarcodeQualifier::Pack;
+            code.pack_qty = q;
+        }
+        product.add_barcode(variant, code, ctx.ids.as_ref())?;
+        self.ensure_unique_across_products(&product).await?;
+        let added =
+            serde_json::json!({ "name": product.name, "version": product.version, "barcode": barcode });
+        self.save_as(
+            ctx,
+            product.clone(),
+            Some(base),
+            audit::CATALOG_BARCODE_ADDED,
+            approver,
+            added,
+        )
+        .await?;
+        Ok(product)
+    }
+
+    /// Puts the quick items into another order, on every till of the shop. Items that are no
+    /// longer quick are left out; quick items that `order` does not name follow it.
+    pub async fn arrange_quick(&self, ctx: &CommandContext, order: &[ProductId]) -> Result<(), AppError> {
+        ctx.authorize(Permission::CatalogEdit)?;
+        let (now, version) = self.catalog.quick_order().await?;
+        let mut arranged: Vec<ProductId> = Vec::with_capacity(now.len());
+        for id in order.iter().filter(|id| now.contains(id)).chain(&now) {
+            if !arranged.contains(id) {
+                arranged.push(*id);
+            }
+        }
+        if arranged == now && version > 0 {
+            return Ok(());
+        }
+        let entry = AuditEntry::new(ctx.ids.as_ref(), audit::SETTINGS_UPDATED, "setting", QUICK_ORDER)
+            .with_metadata(serde_json::json!({ "key": QUICK_ORDER, "items": arranged.len() }));
+        let set = put_quick_order(ctx, WriteSet::builder(ctx.write_context()), &arranged, version)?
+            .audit(entry)
+            .build()?;
+        self.store.apply(set).await?;
+        Ok(())
+    }
+
     /// Replaces the product's state. `base_version` is the version the edit started from.
     pub async fn update(
         &self,
@@ -257,20 +324,63 @@ impl CatalogService {
         action: audit::AuditAction,
         approver: Option<pos_domain::UserId>,
     ) -> Result<(), AppError> {
+        let says = serde_json::json!({ "name": product.name, "version": product.version });
+        self.save_as(ctx, product, expected, action, approver, says).await
+    }
+
+    async fn save_as(
+        &self,
+        ctx: &CommandContext,
+        product: Product,
+        expected: Option<u64>,
+        action: audit::AuditAction,
+        approver: Option<pos_domain::UserId>,
+        says: serde_json::Value,
+    ) -> Result<(), AppError> {
         let ids = ctx.ids.as_ref();
         let event = OutboxDraft::product_upserted(ids, &product)?;
         let mut entry = AuditEntry::new(ids, action, "product", product.id)
-            .with_metadata(serde_json::json!({ "name": product.name, "version": product.version }))
+            .with_metadata(says)
             .linked_to(event.event_id);
         if let Some(a) = approver {
             entry = entry.with_approver(a);
         }
-        let set = WriteSet::builder(ctx.write_context())
+        // A new quick item goes last: the others stay where hands know them (CAT-015).
+        let mut order = None;
+        if product.quick_select && !product.archived {
+            let (mut now, version) = self.catalog.quick_order().await?;
+            if !now.contains(&product.id) {
+                now.push(product.id);
+                order = Some((now, version));
+            }
+        }
+        let mut set = WriteSet::builder(ctx.write_context())
             .put_product(product, expected)
             .outbox(event)
-            .audit(entry)
-            .build()?;
-        self.store.apply(set).await?;
+            .audit(entry);
+        if let Some((order, version)) = order {
+            set = put_quick_order(ctx, set, &order, version)?;
+        }
+        self.store.apply(set.build()?).await?;
         Ok(())
     }
+}
+
+/// Adds the quick items' order to `set`; `version` is that of the order it replaces (0: none).
+fn put_quick_order(
+    ctx: &CommandContext,
+    set: WriteSetBuilder,
+    order: &[ProductId],
+    version: u64,
+) -> Result<WriteSetBuilder, AppError> {
+    let record = SettingRecord {
+        business_id: ctx.register.business_id,
+        key: QUICK_ORDER.into(),
+        value: serde_json::json!(order),
+        version: version + 1,
+        updated_at: ctx.now(),
+    };
+    Ok(set
+        .outbox(OutboxDraft::setting_updated(ctx.ids.as_ref(), &record)?)
+        .put_setting(record, (version > 0).then_some(version)))
 }

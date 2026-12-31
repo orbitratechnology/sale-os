@@ -319,8 +319,8 @@ async fn the_shelf_pages_products_with_their_variants() {
     let quick = catalog.shelf(owner, Shelf::Quick, 0, 48).await.unwrap();
     assert_eq!(
         names(&quick),
-        ["Bun", "Coffee", "Smoothie", "Tea"],
-        "marked and active only"
+        ["Tea", "Coffee", "Bun", "Smoothie"],
+        "marked and active only, in the order they were marked"
     );
     assert_eq!((quick.total, quick.quick), (4, 4));
     let tabs: Vec<&str> = quick.categories.iter().map(|c| c.name.as_str()).collect();
@@ -328,7 +328,7 @@ async fn the_shelf_pages_products_with_their_variants() {
     let counts: Vec<u32> = quick.categories.iter().map(|c| c.count).collect();
     assert_eq!(counts, [1, 5], "with what is in the categories under them");
     assert_eq!(
-        quick.products[2].variants.len(),
+        quick.products[3].variants.len(),
         2,
         "both sizes, for the variant picker"
     );

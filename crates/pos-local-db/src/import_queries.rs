@@ -4,7 +4,8 @@ use crate::SqliteStore;
 use pos_application::import::{CatalogIndex, ImportQueries};
 use pos_application::queries::QueryError;
 use pos_application::records::{ImportJobRecord, ImportRowRecord, ImportRowStatus, ImportStatus};
-use pos_domain::{ImportJobId, Timestamp};
+use pos_domain::{ImportJobId, Timestamp, VariantId};
+use std::collections::BTreeSet;
 
 fn q(e: impl std::fmt::Display) -> QueryError {
     QueryError(e.to_string())
@@ -67,6 +68,30 @@ impl ImportQueries for SqliteStore {
         .await
         .map_err(q)?;
         Ok((u32::try_from(done).map_err(q)?, u32::try_from(total).map_err(q)?))
+    }
+
+    async fn with_movements(&self, variants: &[VariantId]) -> Result<BTreeSet<VariantId>, QueryError> {
+        let mut out = BTreeSet::new();
+        // Well under the number of values one statement may have.
+        for some in variants.chunks(10_000) {
+            let mut b = sqlx::QueryBuilder::new(
+                "SELECT v.variant_id FROM product_variants v WHERE v.variant_id IN (",
+            );
+            let mut list = b.separated(", ");
+            for v in some {
+                list.push_bind(v.to_string());
+            }
+            b.push(") AND EXISTS (SELECT 1 FROM stock_movements m WHERE m.variant_id = v.variant_id)");
+            let ids: Vec<String> = b
+                .build_query_scalar()
+                .fetch_all(self.db().readers())
+                .await
+                .map_err(q)?;
+            for id in ids {
+                out.insert(id.parse().map_err(q)?);
+            }
+        }
+        Ok(out)
     }
 
     async fn import_rows(&self, id: ImportJobId) -> Result<Vec<ImportRowRecord>, QueryError> {

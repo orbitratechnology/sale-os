@@ -14,6 +14,8 @@ use crate::{CategoryId, ErrorCode, HasErrorCode, TaxRateId};
 
 /// Levels of the category tree (a top category is level 1).
 pub const MAX_CATEGORY_DEPTH: usize = 3;
+/// The longest name of a category or a tax category, in characters.
+pub const MAX_NAME_LEN: usize = 80;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ConfigError {
@@ -70,7 +72,7 @@ impl ConfigError {
 
 pub fn clean_name(name: &str) -> Result<String, ConfigError> {
     let n = name.trim();
-    if n.is_empty() || n.chars().count() > 80 {
+    if n.is_empty() || n.chars().count() > MAX_NAME_LEN {
         return Err(ConfigError::NameRequired);
     }
     Ok(n.to_owned())

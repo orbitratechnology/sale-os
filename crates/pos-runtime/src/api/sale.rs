@@ -112,6 +112,42 @@ pub async fn product_create_from_scan(
     res
 }
 
+/// A barcode nobody knew, on a product the shop has (BAR-006); `packQty` where it is that of a
+/// pack. A cashier needs a manager's approval for that barcode (`approvalTokenId`).
+pub async fn product_add_scanned_barcode(
+    services: &AppServices,
+    product_id: ProductId,
+    variant_id: VariantId,
+    barcode: String,
+    pack_qty: Option<Quantity>,
+    approval_token_id: Option<ApprovalId>,
+) -> Result<ProductDto, ApiError> {
+    card_guard::check("product_add_scanned_barcode", &json!({"barcode": &barcode}))?;
+    let (ctx, token) = services.context_with_approval(approval_token_id).await?;
+    let res = match services
+        .app()?
+        .catalog
+        .add_scanned_barcode(&ctx, product_id, variant_id, &barcode, pack_qty)
+        .await
+    {
+        Ok(p) => ProductDto::from_product(&p),
+        Err(e) => Err(err(e)),
+    };
+    services.settle(token, &res);
+    res
+}
+
+/// Puts the quick items beside the bill into another order, on every till of the shop (CAT-015).
+pub async fn quick_items_arrange(services: &AppServices, order: Vec<ProductId>) -> Result<(), ApiError> {
+    let ctx = services.context().await?;
+    services
+        .app()?
+        .catalog
+        .arrange_quick(&ctx, &order)
+        .await
+        .map_err(err)
+}
+
 /// `baseVersion` is the version the edit started from; a stale edit gives `CONFLICT_VERSION`.
 pub async fn product_update(
     services: &AppServices,

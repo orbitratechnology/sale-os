@@ -8,7 +8,7 @@ use nsh_core::prelude::*;
 use pos_domain::access::Role;
 use pos_domain::payment_qr::ShopCode;
 use pos_domain::staff::StaffCard;
-use pos_domain::{ApprovalId, ApprovalScope, ErrorCode, Money, ProductId};
+use pos_domain::{ApprovalId, ApprovalScope, ErrorCode, Money, ProductId, VariantId};
 use pos_domain::{Currency, CurrencyCode};
 use pos_runtime::dto::{BootstrapState, PreferencesDto, SessionDto, WorkspaceDto};
 use pos_runtime::{ApiError, AppServices, api};
@@ -46,11 +46,12 @@ pub enum Stage {
     Open,
 }
 
-/// Where the product editor goes back to.
+/// Where the product editor and the price labels go back to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Return {
     Till,
     Products,
+    Stock,
     Audit,
 }
 
@@ -59,6 +60,7 @@ impl Return {
         match self {
             Return::Till => Screen::Till,
             Return::Products => Screen::Products,
+            Return::Stock => Screen::Stock,
             Return::Audit => Screen::Audit,
         }
     }
@@ -71,6 +73,11 @@ pub enum Screen {
     Categories,
     Deals,
     Import,
+    /// Price labels, for these goods to begin with: how many of each.
+    Labels {
+        of: Vec<(VariantId, u32)>,
+        back: Return,
+    },
     Editor {
         /// `None`: a new product.
         product: Option<ProductId>,
@@ -100,7 +107,7 @@ impl Screen {
             Screen::Till => None,
             Screen::Categories | Screen::Deals | Screen::Import => Some(Screen::Products),
             Screen::Conflicts => Some(Screen::Settings { group: None }),
-            Screen::Editor { back, .. } => Some(back.screen()),
+            Screen::Editor { back, .. } | Screen::Labels { back, .. } => Some(back.screen()),
             _ => Some(Screen::Till),
         }
     }
@@ -113,6 +120,7 @@ impl Screen {
             Screen::Categories => t!("common.categories"),
             Screen::Deals => t!("common.deals"),
             Screen::Import => t!("common.import_products"),
+            Screen::Labels { .. } => t!("labels.price_labels"),
             Screen::Editor { .. } => t!("common.product"),
             Screen::Returns { .. } => t!("common.returns"),
             Screen::Sales => t!("common.sales"),
@@ -379,6 +387,15 @@ impl Till {
             self.workspace
                 .with(|w| w.as_ref().map_or(2, |w| w.currency_exponent)),
         )
+    }
+
+    /// What stands before a price on a label: "Rs.".
+    pub fn price_mark(self) -> String {
+        self.workspace.with(|w| {
+            w.as_ref()
+                .map(|w| api::labels::price_mark(&w.currency_code).to_owned())
+                .unwrap_or_default()
+        })
     }
 
     /// A typed amount.

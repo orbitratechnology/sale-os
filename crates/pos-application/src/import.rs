@@ -4,8 +4,9 @@
 //! for reading and checking rows are pure: `pos_domain::catalog::import`.
 //!
 //! Staging lives in `import_jobs` / `import_rows` (local only). A commit chunk is one
-//! transaction: the products, their outbox events, one `catalog.import_committed` audit
-//! row, and the rows marked `committed` with the product they became. A crash between
+//! transaction: the categories the shop did not have, the products, their outbox events, the
+//! opening stock of what was never counted, one `catalog.import_committed` audit row, and the
+//! rows marked `committed` with the product they became. A crash between
 //! chunks leaves whole chunks and the job `committing`; committing again continues with
 //! the rows not yet committed, so nothing is created twice.
 
@@ -13,20 +14,25 @@ use crate::audit::{self, AuditEntry};
 use crate::config::ConfigQueries;
 use crate::context::{AppError, CommandContext};
 use crate::queries::{CatalogQueries, QueryError, SetupQueries};
-use crate::records::{ImportJobRecord, ImportRowRecord, ImportRowStatus, ImportStatus};
+use crate::records::{CategoryRecord, ImportJobRecord, ImportRowRecord, ImportRowStatus, ImportStatus};
 use crate::{LocalStore, OutboxDraft, WriteSet};
+use pos_domain::catalog::config::clean_name;
 use pos_domain::catalog::import::{
     Column, ErrorKind, FileError, ImportContext, MAX_FILE_BYTES, Mapping, ParsedRow, RowError, decode,
     group_rows, parse_row, product_input, read_csv, suggest_mapping,
 };
 use pos_domain::catalog::product::{BarcodeInput, Product, Variant, VariantInput};
-use pos_domain::{ErrorCode, ImportJobId, Permission, ProductId, VariantId};
+use pos_domain::stock_docs::{DocumentDraft, DocumentLine, DocumentType, StockItem, plan_document};
+use pos_domain::time::BusinessDate;
+use pos_domain::{CategoryId, ErrorCode, ImportJobId, Permission, ProductId, Quantity, VariantId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 /// Products per commit transaction.
 pub const CHUNK: usize = 500;
+/// Rows per commit transaction: one stock document says them all, and has to fit into one event.
+const CHUNK_ROWS: usize = 2_000;
 /// Problems listed in a validation summary (the error report has all of them).
 const SUMMARY_PROBLEMS: usize = 200;
 
@@ -47,6 +53,8 @@ pub trait ImportQueries: Send + Sync {
     async fn catalog_index(&self) -> Result<CatalogIndex, QueryError>;
     /// Rows committed so far, and the rows a commit will write (valid or committed).
     async fn import_progress(&self, id: ImportJobId) -> Result<(u32, u32), QueryError>;
+    /// Those of `variants` whose stock was ever counted, received or sold.
+    async fn with_movements(&self, variants: &[VariantId]) -> Result<BTreeSet<VariantId>, QueryError>;
 }
 
 /// What to do with a product that already exists (same name, or a barcode or SKU that
@@ -94,6 +102,12 @@ pub struct ImportSummary {
     pub skipped_rows: u32,
     pub products_to_create: u32,
     pub products_to_update: u32,
+    /// Categories the shop does not have yet, as first written in the file.
+    pub new_categories: Vec<String>,
+    /// Rows that set the opening stock.
+    pub stock_rows: u32,
+    /// Rows with a stock figure for something whose stock the shop counts already.
+    pub stock_kept: u32,
     /// The first problems (all are in the error report).
     pub problems: Vec<RowProblem>,
 }
@@ -111,6 +125,11 @@ pub struct CommitSummary {
     pub products_created: u32,
     pub products_updated: u32,
     pub rows_committed: u32,
+    pub categories_created: u32,
+    /// Variants that got their opening stock.
+    pub stock_set: u32,
+    /// Variants whose figure was left out, because the shop counts their stock already.
+    pub stock_kept: u32,
     pub chunks: u32,
 }
 
@@ -151,6 +170,42 @@ fn sha256(bytes: &[u8]) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+/// A category as an import makes it: at the top, with an automatic picture.
+fn new_category(ctx: &CommandContext, name: &str) -> Result<CategoryRecord, AppError> {
+    Ok(CategoryRecord {
+        category_id: CategoryId::generate(ctx.ids.as_ref()),
+        business_id: ctx.register.business_id,
+        parent_id: None,
+        name: clean_name(name)?,
+        sort_order: 0,
+        icon: None,
+        colour: None,
+        archived: false,
+        version: 1,
+        created_at: ctx.now(),
+        updated_at: ctx.now(),
+    })
+}
+
+/// The products in file order, cut into transactions of at most `CHUNK` products and
+/// `CHUNK_ROWS` rows. A product is never cut, however many rows it has.
+fn chunks(order: &[String], rows: impl Fn(&String) -> usize) -> Vec<&[String]> {
+    let mut out = Vec::new();
+    let (mut from, mut held) = (0, 0);
+    for (at, key) in order.iter().enumerate() {
+        let n = rows(key);
+        if at > from && (at - from == CHUNK || held + n > CHUNK_ROWS) {
+            out.push(&order[from..at]);
+            (from, held) = (at, 0);
+        }
+        held += n;
+    }
+    if from < order.len() {
+        out.push(&order[from..]);
+    }
+    out
 }
 
 impl ImportService {
@@ -266,6 +321,17 @@ impl ImportService {
                 .map(|c| (c.category_id, c.name))
                 .collect(),
         })
+    }
+
+    async fn today(&self, ctx: &CommandContext) -> Result<BusinessDate, AppError> {
+        let summary = self
+            .setup
+            .workspace_summary()
+            .await?
+            .ok_or_else(|| invalid("set up the business first"))?;
+        pos_domain::time::parse_time_zone(&summary.timezone)
+            .and_then(|zone| pos_domain::time::business_date(ctx.now(), zone))
+            .map_err(|e| AppError::Internal(e.to_string()))
     }
 
     /// Checks every row with `mapping` and matches products that already exist under
@@ -452,6 +518,25 @@ impl ImportService {
         }
 
         // 4. Every row's outcome.
+        let mut counted: Vec<Option<VariantId>> = Vec::new();
+        for plan in plans.values() {
+            if plan.row.track_stock && plan.row.on_hand_milli.is_some_and(|q| q > 0) {
+                counted.push(plan.variant_id);
+            }
+        }
+        let known: Vec<VariantId> = counted.iter().flatten().copied().collect();
+        let moved = self.imports.with_movements(&known).await?;
+        summary.stock_kept = u32::try_from(moved.len()).unwrap_or(u32::MAX);
+        summary.stock_rows = u32::try_from(counted.len() - moved.len()).unwrap_or(u32::MAX);
+        let mut categories = BTreeMap::new();
+        for r in &rows {
+            if let Some(name) = plans.get(&r.line).and_then(|p| p.row.new_category.as_ref()) {
+                categories
+                    .entry(name.trim().to_lowercase())
+                    .or_insert_with(|| name.trim().to_owned());
+            }
+        }
+        summary.new_categories = categories.into_values().collect();
         for r in &mut rows {
             let errs = errors.remove(&r.line).unwrap_or_default();
             let archived = by_line.get(&r.line).is_some_and(|p| p.archived);
@@ -530,6 +615,18 @@ impl ImportService {
             .transpose()
             .map_err(|e| AppError::Internal(e.to_string()))?
             .unwrap_or_default();
+        if mapping.contains_key(&Column::OnHand) {
+            ctx.authorize(Permission::InventoryReceive)?;
+        }
+        let today = self.today(ctx).await?;
+        let mut categories: HashMap<String, CategoryId> = self
+            .config
+            .all_categories()
+            .await?
+            .into_iter()
+            .filter(|c| !c.archived)
+            .map(|c| (c.name.trim().to_lowercase(), c.category_id))
+            .collect();
         let rows = self.imports.import_rows(job_id).await?;
         // Pending products in file order: the group key → its valid rows.
         let mut order: Vec<String> = Vec::new();
@@ -544,13 +641,37 @@ impl ImportService {
         }
         let mut summary = CommitSummary::default();
         let ids = ctx.ids.as_ref();
-        for (n, chunk) in order.chunks(CHUNK).enumerate() {
+        for (n, chunk) in chunks(&order, |key| groups[key].len()).into_iter().enumerate() {
             let mut set = WriteSet::builder(ctx.write_context());
             let mut marked = Vec::new();
             let (mut created, mut updated) = (0u32, 0u32);
+            let mut stock: Vec<(StockItem, DocumentLine)> = Vec::new();
             for key in chunk {
                 let members = &groups[key];
-                let parsed: Vec<&ParsedRow> = members.iter().map(|(_, p)| &p.row).collect();
+                let mut rows: Vec<ParsedRow> = members.iter().map(|(_, p)| p.row.clone()).collect();
+                for row in &mut rows {
+                    let Some(name) = row.new_category.as_deref().map(str::trim) else {
+                        continue;
+                    };
+                    let known = categories.get(&name.to_lowercase()).copied();
+                    row.category_id = Some(match known {
+                        Some(id) => id,
+                        None => {
+                            let record = new_category(ctx, name)?;
+                            let id = record.category_id;
+                            let entry = AuditEntry::new(ids, audit::CATALOG_CATEGORY_SAVED, "category", id)
+                                .with_metadata(serde_json::json!({ "name": record.name, "parent": null }));
+                            set = set
+                                .outbox(OutboxDraft::category_upserted(ids, &record)?)
+                                .put_category(record, None)
+                                .audit(entry);
+                            categories.insert(name.to_lowercase(), id);
+                            summary.categories_created += 1;
+                            id
+                        }
+                    });
+                }
+                let parsed: Vec<&ParsedRow> = rows.iter().collect();
                 let (product, expected) = match members[0].1.update {
                     None => {
                         created += 1;
@@ -579,6 +700,26 @@ impl ImportService {
                         (product, Some(version))
                     }
                 };
+                // The file's rows are the product's first variants, in the same order.
+                for (row, variant) in rows.iter().zip(&product.variants) {
+                    if let Some(milli) = row.on_hand_milli.filter(|q| *q > 0)
+                        && variant.track_stock
+                    {
+                        stock.push((
+                            StockItem {
+                                variant_id: variant.id,
+                                allows_fraction: product.unit.allows_fraction(),
+                                track_stock: true,
+                                damaged: Quantity::ZERO,
+                            },
+                            DocumentLine {
+                                variant_id: variant.id,
+                                quantity: Quantity::from_milli(milli),
+                                unit_cost: variant.cost,
+                            },
+                        ));
+                    }
+                }
                 for (row, plan) in members {
                     let mut plan = plan.clone();
                     plan.product_id = Some(product.id);
@@ -593,6 +734,25 @@ impl ImportService {
                 set = set
                     .outbox(OutboxDraft::product_upserted(ids, &product)?)
                     .put_product(product, expected);
+            }
+            // Only what was never counted: the file does not know what happened since.
+            let ids_in_file: Vec<VariantId> = stock.iter().map(|(i, _)| i.variant_id).collect();
+            let moved = self.imports.with_movements(&ids_in_file).await?;
+            stock.retain(|(i, _)| !moved.contains(&i.variant_id));
+            summary.stock_kept += u32::try_from(moved.len()).unwrap_or(u32::MAX);
+            summary.stock_set += u32::try_from(stock.len()).unwrap_or(u32::MAX);
+            if !stock.is_empty() {
+                let (items, lines): (Vec<_>, Vec<_>) = stock.into_iter().unzip();
+                let draft = DocumentDraft {
+                    doc_type: DocumentType::Opening,
+                    reason: None,
+                    supplier_name: None,
+                    reference: Some(job.file_name.chars().take(200).collect()),
+                    note: None,
+                    lines,
+                };
+                let plan = plan_document(&draft, &items)?;
+                (set, _) = crate::stock::document_writes(ctx, set, plan, today)?;
             }
             let rows_in_chunk = u32::try_from(marked.len()).unwrap_or(u32::MAX);
             let entry = AuditEntry::new(ids, audit::CATALOG_IMPORT_COMMITTED, "import", job_id).with_metadata(
@@ -748,6 +908,7 @@ fn variant_input(v: &Variant) -> VariantInput {
         track_stock: v.track_stock,
         low_stock_threshold: v.low_stock_threshold,
         scan_qty: v.scan_qty,
+        shelf: v.shelf.clone(),
         barcodes: v
             .barcodes
             .iter()
@@ -796,6 +957,9 @@ fn update_input(
         }
         if has(Column::ScanQuantity) {
             v.scan_qty = row_input.scan_qty;
+        }
+        if has(Column::Shelf) && row_input.shelf.is_some() {
+            v.shelf = row_input.shelf;
         }
         // Barcodes from the file are added; existing ones are kept.
         for b in row_input.barcodes {

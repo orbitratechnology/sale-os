@@ -16,6 +16,8 @@ use std::collections::{BTreeMap, HashSet};
 
 pub const MAX_NAME_LEN: usize = 120;
 pub const MAX_SKU_LEN: usize = 40;
+/// The longest name of a shelf.
+pub const MAX_SHELF_LEN: usize = 40;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -104,6 +106,9 @@ pub struct Variant {
     pub low_stock_threshold: Option<Quantity>,
     /// Quantity added per scan of a non-pack barcode (BAR-005).
     pub scan_qty: Quantity,
+    /// Where it stands in the shop, such as "A3". Left out where nobody said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shelf: Option<String>,
     pub barcodes: Vec<Barcode>,
     pub archived: bool,
 }
@@ -173,6 +178,7 @@ pub struct VariantInput {
     pub track_stock: bool,
     pub low_stock_threshold: Option<Quantity>,
     pub scan_qty: Quantity,
+    pub shelf: Option<String>,
     pub barcodes: Vec<BarcodeInput>,
 }
 
@@ -188,6 +194,7 @@ impl VariantInput {
             track_stock: true,
             low_stock_threshold: None,
             scan_qty: Quantity::ONE,
+            shelf: None,
             barcodes: Vec::new(),
         }
     }
@@ -233,6 +240,8 @@ pub enum CatalogError {
     DuplicateBarcode(String),
     #[error("two variants have the same options")]
     DuplicateOptions,
+    #[error("a shelf is named in at most {MAX_SHELF_LEN} characters")]
+    ShelfTooLong,
     #[error("variant {0} does not belong to this product")]
     UnknownVariant(VariantId),
     #[error(transparent)]
@@ -334,6 +343,45 @@ impl Product {
         self.variants.iter().filter(|v| !v.archived)
     }
 
+    /// Puts one more barcode on an active variant; everything else stays as it is.
+    pub fn add_barcode(
+        &mut self,
+        variant: VariantId,
+        code: BarcodeInput,
+        ids: &dyn IdGenerator,
+    ) -> Result<(), CatalogError> {
+        if self.archived {
+            return Err(CatalogError::Archived);
+        }
+        let n = normalize_barcode(&code.raw, code.symbology_hint)?;
+        if self
+            .active_variants()
+            .any(|v| v.barcodes.iter().any(|b| b.value == n.value))
+        {
+            return Err(CatalogError::DuplicateBarcode(n.value));
+        }
+        let whole = !self.unit.allows_fraction();
+        let pack = code.qualifier == BarcodeQualifier::Pack;
+        if pack {
+            check_qty(code.pack_qty, "pack quantity", self.unit, whole)?;
+        }
+        let v = self
+            .variants
+            .iter_mut()
+            .find(|v| v.id == variant && !v.archived)
+            .ok_or(CatalogError::UnknownVariant(variant))?;
+        v.barcodes.push(Barcode {
+            id: BarcodeId::generate(ids),
+            value: n.value,
+            raw: code.raw.trim().to_owned(),
+            symbology: n.symbology,
+            qualifier: code.qualifier,
+            pack_qty: if pack { code.pack_qty } else { Quantity::ONE },
+        });
+        self.version += 1;
+        Ok(())
+    }
+
     fn apply(&mut self, input: ProductInput, ids: &dyn IdGenerator) -> Result<(), CatalogError> {
         let name = clean_name(&input.name)?;
         let other_name = match input.other_name.as_deref().map(str::trim) {
@@ -364,6 +412,10 @@ impl Product {
                 return Err(CatalogError::NotPositive("low-stock threshold"));
             }
             let sku = clean_sku(v.sku)?;
+            let shelf = v.shelf.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+            if shelf.as_ref().is_some_and(|s| s.chars().count() > MAX_SHELF_LEN) {
+                return Err(CatalogError::ShelfTooLong);
+            }
             if let Some(s) = &sku
                 && !skus.insert(s.to_lowercase())
             {
@@ -426,6 +478,7 @@ impl Product {
                 track_stock: stock_possible && v.track_stock,
                 low_stock_threshold: v.low_stock_threshold,
                 scan_qty: v.scan_qty,
+                shelf,
                 barcodes,
                 archived: false,
             });

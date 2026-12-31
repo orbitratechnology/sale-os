@@ -393,6 +393,11 @@ fn with_a_printer_that_is_off(till: &TestTill) -> u16 {
         .local_addr()
         .unwrap()
         .port();
+    with_a_printer_at(till, port);
+    port
+}
+
+fn with_a_printer_at(till: &TestTill, port: u16) {
     till.run(async {
         let printer = DeviceInputDto {
             device_id: None,
@@ -409,7 +414,35 @@ fn with_a_printer_that_is_off(till: &TestTill) -> u16 {
         };
         api::device::device_save(&till.services, printer).await.unwrap();
     });
-    port
+}
+
+/// A printer that takes its time to say no, as Windows does about one that is off: nobody waits for
+/// it, and the till still remembers the receipt.
+#[test]
+fn a_receipt_is_remembered_by_a_till_that_went_on() {
+    let mut till = open(At::Till);
+    // Nobody takes the connections, and after these there is no room for more: the next one hangs.
+    let full = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = full.local_addr().unwrap();
+    let held: Vec<_> = (0..5_000)
+        .map_while(|_| std::net::TcpStream::connect_timeout(&at, std::time::Duration::from_millis(80)).ok())
+        .collect();
+    with_a_printer_at(&till, at.port());
+    till.scan(TEA);
+    till.see("1 item");
+    till.keys(&["f9"]);
+    till.settle();
+    till.keys(&["enter"]);
+    till.see("Sale completed");
+    till.app.press_key("mod+p").unwrap();
+    till.app.wait(std::time::Duration::from_millis(200)).unwrap();
+    // The next customer is served before the printer has said anything.
+    till.app.press_key("enter").unwrap();
+    till.see("Scan the first item");
+    assert!(!says(&till, "waiting to print"), "{:?}", till.texts());
+    till.app.wait(std::time::Duration::from_secs(6)).unwrap();
+    till.see("text:/waiting to print|might not have printed/");
+    drop((held, full));
 }
 
 #[test]

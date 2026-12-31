@@ -80,6 +80,9 @@ pub async fn import_products_commit(
         products_created: s.products_created,
         products_updated: s.products_updated,
         rows_committed: s.rows_committed,
+        categories_created: s.categories_created,
+        stock_set: s.stock_set,
+        stock_kept: s.stock_kept,
     })
 }
 

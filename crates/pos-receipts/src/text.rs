@@ -24,6 +24,9 @@ pub enum Style {
     Normal,
     Centered,
     Bold,
+    /// Twice as wide and as high: a price on a label, a dish on a kitchen ticket. Laid out for half
+    /// the columns.
+    Large,
     /// The receipt number, centred. Printers that can print it as a CODE128 barcode (or a
     /// QR code) do; otherwise it prints as the centred text.
     Barcode,
@@ -521,7 +524,7 @@ fn columns(left: &str, right: &str, width: usize) -> String {
     format!("{left}{}{right}", " ".repeat(pad))
 }
 
-fn center(s: &str, width: usize) -> String {
+pub(crate) fn center(s: &str, width: usize) -> String {
     let len = text_columns(s);
     if len >= width {
         return s.to_owned();
@@ -540,7 +543,7 @@ fn wrap(s: &str, width: usize) -> Vec<String> {
         .collect()
 }
 
-fn wrap_words(s: &str, width: usize) -> Vec<String> {
+pub(crate) fn wrap_words(s: &str, width: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut cur = String::new();
     for word in s.split_whitespace() {

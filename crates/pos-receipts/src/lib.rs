@@ -8,7 +8,9 @@ pub mod codepage;
 #[rustfmt::skip]
 mod codepage_tables;
 pub mod document;
+pub mod ean;
 pub mod escpos;
+pub mod labels;
 pub mod logo;
 pub mod pdf;
 pub mod printer;

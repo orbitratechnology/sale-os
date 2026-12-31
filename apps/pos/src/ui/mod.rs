@@ -45,8 +45,8 @@ pub use surface::{
 pub use table::{Brief, Column, Mark, Need, Rows, Table, column, lines, short_table, table};
 pub use tiles::{Choice, Count, Faces, Press, Shape, Size, Tile, dot, marked, shelf_button, sketch, tiles};
 pub use tokens::{
-    Lift, Lifts, Pace, Tone, card_colour, chip_height, control_height, eased, lifted, low, on_primary,
-    page_colour, phone, primary, row_height, scrim, selected, selected_ink, snug_height, tall_height,
+    Lift, Lifts, Pace, Tone, card_colour, chip_height, control_height, eased, ink, lifted, low, on_primary,
+    page_colour, paper, phone, primary, row_height, scrim, selected, selected_ink, snug_height, tall_height,
     tint_ink, tint_soft, unborn,
 };
 pub use touch::{Targets, pressed_with, set_targets, targets, touch};

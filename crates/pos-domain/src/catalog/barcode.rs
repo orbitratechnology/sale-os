@@ -119,6 +119,34 @@ pub(crate) fn gtin_valid(d: &[u8]) -> bool {
     d.len() >= 2 && gtin_check_digit(&d[..d.len() - 1]) == d[d.len() - 1]
 }
 
+/// The most goods one till can number.
+pub const MAX_OWN_NUMBER: u32 = 99_999_999;
+
+/// The first four digits of the numbers a till gives to goods without a barcode (CAT-014): a
+/// range kept for shops' own use (GS1: 20 to 29, and 04), and the till's own two digits, so that
+/// two tills that are offline never give the same number twice. A range the shop's scale labels use
+/// is left alone. `None` where they use all of them.
+pub fn own_range(till: u8, scale_labels: &[super::VariableMeasureRule]) -> Option<String> {
+    (20..=29)
+        .rev()
+        .chain([4])
+        .find(|range| !scale_labels.iter().any(|r| r.takes(*range)))
+        .map(|range| format!("{range:02}{:02}", till % 100))
+}
+
+/// The barcode (EAN-13) of a till's `number`-th own item in `range`, from [`own_range`].
+pub fn own_barcode(range: &str, number: u32) -> Option<String> {
+    let body = digits(&format!("{range}{number:08}")).filter(|d| d.len() == 12)?;
+    Some(format!("{}{}", text(&body), gtin_check_digit(&body)))
+}
+
+/// The number in an own barcode of `range`, for the next one.
+pub fn own_number(range: &str, code: &str) -> Option<u32> {
+    let d = digits(code).filter(|d| d.len() == 13 && gtin_valid(d))?;
+    code.strip_prefix(range)?;
+    text(&d[4..12]).parse().ok()
+}
+
 /// UPC-E (number system, 6 digits, check) → UPC-A (12 digits), per the GS1 zero-suppression
 /// rules. Returns `None` for a number system other than 0 or 1.
 pub(crate) fn upce_to_upca(d: &[u8]) -> Option<Vec<u8>> {
@@ -294,6 +322,56 @@ mod tests {
         assert_eq!(
             normalize_barcode("012345678905", None).unwrap().symbology,
             Symbology::UpcA
+        );
+    }
+
+    #[test]
+    fn own_barcodes_are_sound_and_stay_clear_of_scale_labels() {
+        let rules = |lines: &[&str]| {
+            let lines: Vec<String> = lines.iter().map(|l| (*l).to_owned()).collect();
+            crate::catalog::variable_measure_rules(&lines).unwrap()
+        };
+        assert_eq!(own_range(1, &[]).as_deref(), Some("2901"));
+        let code = own_barcode("2901", 1).unwrap();
+        assert_eq!(code, "2901000000015");
+        let n = normalize_barcode(&code, None).unwrap();
+        assert_eq!((n.value.as_str(), n.symbology), (code.as_str(), Symbology::Ean13));
+        assert_eq!(own_number("2901", &code), Some(1));
+        assert_eq!(own_number("2902", &code), None);
+        assert_eq!(own_number("2901", "4006381333931"), None);
+        assert_eq!(own_barcode("2901", MAX_OWN_NUMBER).unwrap().len(), 13);
+        assert_eq!(own_barcode("2901", MAX_OWN_NUMBER + 1), None);
+
+        // Scales that use 29, or 28 and 29, or three digits of 29.
+        for (lines, range) in [
+            (&["29 PPIIIIIVVVVVC price 2"][..], "2807"),
+            (&["28-29 PPIIIIIVVVVVC weight 3"], "2707"),
+            (&["295 PPPIIIIVVVVVC price 2"], "2807"),
+            (&["285 PPPIIIIVVVVVC price 2"], "2907"),
+            // All that begin with 2.
+            (&["2 PIIIIIIVVVVVC price 2"], "0407"),
+            // Twelve digits, as in the United States: another length.
+            (&["2 PIIIIIXVVVVC price 2"], "2907"),
+        ] {
+            assert_eq!(own_range(7, &rules(lines)).as_deref(), Some(range), "{lines:?}");
+            let code = own_barcode(range, 12_345).unwrap();
+            assert_eq!(norm(&code), code);
+            let read = crate::catalog::decode_scan(
+                &code,
+                None,
+                &crate::catalog::ScanDecodeConfig {
+                    variable_measure: rules(lines),
+                },
+            )
+            .unwrap();
+            assert!(read.measure.is_none(), "{code} read as a scale label");
+        }
+        assert_eq!(
+            own_range(
+                1,
+                &rules(&["2 PIIIIIIVVVVVC price 2", "04 PPIIIIIVVVVVC price 2"])
+            ),
+            None
         );
     }
 

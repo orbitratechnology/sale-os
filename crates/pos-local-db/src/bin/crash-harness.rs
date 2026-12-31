@@ -108,9 +108,7 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     rt.block_on(async {
         let s = |e: &dyn std::fmt::Display| e.to_string();
-        let db = LocalDb::open(&harness_opts(db_dir))
-            .await
-            .map_err(|e| s(&e))?;
+        let db = LocalDb::open(&harness_opts(db_dir)).await.map_err(|e| s(&e))?;
         let store = SqliteStore::new(db.clone());
         let a = Arc::new(store.clone());
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
@@ -260,17 +258,19 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
         .execute(db.writer())
         .await
         .map_err(|e| s(&e))?;
-        let worker = SyncWorker::new(a.clone(), Arc::new(AcceptAll), ctx.clock.clone(), Arc::new(OsRandom));
-        let tea = a
-            .sku_owner("TEA")
-            .await
-            .map_err(|e| s(&e))?
-            .ok_or("no TEA")?;
-        let tea_variant: String = sqlx::query_scalar("SELECT variant_id FROM product_variants WHERE product_id = ?")
-            .bind(tea.to_string())
-            .fetch_one(db.readers())
-            .await
-            .map_err(|e| s(&e))?;
+        let worker = SyncWorker::new(
+            a.clone(),
+            Arc::new(AcceptAll),
+            ctx.clock.clone(),
+            Arc::new(OsRandom),
+        );
+        let tea = a.sku_owner("TEA").await.map_err(|e| s(&e))?.ok_or("no TEA")?;
+        let tea_variant: String =
+            sqlx::query_scalar("SELECT variant_id FROM product_variants WHERE product_id = ?")
+                .bind(tea.to_string())
+                .fetch_one(db.readers())
+                .await
+                .map_err(|e| s(&e))?;
 
         // A previous child may have been killed mid-write, leaving an unterminated line.
         // Terminate it so it cannot merge with the next acknowledgement; the verifier
@@ -393,7 +393,10 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
                     .map_err(|e| s(&e))?;
                     let Some(receipt) = latest else { continue };
                     let sale = returns.find(&ctx, &receipt).await.map_err(|e| s(&e))?;
-                    let Some(line) = sale.lines.iter().find(|l| l.track_stock && l.available().milli() >= 1000)
+                    let Some(line) = sale
+                        .lines
+                        .iter()
+                        .find(|l| l.track_stock && l.available().milli() >= 1000)
                     else {
                         continue;
                     };
@@ -451,19 +454,24 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
                 // The cloud acknowledges what is pending.
                 8 => {
                     worker.push_once().await.map_err(|e| s(&e))?;
-                    let acked: i64 = sqlx::query_scalar("SELECT last_ack_sequence FROM sync_state WHERE id = 1")
-                        .fetch_one(db.readers())
-                        .await
-                        .map_err(|e| s(&e))?;
+                    let acked: i64 =
+                        sqlx::query_scalar("SELECT last_ack_sequence FROM sync_state WHERE id = 1")
+                            .fetch_one(db.readers())
+                            .await
+                            .map_err(|e| s(&e))?;
                     acknowledge("A", &acked.to_string())?;
                 }
                 // Now and then (one step in a hundred), an import of 1,200 products (three chunks).
                 9 if n % 100 == 9 => {
-                    let mut csv = String::from(
-                        "name,variant,sku,barcode,price,cost,unit,tax_category,track_stock,low_stock_threshold\n",
-                    );
+                    // Each with 5 in stock, in one of three categories the shop may not have yet.
+                    let mut csv =
+                        String::from("name,sku,price,cost,unit,track_stock,category,on hand,shelf\n");
                     for i in 0..1200 {
-                        csv.push_str(&format!("Imported {n}-{i},,IMP-{n}-{i},,1.00,,ea,Standard,yes,\n"));
+                        csv.push_str(&format!(
+                            "Imported {n}-{i},IMP-{n}-{i},1.00,0.60,ea,yes,Kind {},5,A{}\n",
+                            i % 3,
+                            i % 20
+                        ));
                     }
                     let preview = imports
                         .start(&ctx, &format!("harness-{n}.csv"), csv.as_bytes())
@@ -473,10 +481,7 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
                         .validate(&ctx, preview.job_id, preview.mapping.clone(), OnDuplicate::Error)
                         .await
                         .map_err(|e| s(&e))?;
-                    imports
-                        .commit(&ctx, preview.job_id)
-                        .await
-                        .map_err(|e| s(&e))?;
+                    imports.commit(&ctx, preview.job_id).await.map_err(|e| s(&e))?;
                     acknowledge("I", &preview.job_id.to_string())?;
                 }
                 // Otherwise a sale of 1 to 3 lines (a killed child's open cart is carried on).
@@ -844,6 +849,21 @@ const MUST_BE_ZERO: &[(&str, &str)] = &[
            WHERE o.aggregate_type = 'product' AND o.aggregate_id = p.product_id AND o.event_type = 'product.upserted')",
     ),
     (
+        "imported product without the stock its file said",
+        "SELECT count(*) FROM products p JOIN product_variants v USING (product_id)
+          WHERE v.sku LIKE 'IMP-%' AND v.shelf IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM stock_movements m WHERE m.variant_id = v.variant_id
+                             AND m.movement_type = 'opening' AND m.quantity_delta_milli = 5000)",
+    ),
+    (
+        "imported product outside its category",
+        "SELECT count(*) FROM products WHERE name LIKE 'Imported %' AND category_id IS NULL",
+    ),
+    (
+        "category made twice by an import",
+        "SELECT count(*) - count(DISTINCT name) FROM categories WHERE name LIKE 'Kind %'",
+    ),
+    (
         "import job marked committed with rows left",
         "SELECT count(*) FROM import_jobs j WHERE j.status = 'committed' AND EXISTS (SELECT 1 FROM import_rows r WHERE r.job_id = j.job_id AND r.status = 'valid')",
     ),
@@ -1041,11 +1061,13 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
 
 // ------------------------------------------------------------ migration ---
 
-/// Undoes migrations 0028 down to 0014 on a database at head, so the real runner has a
+/// Undoes migrations 0029 down to 0014 on a database at head, so the real runner has a
 /// populated database to upgrade (0014 includes a data migration: the search index rows; 0020
 /// and 0022 rebuild tables that hold rows). Kept next to
 /// those files' contents; if a later edit breaks it, building the template fails loudly.
 const DOWN_TO_0013: &str = "
+DROP TABLE product_search_words;
+ALTER TABLE product_variants DROP COLUMN shelf;
 ALTER TABLE cash_sessions DROP COLUMN checked_json;
 DROP VIEW payments;
 DROP TABLE payment_corrections;
@@ -1094,7 +1116,7 @@ ALTER TABLE sync_state DROP COLUMN link_progress;
 DROP TABLE search_index_rows;
 DROP INDEX ix_outbox_aggregate;
 ALTER TABLE sync_state DROP COLUMN bootstrap_page;
-DELETE FROM _sqlx_migrations WHERE version IN (14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28);
+DELETE FROM _sqlx_migrations WHERE version IN (14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29);
 ";
 
 /// Opens (and so upgrades) the database, says so, and waits to be killed.

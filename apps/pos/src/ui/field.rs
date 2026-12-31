@@ -179,6 +179,10 @@ impl Typing {
                     b.typed(key, || untracked(|| (held.get)()));
                     b.ends_by_silence().then(|| b.idle_ms())
                 });
+                spawn(async move {
+                    next_frame().await;
+                    this.burst.with(Burst::done);
+                });
                 if let Some(ms) = waits {
                     silence.with(|s| {
                         *s = Some(set_timeout(Duration::from_millis(ms.unsigned_abs()), move || {

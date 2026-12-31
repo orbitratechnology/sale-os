@@ -20,6 +20,7 @@ mod error;
 mod export_queries;
 pub mod full_export;
 mod import_queries;
+mod label_queries;
 mod link_store;
 mod look;
 mod migrate;

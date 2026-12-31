@@ -141,6 +141,7 @@ impl Command {
             | Screen::Categories
             | Screen::Deals
             | Screen::Import
+            | Screen::Labels { .. }
             | Screen::Editor { .. } => self == Command::Products,
             Screen::Stock => self == Command::Stock,
             Screen::Reports => self == Command::Reports,

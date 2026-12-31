@@ -45,3 +45,26 @@ fn screens_use_the_set_for_texts_and_colours() {
         }
     }
 }
+
+/// A browser has no `std` clock: asking for it stops the back office at its first page. What the
+/// web shares with the till asks the engine (`nsh_core::time`).
+#[test]
+fn what_the_web_shares_asks_the_engine_for_the_time() {
+    let mut files = Vec::new();
+    sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    let till = Path::new("src").join("till").display().to_string();
+    let shared: Vec<_> = files.iter().filter(|(file, _)| !file.contains(&till)).collect();
+    assert!(shared.len() > 10 && shared.len() < files.len());
+    for (file, source) in shared {
+        for (n, line) in source.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or_default();
+            let std_clock = ["Instant::now", "SystemTime", ".elapsed()"];
+            assert!(
+                !std_clock.iter().any(|c| code.contains(c))
+                    && !(code.contains("std::time") && code.contains("Instant")),
+                "{file}:{}: a clock browsers don't have: {line}",
+                n + 1
+            );
+        }
+    }
+}

@@ -54,6 +54,11 @@ fn an_unknown_code_says_so_and_offers_a_way_on() {
     till.scan("5000000000005");
     till.see("text:/No product with code 5000000000005/");
     till.see("Create product");
+    till.see("It's on a product I have");
+    till.settle();
+    // A name nobody has is no barcode: it is looked for instead.
+    till.scan("nosuchthing");
+    till.see("text:/No product with code nosuchthing/");
     till.press("Search for it");
     till.see("text:/Nothing matches/");
 }

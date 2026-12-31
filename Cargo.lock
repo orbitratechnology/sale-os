@@ -4402,6 +4402,7 @@ dependencies = [
  "pos-domain",
  "pos-testkit",
  "rustybuzz",
+ "rxing",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -295,6 +295,16 @@ fn actions(store: Till, adding: Signal<bool>) -> impl IntoElement {
                     move || store.go(Screen::Deals),
                 ))
                 .child(ui::minor_button(
+                    icons::TAG,
+                    || t!("labels.price_labels"),
+                    move || {
+                        store.go(Screen::Labels {
+                            of: Vec::new(),
+                            back: Return::Products,
+                        });
+                    },
+                ))
+                .child(ui::minor_button(
                     icons::IMAGES,
                     || t!("catalog.add_photos"),
                     move || adding.set(true),

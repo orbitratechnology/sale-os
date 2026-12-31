@@ -7,9 +7,12 @@ use crate::audit::{self, AuditEntry};
 use crate::context::{AppError, CommandContext};
 use crate::queries::{CartQueries, StockQueries};
 use crate::records::StockDrift;
-use crate::write::{Counter, NumberSlot, inventory_document_aggregate};
+use crate::write::{Counter, NumberSlot, WriteSetBuilder, inventory_document_aggregate};
 use crate::{LocalStore, OutboxDraft, WriteSet};
-use pos_domain::stock_docs::{DocumentDraft, DocumentSnapshot, DocumentType, StockItem, plan_document};
+use pos_domain::stock_docs::{
+    DocumentDraft, DocumentPlan, DocumentSnapshot, DocumentType, StockItem, plan_document,
+};
+use pos_domain::time::BusinessDate;
 use pos_domain::{InventoryDocumentId, Permission, Quantity, VariantId};
 use serde::Serialize;
 use std::sync::Arc;
@@ -48,6 +51,58 @@ pub fn permission_for(doc_type: DocumentType) -> Permission {
         DocumentType::Opening | DocumentType::Receipt => Permission::InventoryReceive,
         DocumentType::Adjustment | DocumentType::WriteOff => Permission::InventoryAdjust,
     }
+}
+
+/// Adds a planned document to `set`: its number, itself, its movements, its event and its audit row.
+/// One document to a set.
+pub(crate) fn document_writes(
+    ctx: &CommandContext,
+    set: WriteSetBuilder,
+    plan: DocumentPlan,
+    business_date: BusinessDate,
+) -> Result<(WriteSetBuilder, DocumentSnapshot), AppError> {
+    let ids = ctx.ids.as_ref();
+    let doc = DocumentSnapshot {
+        id: InventoryDocumentId::generate(ids),
+        plan,
+        actor: ctx.actor()?.user_id,
+        occurred_at: ctx.now(),
+        business_date,
+    };
+    let movements = doc.movements(ctx.register.location_id, ids);
+    let aggregate = inventory_document_aggregate(doc.id);
+    let payload = DocumentPostedV1 {
+        doc: &doc,
+        location_id: ctx.register.location_id,
+        register_id: ctx.register.register_id,
+        stock_movements: &movements,
+    };
+    let event = OutboxDraft::new(
+        ids,
+        "inventory.document_posted",
+        1,
+        aggregate.clone(),
+        None,
+        &payload,
+    )?
+    .with_number(DOCUMENT_NUMBER, "documentSeq", "documentNo");
+    let action = match doc.plan.doc_type {
+        DocumentType::Opening => audit::INVENTORY_OPENING_POSTED,
+        DocumentType::Receipt => audit::INVENTORY_RECEIPT_POSTED,
+        DocumentType::Adjustment => audit::INVENTORY_ADJUSTMENT_POSTED,
+        DocumentType::WriteOff => audit::INVENTORY_WRITE_OFF_POSTED,
+    };
+    let entry = AuditEntry::new(ids, action, "inventory_document", doc.id).with_metadata(serde_json::json!({
+        "lines": doc.plan.movements.len(),
+        "reason": doc.plan.reason.map(|r| r.as_str()),
+    }));
+    let set = set
+        .allocate_number(Counter::InventoryDocument, DOCUMENT_NUMBER)
+        .insert_inventory_document(doc.clone(), DOCUMENT_NUMBER)
+        .append_movements(movements, aggregate)
+        .outbox(event)
+        .audit(entry);
+    Ok((set, doc))
 }
 
 impl StockService {
@@ -109,7 +164,6 @@ impl StockService {
 
     pub async fn post(&self, ctx: &CommandContext, draft: DocumentDraft) -> Result<PostedDocument, AppError> {
         ctx.authorize(permission_for(draft.doc_type))?;
-        let actor = ctx.actor()?.clone();
         let tz = pos_domain::time::parse_time_zone(&self.carts.timezone().await?)
             .map_err(|e| AppError::Internal(e.to_string()))?;
         let today =
@@ -134,49 +188,8 @@ impl StockService {
             }
         }
         let plan = plan_document(&draft, &items)?;
-        let ids = ctx.ids.as_ref();
-        let doc = DocumentSnapshot {
-            id: InventoryDocumentId::generate(ids),
-            plan,
-            actor: actor.user_id,
-            occurred_at: ctx.now(),
-            business_date: today,
-        };
-        let movements = doc.movements(ctx.register.location_id, ids);
-        let aggregate = inventory_document_aggregate(doc.id);
-        let payload = DocumentPostedV1 {
-            doc: &doc,
-            location_id: ctx.register.location_id,
-            register_id: ctx.register.register_id,
-            stock_movements: &movements,
-        };
-        let event = OutboxDraft::new(
-            ids,
-            "inventory.document_posted",
-            1,
-            aggregate.clone(),
-            None,
-            &payload,
-        )?
-        .with_number(DOCUMENT_NUMBER, "documentSeq", "documentNo");
-        let action = match doc.plan.doc_type {
-            DocumentType::Opening => audit::INVENTORY_OPENING_POSTED,
-            DocumentType::Receipt => audit::INVENTORY_RECEIPT_POSTED,
-            DocumentType::Adjustment => audit::INVENTORY_ADJUSTMENT_POSTED,
-            DocumentType::WriteOff => audit::INVENTORY_WRITE_OFF_POSTED,
-        };
-        let entry =
-            AuditEntry::new(ids, action, "inventory_document", doc.id).with_metadata(serde_json::json!({
-                "lines": draft.lines.len(),
-                "reason": doc.plan.reason.map(|r| r.as_str()),
-            }));
-        let set = WriteSet::builder(ctx.write_context())
-            .allocate_number(Counter::InventoryDocument, DOCUMENT_NUMBER)
-            .insert_inventory_document(doc.clone(), DOCUMENT_NUMBER)
-            .append_movements(movements, aggregate)
-            .outbox(event)
-            .audit(entry)
-            .build()?;
+        let (set, doc) = document_writes(ctx, WriteSet::builder(ctx.write_context()), plan, today)?;
+        let set = set.build()?;
         let applied = self.store.apply(set).await?;
         let document_no = applied
             .receipt_numbers

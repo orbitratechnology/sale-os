@@ -364,6 +364,71 @@ fn help_with_a_device_fits_in_every_language() {
     assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
 }
 
+/// Labels, the order of the quick items, and a barcode nobody knows, on every device.
+#[test]
+fn finding_and_labelling_goods_fits_in_every_language() {
+    let mut problems = Vec::new();
+    for (width, height) in [(360.0, 740.0), (820.0, 1180.0), (1180.0, 820.0)] {
+        for language in ["en-LK", "si-LK", "ta-LK"] {
+            let mut till = device(width, height, language);
+            till.settle();
+            let mut look = |till: &TestTill, what: &str| {
+                for p in misplaced(till, width, height).into_iter().chain(small(till)) {
+                    problems.push(format!("{width}×{height} {language} {what}: {p}"));
+                }
+            };
+            till.open_camera();
+            till.show(&[("ean_13", "5000159407236")]);
+            till.keys(&["escape"]);
+            till.see(&says(language, "checkout", "it_belongs_to_a_product"));
+            till.settle();
+            look(&till, "an unknown barcode");
+            till.press(&says(language, "checkout", "it_belongs_to_a_product"));
+            till.settle();
+            till.typed("mug");
+            till.see("role:button[/Mug/]");
+            till.settle();
+            look(&till, "which product");
+            till.press("role:button[/Mug/]");
+            till.settle();
+            look(&till, "how many are in it");
+            till.press(&format!("role:button[{}]", says(language, "common", "cancel")));
+            till.settle();
+            assert!(!till.app.shows(&says(language, "checkout", "how_many_are_in_it")));
+            // Something like it.
+            let entry = says(language, "checkout", "find_or_scan");
+            till.app.type_text(&format!("label:{entry}"), "ceylan").unwrap();
+            till.see(&says(language, "checkout", "nothing_is_called_that"));
+            till.settle();
+            look(&till, "did you mean");
+            till.keys(&["escape", "escape"]);
+            till.settle();
+            for (key, group, what) in [
+                ("arrange", "checkout", "arrange_quick_items"),
+                ("stickers", "labels", "price_labels"),
+            ] {
+                till.keys(&["ctrl+k"]);
+                till.settle();
+                till.typed(key);
+                till.settle();
+                till.keys(&["enter"]);
+                till.see(&says(language, group, what));
+                till.settle();
+                if what == "price_labels" {
+                    look(&till, "no labels yet");
+                    till.press(&says(language, "labels", "add_everything_without_a_barcode"));
+                    till.see(&says(language, "labels", "gets_a_barcode"));
+                    till.settle();
+                }
+                look(&till, what);
+                till.keys(&["escape"]);
+                till.settle();
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
+}
+
 /// A shop that uses all that can stand on a bill, and has a code for payments.
 fn every_charge(till: &TestTill) {
     let code = "0002010102110216411111111111111126300012lk.lankaqr.0011000100200155204541153031445802LK5912NUWAN STORES6007COLOMBO6304CB8B";

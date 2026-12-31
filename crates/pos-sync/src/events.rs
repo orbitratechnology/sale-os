@@ -272,6 +272,9 @@ pub struct VariantV1 {
     pub track_stock: bool,
     pub low_stock_threshold: Option<i64>,
     pub scan_qty: i64,
+    /// Where it stands in the shop; absent where nobody said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shelf: Option<String>,
     pub barcodes: Vec<BarcodeV1>,
     pub archived: bool,
 }

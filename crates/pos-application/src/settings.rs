@@ -32,6 +32,10 @@ pub enum SettingKind {
     },
     /// The shop's payment QR code (`pos_domain::payment_qr`), or `null`.
     PaymentCode,
+    /// Product ids, each once, in an order a manager chose.
+    Products {
+        max: usize,
+    },
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -50,6 +54,9 @@ pub struct SettingDef {
 /// The shop's payment QR code. Banks print these for everybody to see: nothing in it is secret, but
 /// it can hold the shop's own number at a card scheme, which is as long as a customer's card number.
 pub const PAYMENT_QR: &str = "payments.qr_code";
+
+/// The quick items in the order they stand beside the bill (CAT-015). Nothing stored: by name.
+pub const QUICK_ORDER: &str = "catalog.quick_order";
 
 /// The setting that says what kind of shop this is.
 pub const SHOP_KIND: &str = "business.kind";
@@ -109,6 +116,14 @@ pub const REGISTRY: &[SettingDef] = &[
         group: "Products",
         label: "Track stock for new products",
         help: "Off: new products are not stock-tracked unless you turn it on (editor) or the CSV says so.",
+    },
+    SettingDef {
+        key: QUICK_ORDER,
+        kind: SettingKind::Products { max: 2_000 },
+        default: "[]",
+        group: "Products",
+        label: "Order of the quick items",
+        help: "Kept by \"Arrange quick items\". A new quick item goes last, so the others stay where hands know them.",
     },
     SettingDef {
         key: PAYMENT_QR,
@@ -370,6 +385,18 @@ pub fn validate(key: &str, value: &Value) -> Result<&'static SettingDef, Setting
                 ));
             }
         }
+        SettingKind::Products { max } => {
+            let ok = value.as_array().is_some_and(|a| {
+                let ids: std::collections::BTreeSet<pos_domain::ProductId> = a
+                    .iter()
+                    .filter_map(|v| v.as_str().and_then(|s| s.parse().ok()))
+                    .collect();
+                a.len() <= max && ids.len() == a.len()
+            });
+            if !ok {
+                return wrong(format!("up to {max} products, each once"));
+            }
+        }
         SettingKind::PaymentCode => {
             let ok = value.is_null()
                 || value.as_str().is_some_and(|s| {
@@ -555,6 +582,7 @@ pub fn settings_doc() -> String {
             SettingKind::Ppm => "rate (ppm)".to_owned(),
             SettingKind::Choice(o) => format!("one of {}", o.join(", ")),
             SettingKind::PaymentCode => "payment QR code, or null".to_owned(),
+            SettingKind::Products { max } => format!("up to {max} product ids"),
             SettingKind::Lines { max_lines, max_chars } => {
                 format!("up to {max_lines} lines × {max_chars} chars")
             }

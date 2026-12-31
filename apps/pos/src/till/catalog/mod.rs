@@ -5,6 +5,7 @@ mod deals;
 mod draft;
 mod editor;
 mod import;
+mod labels;
 mod look;
 mod many;
 mod products;
@@ -13,6 +14,7 @@ pub use categories::categories;
 pub use deals::deals;
 pub use editor::{Opening, editor};
 pub use import::import;
+pub use labels::labels;
 pub use products::products;
 
 use pos_domain::CategoryId;

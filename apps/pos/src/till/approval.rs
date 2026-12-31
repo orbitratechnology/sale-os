@@ -181,6 +181,10 @@ fn what(scope: &ApprovalScope) -> String {
         (Permission::RefundBeyondDrawer, None) => t!("auth.more_cash_back_than_the_drawer"),
         (Permission::DeviceConfigure, None) => t!("auth.the_printers_new_address"),
         (Permission::CashPaidInOut, None) => t!("auth.cash_in_or_out_without_a"),
+        (Permission::DrawerOpen, None) => t!("auth.opening_the_drawer_without_a_sale"),
+        (Permission::BarcodeCreateFromScan, None) => {
+            t!("auth.the_new_barcode_code", code = scope.entity_id)
+        }
         _ => t!("auth.this_action"),
     }
 }

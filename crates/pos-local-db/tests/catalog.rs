@@ -313,3 +313,334 @@ async fn cashiers_cannot_edit_the_catalogue() {
     assert_eq!(err.error_code(), ErrorCode::PermissionDenied);
     let _: &dyn LocalStore = &e.store;
 }
+
+/// Everything on the quick shelf, in its order.
+async fn quick(e: &Env) -> Vec<String> {
+    use pos_application::queries::Shelf;
+    let page = e.catalog.shelf(&e.ctx, Shelf::Quick, 0, 100).await.unwrap();
+    page.products.into_iter().map(|p| p.name).collect()
+}
+
+/// CAT-015: a new quick item goes last, whatever its name; an order somebody made stays, also when
+/// an item is changed, leaves and comes back.
+#[tokio::test]
+async fn quick_items_stay_where_they_are() {
+    let e = env().await;
+    let mut made = Vec::new();
+    // Three from before anybody arranged them: by name, as they always stood.
+    for name in ["Mango", "Apple", "Kiwi"] {
+        made.push(
+            e.catalog
+                .create(&e.ctx, product(&e, name, vec![variant(100, None, &[])]))
+                .await
+                .unwrap(),
+        );
+    }
+    sqlx::query("UPDATE products SET quick_select = 1")
+        .execute(e.store.db().writer())
+        .await
+        .unwrap();
+    assert_eq!(quick(&e).await, ["Apple", "Kiwi", "Mango"]);
+
+    let quickly = |name: &str| ProductInput {
+        quick_select: true,
+        ..product(&e, name, vec![variant(100, None, &[])])
+    };
+    let banana = e.catalog.create(&e.ctx, quickly("Banana")).await.unwrap();
+    assert_eq!(quick(&e).await, ["Apple", "Kiwi", "Mango", "Banana"]);
+
+    // Arranged, with one that is not quick and without one that is.
+    let plum = e
+        .catalog
+        .create(&e.ctx, product(&e, "Plum", vec![variant(100, None, &[])]))
+        .await
+        .unwrap();
+    e.catalog
+        .arrange_quick(&e.ctx, &[banana.id, plum.id, made[0].id, made[1].id])
+        .await
+        .unwrap();
+    assert_eq!(quick(&e).await, ["Banana", "Mango", "Apple", "Kiwi"]);
+
+    // A new price moves nothing; leaving and coming back goes last.
+    let input = |quick: bool| {
+        let mut p = ProductInput {
+            quick_select: quick,
+            ..product(&e, "Mango", vec![variant(150, None, &[])])
+        };
+        p.variants[0].id = Some(made[0].variants[0].id);
+        p
+    };
+    let mango = e
+        .catalog
+        .update(&e.ctx, made[0].id, 1, input(true))
+        .await
+        .unwrap();
+    assert_eq!(quick(&e).await, ["Banana", "Mango", "Apple", "Kiwi"]);
+    let mango = e
+        .catalog
+        .update(&e.ctx, mango.id, mango.version, input(false))
+        .await
+        .unwrap();
+    assert_eq!(quick(&e).await, ["Banana", "Apple", "Kiwi"]);
+    e.catalog.create(&e.ctx, quickly("Avocado")).await.unwrap();
+    e.catalog
+        .update(&e.ctx, mango.id, mango.version, input(true))
+        .await
+        .unwrap();
+    assert_eq!(quick(&e).await, ["Banana", "Apple", "Kiwi", "Avocado", "Mango"]);
+
+    // Each change of the order is sent to the other tills; the pages keep it.
+    let sent: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox_events WHERE event_type = 'setting.updated' AND payload_json LIKE '%catalog.quick_order%'",
+    )
+    .fetch_one(e.store.db().readers())
+    .await
+    .unwrap();
+    // The first is the empty order a new shop starts with.
+    assert_eq!(sent, 1 + 4);
+    use pos_application::queries::Shelf;
+    let second = e.catalog.shelf(&e.ctx, Shelf::Quick, 2, 2).await.unwrap();
+    let names: Vec<_> = second.products.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!((names, second.total), (vec!["Kiwi", "Avocado"], 5));
+    // The other shelves stand by name.
+    let all = e.catalog.shelf(&e.ctx, Shelf::All, 0, 3).await.unwrap();
+    let names: Vec<_> = all.products.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Apple", "Avocado", "Banana"]);
+
+    let mut cashier = e.ctx.clone();
+    cashier.actor.as_mut().unwrap().role = Role::Cashier;
+    assert!(matches!(
+        e.catalog.arrange_quick(&cashier, &[]).await,
+        Err(AppError::PermissionDenied(_))
+    ));
+}
+
+/// CAT-012: a slip of the finger still finds the goods, and says that they are only alike.
+#[tokio::test]
+async fn a_misspelled_name_finds_what_was_meant() {
+    use pos_application::queries::ProductFilter;
+    let e = env().await;
+    for (name, other) in [
+        ("Munchee Lemon Puff biscuits", None),
+        ("Coconut biscuits", None),
+        ("Coconut oil 1L", Some("පොල් තෙල්")),
+        ("Panadol 500mg", None),
+        ("Samba rice", None),
+    ] {
+        let input = ProductInput {
+            other_name: other.map(Into::into),
+            ..product(&e, name, vec![variant(100, None, &[])])
+        };
+        e.catalog.create(&e.ctx, input).await.unwrap();
+    }
+    let found = async |typed: &str| -> (Vec<String>, Vec<MatchedBy>) {
+        let hits = e.catalog.search(&e.ctx, typed, 10).await.unwrap();
+        let mut names: Vec<String> = hits.iter().map(|h| h.name.clone()).collect();
+        names.sort();
+        let mut by: Vec<MatchedBy> = hits.iter().map(|h| h.matched_by).collect();
+        by.dedup();
+        (names, by)
+    };
+    let alike = vec![MatchedBy::Similar];
+    assert_eq!(
+        found("biscit").await,
+        (
+            vec!["Coconut biscuits".into(), "Munchee Lemon Puff biscuits".into()],
+            alike.clone()
+        )
+    );
+    // The word that is right stays as it is, and both have to be there.
+    assert_eq!(
+        found("cocnut biscuits").await,
+        (vec!["Coconut biscuits".into()], alike.clone())
+    );
+    assert_eq!(
+        found("panadl").await,
+        (vec!["Panadol 500mg".into()], alike.clone())
+    );
+    assert_eq!(
+        found("rise samba").await,
+        (vec!["Samba rice".into()], alike.clone())
+    );
+    assert_eq!(
+        found("තෙල්").await,
+        (vec!["Coconut oil 1L".into()], vec![MatchedBy::Search])
+    );
+    // Spelled right: found as ever.
+    assert_eq!(
+        found("samba").await,
+        (vec!["Samba rice".into()], vec![MatchedBy::Search])
+    );
+    // Numbers and other things are not guessed at.
+    for typed in [
+        "4791234567891",
+        "501mg",
+        "toothpaste",
+        "biscit toothpaste",
+        "\"",
+        "xy",
+    ] {
+        assert_eq!(found(typed).await.0, Vec::<String>::new(), "{typed}");
+    }
+    // The product list forgives too.
+    let filter = ProductFilter {
+        query: "biscit".into(),
+        ..Default::default()
+    };
+    let page = e.catalog.list(&e.ctx, &filter, 0, 1).await.unwrap();
+    assert_eq!((page.total, page.rows.len()), (2, 1));
+}
+
+/// CAT-013: where a thing stands goes with it into search and the stock list.
+#[tokio::test]
+async fn goods_know_their_shelf() {
+    use pos_application::reports::ReportQueries;
+    let e = env().await;
+    let mut v = variant(100, Some("RICE"), &["4791234567891"]);
+    v.shelf = Some("  Aisle 3 ".into());
+    let p = e
+        .catalog
+        .create(&e.ctx, product(&e, "Rice", vec![v.clone()]))
+        .await
+        .unwrap();
+    assert_eq!(p.variants[0].shelf.as_deref(), Some("Aisle 3"));
+    assert_eq!(e.store.product(p.id).await.unwrap().unwrap(), p);
+    for typed in ["4791234567891", "RICE"] {
+        let hit = e.store.lookup_code(typed).await.unwrap().unwrap();
+        assert_eq!(hit.shelf.as_deref(), Some("Aisle 3"), "{typed}");
+    }
+    let hits = e.catalog.search(&e.ctx, "rice", 5).await.unwrap();
+    assert_eq!(hits[0].shelf.as_deref(), Some("Aisle 3"));
+    assert_eq!(
+        e.store.stock_rows().await.unwrap()[0].shelf.as_deref(),
+        Some("Aisle 3")
+    );
+
+    // Taken away again, and never too long.
+    v.id = Some(p.variants[0].id);
+    v.shelf = Some(" ".into());
+    let p = e
+        .catalog
+        .update(&e.ctx, p.id, 1, product(&e, "Rice", vec![v.clone()]))
+        .await
+        .unwrap();
+    assert_eq!(p.variants[0].shelf, None);
+    v.shelf = Some("x".repeat(41));
+    let refused = e
+        .catalog
+        .update(&e.ctx, p.id, 2, product(&e, "Rice", vec![v]))
+        .await;
+    assert!(
+        matches!(refused, Err(AppError::Catalog(CatalogError::ShelfTooLong))),
+        "{refused:?}"
+    );
+}
+
+/// BAR-006: a barcode nobody knew goes onto a product the shop has, and scans from then on.
+#[tokio::test]
+async fn an_unknown_barcode_joins_a_product_the_shop_has() {
+    let e = env().await;
+    let p = e
+        .catalog
+        .create(
+            &e.ctx,
+            product(&e, "Milk 1L", vec![variant(480, None, &["4006381333931"])]),
+        )
+        .await
+        .unwrap();
+    let v = p.variants[0].id;
+    let p = e
+        .catalog
+        .add_scanned_barcode(&e.ctx, p.id, v, " 4791234567891 ", None)
+        .await
+        .unwrap();
+    let pack = Some(Quantity::from_milli(12_000));
+    let p = e
+        .catalog
+        .add_scanned_barcode(&e.ctx, p.id, v, "5000159407236", pack)
+        .await
+        .unwrap();
+    assert_eq!((p.version, p.variants[0].barcodes.len()), (3, 3));
+    for (code, qty) in [
+        ("4006381333931", 1_000),
+        ("4791234567891", 1_000),
+        ("5000159407236", 12_000),
+    ] {
+        let hit = e.store.lookup_code(code).await.unwrap().unwrap();
+        assert_eq!((hit.variant_id, hit.scan_qty.milli()), (v, qty), "{code}");
+    }
+    let (says,): (String,) = sqlx::query_as(
+        "SELECT metadata_json FROM audit_events WHERE action = 'catalog.barcode_added' ORDER BY rowid LIMIT 1",
+    )
+    .fetch_one(e.store.db().readers())
+    .await
+    .unwrap();
+    assert!(
+        says.contains("4791234567891") && says.contains("Milk 1L"),
+        "{says}"
+    );
+
+    // Not twice, not somebody else's, and a pack of nothing is none.
+    let other = e
+        .catalog
+        .create(
+            &e.ctx,
+            product(&e, "Tea", vec![variant(100, None, &["96385074"])]),
+        )
+        .await
+        .unwrap();
+    let add = async |code: &str, pack: Option<Quantity>| {
+        e.catalog
+            .add_scanned_barcode(&e.ctx, p.id, v, code, pack)
+            .await
+            .unwrap_err()
+    };
+    assert!(matches!(
+        add("4791234567891", None).await,
+        AppError::Catalog(CatalogError::DuplicateBarcode(_))
+    ));
+    assert!(matches!(
+        add("96385074", None).await,
+        AppError::Catalog(CatalogError::BarcodeTaken { owner, .. }) if owner == other.id
+    ));
+    assert!(matches!(
+        add("5449000000996", Some(Quantity::ZERO)).await,
+        AppError::Catalog(CatalogError::NotPositive(_))
+    ));
+    assert!(matches!(
+        e.catalog
+            .add_scanned_barcode(&e.ctx, p.id, other.variants[0].id, "5449000000996", None)
+            .await,
+        Err(AppError::Catalog(CatalogError::UnknownVariant(_)))
+    ));
+    let mut cashier = e.ctx.clone();
+    cashier.actor.as_mut().unwrap().role = Role::Cashier;
+    let asked = e
+        .catalog
+        .add_scanned_barcode(&cashier, p.id, v, "5449000000996", None)
+        .await;
+    assert!(matches!(asked, Err(AppError::ApprovalRequired(s)) if s.entity_id == "5449000000996"));
+}
+
+/// The sizes stand beside the bill as the shop wrote them, the first one first.
+#[tokio::test]
+async fn sizes_stand_in_the_order_they_were_written() {
+    use pos_application::queries::Shelf;
+    let e = env().await;
+    let sizes = ["S", "M", "L", "XL"].map(|size| {
+        let mut v = variant(100, None, &[]);
+        v.options = BTreeMap::from([("Size".to_owned(), size.to_owned())]);
+        v
+    });
+    e.catalog
+        .create(&e.ctx, product(&e, "T-shirt", sizes.to_vec()))
+        .await
+        .unwrap();
+    let page = e.catalog.shelf(&e.ctx, Shelf::All, 0, 10).await.unwrap();
+    let labels: Vec<&str> = page.products[0]
+        .variants
+        .iter()
+        .map(|v| v.label.as_str())
+        .collect();
+    assert_eq!(labels, ["S", "M", "L", "XL"]);
+}

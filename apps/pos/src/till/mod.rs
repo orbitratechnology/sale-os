@@ -11,6 +11,7 @@ mod catalog;
 pub mod checkout;
 mod conflicts;
 pub mod errors;
+mod finder;
 #[cfg(target_os = "ios")]
 mod ios;
 mod marks;

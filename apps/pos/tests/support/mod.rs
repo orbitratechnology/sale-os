@@ -521,7 +521,17 @@ pub fn edited(p: &pos_runtime::dto::ProductDto) -> ProductInputDto {
                 track_stock: v.track_stock,
                 low_stock_threshold: v.low_stock_threshold,
                 scan_qty: Some(v.scan_qty),
-                barcodes: Vec::new(),
+                shelf: v.shelf.clone(),
+                barcodes: v
+                    .barcodes
+                    .iter()
+                    .map(|b| BarcodeInputDto {
+                        raw: b.raw.clone(),
+                        symbology: Some(b.symbology),
+                        qualifier: b.qualifier,
+                        pack_qty: Some(b.pack_qty),
+                    })
+                    .collect(),
             })
             .collect(),
     }
@@ -577,6 +587,7 @@ async fn product(
             track_stock: true,
             low_stock_threshold: None,
             scan_qty: None,
+            shelf: None,
             barcodes: barcode
                 .map(|raw| BarcodeInputDto {
                     raw: raw.into(),

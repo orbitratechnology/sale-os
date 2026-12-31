@@ -89,6 +89,7 @@ pub fn controls_asked(paper: Paper, at_once: bool, asked: impl Fn() -> u32 + 'st
     let job = signal(None::<PrintJobDto>);
     let problem = signal(None::<String>);
     let busy = signal(false);
+    let native = native();
     let run = move |work: PrintWork| {
         if busy.get_untracked() {
             return;
@@ -97,7 +98,8 @@ pub fn controls_asked(paper: Paper, at_once: bool, asked: impl Fn() -> u32 + 'st
             busy.set(true);
             problem.set(None);
         });
-        spawn(async move {
+        // The till's own work: whoever goes on to the next customer meanwhile still hears of it.
+        store.start(async move {
             let answer = store
                 .ask(move |s| async move {
                     match work {
@@ -107,14 +109,17 @@ pub fn controls_asked(paper: Paper, at_once: bool, asked: impl Fn() -> u32 + 'st
                     }
                 })
                 .await;
-            busy.set(false);
             let printed = matches!(&answer, Ok(now) if now.status == "completed");
+            // One that did not reach paper waits; one that did shows that the printer is back.
+            native.printed(printed);
+            if untracked(|| busy.try_get()).is_none() {
+                return;
+            }
+            busy.set(false);
             match answer {
                 Ok(now) => job.set(Some(now)),
                 Err(e) => problem.set(Some(describe(&e))),
             }
-            // One that did not reach paper waits; one that did shows that the printer is back.
-            native().printed(printed);
         });
     };
     if at_once {

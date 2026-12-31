@@ -90,6 +90,10 @@ pub enum Ask {
         ppm: Option<u32>,
     },
     Price(CartLineId),
+    /// The product a barcode nobody knows belongs to.
+    Belongs(String),
+    /// The order of the quick items.
+    Arrange,
     /// So many of one thing that somebody should look again.
     Many {
         line: CartLineId,
@@ -374,6 +378,11 @@ impl Cart {
     /// Changes each time the items beside the bill should be read again.
     pub fn shelf_asked(self) -> u32 {
         self.shelf.get()
+    }
+
+    /// Something on the shelf changed, or its order.
+    pub fn shelf_changed(self) {
+        self.shelf.update(|n| *n += 1);
     }
 
     /// How the checkout is laid out here.

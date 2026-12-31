@@ -144,6 +144,8 @@ pub struct StockRow {
     pub name: String,
     pub label: String,
     pub sku: Option<String>,
+    /// Where it stands in the shop.
+    pub shelf: Option<String>,
     pub unit: pos_domain::catalog::Unit,
     pub sellable: Quantity,
     pub damaged: Quantity,

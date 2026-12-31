@@ -5,7 +5,7 @@
 use crate::till::camera;
 use crate::till::errors::describe;
 use crate::till::shell::Command;
-use crate::till::state::Till;
+use crate::till::state::{Return, Screen, Till};
 use crate::till::{money, words};
 use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
@@ -39,6 +39,8 @@ struct Post {
     note: Signal<String>,
     problem: Signal<Option<String>>,
     posted: Signal<Option<String>>,
+    /// What came in with the last document, for its price labels.
+    came: Signal<Vec<(VariantId, u32)>>,
     busy: Signal<bool>,
     field: ElementRef,
 }
@@ -227,6 +229,20 @@ impl Post {
             }
         };
         self.busy.set(true);
+        // A label for each piece; one for what is weighed or measured.
+        let came = if untracked(|| self.costs()) {
+            draft
+                .lines
+                .iter()
+                .map(|l| {
+                    let whole = l.quantity.milli() / 1000;
+                    let pieces = if l.quantity.milli() % 1000 == 0 { whole } else { 1 };
+                    (l.variant_id, u32::try_from(pieces).unwrap_or(1).max(1))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         spawn(async move {
             let answer = self
                 .till
@@ -236,6 +252,7 @@ impl Post {
                 self.busy.set(false);
                 match answer {
                     Ok(doc) => {
+                        self.came.set(came);
                         self.posted.set(Some(doc.document_no));
                         self.problem.set(None);
                         self.lines.set(Vec::new());
@@ -270,6 +287,7 @@ pub fn post(store: Till, tabs: impl IntoElement) -> impl IntoElement {
         note: signal(String::new()),
         problem: signal(None),
         posted: signal(None),
+        came: signal(Vec::new()),
         busy: signal(false),
         field: element_ref(),
     };
@@ -549,6 +567,22 @@ fn about(p: Post) -> impl IntoElement {
                 .into_element()
             })
         }))
+        .child(when(
+            move || p.posted.with(Option::is_some) && p.came.with(|c| !c.is_empty()),
+            move || {
+                ui::icon_button(
+                    Kind::Secondary,
+                    icons::TAG,
+                    || t!("labels.labels_for_these_goods"),
+                    move || {
+                        p.till.go(Screen::Labels {
+                            of: p.came.get_untracked(),
+                            back: Return::Stock,
+                        });
+                    },
+                )
+            },
+        ))
         .child(
             ui::button(Kind::Primary, move || post_name(p.kind.get()), move || p.submit())
                 .min_h(ui::tall_height())

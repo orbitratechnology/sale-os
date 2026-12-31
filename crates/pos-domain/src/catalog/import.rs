@@ -233,6 +233,9 @@ pub enum Column {
     LowStockThreshold,
     ScanQuantity,
     Status,
+    /// How many there are: opening stock.
+    OnHand,
+    Shelf,
 }
 
 impl Column {
@@ -254,6 +257,8 @@ impl Column {
             Column::LowStockThreshold => "low-stock threshold",
             Column::ScanQuantity => "scan quantity",
             Column::Status => "status",
+            Column::OnHand => "on hand",
+            Column::Shelf => "shelf",
         }
     }
 
@@ -294,6 +299,29 @@ impl Column {
             ],
             Column::ScanQuantity => &["scan quantity", "units per scan"],
             Column::Status => &["status"],
+            Column::OnHand => &[
+                "on hand",
+                "stock",
+                "quantity",
+                "qty",
+                "stock on hand",
+                "quantity on hand",
+                "qty on hand",
+                "in stock",
+                "opening stock",
+                "current stock",
+                "stock quantity",
+            ],
+            Column::Shelf => &[
+                "shelf",
+                "bin",
+                "aisle",
+                "rack",
+                "location",
+                "shelf location",
+                "bin location",
+                "stock location",
+            ],
         }
     }
 
@@ -354,7 +382,8 @@ pub enum ErrorKind {
     UnknownUnit { value: String },
     #[error("there is none called {value:?}")]
     UnknownTaxCategory { value: String },
-    #[error("there is none called {value:?} (categories are not created by an import)")]
+    /// Only in what is kept of imports from before 2026-12-31: since then the import makes it.
+    #[error("there is none called {value:?}")]
     UnknownCategory { value: String },
     #[error("not yes or no: {value:?}")]
     InvalidBoolean { value: String },
@@ -445,16 +474,23 @@ pub struct ParsedRow {
     pub unit: String,
     pub tax_category_id: TaxCategoryId,
     pub category_id: Option<CategoryId>,
+    /// A category the shop does not have yet: the import makes it.
+    #[serde(default)]
+    pub new_category: Option<String>,
     pub track_stock: bool,
     pub low_stock_milli: Option<i64>,
     pub scan_qty_milli: i64,
+    /// How many there are, for goods whose stock is tracked.
+    #[serde(default)]
+    pub on_hand_milli: Option<i64>,
+    #[serde(default)]
+    pub shelf: Option<String>,
     /// `status: archived` rows are left out of the import (reported as skipped).
     pub archived: bool,
 }
 
-/// A plain decimal with `.` or `,` as the decimal mark, scaled to `scale` digits. Spaces and
-/// a currency symbol around the number are ignored; thousands separators are not accepted
-/// (`1,234.50` is ambiguous across locales).
+/// A number as spreadsheets write them, scaled to `scale` digits. Spaces, marks between thousands
+/// and a currency around the number are ignored.
 fn decimal(input: &str, scale: u32) -> Result<i64, ErrorKind> {
     let invalid = || ErrorKind::InvalidNumber {
         value: input.to_owned(),
@@ -463,21 +499,30 @@ fn decimal(input: &str, scale: u32) -> Result<i64, ErrorKind> {
         .chars()
         .filter(|c| !c.is_whitespace() && !matches!(c, '$' | '€' | '£' | '¥' | '₹'))
         .collect();
+    // As shops in Sri Lanka write prices: "Rs. 1,250.00", "1250/=".
+    let s = ["Rs.", "Rs", "LKR", "රු."]
+        .iter()
+        .find_map(|word| s.strip_prefix(word))
+        .unwrap_or(&s);
+    let s = s.strip_suffix("/=").or_else(|| s.strip_suffix("/-")).unwrap_or(s);
     let (negative, body) = match s.strip_prefix('-') {
         Some(rest) => (true, rest),
-        None => (false, s.as_str()),
+        None => (false, s),
     };
-    let marks = body.chars().filter(|c| matches!(c, '.' | ',')).count();
-    if marks > 1 {
-        return Err(invalid());
-    }
-    let (int_part, frac) = body.split_once(['.', ',']).unwrap_or((body, ""));
+    let (int_part, frac) = whole_and_rest(body, scale).ok_or_else(invalid)?;
+    let int_part = int_part.as_str();
     if (int_part.is_empty() && frac.is_empty())
         || !int_part.chars().all(|c| c.is_ascii_digit())
         || !frac.chars().all(|c| c.is_ascii_digit())
     {
         return Err(invalid());
     }
+    // Zeros at the end say nothing: "12.0000" is 12.
+    let frac = if frac.len() > scale as usize {
+        frac.trim_end_matches('0')
+    } else {
+        frac
+    };
     if frac.len() > scale as usize {
         return Err(ErrorKind::TooManyDecimals { max: scale });
     }
@@ -504,6 +549,43 @@ fn decimal(input: &str, scale: u32) -> Result<i64, ErrorKind> {
         return Err(ErrorKind::Negative);
     }
     Ok(magnitude)
+}
+
+/// A number's digits before and after its decimal mark, without the marks between thousands:
+/// "1,250.00" and "1.250,00" are both 1250. A lone comma before three digits is a decimal comma
+/// only where three decimals can be meant.
+fn whole_and_rest(body: &str, scale: u32) -> Option<(String, &str)> {
+    let marks: Vec<(usize, char)> = body
+        .char_indices()
+        .filter(|(_, c)| matches!(c, '.' | ','))
+        .collect();
+    let Some(&(last, mark)) = marks.last() else {
+        return Some((body.to_owned(), ""));
+    };
+    let (before, after) = (&body[..last], &body[last + 1..]);
+    if let [_] = marks[..] {
+        let thousands = mark == ',' && scale < 3 && after.len() == 3 && (1..=3).contains(&before.len());
+        return Some(if thousands && !before.starts_with('0') {
+            (format!("{before}{after}"), "")
+        } else {
+            (before.to_owned(), after)
+        });
+    }
+    let between = marks[0].1;
+    if marks[..marks.len() - 1].iter().any(|(_, c)| *c != between) {
+        return None;
+    }
+    let (grouped, rest) = if mark == between {
+        (body, "")
+    } else {
+        (before, after)
+    };
+    let groups: Vec<&str> = grouped.split(between).collect();
+    let (first, others) = groups.split_first()?;
+    let (end, middle) = others.split_last()?;
+    let sound =
+        (1..=3).contains(&first.len()) && end.len() == 3 && middle.iter().all(|g| (2..=3).contains(&g.len()));
+    sound.then(|| (groups.concat(), rest))
 }
 
 fn boolean(v: &str) -> Result<bool, ErrorKind> {
@@ -626,6 +708,28 @@ pub fn parse_row(
     };
     let low = quantity(Column::LowStockThreshold, true);
     let scan = quantity(Column::ScanQuantity, false).unwrap_or(1000);
+    // Below zero is a miscount of the system it comes from: nobody can count that on a shelf.
+    let below_zero = matches!(
+        decimal(get(Column::OnHand), crate::quantity::QUANTITY_SCALE),
+        Err(ErrorKind::Negative)
+    );
+    let on_hand = if below_zero {
+        None
+    } else {
+        quantity(Column::OnHand, true)
+    };
+    let shelf = Some(get(Column::Shelf).to_owned()).filter(|s| !s.is_empty());
+    if shelf
+        .as_ref()
+        .is_some_and(|s| s.chars().count() > crate::catalog::product::MAX_SHELF_LEN)
+    {
+        err(
+            Column::Shelf,
+            ErrorKind::TooLong {
+                max: crate::catalog::product::MAX_SHELF_LEN,
+            },
+        );
+    }
     let tax_text = get(Column::TaxCategory);
     let tax = if tax_text.is_empty() {
         ctx.default_tax_category
@@ -641,23 +745,20 @@ pub fn parse_row(
         })
     };
     let category_text = get(Column::Category);
-    let category = if category_text.is_empty() {
-        None
-    } else {
-        let c = find_named(&ctx.categories, category_text);
-        if c.is_none() {
-            err(
-                Column::Category,
-                ErrorKind::UnknownCategory {
-                    value: category_text.to_owned(),
-                },
-            );
-        }
-        c
-    };
+    let category = find_named(&ctx.categories, category_text);
+    let new_category = (category.is_none() && !category_text.is_empty()).then(|| category_text.to_owned());
+    if category_text.chars().count() > crate::catalog::config::MAX_NAME_LEN {
+        err(
+            Column::Category,
+            ErrorKind::TooLong {
+                max: crate::catalog::config::MAX_NAME_LEN,
+            },
+        );
+    }
     let track_text = get(Column::TrackStock);
     let track = if track_text.trim().is_empty() {
-        ctx.default_track_stock
+        // What is counted is tracked.
+        ctx.default_track_stock || on_hand.is_some_and(|q| q > 0)
     } else {
         boolean(track_text).unwrap_or_else(|k| {
             err(Column::TrackStock, k);
@@ -732,9 +833,12 @@ pub fn parse_row(
         unit: unit.unwrap_or(ctx.default_unit).code().to_owned(),
         tax_category_id: tax,
         category_id: category,
+        new_category,
         track_stock: track,
         low_stock_milli: low,
         scan_qty_milli: scan,
+        on_hand_milli: on_hand,
+        shelf,
         archived,
     })
 }
@@ -813,7 +917,12 @@ pub fn group_rows(rows: &[(u32, ParsedRow)]) -> (Vec<Group>, BTreeMap<u32, Vec<R
                 for (col, differs) in [
                     (Column::Unit, r.unit != first.unit),
                     (Column::TaxCategory, r.tax_category_id != first.tax_category_id),
-                    (Column::Category, r.category_id != first.category_id),
+                    (
+                        Column::Category,
+                        r.category_id != first.category_id
+                            || r.new_category.as_ref().map(|c| c.to_lowercase())
+                                != first.new_category.as_ref().map(|c| c.to_lowercase()),
+                    ),
                 ] {
                     if differs {
                         add(
@@ -874,6 +983,7 @@ pub fn product_input(rows: &[&ParsedRow], existing_ids: &[Option<crate::VariantI
                 track_stock: r.track_stock,
                 low_stock_threshold: r.low_stock_milli.map(Quantity::from_milli),
                 scan_qty: Quantity::from_milli(r.scan_qty_milli),
+                shelf: r.shelf.clone(),
                 barcodes: r
                     .barcodes
                     .iter()
@@ -1065,7 +1175,6 @@ mod tests {
                 ErrorKind::UnknownTaxCategory {
                     value: "Luxury".into()
                 },
-                ErrorKind::UnknownCategory { value: "Food".into() },
                 ErrorKind::InvalidBoolean {
                     value: "maybe".into()
                 },

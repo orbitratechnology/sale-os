@@ -1,8 +1,10 @@
 //! Selling: scan or find, change, park, take the money. The cart and the total never leave the
 //! screen; taking payment changes the panel beside them.
 
+mod arrange;
 mod asks;
 mod beep;
+mod belongs;
 pub mod cart;
 mod find;
 pub mod layout;
@@ -278,16 +280,31 @@ fn message(c: Cart, m: Message) -> AnyElement {
                 .child(close())
         }
         Message::NotFound { code, .. } => {
-            let (search, create) = (code.clone(), code.clone());
+            let (other, create) = (code.clone(), code.clone());
+            // Digits are a barcode; anything else is a name somebody typed.
+            let barcode = code.len() >= 6 && code.bytes().all(|b| b.is_ascii_digit());
             notice(tone, icons::PACKAGE_SEARCH, says)
-                .child(ui::button(
-                    Kind::Secondary,
-                    || t!("checkout.search_for_it"),
-                    move || {
-                        c.hush();
-                        c.find(search.clone());
-                    },
-                ))
+                .child(if barcode {
+                    ui::button(
+                        Kind::Secondary,
+                        || t!("checkout.it_belongs_to_a_product"),
+                        move || {
+                            batch(|| {
+                                c.ask(Ask::Belongs(other.clone()));
+                                c.hush();
+                            });
+                        },
+                    )
+                } else {
+                    ui::button(
+                        Kind::Secondary,
+                        || t!("checkout.search_for_it"),
+                        move || {
+                            c.hush();
+                            c.find(other.clone());
+                        },
+                    )
+                })
                 .child(ui::button(
                     Kind::Secondary,
                     move || {

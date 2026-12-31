@@ -332,6 +332,8 @@ pub fn whole_window(
 pub fn dialog_actions(cancel: impl Fn() + 'static, action: impl IntoElement) -> View {
     row()
         .justify_end()
+        // Long words of a language take a second line on a phone.
+        .flex_wrap()
         .gap_2()
         .child(button(Kind::Secondary, || t!("common.cancel"), cancel))
         .child(action)

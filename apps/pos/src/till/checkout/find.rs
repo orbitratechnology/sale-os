@@ -2,7 +2,7 @@
 //! few letters of a name.
 
 use super::cart::{Cart, Message, cart, new_scan};
-use crate::till::money;
+use crate::till::{money, words};
 use crate::ui::{self, Lifts, Tone, icons};
 use nsh_base::theme;
 use nsh_core::keymap::When;
@@ -49,7 +49,7 @@ struct Search {
     answered: Signal<Option<String>>,
     at: Signal<usize>,
     /// Someone moved through the list: Enter takes what they stopped at.
-    moved: Stored<bool>,
+    moved: Signal<bool>,
     turn: Stored<u64>,
     pace: Pace,
     field: ElementRef,
@@ -67,7 +67,7 @@ impl Search {
             *t += 1;
             *t
         });
-        self.moved.with(|m| *m = false);
+        self.moved.set(false);
         self.answered.set(None);
         if text.is_empty() {
             self.hits.set(Vec::new());
@@ -105,9 +105,15 @@ impl Search {
         });
     }
 
+    /// Nothing holds what was typed; the hits are only called something like it.
+    fn alike(self) -> bool {
+        self.hits
+            .with(|h| h.first().is_some_and(|h| h.matched_by == "similar"))
+    }
+
     fn step(self, down: bool) {
         let last = self.hits.with_untracked(Vec::len).saturating_sub(1);
-        self.moved.with(|m| *m = true);
+        self.moved.set(true);
         self.at.update(|a| {
             *a = if down {
                 (*a + 1).min(last)
@@ -139,8 +145,17 @@ impl Search {
         let by_name = self
             .hits
             .with_untracked(|h| h.first().is_some_and(|h| h.matched_by == "search"));
+        // Only called something like it: Enter shows the nearest, and only a second one takes it.
+        let alike = self.alike();
+        if current && alike && !self.moved.get_untracked() {
+            self.at.set(0);
+            self.moved.set(true);
+            // Enter took the keyboard away; the next one is the answer.
+            self.field.focus();
+            return;
+        }
         let digits = code.len() >= 6 && code.bytes().all(|b| b.is_ascii_digit());
-        if self.moved.with(|m| *m) || (current && by_name && !digits) {
+        if self.moved.get_untracked() || (current && by_name && !digits) {
             self.pick(self.at.get_untracked());
             return;
         }
@@ -165,7 +180,7 @@ pub fn find() -> impl IntoElement {
         hits: signal(Vec::new()),
         answered: signal(None),
         at: signal(0),
-        moved: stored(false),
+        moved: signal(false),
         turn: stored(0),
         pace: Pace::new(),
         field: element_ref(),
@@ -258,6 +273,16 @@ fn results(s: Search, anchor: ElementRef) -> impl IntoElement {
         .lift(ui::Lift::Floating)
         .role(AccessibilityRole::Listbox)
         .label(|| SharedString::from(t!("checkout.search_results")))
+        .child(when(
+            move || s.alike(),
+            || {
+                view()
+                    .px_2()
+                    .pt_1()
+                    .pb_2()
+                    .child(ui::muted(|| t!("checkout.nothing_is_called_that")))
+            },
+        ))
         .child(
             when(
                 move || count.get() > 0,
@@ -266,7 +291,8 @@ fn results(s: Search, anchor: ElementRef) -> impl IntoElement {
                         s.hits,
                         |h| h.variant_id,
                         move |hit, at| {
-                            let on = computed(move || s.at.get() == at.get());
+                            let on =
+                                computed(move || s.at.get() == at.get() && (s.moved.get() || !s.alike()));
                             result(s, computed(move || hit.get()), on, move || untracked(|| at.get()))
                         },
                     )
@@ -307,8 +333,20 @@ fn result(
                 .min_w(px(0.0))
                 .child(ui::strong(move || hit.with(|h| full_name(&h.name, &h.label))).number_of_lines(1))
                 .child(when(
-                    move || hit.with(|h| h.sku.is_some()),
-                    move || ui::caption(move || hit.with(|h| h.sku.clone().unwrap_or_default())),
+                    move || hit.with(|h| h.sku.is_some() || h.shelf.is_some()),
+                    move || {
+                        ui::caption(move || {
+                            hit.with(|h| {
+                                words::joined([
+                                    h.sku.clone().unwrap_or_default(),
+                                    h.shelf
+                                        .as_ref()
+                                        .map(|s| t!("catalog.shelf_name", name = s))
+                                        .unwrap_or_default(),
+                                ])
+                            })
+                        })
+                    },
                 )),
         )
         .child(when(

@@ -58,6 +58,7 @@ fn catalog_details(e: &pos_domain::catalog::CatalogError) -> Option<ErrorDetails
         C::DuplicateSku(sku) => at("sku", Some(sku), None),
         C::SkuTaken { sku, owner } => at("sku", Some(sku), Some(*owner)),
         C::SkuTooLong => at("sku", None, None),
+        C::ShelfTooLong => at("shelf", None, None),
         C::DuplicateBarcode(v) => at("barcode", Some(v), None),
         C::BarcodeTaken { value, owner } => at("barcode", Some(value), Some(*owner)),
         C::Barcode(_) => at("barcode", None, None),

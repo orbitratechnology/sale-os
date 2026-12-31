@@ -77,6 +77,7 @@ pub struct CatalogHit {
     pub track_stock: bool,
     /// Quantity one scan adds: the pack quantity for a pack barcode, else the scan unit.
     pub scan_qty: pos_domain::Quantity,
+    pub shelf: Option<String>,
     pub matched_by: MatchedBy,
     pub look: pos_domain::catalog::Look,
 }
@@ -86,6 +87,8 @@ pub enum MatchedBy {
     Barcode,
     Sku,
     Search,
+    /// Nothing holds what was typed; this is called something like it (CAT-012).
+    Similar,
 }
 
 #[async_trait::async_trait]
@@ -116,9 +119,12 @@ pub trait CatalogQueries: Send + Sync {
         offset: u32,
         limit: u32,
     ) -> Result<ProductPage, QueryError>;
-    /// One page of the items beside the bill (POS-002): active products on that shelf, by name,
-    /// each with its active variants.
+    /// One page of the items beside the bill (POS-002): active products on that shelf, by name
+    /// (quick items in their own order), each with its active variants.
     async fn shelf(&self, on: Shelf, offset: u32, limit: u32) -> Result<ShelfPage, QueryError>;
+    /// The quick items as they stand beside the bill, and the version of the stored order
+    /// (0: never stored, they stand by name).
+    async fn quick_order(&self) -> Result<(Vec<pos_domain::ProductId>, u64), QueryError>;
     /// This till's photo of a product (a small square JPEG), if it has one.
     async fn product_photo(&self, id: pos_domain::ProductId) -> Result<Option<Vec<u8>>, QueryError>;
 }

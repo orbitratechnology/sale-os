@@ -227,13 +227,14 @@ impl ReportQueries for SqliteStore {
             Option<i64>,
             Option<i64>,
             Option<String>,
+            Option<String>,
         );
         let rows: Vec<Row> = sqlx::query_as(concat!(
             "SELECT v.variant_id, p.name, v.label, v.sku, p.unit_code,
                coalesce((SELECT sum(on_hand_milli) FROM stock_balances b WHERE b.variant_id = v.variant_id AND b.bucket = 'sellable'), 0),
                coalesce((SELECT sum(on_hand_milli) FROM stock_balances b WHERE b.variant_id = v.variant_id AND b.bucket = 'damaged'), 0),
                v.low_stock_threshold_milli,
-               (SELECT max(last_movement_at) FROM stock_balances b WHERE b.variant_id = v.variant_id), ",
+               (SELECT max(last_movement_at) FROM stock_balances b WHERE b.variant_id = v.variant_id), v.shelf, ",
             crate::look::look_column!(),
             " FROM product_variants v JOIN products p ON p.product_id = v.product_id
              WHERE v.track_stock = 1 AND v.status = 'active' AND p.status = 'active'
@@ -244,7 +245,7 @@ impl ReportQueries for SqliteStore {
         .map_err(q)?;
         rows.into_iter()
             .map(
-                |(v, name, label, sku, unit, sellable, damaged, threshold, last, look)| {
+                |(v, name, label, sku, unit, sellable, damaged, threshold, last, shelf, look)| {
                     let sellable = Quantity::from_milli(sellable);
                     let threshold = threshold.map(Quantity::from_milli);
                     Ok(StockRow {
@@ -253,6 +254,7 @@ impl ReportQueries for SqliteStore {
                         name,
                         label,
                         sku,
+                        shelf,
                         unit: Unit::from_code(&unit)
                             .ok_or_else(|| QueryError(format!("unknown unit {unit:?}")))?,
                         sellable,

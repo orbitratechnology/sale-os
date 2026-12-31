@@ -1,7 +1,7 @@
 //! How the checkout is laid out. The kind of shop decides, until someone chooses for this device:
 //! a kitchen's tablet and a cash desk want different things from the same shop.
 
-use super::cart::{Cart, cart};
+use super::cart::{Ask, Cart, cart};
 use crate::ui::{self, Faces, Kind, Size, Width};
 use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
@@ -327,6 +327,16 @@ pub fn dialog() -> impl IntoElement {
                     .justify_between()
                     .gap_2()
                     .child(as_the_shop(c))
+                    .child(when(
+                        move || c.till.manages(),
+                        move || {
+                            ui::button(
+                                Kind::Secondary,
+                                || t!("checkout.arrange_quick_items"),
+                                move || c.ask(Ask::Arrange),
+                            )
+                        },
+                    ))
                     .child(ui::spacer())
                     .child(ui::button(
                         Kind::Primary,

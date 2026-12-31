@@ -244,6 +244,7 @@ pub struct VariantDto {
     pub track_stock: bool,
     pub low_stock_threshold: Option<Quantity>,
     pub scan_qty: Quantity,
+    pub shelf: Option<String>,
     pub barcodes: Vec<BarcodeDto>,
     pub archived: bool,
 }
@@ -294,6 +295,7 @@ impl VariantDto {
             track_stock: v.track_stock,
             low_stock_threshold: v.low_stock_threshold,
             scan_qty: v.scan_qty,
+            shelf: v.shelf.clone(),
             barcodes: v.barcodes.iter().map(BarcodeDto::from_barcode).collect(),
             archived: v.archived,
         }
@@ -348,6 +350,8 @@ pub struct VariantInputDto {
     pub low_stock_threshold: Option<Quantity>,
     /// Defaults to one unit.
     pub scan_qty: Option<Quantity>,
+    #[serde(default)]
+    pub shelf: Option<String>,
     pub barcodes: Vec<BarcodeInputDto>,
 }
 
@@ -389,6 +393,7 @@ impl ProductInputDto {
                     track_stock: v.track_stock,
                     low_stock_threshold: v.low_stock_threshold,
                     scan_qty: v.scan_qty.unwrap_or(Quantity::ONE),
+                    shelf: v.shelf,
                     barcodes,
                 })
             })
@@ -422,11 +427,14 @@ pub struct CatalogHitDto {
     pub unit: Unit,
     pub track_stock: bool,
     pub scan_qty: Quantity,
-    /// `"barcode"`, `"sku"` or `"search"`.
+    /// `"barcode"`, `"sku"`, `"search"`, or `"similar"`: nothing holds what was typed, and this is
+    /// called something like it.
     pub matched_by: String,
     /// Where products are searched or picked (E09-T04): sellable stock on hand at this location, in
     /// thousandths, for stock-tracked items; `null` otherwise.
     pub on_hand: Option<Quantity>,
+    /// Where it stands in the shop.
+    pub shelf: Option<String>,
     pub look: Look,
 }
 
@@ -446,9 +454,11 @@ impl From<CatalogHit> for CatalogHitDto {
                 MatchedBy::Barcode => "barcode",
                 MatchedBy::Sku => "sku",
                 MatchedBy::Search => "search",
+                MatchedBy::Similar => "similar",
             }
             .into(),
             on_hand: None,
+            shelf: h.shelf,
             look: h.look,
         }
     }
@@ -1924,6 +1934,7 @@ pub struct StockRowDto {
     pub name: String,
     pub label: String,
     pub sku: Option<String>,
+    pub shelf: Option<String>,
     pub unit: Unit,
     pub sellable: Quantity,
     pub damaged: Quantity,
@@ -1951,6 +1962,7 @@ impl StockReportDto {
                     name: r.name.clone(),
                     label: r.label.clone(),
                     sku: r.sku.clone(),
+                    shelf: r.shelf.clone(),
                     unit: r.unit,
                     sellable: r.sellable,
                     damaged: r.damaged,
@@ -2228,6 +2240,8 @@ pub enum SettingKindDto {
     },
     /// The shop's payment QR code, or `null`.
     PaymentCode,
+    /// Product ids in an order made elsewhere: not shown with the settings.
+    Products,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -2254,6 +2268,7 @@ impl SettingDto {
             help: d.help.into(),
             kind: match d.kind {
                 K::PaymentCode => SettingKindDto::PaymentCode,
+                K::Products { .. } => SettingKindDto::Products,
                 K::Bool => SettingKindDto::Bool,
                 K::Int { min, max } => SettingKindDto::Int {
                     min: i32::try_from(min).map_err(ApiError::internal)?,
@@ -2566,6 +2581,12 @@ pub struct ImportSummaryDto {
     pub skipped_rows: u32,
     pub products_to_create: u32,
     pub products_to_update: u32,
+    /// Categories the shop does not have yet: the import makes them.
+    pub new_categories: Vec<String>,
+    /// Rows that set the opening stock.
+    pub stock_rows: u32,
+    /// Rows with a stock figure for something whose stock the shop counts already: left out.
+    pub stock_kept: u32,
     /// The first 200 problems; the error report has them all.
     pub problems: Vec<ImportProblemDto>,
 }
@@ -2580,6 +2601,9 @@ impl ImportSummaryDto {
             skipped_rows: s.skipped_rows,
             products_to_create: s.products_to_create,
             products_to_update: s.products_to_update,
+            new_categories: s.new_categories,
+            stock_rows: s.stock_rows,
+            stock_kept: s.stock_kept,
             problems: s
                 .problems
                 .into_iter()
@@ -2607,6 +2631,9 @@ pub struct ImportCommitDto {
     pub products_created: u32,
     pub products_updated: u32,
     pub rows_committed: u32,
+    pub categories_created: u32,
+    pub stock_set: u32,
+    pub stock_kept: u32,
 }
 
 /// How a consolidated report is grouped (E14-T05).

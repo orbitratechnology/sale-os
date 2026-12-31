@@ -156,6 +156,7 @@ pub fn action(stored: &str) -> String {
         "mode.changed" => t!("audit.practice_live_switched"),
         "catalog.product_created" => t!("audit.product_added"),
         "catalog.product_updated" => t!("audit.product_changed"),
+        "catalog.barcode_added" => t!("audit.barcode_added"),
         "catalog.product_archived" => t!("audit.product_archived"),
         "cart.cleared" => t!("audit.cart_cleared"),
         "cart.voided" => t!("audit.sale_voided"),

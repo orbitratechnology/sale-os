@@ -25,6 +25,8 @@ lopdf.workspace = true
 pdf-extract.workspace = true
 serde_json.workspace = true
 pos-testkit.workspace = true
+# Reads the labels' barcodes back, as a scanner does.
+rxing = { version = "0.9.4", default-features = false, features = ["decoders", "oned", "encoding_rs"] }
 
 [lints]
 workspace = true

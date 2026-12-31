@@ -8,7 +8,7 @@ use pos_application::queries::{
 };
 use pos_domain::catalog::{
     Barcode, BarcodeQualifier, Chosen, Glyph, Look, Product, ProductType, Symbology, Tint, Unit, Variant,
-    normalize_barcode,
+    normalize_barcode, spelling,
 };
 use pos_domain::{Money, ProductId, Quantity};
 use std::collections::BTreeMap;
@@ -34,6 +34,12 @@ macro_rules! at_or_below_threshold {
     };
 }
 
+/// `arranged`: the places a manager gave the quick items (`catalog.quick_order`).
+const QUICK_ORDER_SQL: &str = "arranged AS MATERIALIZED (
+    SELECT j.value AS product_id, min(j.key) AS place
+      FROM business_settings s, json_each(s.value_json) j
+     WHERE s.key = 'catalog.quick_order' GROUP BY j.value)";
+
 fn q(e: impl std::fmt::Display) -> QueryError {
     QueryError(e.to_string())
 }
@@ -53,16 +59,17 @@ type HitRow = (
     bool,
     i64,
     Option<String>,
+    Option<String>,
 );
 
 const HIT_COLUMNS: &str = concat!(
-    "p.product_id, v.variant_id, p.name, v.label, v.sku, v.price_minor, p.unit_code, v.track_stock, v.scan_qty_milli, ",
+    "p.product_id, v.variant_id, p.name, v.label, v.sku, v.price_minor, p.unit_code, v.track_stock, v.scan_qty_milli, v.shelf, ",
     look_column!()
 );
 
 fn hit(r: HitRow, matched_by: MatchedBy, scan_qty: Option<i64>) -> Result<CatalogHit, QueryError> {
     Ok(CatalogHit {
-        look: look(&r.2, r.9.as_deref())?,
+        look: look(&r.2, r.10.as_deref())?,
         product_id: r.0.parse().map_err(q)?,
         variant_id: r.1.parse().map_err(q)?,
         name: r.2,
@@ -72,20 +79,80 @@ fn hit(r: HitRow, matched_by: MatchedBy, scan_qty: Option<i64>) -> Result<Catalo
         unit: Unit::from_code(&r.6).ok_or_else(|| corrupt("unit", &r.6))?,
         track_stock: r.7,
         scan_qty: Quantity::from_milli(scan_qty.unwrap_or(r.8)),
+        shelf: r.9,
         matched_by,
     })
 }
 
-/// FTS5 query from free text: each alphanumeric token becomes a prefix term, ANDed.
-/// Anything else is dropped, so user input can never inject FTS syntax.
-fn fts_query(text: &str) -> Option<String> {
-    let terms: Vec<String> = text
-        .split(|c: char| !c.is_alphanumeric())
+/// The words of what was typed. Only letters and digits, so input can never inject FTS syntax.
+fn typed_words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
         .filter(|t| !t.is_empty())
         .take(8)
-        .map(|t| format!("\"{}\"*", t.to_lowercase()))
-        .collect();
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// FTS5 query from free text: each word is the beginning of one, and all have to be there.
+fn fts_query(text: &str) -> Option<String> {
+    let terms: Vec<String> = typed_words(text).iter().map(|t| format!("\"{t}\"*")).collect();
     (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+/// Words one typed word may have meant: as many as anybody reads.
+const MEANT: usize = 5;
+
+impl SqliteStore {
+    /// The query for what was nearly typed (CAT-012), or `None` where no word is near. Words the
+    /// catalogue has stay as they are. Numbers do too: the nearest number is another thing.
+    async fn forgiving_query(&self, text: &str) -> Result<Option<String>, QueryError> {
+        let typed = typed_words(text);
+        // Digits come before letters: every barcode and number of the shop is passed over at once.
+        let words: Vec<String> =
+            sqlx::query_scalar("SELECT term FROM product_search_words WHERE term >= 'a'")
+                .fetch_all(self.db().readers())
+                .await
+                .map_err(q)?;
+        let mut terms = Vec::with_capacity(typed.len());
+        let mut changed = false;
+        for word in &typed {
+            if word.chars().any(|c| c.is_ascii_digit()) || words.iter().any(|w| w.starts_with(word.as_str()))
+            {
+                terms.push(format!("\"{word}\"*"));
+                continue;
+            }
+            let near = spelling::nearest(word, words.iter().map(String::as_str), MEANT);
+            if near.is_empty() {
+                return Ok(None);
+            }
+            changed = true;
+            let any: Vec<String> = near.iter().map(|w| format!("\"{w}\"")).collect();
+            terms.push(format!("({})", any.join(" OR ")));
+        }
+        Ok(changed.then(|| terms.join(" AND ")))
+    }
+
+    async fn matching(
+        &self,
+        fts: &str,
+        typed: &str,
+        limit: u32,
+        by: MatchedBy,
+    ) -> Result<Vec<CatalogHit>, QueryError> {
+        let rows: Vec<HitRow> = sqlx::query_as(&format!(
+            "SELECT {HIT_COLUMNS} FROM product_search s
+             JOIN product_variants v ON v.variant_id = s.variant_id JOIN products p USING (product_id)
+             WHERE product_search MATCH ? AND v.status = 'active' AND p.status = 'active'
+             ORDER BY (lower(v.sku) = lower(?)) DESC, bm25(product_search) LIMIT ?"
+        ))
+        .bind(fts)
+        .bind(typed.trim())
+        .bind(i64::from(limit.clamp(1, 200)))
+        .fetch_all(self.db().readers())
+        .await
+        .map_err(q)?;
+        rows.into_iter().map(|row| hit(row, by, None)).collect()
+    }
 }
 
 #[async_trait::async_trait]
@@ -170,10 +237,11 @@ impl CatalogQueries for SqliteStore {
             i64,
             String,
             Option<i64>,
+            Option<String>,
         );
         let vrows: Vec<VariantRow> = sqlx::query_as(
             "SELECT variant_id, is_default, sku, options_json, price_minor, cost_minor, track_stock,
-                    low_stock_threshold_milli, scan_qty_milli, status, wholesale_price_minor
+                    low_stock_threshold_milli, scan_qty_milli, status, wholesale_price_minor, shelf
              FROM product_variants WHERE product_id = ? ORDER BY is_default DESC, sort_order",
         )
         .bind(id.to_string())
@@ -189,7 +257,8 @@ impl CatalogQueries for SqliteStore {
         .await
         .map_err(q)?;
         let mut variants = Vec::with_capacity(vrows.len());
-        for (vid, is_default, sku, options, price, cost, track, low, scan, vstatus, wholesale) in vrows {
+        for (vid, is_default, sku, options, price, cost, track, low, scan, vstatus, wholesale, shelf) in vrows
+        {
             let options: BTreeMap<String, String> = serde_json::from_str(&options).map_err(q)?;
             let barcodes = brows
                 .iter()
@@ -217,6 +286,7 @@ impl CatalogQueries for SqliteStore {
                 track_stock: track,
                 low_stock_threshold: low.map(Quantity::from_milli),
                 scan_qty: Quantity::from_milli(scan),
+                shelf,
                 barcodes,
                 archived: vstatus != "active",
             });
@@ -309,21 +379,14 @@ impl CatalogQueries for SqliteStore {
         let Some(fts) = fts_query(query) else {
             return Ok(Vec::new());
         };
-        let rows: Vec<HitRow> = sqlx::query_as(&format!(
-            "SELECT {HIT_COLUMNS} FROM product_search s
-             JOIN product_variants v ON v.variant_id = s.variant_id JOIN products p USING (product_id)
-             WHERE product_search MATCH ? AND v.status = 'active' AND p.status = 'active'
-             ORDER BY (lower(v.sku) = lower(?)) DESC, bm25(product_search) LIMIT ?"
-        ))
-        .bind(&fts)
-        .bind(query.trim())
-        .bind(i64::from(limit.clamp(1, 200)))
-        .fetch_all(self.db().readers())
-        .await
-        .map_err(q)?;
-        rows.into_iter()
-            .map(|row| hit(row, MatchedBy::Search, None))
-            .collect()
+        let found = self.matching(&fts, query, limit, MatchedBy::Search).await?;
+        if !found.is_empty() {
+            return Ok(found);
+        }
+        match self.forgiving_query(query).await? {
+            Some(fts) => self.matching(&fts, query, limit, MatchedBy::Similar).await,
+            None => Ok(Vec::new()),
+        }
     }
 
     async fn shelf(&self, on: Shelf, offset: u32, limit: u32) -> Result<ShelfPage, QueryError> {
@@ -367,13 +430,19 @@ impl CatalogQueries for SqliteStore {
         .fetch_one(r)
         .await
         .map_err(q)?;
+        // Quick items stand where somebody put them; the rest by name.
+        let place = if on == Shelf::Quick {
+            "(SELECT a.place FROM arranged a WHERE a.product_id = p.product_id)"
+        } else {
+            "NULL"
+        };
         let rows: Vec<HitRow> = sqlx::query_as(&format!(
-            "WITH page AS (
-               SELECT p.product_id FROM products p WHERE {only} AND {SELLS}
-                ORDER BY p.name COLLATE NOCASE, p.product_id LIMIT ?2 OFFSET ?3)
+            "WITH {QUICK_ORDER_SQL}, page AS (
+               SELECT p.product_id, {place} AS place FROM products p WHERE {only} AND {SELLS}
+                ORDER BY place IS NULL, place, p.name COLLATE NOCASE, p.product_id LIMIT ?2 OFFSET ?3)
              SELECT {HIT_COLUMNS} FROM page JOIN products p USING (product_id)
                JOIN product_variants v ON v.product_id = p.product_id AND v.status = 'active'
-              ORDER BY p.name COLLATE NOCASE, p.product_id, v.sort_order, v.variant_id"
+              ORDER BY page.place IS NULL, page.place, p.name COLLATE NOCASE, p.product_id, v.is_default DESC, v.sort_order, v.variant_id"
         ))
         .bind(&category)
         .bind(i64::from(limit))
@@ -415,6 +484,31 @@ impl CatalogQueries for SqliteStore {
             total: u32::try_from(total).unwrap_or(u32::MAX),
             products,
         })
+    }
+
+    async fn quick_order(&self) -> Result<(Vec<ProductId>, u64), QueryError> {
+        let r = self.db().readers();
+        let version: Option<i64> = sqlx::query_scalar(
+            "SELECT version FROM business_settings WHERE key = 'catalog.quick_order' LIMIT 1",
+        )
+        .fetch_optional(r)
+        .await
+        .map_err(q)?;
+        let ids: Vec<String> = sqlx::query_scalar(&format!(
+            "WITH {QUICK_ORDER_SQL}
+             SELECT p.product_id FROM products p LEFT JOIN arranged a ON a.product_id = p.product_id
+              WHERE p.quick_select = 1 AND p.status = 'active'
+              ORDER BY a.place IS NULL, a.place, p.name COLLATE NOCASE, p.product_id"
+        ))
+        .fetch_all(r)
+        .await
+        .map_err(q)?;
+        Ok((
+            ids.iter()
+                .map(|id| id.parse().map_err(q))
+                .collect::<Result<_, _>>()?,
+            u64::try_from(version.unwrap_or(0)).map_err(q)?,
+        ))
     }
 
     async fn product_photo(&self, id: ProductId) -> Result<Option<Vec<u8>>, QueryError> {
@@ -502,7 +596,7 @@ impl CatalogQueries for SqliteStore {
                 .push(")");
             }
         }
-        let fts = if filter.query.trim().is_empty() {
+        let mut fts = if filter.query.trim().is_empty() {
             None
         } else {
             match fts_query(&filter.query) {
@@ -517,13 +611,23 @@ impl CatalogQueries for SqliteStore {
             }
         };
 
-        let mut count = sqlx::QueryBuilder::new("SELECT count(*) FROM products p");
-        filtered(&mut count, filter, fts.clone());
-        let total: i64 = count
-            .build_query_scalar()
-            .fetch_one(self.db().readers())
-            .await
-            .map_err(q)?;
+        let count = async |fts: Option<String>| -> Result<i64, QueryError> {
+            let mut count = sqlx::QueryBuilder::new("SELECT count(*) FROM products p");
+            filtered(&mut count, filter, fts);
+            count
+                .build_query_scalar()
+                .fetch_one(self.db().readers())
+                .await
+                .map_err(q)
+        };
+        let mut total = count(fts.clone()).await?;
+        if total == 0
+            && fts.is_some()
+            && let Some(near) = self.forgiving_query(&filter.query).await?
+        {
+            total = count(Some(near.clone())).await?;
+            fts = Some(near);
+        }
 
         let mut b = sqlx::QueryBuilder::new(concat!(
             "SELECT p.product_id, p.name, p.status = 'archived', p.version, p.quick_select,
@@ -641,6 +745,7 @@ impl SqliteStore {
             bool,
             i64,
             Option<String>,
+            Option<String>,
             String,
             i64,
         );
@@ -650,9 +755,9 @@ impl SqliteStore {
             .await
             .map_err(q)?;
         row.map(|row| {
-            let pack = (row.10 == "pack").then_some(row.11);
+            let pack = (row.11 == "pack").then_some(row.12);
             let base = (
-                row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8, row.9,
+                row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8, row.9, row.10,
             );
             hit(base, MatchedBy::Barcode, pack)
         })

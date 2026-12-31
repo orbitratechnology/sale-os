@@ -660,12 +660,12 @@ pub(crate) async fn run_ops(
                     sqlx::query(
                         "INSERT INTO product_variants (variant_id, business_id, product_id, is_default, sku, options_json,
                            label, price_minor, cost_minor, track_stock, low_stock_threshold_milli, scan_qty_milli,
-                           sort_order, status, created_at, updated_at, wholesale_price_minor)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15, ?16)
+                           sort_order, status, created_at, updated_at, wholesale_price_minor, shelf)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15, ?16, ?17)
                          ON CONFLICT (variant_id) DO UPDATE SET is_default = ?4, sku = ?5, options_json = ?6, label = ?7,
                            price_minor = ?8, cost_minor = ?9, track_stock = ?10, low_stock_threshold_milli = ?11,
                            scan_qty_milli = ?12, sort_order = ?13, status = ?14, updated_at = ?15,
-                           wholesale_price_minor = ?16",
+                           wholesale_price_minor = ?16, shelf = ?17",
                     )
                     .bind(v.id.to_string())
                     .bind(&bid)
@@ -683,6 +683,7 @@ pub(crate) async fn run_ops(
                     .bind(if variant_active { "active" } else { "archived" })
                     .bind(ctx.occurred_at.as_millis())
                     .bind(v.wholesale_price.map(|p| p.minor()))
+                    .bind(&v.shelf)
                     .execute(&mut *tx)
                     .await
                     .map_err(map_sqlx)?;

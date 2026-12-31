@@ -417,6 +417,25 @@ impl VariableMeasureRule {
         self.pattern.len()
     }
 
+    /// Whether this rule reads 13-digit barcodes that begin with these two digits.
+    pub fn takes(&self, first_two: u8) -> bool {
+        if self.pattern.len() != 13 {
+            return false;
+        }
+        let first_two = u32::from(first_two);
+        // The rule's prefixes may be shorter or longer than two digits.
+        let (low, high) = match self.prefix_len() {
+            0 => return true,
+            1 => (first_two / 10, first_two / 10),
+            n => {
+                let more = 10_u32.saturating_pow(u32::try_from(n - 2).unwrap_or(u32::MAX));
+                let low = first_two.saturating_mul(more);
+                (low, low.saturating_add(more - 1))
+            }
+        };
+        self.prefixes.iter().any(|(lo, hi)| *lo <= high && low <= *hi)
+    }
+
     fn prefix_len(&self) -> usize {
         self.pattern.iter().take_while(|s| **s == Slot::Prefix).count()
     }

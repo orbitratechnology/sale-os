@@ -65,6 +65,15 @@ pub(super) fn white() -> AdaptiveColor {
     theme().primary_foreground
 }
 
+/// What is drawn as it will be printed: white and black in the dark theme too.
+pub fn paper() -> AdaptiveColor {
+    token("paper")
+}
+
+pub fn ink() -> AdaptiveColor {
+    token("ink")
+}
+
 /// Behind a dialog.
 pub fn scrim() -> AdaptiveColor {
     token("scrim")

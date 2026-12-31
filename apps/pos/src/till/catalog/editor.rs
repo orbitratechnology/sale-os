@@ -840,6 +840,20 @@ fn variant(e: Editor, many: Memo<bool>, i: usize) -> impl IntoElement {
                         set(|v| &mut v.per_scan),
                     )
                     .on_focus(choose),
+                ))
+                .child(ui::field(
+                    || t!("catalog.shelf"),
+                    ui::none,
+                    ui::none,
+                    typed(
+                        e,
+                        move || t!("catalog.shelf_for_name", name = called()),
+                        get(|v| &v.place),
+                        set(|v| &mut v.place),
+                    )
+                    .max_length(40)
+                    .placeholder(|| t!("catalog.such_as_a3"))
+                    .on_focus(choose),
                 )),
         )
         .child(codes(e, i))

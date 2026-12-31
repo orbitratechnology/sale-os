@@ -2,7 +2,11 @@
 //! the characters by then, so what it held before them is remembered and put back.
 
 use super::detector::{Config, Detector, Key, Scan, Suffix};
-use std::time::Instant;
+use nsh_core::time::{self, Instant};
+use std::time::Duration;
+
+/// As much of the pause before a key as may have been the till's own work with the one before it.
+const BUSY: Duration = Duration::from_millis(80);
 
 /// The shortest code told apart in a field: "10" and Enter are what a person types quickly.
 const SHORTEST: usize = 6;
@@ -15,10 +19,19 @@ pub struct Caught {
 }
 
 /// The keys one field has taken since a person last paused.
+///
+/// A text field does not say when a key was pressed, only when the till comes to it. On a slow
+/// computer that is later the longer the key before it took, and a scanner would look like a
+/// person. So what counts is how long the till had nothing to do before a key.
 #[derive(Debug)]
 pub struct Burst {
     detector: Detector,
-    began: Instant,
+    /// The pauses so far, in milliseconds.
+    clock: i64,
+    /// When the last key came.
+    last: Instant,
+    /// When the till was done with it.
+    done: Option<Instant>,
     before: String,
 }
 
@@ -26,7 +39,9 @@ impl Default for Burst {
     fn default() -> Self {
         Self {
             detector: Detector::default(),
-            began: Instant::now(),
+            clock: 0,
+            last: time::now(),
+            done: None,
             before: String::new(),
         }
     }
@@ -85,9 +100,15 @@ impl Burst {
         self.found(|d| d.key(key, at).1.scan)
     }
 
+    /// The till has done what the last key asked of it, and waits for the next.
+    pub fn done(&mut self) {
+        self.done.get_or_insert_with(time::now);
+    }
+
     /// Nothing was typed for a while: the end of a scan where the scanner sends no key after it.
     pub fn silence(&mut self) -> Option<Caught> {
-        let at = self.now();
+        self.clock = self.clock.saturating_add(self.idle_ms());
+        let at = self.clock;
         self.found(|d| d.idle(at).scan)
     }
 
@@ -107,15 +128,26 @@ impl Burst {
         })
     }
 
-    fn now(&self) -> i64 {
-        i64::try_from(self.began.elapsed().as_millis()).unwrap_or(i64::MAX)
+    /// Now, by a clock that stands still while the till is busy.
+    fn now(&mut self) -> i64 {
+        let now = time::now();
+        let waited = self
+            .done
+            .take()
+            .map_or(Duration::ZERO, |done| now.saturating_duration_since(done));
+        let gone = now.saturating_duration_since(self.last);
+        self.last = now;
+        let pause = waited.max(gone.saturating_sub(BUSY));
+        self.clock = self
+            .clock
+            .saturating_add(i64::try_from(pause.as_millis()).unwrap_or(i64::MAX));
+        self.clock
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     fn type_in(b: &mut Burst, held: &mut String, text: &str) {
         for c in text.chars() {
@@ -161,9 +193,23 @@ mod tests {
         assert_eq!(b.ended(false), None);
         for c in "123456".chars() {
             b.typed(&c.to_string(), String::new);
+            b.done();
             std::thread::sleep(Duration::from_millis(60));
         }
         assert_eq!(b.ended(false), None);
+    }
+
+    /// Six keys of a scanner that wait in line while the till takes 70 ms over each.
+    #[test]
+    fn a_slow_till_still_knows_a_scanner() {
+        let mut b = Burst::default();
+        b.set_up(Config::default());
+        for c in "123456".chars() {
+            b.typed(&c.to_string(), String::new);
+            std::thread::sleep(Duration::from_millis(70));
+            b.done();
+        }
+        assert_eq!(b.ended(false).unwrap().scan.raw, "123456");
     }
 
     #[test]

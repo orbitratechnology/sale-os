@@ -45,6 +45,7 @@ actions! {
     MODE_CHANGED = "mode.changed",
     CATALOG_PRODUCT_CREATED = "catalog.product_created",
     CATALOG_PRODUCT_UPDATED = "catalog.product_updated",
+    CATALOG_BARCODE_ADDED = "catalog.barcode_added",
     CATALOG_PRODUCT_ARCHIVED = "catalog.product_archived",
     CATALOG_IMPORT_COMMITTED = "catalog.import_committed",
     CATALOG_PRODUCT_PHOTO = "catalog.product_photo",

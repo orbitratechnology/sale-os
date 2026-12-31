@@ -15,7 +15,7 @@ use pos_runtime::dto::{
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-const COLUMNS: [Column; 16] = [
+const COLUMNS: [Column; 18] = [
     Column::Name,
     Column::Price,
     Column::Variant,
@@ -26,6 +26,8 @@ const COLUMNS: [Column; 16] = [
     Column::Unit,
     Column::TaxCategory,
     Column::Category,
+    Column::OnHand,
+    Column::Shelf,
     Column::TrackStock,
     Column::LowStockThreshold,
     Column::ScanQuantity,
@@ -56,6 +58,8 @@ fn column_name(c: Column) -> String {
         Column::LowStockThreshold => t!("catalog.low_stock_alert"),
         Column::ScanQuantity => t!("catalog.units_per_scan"),
         Column::Status => t!("common.status"),
+        Column::OnHand => t!("catalog.quantity_in_stock"),
+        Column::Shelf => t!("catalog.shelf"),
     }
 }
 
@@ -66,9 +70,11 @@ fn column_help(c: Column) -> Option<String> {
         Column::Barcode => t!("catalog.several_barcodes_may_be_separated_by"),
         Column::Unit => t!("catalog.ea_kg_g_l_ml_m"),
         Column::TaxCategory => t!("catalog.by_name_blank_the_default"),
-        Column::Category => t!("catalog.by_name_the_category_must_exist"),
+        Column::Category => t!("catalog.by_name_a_new_one_is_made"),
         Column::TrackStock => t!("catalog.yes_or_no_blank_yes"),
         Column::Status => t!("catalog.rows_marked_archived_are_skipped"),
+        Column::OnHand => t!("catalog.becomes_the_opening_stock"),
+        Column::Shelf => t!("catalog.where_it_stands_in_the_shop"),
         _ => return None,
     })
 }
@@ -378,6 +384,22 @@ fn sample(i: Import, at: usize) -> String {
     })
 }
 
+/// The file's columns that go nowhere, by their headings.
+fn unused(i: Import) -> Vec<String> {
+    i.file.with(|f| {
+        let head = f.as_ref().map(|f| f.header.as_slice()).unwrap_or_default();
+        i.columns.with(|used| {
+            head.iter()
+                .enumerate()
+                .filter(|(n, h)| {
+                    !h.trim().is_empty() && !used.values().any(|u| usize::try_from(*u) == Ok(*n))
+                })
+                .map(|(_, h)| h.trim().to_owned())
+                .collect()
+        })
+    })
+}
+
 fn columns(i: Import) -> impl IntoElement {
     let (file, rows) = i.file.with_untracked(|f| {
         f.as_ref()
@@ -473,6 +495,16 @@ fn columns(i: Import) -> impl IntoElement {
                         )
                 })),
         )
+        .child(dynamic(move || {
+            let left = unused(i);
+            (!left.is_empty()).then(|| {
+                ui::banner(
+                    Tone::Neutral,
+                    t!("catalog.not_brought_in_columns", columns = left.join(", ")),
+                )
+                .into_element()
+            })
+        }))
         .child(ui::card().p_4().child(ui::field(
             || t!("catalog.products_that_already_exist_same_name"),
             move || Some(i.policy.with(|p| policy_help(p))),
@@ -549,8 +581,12 @@ fn check(i: Import, running: bool) -> impl IntoElement {
                             || t!("catalog.duplicates"),
                             move || i.sum(|s| s.duplicate_rows),
                         ))
-                        .child(count(|| t!("catalog.skipped"), move || i.sum(|s| s.skipped_rows))),
+                        .child(count(|| t!("catalog.skipped"), move || i.sum(|s| s.skipped_rows)))
+                        .children((untracked(|| i.sum(|s| s.stock_rows)) > 0).then(|| {
+                            count(|| t!("catalog.items_with_stock"), move || i.sum(|s| s.stock_rows))
+                        })),
                 )
+                .children(also(i).into_iter().map(ui::muted))
                 .child(if running {
                     working(i).into_element()
                 } else {
@@ -598,6 +634,24 @@ fn check(i: Import, running: bool) -> impl IntoElement {
                     }))
                 }))
         }))
+}
+
+/// What an import does besides, in words: categories it makes, stock it leaves alone.
+fn also(i: Import) -> Vec<String> {
+    i.summary.with_untracked(|s| {
+        let Some(s) = s else { return Vec::new() };
+        let mut out = Vec::new();
+        if !s.new_categories.is_empty() {
+            out.push(t!(
+                "catalog.new_categories_names",
+                names = s.new_categories.join(", ")
+            ));
+        }
+        if s.stock_kept > 0 {
+            out.push(t!("catalog.stock_of_n_items_stays", n = s.stock_kept));
+        }
+        out
+    })
 }
 
 fn save_report(i: Import) -> impl IntoElement {
@@ -656,6 +710,17 @@ fn done(i: Import) -> impl IntoElement {
                 updated = updated
             )
         }))
+        .children(
+            i.result
+                .with_untracked(|r| r.as_ref().map_or(0, |r| r.stock_set))
+                .gt(&0)
+                .then(|| {
+                    ui::body(move || {
+                        let n = i.result.with(|r| r.as_ref().map_or(0, |r| r.stock_set));
+                        t!("catalog.stock_set_for_n_items", n = n)
+                    })
+                }),
+        )
         .child(when(
             move || i.left_out() > 0,
             move || {

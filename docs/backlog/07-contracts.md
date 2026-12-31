@@ -353,7 +353,7 @@ Server-side validation for facts (they are `rejected` if any check fails):
 auth.login, auth.login_failed, auth.locked_out, auth.logout, auth.session_locked, auth.approval_granted,
 staff.created, staff.updated, staff.deactivated, staff.reactivated, staff.pin_reset, staff.card_given, staff.card_removed,
 settings.updated, business.created, business.updated, location.upserted, register.updated, mode.changed,
-catalog.product_created, catalog.product_updated, catalog.product_archived, catalog.product_photo, catalog.import_committed, catalog.category_saved, catalog.deal_saved,
+catalog.product_created, catalog.product_updated, catalog.barcode_added, catalog.product_archived, catalog.product_photo, catalog.import_committed, catalog.category_saved, catalog.deal_saved,
 tax.config_updated,
 cart.cleared, cart.voided, cart.parked, cart.resumed, cart.parked_discarded, cart.price_overridden, cart.discount_applied, cart.wholesale_set, cart.service_charge_set, cart.payments_recorded, cart.recovered, cart.recovery_discarded,
 sale.completed, tender.recorded_external, tender.status_changed,

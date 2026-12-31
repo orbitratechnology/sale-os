@@ -174,6 +174,7 @@ const VARIANT_FIELDS: &[(&str, &str)] = &[
     ("cost", "Cost"),
     ("lowStockThreshold", "Low-stock alert"),
     ("trackStock", "Track stock"),
+    ("shelf", "Shelf"),
     ("archived", "Archived"),
 ];
 

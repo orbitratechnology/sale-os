@@ -506,30 +506,52 @@ async fn measure(b: &Bench, samples: usize) -> Result<Vec<Measure>> {
         .revision;
     carts.clear(ctx, rev).await.map_err(|e| anyhow!("{e}"))?;
 
-    // Product search: what a cashier types (a word, a word and a number, a SKU prefix).
-    let words = [
+    // Product search: what a cashier types (a word, a word and a number, a SKU prefix), and the same
+    // with a slip in it, which also looks for the nearest words of the catalogue (CAT-012).
+    let right = [
         "cola", "bread 12", "milk", "SKU-4", "tea 4", "coffee", "juice 49", "soap 3", "rice", "biscu",
     ];
-    let mut d = Vec::with_capacity(samples);
-    for i in 0..samples + warm {
-        let q = words[i % words.len()];
-        let t = Instant::now();
-        let hits = b.store.search(q, 20).await.map_err(|e| anyhow!("{e:?}"))?;
-        let e = t.elapsed();
-        if hits.is_empty() {
-            bail!("search {q:?} found nothing");
+    let wrong = [
+        "bicsuits",
+        "cofee 49",
+        "jiuce",
+        "biscits 12",
+        "cofffee",
+        "braed 7",
+        "jucie 3",
+        "bisuits",
+        "crips",
+        "mlik 20",
+    ];
+    for (name, title, words, what) in [
+        (
+            "product_search",
+            "Product search",
+            right,
+            "`search` for 20 results, cycling through typical queries",
+        ),
+        (
+            "product_search_misspelled",
+            "Product search, misspelled",
+            wrong,
+            "the same with a slip in each query: nothing holds it, the nearest words are looked for",
+        ),
+    ] {
+        let mut d = Vec::with_capacity(samples);
+        for i in 0..samples + warm {
+            let q = words[i % words.len()];
+            let t = Instant::now();
+            let hits = b.store.search(q, 20).await.map_err(|e| anyhow!("{e:?}"))?;
+            let e = t.elapsed();
+            if hits.is_empty() {
+                bail!("search {q:?} found nothing");
+            }
+            if i >= warm {
+                d.push(e);
+            }
         }
-        if i >= warm {
-            d.push(e);
-        }
+        record(name, title, 150, what, d);
     }
-    record(
-        "product_search",
-        "Product search",
-        150,
-        "`search` for 20 results, cycling through typical queries",
-        d,
-    );
 
     // Cash-sale local commit: completing a 3-line sale paid in exact cash (the cart is filled
     // first, untimed). Everything in one transaction: the sale, its lines and tender, stock

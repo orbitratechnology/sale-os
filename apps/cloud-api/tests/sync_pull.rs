@@ -49,9 +49,9 @@ async fn another_register_pulls_the_day_in_pages_and_resumes_from_its_cursor() {
             break;
         }
     }
-    // 39 master changes (business, location, register, staff, a rate, a category, a deal, 28
+    // 40 master changes (business, location, register, staff, a rate, a category, a deal, 29
     // settings, 4 products) and 23 facts; the audit-free day has nothing else.
-    assert_eq!(seen.len(), 62);
+    assert_eq!(seen.len(), 63);
     assert_eq!(pages, 7);
     let seqs: Vec<i64> = seen.iter().map(|c| c.server_seq).collect();
     assert!(seqs.windows(2).all(|w| w[0] < w[1]), "in feed order: {seqs:?}");
@@ -96,8 +96,8 @@ async fn a_bootstrap_pages_through_every_aggregate_and_resumes_from_a_token() {
         token = page.next_page;
     }
     // Business, location, register 1 (register 2 has no snapshot yet), a rate, a category,
-    // 28 settings, the owner, 4 products and a deal on two of them; references first.
-    assert_eq!(entities.len(), 39);
+    // 29 settings, the owner, 4 products and a deal on two of them; references first.
+    assert_eq!(entities.len(), 40);
     let types: Vec<&str> = entities.iter().map(|e| e.aggregate_type.as_str()).collect();
     assert_eq!(&types[..3], ["business", "location", "register"]);
     assert_eq!(types[types.len() - 2..], ["product", "deal"]);
@@ -105,7 +105,7 @@ async fn a_bootstrap_pages_through_every_aggregate_and_resumes_from_a_token() {
         .iter()
         .map(|e| (e.aggregate_type.as_str(), e.aggregate_id.as_str()))
         .collect();
-    assert_eq!(ids.len(), 39, "no aggregate twice");
+    assert_eq!(ids.len(), 40, "no aggregate twice");
     for e in &entities {
         assert!(e.version >= 1);
         pos_sync::parse_payload(&e.event_type, e.schema_version, &e.snapshot).unwrap();

@@ -591,3 +591,127 @@ async fn rows_without_a_unit_or_track_stock_take_the_new_product_defaults() {
         "empty cells take the settings; what the file says wins"
     );
 }
+
+/// CAT-008: a file from another system brings its categories, its stock and its shelves, with
+/// prices as spreadsheets write them. Run again it changes no stock.
+#[tokio::test]
+async fn a_file_from_another_system_brings_stock_shelves_and_categories() {
+    let shop = common::shop().await;
+    let imp = service(&shop);
+    let owner = &shop.owner;
+    let file = "Item name,Variant,Barcode,Price,Cost,Category,Qty on hand,Bin location,Brand,Unit\n\
+        Samba rice,,,\"Rs. 1,250.00\",980.50,Dry goods,\"24\",A3,Nipuna,ea\n\
+        Loose sugar,,,285/=,240,dry goods,12.5,,,kg\n\
+        T-shirt,S,,1950,,Clothing,3,Rail 2,,ea\n\
+        T-shirt,M,,1950,,Clothing,0,Rail 2,,ea\n\
+        Old candle,,,90,,,-4,,,ea\n";
+    let p = imp.start(owner, "old-system.csv", file.as_bytes()).await.unwrap();
+    use pos_domain::catalog::import::Column;
+    assert_eq!(p.mapping.get(&Column::OnHand), Some(&6));
+    assert_eq!(p.mapping.get(&Column::Shelf), Some(&7));
+    assert!(!p.mapping.values().any(|i| *i == 8), "nothing takes the brand");
+    let s = imp
+        .validate(owner, p.job_id, p.mapping.clone(), OnDuplicate::Error)
+        .await
+        .unwrap();
+    assert_eq!(s.problems, vec![]);
+    assert_eq!(s.new_categories, ["Clothing", "Dry goods"]);
+    assert_eq!((s.products_to_create, s.stock_rows, s.stock_kept), (4, 3, 0));
+    let done = imp.commit(owner, p.job_id).await.unwrap();
+    assert_eq!(
+        (done.categories_created, done.stock_set, done.stock_kept),
+        (2, 3, 0)
+    );
+
+    /// Name, size, shelf, on hand, price and category.
+    type Goods = (String, String, Option<String>, Option<i64>, i64, Option<String>);
+    let stock = || async {
+        let rows: Vec<Goods> = sqlx::query_as(
+            "SELECT p.name, v.label, v.shelf, b.on_hand_milli, v.price_minor, c.name
+               FROM products p JOIN product_variants v USING (product_id)
+               LEFT JOIN stock_balances b ON b.variant_id = v.variant_id AND b.bucket = 'sellable'
+               LEFT JOIN categories c ON c.category_id = p.category_id
+              ORDER BY p.name, v.label",
+        )
+        .fetch_all(shop.store.db().readers())
+        .await
+        .unwrap();
+        rows
+    };
+    let row = |n: &str, l: &str, s: Option<&str>, q: Option<i64>, p: i64, c: Option<&str>| {
+        (
+            n.to_owned(),
+            l.to_owned(),
+            s.map(str::to_owned),
+            q,
+            p,
+            c.map(str::to_owned),
+        )
+    };
+    let want = vec![
+        row("Loose sugar", "", None, Some(12_500), 28_500, Some("Dry goods")),
+        row("Old candle", "", None, None, 9_000, None),
+        row(
+            "Samba rice",
+            "",
+            Some("A3"),
+            Some(24_000),
+            125_000,
+            Some("Dry goods"),
+        ),
+        row("T-shirt", "M", Some("Rail 2"), None, 195_000, Some("Clothing")),
+        row(
+            "T-shirt",
+            "S",
+            Some("Rail 2"),
+            Some(3_000),
+            195_000,
+            Some("Clothing"),
+        ),
+    ];
+    assert_eq!(stock().await, want);
+    // One opening document says it all, with its costs, its event and its audit row.
+    let documents = count(
+        &shop,
+        "SELECT count(*) FROM inventory_documents WHERE doc_type = 'opening' AND reference = 'old-system.csv'",
+    )
+    .await;
+    let events = count(
+        &shop,
+        "SELECT count(*) FROM outbox_events WHERE event_type = 'inventory.document_posted'",
+    )
+    .await;
+    let audited = count(
+        &shop,
+        "SELECT count(*) FROM audit_events WHERE action = 'inventory.opening_posted'",
+    )
+    .await;
+    assert_eq!((documents, events, audited), (1, 1, 1));
+    let cost = count(
+        &shop,
+        "SELECT unit_cost_minor FROM stock_movements m JOIN product_variants v USING (variant_id)
+           JOIN products p USING (product_id) WHERE p.name = 'Samba rice'",
+    )
+    .await;
+    assert_eq!(cost, 98_050);
+
+    // The same file again, with other stock: what is counted stays, prices follow.
+    let again = file.replace("\"24\"", "99").replace("Clothing,0", "Clothing,5");
+    let p = imp.start(owner, "again.csv", again.as_bytes()).await.unwrap();
+    let s = imp
+        .validate(owner, p.job_id, p.mapping.clone(), OnDuplicate::Update)
+        .await
+        .unwrap();
+    assert_eq!((s.new_categories.len(), s.stock_rows, s.stock_kept), (0, 1, 3));
+    let done = imp.commit(owner, p.job_id).await.unwrap();
+    assert_eq!(
+        (done.categories_created, done.stock_set, done.stock_kept),
+        (0, 1, 3)
+    );
+    let have = stock().await;
+    let of = |name: &str, label: &str| have.iter().find(|r| r.0 == name && r.1 == label).unwrap().3;
+    assert_eq!(
+        (of("Samba rice", ""), of("T-shirt", "S"), of("T-shirt", "M")),
+        (Some(24_000), Some(3_000), Some(5_000))
+    );
+}

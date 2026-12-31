@@ -182,10 +182,14 @@ Organization management is intentionally shallow in MVP: a workspace, a business
 | CAT-005 | P0 | Support optional variants such as size, colour, model, or pack size. Each variant may have its own SKU, barcode, and price. |
 | CAT-006 | P0 | Support stock-tracked items and non-stock/service items. |
 | CAT-007 | P0 | Support decimal quantities and units such as each, kg, g, litre, metre, and box. Scale integration is not required for MVP. |
-| CAT-008 | P0 | Import products from CSV with field mapping, preview, validation, duplicate detection, and an error report. |
+| CAT-008 | P0 | Import products from CSV with field mapping, preview, validation, duplicate detection, and an error report. Categories the shop lacks are made, the quantity in stock becomes the opening stock of what was never counted, and columns that are not used are named. |
 | CAT-009 | P1 | Export catalogue data to CSV. |
 | CAT-010 | P1 | Store product images locally and synchronize them through object storage. |
 | CAT-011 | P1 | A second name for a product, in another language: found by search, and printed on the receipt with the first or instead of it. |
+| CAT-012 | P1 | Search forgives slips: where nothing holds what was typed, the nearest names in the catalogue are shown as such, and none is added without being chosen. |
+| CAT-013 | P1 | Where goods stand in the shop (a shelf): in search, the stock list, the CSV files and the list of what to order. |
+| CAT-014 | P1 | Price labels with name, price and barcode, as a PDF for sheets and label printers or on the receipt printer. Goods without a barcode get a number of the shop's own. |
+| CAT-015 | P1 | Quick items stay where they are: a new one goes last, and a manager can arrange them for every till. |
 
 Product identification must be separate from product description and price. A barcode generally carries an identifier; the store's own catalogue supplies the price, tax, stock, and display information. The barcode model should be extensible to common retail symbologies and GS1 data formats [7].
 
@@ -198,7 +202,7 @@ Product identification must be separate from product description and price. A ba
 | BAR-003 | P0 | Provide a virtual scanner in development and automated tests. |
 | BAR-004 | P0 | Resolve a barcode to a product/variant using a local indexed lookup. |
 | BAR-005 | P0 | Repeated scans increase the quantity of the matching cart line by the configured scan unit. |
-| BAR-006 | P0 | Unknown barcodes produce a clear not-found state and allow search or product creation by an authorized user. |
+| BAR-006 | P0 | Unknown barcodes produce a clear not-found state and allow search, product creation, or adding the barcode to an existing product by an authorized user. |
 | BAR-007 | P0 | Debounce accidental duplicate events only when they are demonstrably the same scanner event; do not discard legitimate rapid repeat scans. |
 | BAR-008 | P1 | Add real HID scanner integration and a physical-device compatibility test suite. |
 | BAR-009 | P2 | Add serial scanner protocols, camera decoding, GS1 AI parsing, and specialized variable-measure barcode profiles. |

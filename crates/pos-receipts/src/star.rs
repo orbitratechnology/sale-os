@@ -56,6 +56,13 @@ impl StarLine {
         self
     }
 
+    /// `ESC i n1 n2`: characters twice as high and as wide, or as they are.
+    pub fn large(&mut self, on: bool) -> &mut Self {
+        let n = u8::from(on);
+        self.buf.extend_from_slice(&[ESC, b'i', n, n]);
+        self
+    }
+
     /// Bytes already encoded in the selected code page; control bytes are dropped.
     pub fn encoded(&mut self, bytes: &[u8]) -> &mut Self {
         self.buf

@@ -305,14 +305,14 @@ fn shape(id: FontId, text: &str, dir: Option<Direction>) -> (Vec<KrillaGlyph>, V
 }
 
 /// Width of `text` in points at `size`.
-fn width(text: &str, base: FontId, size: f32) -> f32 {
+pub(crate) fn width(text: &str, base: FontId, size: f32) -> f32 {
     visual_runs(text, base).iter().map(|r| r.advance * size).sum()
 }
 
 // ---------- layout ----------
 
 #[derive(Copy, Clone, Debug, PartialEq)]
-enum Align {
+pub(crate) enum Align {
     Left,
     Right,
     Center,
@@ -320,7 +320,7 @@ enum Align {
 
 /// One thing to draw. `y` is the baseline, from the top of the page.
 #[derive(Clone, Debug)]
-enum Op {
+pub(crate) enum Op {
     Text {
         x: f32,
         y: f32,
@@ -362,9 +362,9 @@ enum Op {
     },
 }
 
-struct Layout {
-    page: (f32, f32),
-    pages: Vec<Vec<Op>>,
+pub(crate) struct Layout {
+    pub(crate) page: (f32, f32),
+    pub(crate) pages: Vec<Vec<Op>>,
 }
 
 /// The receipt PDF: `format` chooses the paper. The document is the stored one, so the PDF
@@ -394,7 +394,14 @@ pub fn render_pdf_with_logo(
         PdfFormat::A4 if doc.kind == DocumentKind::TaxInvoice => a4_grid(doc),
         PdfFormat::A4 => a4_invoice(doc, logo),
     };
-    draw(&layout, doc, logo)
+    let number = &doc.meta.receipt_number;
+    let title = match doc.kind {
+        DocumentKind::Sale => format!("Receipt {number}"),
+        DocumentKind::Return => format!("Refund receipt {number}"),
+        DocumentKind::CashSession => format!("Z summary {number}"),
+        DocumentKind::TaxInvoice => format!("Tax invoice {number}"),
+    };
+    draw(&layout, title, logo)
 }
 
 /// The logo's size in points inside a `max_w` × `max_h` box, keeping its shape.
@@ -490,7 +497,7 @@ fn grid(lines: &[text::TextLine], g: &Grid) -> (Vec<Vec<Op>>, f32) {
             x: g.x,
             y: top + extra + g.line_h * g.baseline,
             text,
-            bold: l.style == Style::Bold,
+            bold: matches!(l.style, Style::Bold | Style::Large),
             cell: g.cell,
             size: g.size,
             columns: g.columns,
@@ -633,7 +640,7 @@ impl Pager {
 }
 
 /// Word wrap by measured width; a word wider than the line is cut by characters.
-fn wrap_width(text: &str, font: FontId, size: f32, max: f32) -> Vec<String> {
+pub(crate) fn wrap_width(text: &str, font: FontId, size: f32, max: f32) -> Vec<String> {
     let mut lines = Vec::new();
     let mut cur = String::new();
     for word in text.split_whitespace() {
@@ -1160,9 +1167,9 @@ fn a4_z(doc: &ReceiptDocument, z: &ZSection) -> Layout {
 
 // ---------- drawing ----------
 
-fn draw(
+pub(crate) fn draw(
     layout: &Layout,
-    doc: &ReceiptDocument,
+    title: String,
     logo: Option<&crate::logo::Logo>,
 ) -> Result<Vec<u8>, PdfError> {
     let image = logo
@@ -1172,16 +1179,10 @@ fn draw(
         })
         .transpose()?;
     let mut document = Document::new();
-    let title = match doc.kind {
-        DocumentKind::Sale => format!("Receipt {}", doc.meta.receipt_number),
-        DocumentKind::Return => format!("Refund receipt {}", doc.meta.receipt_number),
-        DocumentKind::CashSession => format!("Z summary {}", doc.meta.receipt_number),
-        DocumentKind::TaxInvoice => format!("Tax invoice {}", doc.meta.receipt_number),
-    };
     document.set_metadata(
         krilla::metadata::Metadata::new()
             .title(title)
-            .creator("Universal Retail POS".into()),
+            .creator("Sale OS".into()),
     );
     let size =
         Size::from_wh(layout.page.0, layout.page.1).ok_or_else(|| PdfError::Write("empty page".into()))?;

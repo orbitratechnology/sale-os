@@ -136,6 +136,12 @@ commands! {
     product_get(product_id: ProductId);
     product_create(product: ProductInputDto);
     product_create_from_scan(product: ProductInputDto, barcode: String, approval_token_id: Option<ApprovalId>);
+    product_add_scanned_barcode(product_id: ProductId, variant_id: VariantId, barcode: String, pack_qty: Option<pos_domain::Quantity>, approval_token_id: Option<ApprovalId>);
+    quick_items_arrange(order: Vec<ProductId>);
+    label_items(variants: Vec<VariantId>);
+    label_items_without_barcode();
+    labels_save(order: LabelOrderDto, paper: LabelPaper, used: u32);
+    labels_print(order: LabelOrderDto);
     product_update(product_id: ProductId, base_version: u32, product: ProductInputDto);
     product_archive(product_id: ProductId, base_version: u32);
     catalog_lookup_code(code: String);

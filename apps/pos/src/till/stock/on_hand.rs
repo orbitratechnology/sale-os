@@ -74,8 +74,11 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                 .into_iter()
                 .filter(|r| {
                     let sku = r.sku.as_deref().unwrap_or_default().to_lowercase();
+                    let shelf = r.shelf.as_deref().unwrap_or_default().to_lowercase();
                     (asked.which != Which::BelowZero || r.sellable.is_negative())
-                        && (named(r).to_lowercase().contains(&wanted) || sku.contains(&wanted))
+                        && (named(r).to_lowercase().contains(&wanted)
+                            || sku.contains(&wanted)
+                            || shelf.contains(&wanted))
                 })
                 .collect::<Vec<_>>())
         },
@@ -148,6 +151,13 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                         )
                         .only_when(move || !crowded()),
                         ui::column(
+                            || t!("catalog.shelf"),
+                            110.0,
+                            |r: &StockRowDto| r.shelf.clone().unwrap_or_default(),
+                        )
+                        // A shop that names no shelves has no empty column for them.
+                        .only_when(move || !crowded() && list.any(|r| r.shelf.is_some())),
+                        ui::column(
                             || t!("common.on_hand"),
                             100.0,
                             |r: &StockRowDto| money::quantity(r.sellable),
@@ -191,7 +201,10 @@ pub fn on_hand(store: Till, tabs: impl IntoElement) -> impl IntoElement {
                     |r| Brief {
                         mark: Some(ui::Mark::Product(r.look)),
                         title: named(r),
-                        detail: r.sku.clone().unwrap_or_default(),
+                        detail: words::joined([
+                            r.sku.clone().unwrap_or_default(),
+                            r.shelf.clone().unwrap_or_default(),
+                        ]),
                         value: money::quantity(r.sellable),
                         state: (r.status != "ok").then(|| state(r)),
                     },

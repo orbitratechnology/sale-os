@@ -68,6 +68,19 @@ impl Bitmap {
         }
     }
 
+    /// The same picture with every dot twice as wide and as high.
+    pub fn doubled(&self) -> Self {
+        let mut out = Self::new(self.width * 2, self.height * 2);
+        for y in 0..out.height {
+            for x in 0..out.width {
+                if self.get(x / 2, y / 2) {
+                    out.set(x, y);
+                }
+            }
+        }
+        out
+    }
+
     /// Dots with ink.
     pub fn ink(&self) -> usize {
         self.data.iter().map(|b| b.count_ones() as usize).sum()

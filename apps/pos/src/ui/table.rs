@@ -274,6 +274,11 @@ impl<T: Clone + PartialEq + 'static> Rows<T> {
         self.total.get()
     }
 
+    /// Whether one of the rows at hand is such a one.
+    pub fn any(self, such: impl Fn(&T) -> bool) -> bool {
+        self.held.with(|rows| rows.iter().any(such))
+    }
+
     /// Why the last question had no answer.
     pub fn problem(self) -> Option<String> {
         self.problem.get()

@@ -17,6 +17,9 @@ money, and hardware independence. This ADR records the engineering choice the ba
 - Name search uses **SQLite FTS5**:
   - `unicode61 remove_diacritics 2`
   - prefix indexes 2 and 3
+- Where nothing holds what was typed, each word the catalogue does not have is replaced by its nearest ones: one slip
+  in 4 to 7 letters, two from 8 (added 2026-12-31, CAT-012). The words come from the index itself (`fts5vocab`), so a
+  right spelling costs nothing more and there is no second list to keep.
 - The FTS index is maintained by the store inside the same transaction as the catalogue write.
 
 ## Consequences

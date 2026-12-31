@@ -46,6 +46,8 @@ pub struct Variant {
     pub codes: Vec<Code>,
     pub low: String,
     pub per_scan: String,
+    /// Where it stands in the shop.
+    pub place: String,
 }
 
 impl Default for Variant {
@@ -60,6 +62,7 @@ impl Default for Variant {
             codes: Vec::new(),
             low: String::new(),
             per_scan: "1".into(),
+            place: String::new(),
         }
     }
 }
@@ -200,6 +203,7 @@ impl Draft {
                         .collect(),
                     low: v.low_stock_threshold.map(count).unwrap_or_default(),
                     per_scan: count(v.scan_qty),
+                    place: v.shelf.clone().unwrap_or_default(),
                 })
                 .collect(),
             shelf: Vec::new(),
@@ -408,6 +412,7 @@ impl Draft {
                 track_stock: self.kind == ProductType::Stock,
                 low_stock_threshold,
                 scan_qty: Some(scan_qty),
+                shelf: Some(v.place.trim().to_owned()).filter(|s| !s.is_empty()),
                 barcodes,
             });
         }
@@ -616,6 +621,7 @@ mod tests {
             track_stock: true,
             low_stock_threshold: low.map(Quantity::from_milli),
             scan_qty: Quantity::ONE,
+            shelf: Some("Rail 2".into()),
             barcodes: pack,
             archived: false,
         };

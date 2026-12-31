@@ -29,6 +29,12 @@ applies to Sale OS.
 | Discounts below cost | Need a manager; deals and prices below cost are marked | `mistakes.rs`, `deals.rs` |
 | Refunds larger than the cash in the drawer | Need a manager, who is not told how much is missing | `cash_sessions.rs` |
 | Printers that change their address, drawers that don't open | Steps in three languages, and "Look for it on the network" | `operations.rs`, `phone.rs` |
+| A misspelled name finds nothing | The nearest names are shown; Enter alone adds none of them | `spelling.rs`, `goods.rs` |
+| Items without a barcode | Price labels with a number of the shop's own ([ADR-034](adr/0034-price-labels-and-the-shops-own-barcodes.md)) | `labels.rs`: read back by a decoder |
+| An unknown barcode on goods the shop has | "It's on a product I have", also for cartons | `goods.rs` |
+| Moving from another system loses stock and shelves | The CSV import takes both, makes missing categories, reads "Rs. 1,250.00", and names the columns it leaves out | `import.rs` |
+| Buttons that move | A new quick item goes last; a manager arranges them for every till | `catalog.rs` |
+| Sizes stood as M, L, S beside the bill | **A fault found on the way**, fixed | `catalog.rs` |
 
 ## Does not apply, or waits
 

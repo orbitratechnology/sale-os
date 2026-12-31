@@ -114,7 +114,10 @@ pub fn encode(lines: &[TextLine], opts: &EncodeOptions) -> Vec<u8> {
     let columns = opts.columns.unwrap_or_else(|| {
         lines
             .iter()
-            .map(|l| l.text.chars().map(char_columns).sum::<usize>())
+            .map(|l| {
+                let wide = if l.style == Style::Large { 2 } else { 1 };
+                l.text.chars().map(char_columns).sum::<usize>() * wide
+            })
             .max()
             .unwrap_or(0)
     });
@@ -130,12 +133,15 @@ pub fn encode(lines: &[TextLine], opts: &EncodeOptions) -> Vec<u8> {
         w.drawer(pin);
     }
     let mut bold = false;
+    let mut large = false;
     for l in lines {
         let want = l.style == Style::Bold;
         if want != bold {
             w.bold(want);
             bold = want;
         }
+        let twice = l.style == Style::Large;
+        let columns = if twice { columns / 2 } else { columns };
         if l.style == Style::Barcode && w.symbol(l.text.trim(), opts, columns) == Symbol::Barcode {
             // The barcode prints the number below itself.
             continue;
@@ -158,11 +164,19 @@ pub fn encode(lines: &[TextLine], opts: &EncodeOptions) -> Vec<u8> {
                     }
                 })
                 .collect();
-            w.raster(&crate::raster::render_line(&text, want, columns));
+            let picture = crate::raster::render_line(&text, want, columns);
+            w.raster(&if twice { picture.doubled() } else { picture });
             continue;
+        }
+        if twice != large {
+            w.large(twice);
+            large = twice;
         }
         w.text(&fit(&l.text, columns, &page_set), pages, &mut current);
         w.lf();
+    }
+    if large {
+        w.large(false);
     }
     if bold {
         w.bold(false);
@@ -447,6 +461,18 @@ impl Writer {
         }
     }
 
+    fn large(&mut self, on: bool) {
+        match self {
+            Writer::EscPos(p) => {
+                p.large(on);
+            }
+            Writer::Star(p) => {
+                p.large(on);
+            }
+            Writer::Plain(_) => {}
+        }
+    }
+
     fn align(&mut self, a: Align) {
         match self {
             Writer::EscPos(p) => {
@@ -703,6 +729,10 @@ fn cmd(s: impl Into<String>) -> Op {
     Op::Command(s.into())
 }
 
+fn size_name(wide: u8, high: u8) -> String {
+    format!("SIZE {}x{}", wide + 1, high + 1)
+}
+
 fn align_name(n: u8) -> &'static str {
     match n {
         0 | 48 => "left",
@@ -749,6 +779,7 @@ fn parse_escpos(rest: &[u8]) -> Option<(Op, usize)> {
         [ESC, b'@', ..] => (cmd("INIT"), 2),
         [ESC, b'a', n, ..] => (cmd(format!("ALIGN {}", align_name(*n))), 3),
         [ESC, b'E', n, ..] => (cmd(format!("BOLD {}", if *n & 1 == 0 { "off" } else { "on" })), 3),
+        [GS, b'!', n, ..] => (cmd(size_name(n >> 4, n & 7)), 3),
         [ESC, b'd', n, ..] => (cmd(format!("FEED {n}")), 3),
         [ESC, b't', n, ..] => (Op::CodePage(*n), 3),
         [ESC, b'p', m, t1, t2, ..] => {
@@ -856,6 +887,7 @@ fn parse_star(rest: &[u8]) -> Option<(Op, usize)> {
         [ESC, GS, b'y', b'P', ..] => (cmd("QR print"), 4),
         [ESC, b'E', ..] => (cmd("BOLD on"), 2),
         [ESC, b'F', ..] => (cmd("BOLD off"), 2),
+        [ESC, b'i', high, wide, ..] => (cmd(size_name(*wide, *high)), 4),
         [ESC, b'a', n, ..] => (cmd(format!("FEED {n}")), 3),
         [ESC, b'd', n, ..] => {
             let label = match n {

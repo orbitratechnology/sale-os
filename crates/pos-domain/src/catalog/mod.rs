@@ -8,6 +8,7 @@ pub mod label;
 pub mod look;
 pub mod product;
 pub mod scan;
+pub mod spelling;
 pub mod unit;
 
 pub use barcode::{BarcodeError, NormalizedBarcode, Symbology, gtin_check_digit, normalize_barcode};

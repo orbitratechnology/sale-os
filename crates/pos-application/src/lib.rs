@@ -20,6 +20,7 @@ pub mod devices;
 pub mod exchange;
 pub mod export;
 pub mod import;
+pub mod labels;
 pub mod link;
 pub mod mode;
 pub mod payments;

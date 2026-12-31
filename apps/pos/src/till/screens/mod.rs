@@ -11,6 +11,7 @@ pub fn screen(at: Screen) -> AnyElement {
         Screen::Categories => catalog::categories().into_element(),
         Screen::Deals => catalog::deals().into_element(),
         Screen::Import => catalog::import().into_element(),
+        Screen::Labels { of, back } => catalog::labels(of, back).into_element(),
         Screen::Editor {
             product,
             barcode,

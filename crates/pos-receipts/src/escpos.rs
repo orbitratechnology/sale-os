@@ -60,6 +60,12 @@ impl EscPos {
         self
     }
 
+    /// `GS ! n`: characters twice as wide and as high, or as they are.
+    pub fn large(&mut self, on: bool) -> &mut Self {
+        self.buf.extend_from_slice(&[GS, b'!', if on { 0x11 } else { 0 }]);
+        self
+    }
+
     /// ASCII text: printable ASCII passes through, any other character becomes `?` and
     /// control characters are dropped. For other scripts use [`crate::printer::encode`],
     /// which selects code pages and transliterates.

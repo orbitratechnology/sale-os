@@ -4,7 +4,7 @@ use super::commands::Command;
 use crate::till::checkout::cart::{Ask, Cart};
 use crate::till::native::{back_up, native};
 use crate::till::settings::Place;
-use crate::till::state::{Screen, Till};
+use crate::till::state::{Return, Screen, Till};
 use crate::ui::{self, Action, icons};
 use nsh_core::prelude::*;
 use std::rc::Rc;
@@ -63,6 +63,32 @@ fn actions(cart: Cart, keys: Signal<bool>) -> Vec<Action> {
         icon: icons::LIFE_BUOY,
         key: None,
         run: Rc::new(move || cart.ask(Ask::Trouble)),
+    });
+    if untracked(|| store.manages()) {
+        all.push(Action {
+            group: t!("common.products"),
+            name: t!("checkout.arrange_quick_items"),
+            also: "arrange order quick items favourites sort".to_owned(),
+            icon: icons::STAR,
+            key: None,
+            run: Rc::new(move || {
+                store.go(Screen::Till);
+                cart.ask(Ask::Arrange);
+            }),
+        });
+    }
+    all.push(Action {
+        group: t!("common.products"),
+        name: t!("labels.price_labels"),
+        also: "price labels stickers barcode print shelf".to_owned(),
+        icon: icons::TAG,
+        key: None,
+        run: Rc::new(move || {
+            store.go(Screen::Labels {
+                of: Vec::new(),
+                back: Return::Till,
+            });
+        }),
     });
     all.extend(this_till(store));
     all.push(Action {

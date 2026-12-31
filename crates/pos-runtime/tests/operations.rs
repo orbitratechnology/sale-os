@@ -232,7 +232,32 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             Perm(BarcodeCreateFromScan),
             json!({"product": product["product"].clone(), "barcode": "NOT-ON-IT", "approvalTokenId": null}),
         ),
+        (
+            "product_add_scanned_barcode",
+            Perm(BarcodeCreateFromScan),
+            json!({"productId": UNKNOWN_ID, "variantId": UNKNOWN_ID, "barcode": "4791234567891", "packQty": null,
+                   "approvalTokenId": null}),
+        ),
         ("product_create", Perm(CatalogEdit), product),
+        ("quick_items_arrange", Perm(CatalogEdit), json!({"order": []})),
+        (
+            "label_items",
+            Perm(CatalogView),
+            json!({"variants": [UNKNOWN_ID]}),
+        ),
+        ("label_items_without_barcode", Perm(CatalogView), json!({})),
+        // Labels for nothing: refused after the role check, before anything is asked or printed.
+        (
+            "labels_save",
+            Perm(CatalogView),
+            json!({"order": {"items": [], "price": true, "otherName": false, "giveNumbers": false},
+                   "paper": "sheet24", "used": 0}),
+        ),
+        (
+            "labels_print",
+            Perm(CatalogView),
+            json!({"order": {"items": [], "price": true, "otherName": false, "giveNumbers": false}}),
+        ),
         ("product_update", Perm(CatalogEdit), update),
         (
             "product_archive",

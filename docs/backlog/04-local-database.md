@@ -313,6 +313,8 @@ CREATE INDEX ix_products_category ON products(category_id) WHERE status = 'activ
 -- 0028 (ADR-033): payment_corrections (correction_id, sale_id, tender_id, seq, from_type, to_type,
 -- amount_minor, external_reference, made_by, approved_by, made_at), append-only; the view `payments` is
 -- `tenders` as each counts today. cash_sessions gain `checked_json`: the card machine beside the till.
+-- 0029 (CAT-012, CAT-013): variants gain `shelf`; `product_search_words` (fts5vocab) lists the words of
+-- the search index for names that were nearly typed. It stores nothing of its own.
 
 CREATE TABLE product_variants (
   variant_id                 TEXT PRIMARY KEY,

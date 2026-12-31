@@ -162,7 +162,7 @@ fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
             },
         ),
         // It has a page part of its own.
-        SettingKindDto::PaymentCode => view().into_element(),
+        SettingKindDto::PaymentCode | SettingKindDto::Products => view().into_element(),
         SettingKindDto::Lines { max_lines, max_chars } => lines(one, name, about, max_lines, max_chars),
     }
 }
