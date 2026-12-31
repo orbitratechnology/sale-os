@@ -11,7 +11,7 @@ use pos_domain::cart::AddVia;
 use pos_domain::catalog::{ProductInput, ProductType, Unit, VariantInput};
 use pos_domain::settlement::{TenderInput, TenderKind};
 use pos_domain::{Money, VariantId};
-use pos_local_db::backup::{self, BackupKind};
+use pos_local_db::backup::{self, BackupKind, Keep};
 use pos_local_db::{DbOptions, LocalDb, StoreError};
 use std::sync::Arc;
 
@@ -214,7 +214,7 @@ async fn retention_per_kind_and_a_second_folder() {
     assert_eq!(all[0].id, daily.id, "newest first");
 
     let usb = tempfile::TempDir::new().unwrap();
-    let copied = backup::copy_to(&daily, usb.path()).unwrap();
+    let copied = backup::copy_to(&daily, usb.path(), Keep::ByKind).unwrap();
     assert_eq!(copied.meta, daily.meta);
     assert!(
         backup::verify(&copied.path, None, &std::env::temp_dir())
@@ -223,6 +223,33 @@ async fn retention_per_kind_and_a_second_folder() {
             .restorable()
     );
     assert_eq!(backup::list(usb.path()).len(), 1);
+}
+
+/// A network folder that several tills use: each clears away its own old copies only. A folder that
+/// is not there is not made: that would be on this computer's own disk.
+#[tokio::test]
+async fn tills_share_a_folder_and_keep_their_own() {
+    let (one, other) = (common::shop().await, common::shop().await);
+    let shared = tempfile::TempDir::new().unwrap();
+    let mut theirs = Vec::new();
+    for _ in 0..3 {
+        let b = other.store.db().backup(BackupKind::Daily).await.unwrap();
+        theirs.push(backup::copy_to(&b, shared.path(), Keep::Newest(7)).unwrap().id);
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+    for _ in 0..9 {
+        let b = one.store.db().backup(BackupKind::Hourly).await.unwrap();
+        backup::copy_to(&b, shared.path(), Keep::Newest(7)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+    let all = backup::list(shared.path());
+    assert_eq!(all.len(), 3 + 7);
+    assert!(theirs.iter().all(|id| all.iter().any(|b| b.id == *id)));
+
+    let b = one.store.db().backup(BackupKind::Daily).await.unwrap();
+    let out = shared.path().join("not plugged in");
+    assert!(backup::copy_to(&b, &out, Keep::ByKind).is_err());
+    assert!(!out.exists());
 }
 
 /// RUSTSEC-2026-0459: a backup is never opened beside a stranger's `-wal`. One placed next to
@@ -235,7 +262,7 @@ async fn a_wal_file_beside_a_backup_is_never_opened() {
     sell(&shop, tea).await;
     let made = db.backup(BackupKind::Manual).await.unwrap();
     let usb = tempfile::TempDir::new().unwrap();
-    let copied = backup::copy_to(&made, usb.path()).unwrap();
+    let copied = backup::copy_to(&made, usb.path(), Keep::ByKind).unwrap();
     let mut wal = copied.path.as_os_str().to_owned();
     wal.push("-wal");
     std::fs::write(&wal, vec![0xA5u8; 64 * 1024]).unwrap();

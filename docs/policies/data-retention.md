@@ -14,7 +14,9 @@
 | Products, prices, staff, settings | While in use; archived products stay for history | The owner |
 | Carts | Open and parked carts until finished or discarded; finished carts stay as audit history | — |
 | Logs (`<app data>\logs`) | **7 days** (daily files; older ones deleted automatically) | Sale OS (enforced by the log writer) |
-| Backups (`<app data>\backups` and the second folder) | Hourly 24, daily 14, at shutdown 5, before an update 10, made by hand 20, before a restore 5 | Sale OS, per kind, as new ones are made |
+| Backups (`<app data>\backups`, and copies on sticks, disks and network folders) | Hourly 24, daily 14, at shutdown 5, before an update 10, made by hand 20, before a restore 5 | Sale OS, per kind and till, as new ones are made |
+| Copies in the folder of a drive on the web | The newest 7 of each till | Sale OS, as new ones are made. The drive may keep deleted files longer |
+| Copies in a place that was removed from the list, and backups saved or shared by hand | Until someone deletes them | The user |
 | Diagnostics bundles and data exports | Where the user saved them | The user |
 
 Everything on the till is encrypted at rest (ADR-023). Staff PINs are stored only as Argon2id

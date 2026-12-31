@@ -16,15 +16,18 @@ shop goes live and again after any change to backups or the database.
 
 `<app data>` is `%APPDATA%\dev.saleos.pos` on Windows. Each backup has a `.json`
 description beside it (when, why, schema version, last outbox sequence, number of sales).
-When the owner has chosen a **second folder** (Settings → Backups), every new backup is also
-copied there, such as a USB stick that goes home at night. A backup is written under a temporary
+Settings → Backups says **where copies go**: up to five places, such as a USB stick that goes home at night,
+another disk, a network folder, or the folder that OneDrive, Google Drive, Dropbox or iCloud keeps on this computer
+([ADR-038](../adr/0038-copies-go-to-several-places.md)). Each gets every new backup, a drive on the web one a day. The top of
+the page says when a copy last left the device, and what is wrong with a place stands at that place. Several tills
+may use one folder. A backup is written under a temporary
 name and renamed when complete, so a file named like a backup is always whole.
 
 On a phone or tablet the folder belongs to the system (Files on an iPhone or iPad, the folder
 picker on Android), where nothing can be renamed safely. There the description is written last:
 **a backup without its `.json` was cut off, and Sale OS never offers it.** Android does not give
 apps the Download folder or the top of the device's storage. To check or restore a backup that is
-only in the folder, the till first copies it into `<app data>/backup-work`, and removes it after.
+only there, the till first copies it into `<app data>/backup-work`, and removes it after.
 
 ## Restoring (the owner, in the app)
 
@@ -62,7 +65,8 @@ came by email or from a drive on the web) and the **recovery key** the owner wro
    the last receipt.
 4. **Bring it back here.** Sale OS starts again as that till; on a phone, close it and open it again.
 5. Switch the old device off for good: both would give the same receipt numbers. Print a test receipt, and choose
-   the second folder again.
+   the
+   places for copies again.
 
 Sales made after the backup are only on the old device. If its disk can still be read, its `pos.db` is as good
 as a backup: choose it as **One file**.
@@ -73,12 +77,12 @@ A failing disk, mostly. The message stands over every screen, or in place of the
 open at all.
 
 1. Press **Repair…** (or read on, when it is the whole screen). Sale OS finds its newest good backup, here or
-   in the second folder, and says how many sales made since then it can still read.
+   where its copies go, and says how many sales made since then it can still read.
 2. The owner types their PIN and presses **Repair and restart**. The backup takes the place of the damaged
    data, and the sales, returns, stock and changes since are done again.
 3. When it says that some of the last sales may be missing, compare the sales history with the printed receipts.
 4. The damaged file is kept as a "Before a restore" backup. A disk that did this once does it again: replace it,
-   and choose a second folder on another one first.
+   and add a place on another one first.
 
 No good backup found: **Another backup** takes one from a stick or a file.
 
@@ -158,13 +162,16 @@ Automated, run on every CI build:
   that was not made, and mostly with everything.
 - `crates/pos-runtime/tests/recover.rs`: a new device takes a till from a stick and from a renamed file; a
   damaged one is repaired with the owner's PIN; a database that is gone comes back from the backups beside it.
+- `crates/pos-runtime/tests/places.rs`: sticks and a drive side by side, one that is out, one whose copy went bad,
+  and the reminder after a week.
 - `apps/pos/tests` (the settings' backups page): "Back up now", Check and the
   confirmation, on the real screens.
 
 By hand, on the pilot machine before go-live (record the date and the result below):
 
 1. Make three sales. **Back up now**. Make two more sales.
-2. Choose a second folder on a USB stick; check a backup appears there.
+2. Add a folder on a USB stick as a place; check a backup appears there. Pull the stick out, sell something, put it
+   back: within ten minutes the newest backup is on it.
 3. Restore the manual backup. After the restart, sales history shows three sales.
 4. Restore the "Before a restore" backup. Five sales again.
 5. On another PC, bring the till back from the USB stick ("On a new device"): the same sales, and the next

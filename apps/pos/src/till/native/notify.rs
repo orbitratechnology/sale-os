@@ -4,9 +4,11 @@
 use super::{Choice, Native};
 use crate::till::checkout::cart::Cart;
 use crate::till::state::{Screen, Stage, Till};
+use crate::till::words::without_a_copy;
 use nsh_core::notifications::Notification;
 use nsh_core::platform::Lifecycle;
 use nsh_core::prelude::*;
+use pos_runtime::BackupNotice;
 use pos_runtime::api;
 use pos_runtime::dto::{ProductFilterDto, ProductStatusDto};
 use std::collections::HashSet;
@@ -152,18 +154,26 @@ fn conflicts(native: Native) {
 
 fn backups(till: Till) {
     spawn(async move {
-        let mut before = false;
+        let mut before = None;
         loop {
-            let now = till.with_services(pos_runtime::AppServices::backup_trouble);
-            if now && !before {
+            let now = till.with_services(pos_runtime::AppServices::backup_notice);
+            // How many days it is by now is no news.
+            let news = now.map(|n| std::mem::discriminant(&n));
+            if let Some(notice) = now.filter(|_| news != before) {
+                let title = match notice {
+                    BackupNotice::Failed => t!("native.backup_failed"),
+                    BackupNotice::Old { days } => without_a_copy(days),
+                };
                 let body = if untracked(|| till.owns()) {
                     t!("native.backup_failed_owner")
                 } else {
                     t!("native.backup_failed_manager")
                 };
-                untracked(|| Topic::Backup.tell(till, t!("native.backup_failed"), body));
+                untracked(|| Topic::Backup.tell(till, title, body));
+            } else if now.is_none() && before.is_some() {
+                close_notification(Topic::Backup.id());
             }
-            before = now;
+            before = news;
             timer(BACKUPS).await;
         }
     });

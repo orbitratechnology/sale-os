@@ -426,14 +426,14 @@ async fn the_owner_is_told_when_the_cloud_has_no_room() {
     let device = Device::new(&cloud.url);
     let till = device.start().await;
     till.open_shop(&email, &password).await;
-    assert!(!till.0.backup_trouble());
+    assert_eq!(till.0.backup_notice(), None);
     assert_eq!(
         till.ask("backup_send_to_cloud", json!({})).await.unwrap_err(),
         "SYNC_BACKUPS_FULL"
     );
     let status = till.get("backup_status", json!({})).await;
     assert_eq!(status["cloud"]["problem"], "SYNC_BACKUPS_FULL");
-    assert!(till.0.backup_trouble(), "shown outside the settings too");
+    assert!(till.0.backup_notice().is_some(), "shown outside the settings too");
     // Selling, and the backup on the device, go on.
     till.sell().await;
     assert!(

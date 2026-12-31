@@ -61,8 +61,9 @@ The steps below are for Windows, where the pilot is; the others are the same but
    - **Without it, backups cannot be opened on another computer.**
 5. **Logo.** Settings → Business → Choose a logo… (PNG or JPEG). It is printed on receipts
    saved as PDF.
-6. **Second backup folder.** Settings → Backups → Choose a folder… (a USB stick, ideally
-   BitLocker To Go). Phones and tablets have it too: make a folder on the stick first.
+6. **Where copies go.** Settings → Backups → Add a place: a USB stick, and the shop's own OneDrive, Google Drive or
+   Dropbox if it is on this computer. Two places are better than one. Phones and tablets have it too: make a folder on
+   the stick first.
 7. **Practise** a few sales, a return, and a drawer open and close. Then **Go live** (the
    SANDBOX banner → Go live…). Sandbox sales stay excluded from reports.
 
@@ -94,8 +95,8 @@ Only when the shop uses the cloud (several tills, or reports away from the shop)
    - "Offline (n pending)" is fine overnight: it sends when the internet is back.
    - "Attention needed": see §7.
 4. Backups happen on their own: daily, hourly when something changed, and when the app closes.
-   A linked till also sends one a day to the cloud. Once a week, check Settings → Backups shows
-   recent ones in every place.
+   A linked till also sends one a day to the cloud. When no copy has left the till for a week, it says so to
+   owners and managers. Put the stick in, or see Settings → Backups.
 
 ## 5. A replaced or broken PC
 

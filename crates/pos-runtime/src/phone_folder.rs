@@ -5,7 +5,7 @@
 //! A backup is a file and its description. The description is written last and removed first, so
 //! a file without one is a copy that was cut off, and is never offered as a backup.
 
-use pos_local_db::backup::{BackupInfo, BackupKind, BackupMeta};
+use pos_local_db::backup::{BackupInfo, BackupMeta};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io;
@@ -210,20 +210,21 @@ pub(crate) fn copy(
         return Err(io::Error::other("the copy's description is not there"));
     }
     known.insert(backup.id.clone(), backup.meta.clone());
-    tidy(folder, place, backup.meta.kind, work, known, now)
+    tidy(folder, place, &backup.meta, work, known, now)
 }
 
-/// Removes the backups over the number kept of `kind`, and copies cut off long ago.
+/// Removes the till's backups over the number kept of a kind, and copies cut off long ago.
 fn tidy(
     folder: &dyn PhoneFolder,
     place: &Place,
-    kind: BackupKind,
+    newest: &BackupMeta,
     work: &Path,
     known: &mut Known,
     now: i64,
 ) -> io::Result<()> {
     let all = list(folder, place, work, known)?;
-    for old in all.iter().filter(|b| b.meta.kind == kind).skip(kind.keep()) {
+    let same = |b: &&BackupInfo| b.meta.kind == newest.kind && b.meta.same_till(newest);
+    for old in all.iter().filter(same).skip(newest.kind.keep()) {
         remove(folder, place, &old.id)?;
         known.remove(&old.id);
     }

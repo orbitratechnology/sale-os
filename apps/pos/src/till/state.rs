@@ -11,7 +11,7 @@ use pos_domain::staff::StaffCard;
 use pos_domain::{ApprovalId, ApprovalScope, ErrorCode, Money, ProductId, VariantId};
 use pos_domain::{Currency, CurrencyCode};
 use pos_runtime::dto::{BootstrapState, PreferencesDto, SessionDto, WorkspaceDto};
-use pos_runtime::{ApiError, AppServices, api};
+use pos_runtime::{ApiError, AppServices, BackupNotice, api};
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::future::Future;
@@ -163,6 +163,8 @@ pub struct Till {
     fault: Signal<Option<ApiError>>,
     /// The data turned out to be damaged while the till runs.
     damaged: Signal<bool>,
+    /// Days without a copy of the data outside the till, once they are worth a word.
+    without_a_copy: Signal<Option<u32>>,
     workspace: Signal<Option<WorkspaceDto>>,
     session: Signal<Option<SessionDto>>,
     preferences: Signal<PreferencesDto>,
@@ -217,6 +219,7 @@ impl Till {
             stage: signal(Stage::Starting),
             fault: signal(None),
             damaged: signal(false),
+            without_a_copy: signal(None),
             workspace: signal(None),
             session: signal(None),
             preferences: signal(PreferencesDto {
@@ -325,19 +328,32 @@ impl Till {
         self.stage.get()
     }
 
-    /// Whether the data is damaged though the till still runs ([`Till::look_for_damage`]).
+    /// Whether the data is damaged though the till still runs ([`Till::look_after_the_data`]).
     pub fn damaged(self) -> bool {
         self.damaged.get()
     }
 
-    /// Looks now and then whether the check at the start, or a backup since, found damage.
-    pub fn look_for_damage(self) {
+    /// Days without a copy of the data outside the till, once they are worth a word.
+    pub fn without_a_copy(self) -> Option<u32> {
+        self.without_a_copy.get()
+    }
+
+    /// Looks now and then whether the check at the start, or a backup since, found damage, and how
+    /// long ago a copy left the till.
+    pub fn look_after_the_data(self) {
         const EVERY: Duration = Duration::from_secs(20);
         spawn(async move {
             loop {
                 let now = self.with_services(AppServices::damaged);
                 if now != self.damaged.get_untracked() {
                     self.damaged.set(now);
+                }
+                let days = match self.with_services(AppServices::backup_notice) {
+                    Some(BackupNotice::Old { days }) => Some(days),
+                    _ => None,
+                };
+                if days != self.without_a_copy.get_untracked() {
+                    self.without_a_copy.set(days);
                 }
                 timer(EVERY).await;
             }

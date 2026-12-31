@@ -12,6 +12,7 @@ mod dispatch;
 pub mod dto;
 mod error;
 mod phone_folder;
+mod places;
 mod services;
 mod sync_loop;
 
@@ -24,6 +25,7 @@ pub mod usb {
     };
 }
 
+pub use backups::BackupNotice;
 #[cfg(feature = "dispatch")]
 pub use dispatch::{COMMANDS, dispatch};
 pub use error::{ApiError, ErrorDetails};

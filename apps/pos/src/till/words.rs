@@ -203,6 +203,7 @@ pub fn action(stored: &str) -> String {
         "tax.config_updated" => t!("audit.taxes_changed"),
         "register.updated" => t!("audit.till_details_changed"),
         "backup.created" => t!("audit.backup_made"),
+        "backup.copied" => t!("audit.backup_copied"),
         "backup.restored" => t!("audit.backup_restored"),
         "security.recovery_key_viewed" => t!("audit.recovery_key_viewed"),
         "sync.linked" => t!("audit.linked_to_the_cloud"),
@@ -254,6 +255,15 @@ pub fn sales(n: u32) -> String {
         t!("settings.1_sale")
     } else {
         t!("settings.n_sales", n = n)
+    }
+}
+
+/// So long without a copy outside the till.
+pub fn without_a_copy(days: u32) -> String {
+    if days == 1 {
+        t!("backups.no_copy_for_a_day")
+    } else {
+        t!("backups.no_copy_for_n_days", n = days)
     }
 }
 

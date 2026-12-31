@@ -333,13 +333,13 @@ fn a_backup_that_fails_is_known_until_one_succeeds() {
     }
     std::fs::write(&folder, "").unwrap();
     till.run(api::backup::backup_now(&till.services)).unwrap_err();
-    assert!(till.services.backup_trouble());
+    assert!(till.services.backup_notice().is_some());
     assert!(told(&till).is_empty(), "the till looks once a minute");
 
     std::fs::remove_file(&folder).unwrap();
     choose(&mut till, "Back up now");
     till.see("Backup written");
-    assert!(!till.services.backup_trouble());
+    assert_eq!(till.services.backup_notice(), None);
 }
 
 #[test]

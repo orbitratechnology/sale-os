@@ -1,8 +1,9 @@
-//! Backups and restore (E19-T03), owner only: the backups there are, "Back up now", the second
-//! folder (chosen in the system dialog, opened by Rust), a full check of a backup, and restore.
+//! Backups and restore (E19-T03), owner only: the backups there are, "Back up now", the places
+//! copies go to (a folder is chosen in the system dialog), a full check of a backup, and restore.
 
 use crate::api::app::err;
-use crate::backups::{At, Backups, Opened};
+use crate::backups::{AddError, At, Backups, Opened, now_ms};
+use crate::places::{self, To, Trouble};
 use crate::{ApiError, AppServices, card_guard};
 use pos_domain::{ErrorCode, Permission, Timestamp};
 use pos_local_db::backup::{self, BackupInfo, BackupKind};
@@ -23,8 +24,8 @@ pub struct BackupDto {
     pub size_kb: u32,
     /// Not known when its description is gone.
     pub sales: Option<u32>,
-    /// Only in the second folder (the copy on this computer was pruned or lost).
-    pub second_folder_only: bool,
+    /// Only in this place (the copy on this computer was cleared away or lost).
+    pub only_in: Option<String>,
     /// Only in the cloud: it is fetched when it is checked or restored.
     pub cloud_only: bool,
 }
@@ -43,12 +44,20 @@ pub struct CloudCopyDto {
 #[serde(rename_all = "camelCase")]
 pub struct BackupStatusDto {
     pub backups: Vec<BackupDto>,
-    /// Where the second copies go, as the system names the folder (shown to the owner).
-    pub second_folder: Option<String>,
-    /// The last copy to it failed with this.
-    pub second_folder_problem: Option<String>,
-    /// Where they went is not known any more: the note of it was damaged.
-    pub second_folder_forgotten: bool,
+    /// Where copies go.
+    pub places: Vec<BackupPlaceDto>,
+    /// Drives on the web whose folders are on this computer and get no copies yet.
+    pub drives: Vec<FoundDriveDto>,
+    /// Another place can be added.
+    pub room: bool,
+    /// Where the copies went is not known any more: the note of it was damaged.
+    pub places_forgotten: bool,
+    /// When the last copy that is not on this computer's own disk was made (RFC 3339).
+    pub safe_at: Option<String>,
+    /// So many days without such a copy, once they are worth a word.
+    pub days_without: Option<u32>,
+    /// After so many days; 0 is never.
+    pub remind_after: u32,
     /// A linked register gets its sales after the backup back from the cloud; an unlinked one
     /// loses them.
     pub linked: bool,
@@ -60,6 +69,38 @@ pub struct BackupStatusDto {
     pub recovery_key_confirmed: bool,
     /// Only a linked till has any. One that is not encrypted sends none.
     pub cloud: Option<CloudCopyDto>,
+}
+
+/// A place that gets copies of the backups.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupPlaceDto {
+    pub id: String,
+    /// As the system names it.
+    pub name: String,
+    /// What is put there goes over the internet: one copy a day.
+    pub online: bool,
+    /// On the disk this till's data is on, so it does not help when that dies.
+    pub same_disk: bool,
+    /// Made (RFC 3339).
+    pub last_at: Option<String>,
+    /// Read back, all of it, and found whole.
+    pub checked_at: Option<String>,
+    /// It was not there the last time: a stick that is out.
+    pub away: bool,
+    /// The copy there was read back and is not whole.
+    pub damaged: bool,
+    /// The last copy failed with this.
+    pub problem: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundDriveDto {
+    /// Its folder.
+    pub id: String,
+    /// "Google Drive".
+    pub name: String,
 }
 
 /// A finished full data export (E19-T04).
@@ -88,8 +129,11 @@ fn dto((b, at): (BackupInfo, At)) -> BackupDto {
         created_at: Timestamp::from_millis(b.meta.created_at).to_rfc3339(),
         size_kb: u32::try_from(b.size_bytes / 1024).unwrap_or(u32::MAX),
         sales: b.meta.sales.map(|n| u32::try_from(n).unwrap_or(u32::MAX)),
-        second_folder_only: at == At::Second,
         cloud_only: at == At::Cloud,
+        only_in: match at {
+            At::Place(place) => Some(place.name()),
+            At::Here | At::Cloud => None,
+        },
     }
 }
 
@@ -126,11 +170,49 @@ async fn status(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
         }),
         None => None,
     };
+    let at = |ms: i64| Timestamp::from_millis(ms).to_rfc3339();
+    let kept = b.places();
+    let drives = places::drives()
+        .into_iter()
+        .filter(|d| {
+            !kept
+                .iter()
+                .any(|p| matches!(&p.to, To::Folder { path } if path.starts_with(&d.folder)))
+        })
+        .map(|d| FoundDriveDto {
+            id: d.folder.display().to_string(),
+            name: d.name,
+        })
+        .collect();
+    let room = kept.len() < places::MOST;
     Ok(BackupStatusDto {
         backups: b.all().await.into_iter().map(dto).collect(),
-        second_folder: b.second_name(),
-        second_folder_problem: b.secondary_state().problem,
-        second_folder_forgotten: b.forgotten(),
+        places: kept
+            .into_iter()
+            .map(|p| BackupPlaceDto {
+                name: p.name(),
+                online: p.online,
+                same_disk: b.on_the_same_disk(&p),
+                last_at: p.last.as_ref().map(|l| at(l.made_at)),
+                checked_at: p.checked.as_ref().filter(|c| c.good).map(|c| at(c.at)),
+                away: p.trouble == Some(Trouble::Away),
+                damaged: p.trouble == Some(Trouble::Damaged),
+                problem: match p.trouble {
+                    Some(Trouble::Failed { says, .. }) => Some(says),
+                    _ => None,
+                },
+                id: p.id,
+            })
+            .collect(),
+        drives,
+        room,
+        places_forgotten: b.forgotten(),
+        safe_at: b.safe_at().await.map(at),
+        days_without: match b.notice() {
+            Some(crate::BackupNotice::Old { days }) => Some(days),
+            _ => None,
+        },
+        remind_after: b.remind_after(),
         linked,
         encrypted: b.db().key().is_some(),
         encryption_problem: match &services.encryption {
@@ -211,42 +293,151 @@ pub async fn backup_now(services: &AppServices) -> Result<BackupDto, ApiError> {
     Ok(dto((made, At::Here)))
 }
 
-/// Asks for the second folder in the system dialog; cancelling changes nothing.
-pub async fn backup_choose_folder(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
+fn not_added(e: AddError) -> ApiError {
+    match e {
+        AddError::Already => ApiError::coded(ErrorCode::ValidationFailed, "Copies already go there."),
+        AddError::TooMany => ApiError::coded(
+            ErrorCode::ValidationFailed,
+            "That is as many places as there can be.",
+        ),
+        AddError::Failed(why) => ApiError::coded(
+            ErrorCode::StoreIo,
+            format!("Backups cannot be written there: {why}"),
+        ),
+    }
+}
+
+/// Asks for a folder in the system dialog and copies every backup there from now on; cancelling
+/// changes nothing.
+pub async fn backup_add_folder(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
     owner(services).await?;
     let b = backups(services)?;
-    let io = |e: std::io::Error| ApiError::coded(ErrorCode::StoreIo, e.to_string());
-    let chosen = if let Some(phone) = b.phone() {
+    if let Some(phone) = b.phone() {
         let answer = phone.choose().await;
-        match answer.map_err(|e| ApiError::coded(ErrorCode::StoreIo, e))? {
-            Some(place) => {
-                b.set_place(place).map_err(io)?;
-                true
-            }
-            None => false,
+        if let Some(place) = answer.map_err(|e| ApiError::coded(ErrorCode::StoreIo, e))? {
+            b.add(To::Phone { place }, false).await.map_err(not_added)?;
         }
-    } else if let Ok(Some(folder)) = services.file_dialog.folder().await {
-        b.set_folder(folder).map_err(io)?;
-        true
-    } else {
-        false
-    };
-    if chosen && let Err(e) = b.copy_newest().await {
-        return Err(ApiError::coded(
-            ErrorCode::StoreIo,
-            format!("Backups cannot be written to that folder: {e}"),
-        ));
+    } else if let Ok(Some(path)) = services.file_dialog.folder().await {
+        let online = places::goes_online(&path, &places::drives());
+        std::fs::create_dir_all(&path).map_err(|e| not_added(AddError::Failed(e.to_string())))?;
+        b.add(To::Folder { path }, online).await.map_err(not_added)?;
     }
     status(services).await
 }
 
-/// Stops copying backups to a second folder.
-pub async fn backup_clear_folder(services: &AppServices) -> Result<BackupStatusDto, ApiError> {
+/// Copies a backup a day into the folder that a drive on the web keeps on this computer, in one of
+/// its own.
+pub async fn backup_add_drive(services: &AppServices, drive_id: String) -> Result<BackupStatusDto, ApiError> {
+    card_guard::check("backup_add_drive", &json!({"driveId": &drive_id}))?;
+    owner(services).await?;
+    let drive = places::drives()
+        .into_iter()
+        .find(|d| d.folder.display().to_string() == drive_id)
+        .ok_or_else(|| ApiError::coded(ErrorCode::NotFound, "that drive is not on this computer"))?;
+    let path = drive.folder.join("Sale OS");
+    std::fs::create_dir_all(&path).map_err(|e| not_added(AddError::Failed(e.to_string())))?;
+    backups(services)?
+        .add(To::Folder { path }, true)
+        .await
+        .map_err(not_added)?;
+    status(services).await
+}
+
+/// Stops copying backups to a place. The copies there stay.
+pub async fn backup_remove_place(
+    services: &AppServices,
+    place_id: String,
+) -> Result<BackupStatusDto, ApiError> {
+    card_guard::check("backup_remove_place", &json!({"placeId": &place_id}))?;
     owner(services).await?;
     backups(services)?
-        .clear_second()
+        .remove(&place_id)
         .map_err(|e| ApiError::coded(ErrorCode::StoreIo, e.to_string()))?;
     status(services).await
+}
+
+/// Copies the newest backup to a place now.
+pub async fn backup_copy_now(services: &AppServices, place_id: String) -> Result<BackupStatusDto, ApiError> {
+    card_guard::check("backup_copy_now", &json!({"placeId": &place_id}))?;
+    owner(services).await?;
+    let done = backups(services)?.copy_now(&place_id).await;
+    done.map_err(|e| ApiError::coded(ErrorCode::StoreIo, e))?;
+    status(services).await
+}
+
+/// Reads the last copy in a place back, all of it, and says whether it is whole.
+pub async fn backup_check_place(services: &AppServices, place_id: String) -> Result<bool, ApiError> {
+    card_guard::check("backup_check_place", &json!({"placeId": &place_id}))?;
+    owner(services).await?;
+    backups(services)?
+        .check(&place_id, now_ms())
+        .await
+        .map_err(|e| ApiError::coded(ErrorCode::StoreIo, e))
+}
+
+/// Reminds after so many days without a copy outside the till; 0 is never.
+pub async fn backup_remind_after(services: &AppServices, days: u32) -> Result<BackupStatusDto, ApiError> {
+    owner(services).await?;
+    if days > 90 {
+        return Err(ApiError::coded(ErrorCode::ValidationFailed, "at most 90 days"));
+    }
+    backups(services)?
+        .set_remind_after(days)
+        .await
+        .map_err(|e| ApiError::coded(ErrorCode::StoreIo, e.to_string()))?;
+    status(services).await
+}
+
+/// Saves one backup where the owner wants, or on a phone hands it to another app: email, a chat,
+/// a drive. A new one is made for it unless one is named. `None`: cancelled. Audited
+/// `backup.copied` with the file's name.
+pub async fn backup_save_copy(
+    services: &AppServices,
+    backup_id: Option<String>,
+) -> Result<Option<String>, ApiError> {
+    card_guard::check("backup_save_copy", &json!({"backupId": &backup_id}))?;
+    let ctx = owner(services).await?;
+    let b = backups(services)?;
+    let io = |e: std::io::Error| ApiError::coded(ErrorCode::StoreIo, e.to_string());
+    let (backup, file) = match backup_id {
+        Some(id) => opened(b, &id).await?,
+        None => {
+            let made = b
+                .make(BackupKind::Manual)
+                .await
+                .map_err(|e| ApiError::from_error(&e))?;
+            let file = b.open(&(made.clone(), At::Here)).await?;
+            (made, file)
+        }
+    };
+    let day: String = Timestamp::from_millis(backup.meta.created_at)
+        .to_rfc3339()
+        .chars()
+        .take(10)
+        .collect();
+    let Some(to) = services
+        .save_where(&format!("sale-os-backup-{day}.db"), "Sale OS", "db")
+        .await
+    else {
+        return Ok(None);
+    };
+    let (from, target) = (file.path.clone(), to.clone());
+    tokio::task::spawn_blocking(move || std::fs::copy(from, target))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?
+        .map_err(io)?;
+    let name = to
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    services
+        .app()?
+        .backup_audit
+        .copied(&ctx, &backup.id, &name)
+        .await
+        .map_err(err)?;
+    services.file_dialog.saved(&to);
+    Ok(Some(name))
 }
 
 /// A backup by its id, as a file to open.

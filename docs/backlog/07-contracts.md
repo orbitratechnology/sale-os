@@ -136,6 +136,8 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | `sync_conflicts_list` / `sync_conflict_resolve` | ConflictResolve | `{ conflictId, choice: per-field 'local'\|'server'\|value } → ()` | E18-T02 |
 | `sync_repair_queue` / `sync_repair_action` | SyncManage | | E17-T09 |
 | `backup_now` / `backup_list` / `backup_restore` | SettingsEdit (owner) | | E19-T03 |
+| `backup_add_folder` / `backup_add_drive` / `backup_remove_place` / `backup_copy_now` / `backup_check_place` | SettingsEdit (owner) | `{ driveId }` or `{ placeId } → BackupStatus` with `places[]`, `drives[]`, `safeAt?`, `daysWithout?`; the check answers whether the copy is whole | BAK-004, BAK-005 |
+| `backup_remind_after` / `backup_save_copy` | SettingsEdit (owner) | `{ days }`; `{ backupId? } → name?` | BAK-005, BAK-006 |
 | `recover_ways` / `recover_look_here` / `recover_choose_folder` / `recover_choose_file` | nobody signed in; only where no shop is set up or the data is damaged | `→ { possible, here, cloud }`; `→ [{ id, createdAt, sizeKb, sales? }]` | BAK-002 |
 | `recover_check` / `recover_here` | the same, with the recovery key unless the device has it | `{ backupId, recoveryKey? } → { business, register, code, sales, lastReceipt?, lastSaleAt?, needsCloud }`; then the app starts again as that till | BAK-002 |
 | `repair_offer` / `repair_check` / `repair` | the data is damaged; `repair` with the PIN of an owner in the backup | `→ { till, salesSince, whole }`; `{ backupId, recoveryKey?, pin } → { salesBack, whole }` | BAK-003 |
@@ -369,6 +371,6 @@ inventory.opening_posted, inventory.receipt_posted, inventory.adjustment_posted,
 receipt.reprinted, receipt.exported_pdf, print.unknown_resolved,
 device.saved, device.removed, device.test_printed, device.test_displayed, device.test_weighed, cash_drawer.opened,
 sale.payment_corrected, cash_session.opened, cash_session.closed, cash_session.dropped, cash_session.paid_in, cash_session.paid_out,
-report.exported, data.exported, backup.created, backup.restored, backup.event_restored, security.recovery_key_viewed,
+report.exported, data.exported, backup.created, backup.copied, backup.restored, backup.event_restored, security.recovery_key_viewed,
 sync.linked, sync.device_revoked, sync.conflict_resolved, sync.event_rejected
 ```

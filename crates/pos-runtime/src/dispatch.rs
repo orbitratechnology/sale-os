@@ -64,8 +64,13 @@ commands! {
     auth_lock();
     backup_status();
     backup_now();
-    backup_choose_folder();
-    backup_clear_folder();
+    backup_add_folder();
+    backup_add_drive(drive_id: String);
+    backup_remove_place(place_id: String);
+    backup_copy_now(place_id: String);
+    backup_check_place(place_id: String);
+    backup_remind_after(days: u32);
+    backup_save_copy(backup_id: Option<String>);
     backup_verify(backup_id: String);
     backup_restore(backup_id: String, confirm_loss: bool);
     backup_look_in_cloud();

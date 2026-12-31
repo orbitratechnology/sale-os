@@ -5,13 +5,15 @@ use super::Desk;
 use crate::clock;
 use crate::till::errors::{describe, describe_code};
 use crate::till::records::{self, Loaded};
-use crate::till::words::{file_size, restored, sales};
+use crate::till::words::{file_size, restored, sales, without_a_copy};
 use crate::ui::{self, Kind, Tone, Width, icons, part, setting, stack};
 use nsh_core::platform::Os;
 use nsh_core::prelude::*;
+use pos_domain::ErrorCode;
+use pos_domain::catalog::Tint;
 use pos_runtime::ApiError;
 use pos_runtime::api::backup;
-use pos_runtime::api::backup::{BackupCheckDto, BackupDto, BackupStatusDto};
+use pos_runtime::api::backup::{BackupCheckDto, BackupDto, BackupPlaceDto, BackupStatusDto};
 
 /// How many are listed before "Show more".
 const FIRST: usize = 8;
@@ -60,6 +62,9 @@ impl Safe {
                     self.desk.till.notices.done(said);
                 }
                 self.now.again();
+            }
+            Err(e) if e.code == ErrorCode::ValidationFailed => {
+                self.desk.problem.set(Some(t!("backups.copies_already_go_there")));
             }
             Err(e) => self.desk.failed(&e),
         });
@@ -112,6 +117,43 @@ impl Safe {
                     Err(e) => self.desk.failed(&e),
                 }
                 self.now.again();
+            },
+        );
+    }
+
+    /// Reads the copy in a place back.
+    fn check_place(self, id: String) {
+        self.desk.run(
+            move |s| async move { backup::backup_check_place(&s, id).await },
+            move |answer| {
+                match answer {
+                    Ok(true) => self.desk.till.notices.done(t!("backups.the_copy_is_whole")),
+                    Ok(false) => self
+                        .desk
+                        .till
+                        .notices
+                        .problem(t!("backups.the_copy_is_damaged_a_new_one_follows")),
+                    Err(e) => self.desk.failed(&e),
+                }
+                self.now.again();
+            },
+        );
+    }
+
+    /// Saves a backup as a file, or hands it to another app on a phone; without an id a new one.
+    fn save_copy(self, id: Option<String>) {
+        self.desk.run(
+            move |s| async move { backup::backup_save_copy(&s, id).await },
+            move |answer| match answer {
+                Ok(Some(name)) => {
+                    // A phone shows its own sheet.
+                    if os().is_desktop() {
+                        self.desk.till.notices.done(t!("backups.saved_as", name = name));
+                    }
+                    self.now.again();
+                }
+                Ok(None) => self.now.again(),
+                Err(e) => self.desk.failed(&e),
             },
         );
     }
@@ -238,14 +280,9 @@ fn panels(safe: Safe, now: &BackupStatusDto) -> View {
             t!("settings.write_the_recovery_key_down_and")
         }));
     }
-    if now.second_folder_forgotten {
+    if now.places_forgotten {
         warnings.push(ui::banner(Tone::Danger, || {
-            t!("recover.the_second_folder_is_not_known_any_more")
-        }));
-    }
-    if let Some(why) = now.second_folder_problem.clone() {
-        warnings.push(ui::banner(Tone::Danger, move || {
-            t!("settings.the_last_copy_to_the_second", why = why)
+            t!("backups.the_places_are_not_known_any_more")
         }));
     }
     if let Some(code) = now.cloud.as_ref().and_then(|c| c.problem) {
@@ -256,11 +293,12 @@ fn panels(safe: Safe, now: &BackupStatusDto) -> View {
             )
         }));
     }
-    let folder = now.second_folder.clone();
-    let has_folder = folder.is_some();
+    let after = now.remind_after;
     view()
         .gap_5()
         .children(warnings)
+        .child(how_safe(now))
+        .child(part(|| t!("backups.where_copies_go"), places(safe, now)))
         .child(stack(
             [
                 Some(setting(
@@ -269,32 +307,29 @@ fn panels(safe: Safe, now: &BackupStatusDto) -> View {
                     press(|| t!("settings.back_up_now"), Safe::back_up),
                 )),
                 Some(setting(
-                    || t!("settings.second_folder"),
-                    move || match &folder {
-                        Some(f) => t!("settings.copies_also_go_to_folder", folder = f),
-                        None if os() == Os::Android => format!(
-                            "{}\n{}",
-                            t!("settings.no_second_folder_if_this_device"),
-                            t!("settings.android_does_not_give_out_the_download_folder")
-                        ),
-                        None => t!("settings.no_second_folder_if_this_device"),
-                    },
-                    if has_folder {
-                        ui::row()
-                            .gap_2()
-                            .child(press(
-                                || t!("settings.stop_copying"),
-                                |s| {
-                                    s.change(
-                                        |s| async move { backup::backup_clear_folder(&s).await },
-                                        || None,
-                                    );
-                                },
-                            ))
-                            .child(press(|| t!("settings.change"), choose_folder))
+                    || t!("backups.save_or_share_a_copy"),
+                    if now.encrypted {
+                        || t!("backups.save_or_share_a_copy_help")
                     } else {
-                        ui::row().child(press(|| t!("settings.choose_a_folder"), choose_folder))
+                        || t!("backups.save_or_share_a_plain_copy_help")
                     },
+                    press(|| t!("backups.save_or_share"), |s| s.save_copy(None)),
+                )),
+                Some(setting(
+                    || t!("backups.remind_me"),
+                    || t!("backups.remind_me_help"),
+                    ui::choice(
+                        || t!("backups.remind_me"),
+                        || [1, 3, 7, 14, 30, 0].map(|d| (d.to_string(), days(d))).to_vec(),
+                        move || after.to_string(),
+                        move |chosen| {
+                            let Ok(days) = chosen.parse() else { return };
+                            safe.change(
+                                move |s| async move { backup::backup_remind_after(&s, days).await },
+                                || None,
+                            );
+                        },
+                    ),
                 )),
                 now.cloud.as_ref().map(|c| {
                     let (last, encrypted) = (c.last_at.clone(), now.encrypted);
@@ -334,8 +369,204 @@ fn panels(safe: Safe, now: &BackupStatusDto) -> View {
         .child(part(|| t!("settings.saved_backups"), saved(safe, now)))
 }
 
-fn choose_folder(safe: Safe) {
-    safe.change(|s| async move { backup::backup_choose_folder(&s).await }, || None);
+/// How long the reminder waits.
+fn days(n: u32) -> String {
+    match n {
+        0 => t!("backups.never"),
+        1 => t!("backups.after_a_day"),
+        n => t!("backups.after_n_days", n = n),
+    }
+}
+
+/// The one thing to know: whether the shop would survive the loss of this device.
+fn how_safe(now: &BackupStatusDto) -> View {
+    let (safe_at, without) = (now.safe_at.clone(), now.days_without);
+    let (tint, mark) = match (&safe_at, without) {
+        (Some(_), None) => (Tint::Green, icons::SHIELD_CHECK),
+        _ => (Tint::Amber, icons::TRIANGLE_ALERT),
+    };
+    let away = safe_at.is_some();
+    ui::card().p_5().child(ui::marked(
+        mark,
+        tint,
+        view()
+            .flex_1()
+            .gap_1()
+            .child(ui::strong(move || match (&safe_at, without) {
+                (_, Some(n)) => without_a_copy(n),
+                (Some(at), None) => t!("backups.a_copy_left_this_till", when = clock::moment(at)),
+                (None, None) => t!("backups.no_copy_has_left_this_till"),
+            }))
+            .child(ui::muted(move || {
+                if away && without.is_none() {
+                    t!("backups.the_shop_can_come_back")
+                } else {
+                    t!("backups.everything_goes_with_this_device")
+                }
+            })),
+    ))
+}
+
+/// This device and every place, with what is known of each, and how to add one.
+fn places(safe: Safe, now: &BackupStatusDto) -> View {
+    let here = now.backups.iter().find(|b| b.only_in.is_none() && !b.cloud_only);
+    let last = here.map(|b| b.created_at.clone());
+    let device = place_row(
+        if os().is_desktop() {
+            icons::MONITOR
+        } else {
+            icons::SMARTPHONE
+        },
+        || t!("recover.this_device"),
+        move || match &last {
+            Some(at) => t!("backups.last_copy", when = clock::moment(at)),
+            None => t!("settings.no_backups_yet_the_first_is"),
+        },
+        None,
+        ui::row(),
+    );
+    let rows = std::iter::once(device).chain(now.places.iter().map(|p| place(safe, p.clone())));
+    let rows: Vec<AnyElement> = rows.map(IntoElement::into_element).collect();
+    let (drives, room) = (now.drives.clone(), now.room);
+    let add = room.then(|| {
+        let others = drives.into_iter().map(move |d| {
+            let (id, name) = (d.id, d.name);
+            ui::button(Kind::Secondary, name, move || {
+                let id = id.clone();
+                safe.change(
+                    move |s| async move { backup::backup_add_drive(&s, id).await },
+                    || Some(t!("backups.copies_go_there_now")),
+                );
+            })
+            .disabled(move || safe.desk.busy.get())
+        });
+        setting(
+            || t!("backups.add_a_place"),
+            || match os() {
+                Os::Android => format!(
+                    "{}\n{}",
+                    t!("backups.add_a_place_help_phone"),
+                    t!("settings.android_does_not_give_out_the_download_folder")
+                ),
+                Os::Ios => t!("backups.add_a_place_help_phone"),
+                _ => t!("backups.add_a_place_help"),
+            },
+            ui::row()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    ui::button(
+                        Kind::Secondary,
+                        || t!("settings.choose_a_folder"),
+                        move || {
+                            safe.change(|s| async move { backup::backup_add_folder(&s).await }, || None);
+                        },
+                    )
+                    .disabled(move || safe.desk.busy.get()),
+                )
+                .children(others),
+        )
+        .into_element()
+    });
+    stack(rows.into_iter().chain(add))
+}
+
+fn place_row(
+    mark: ImageAsset,
+    name: impl IntoReactive<SharedString>,
+    detail: impl IntoReactive<SharedString>,
+    state: Option<(Tone, fn() -> String)>,
+    end: impl IntoElement,
+) -> View {
+    ui::row()
+        .gap_3()
+        .px_5()
+        .py_3()
+        .min_h(px(60.0))
+        .child(ui::quiet_icon(mark))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap_1()
+                .child(ui::strong(name))
+                .child(ui::caption(detail))
+                .children(state.map(|(tone, says)| ui::row().child(ui::badge(tone, says)))),
+        )
+        .child(end)
+}
+
+fn place(safe: Safe, p: BackupPlaceDto) -> View {
+    let state: Option<(Tone, fn() -> String)> = if p.damaged {
+        Some((Tone::Danger, || t!("backups.the_copy_is_damaged")))
+    } else if p.problem.is_some() {
+        Some((Tone::Danger, || t!("backups.the_last_copy_failed")))
+    } else if p.same_disk {
+        Some((Tone::Warning, || t!("backups.on_the_same_disk")))
+    } else if p.away {
+        Some((Tone::Neutral, || t!("backups.not_there_now")))
+    } else {
+        None
+    };
+    let detail = {
+        let p = p.clone();
+        move || {
+            let mut all = vec![match &p.last_at {
+                Some(at) => t!("backups.last_copy", when = clock::moment(at)),
+                None => t!("backups.no_copy_yet"),
+            }];
+            all.extend(
+                p.checked_at
+                    .as_ref()
+                    .map(|at| t!("backups.checked", when = clock::moment(at))),
+            );
+            if p.online {
+                all.push(t!("backups.one_a_day"));
+            }
+            let mut says = all.join(" · ");
+            if let Some(why) = &p.problem {
+                says = format!("{says}\n{why}");
+            } else if p.same_disk {
+                says = format!("{says}\n{}", t!("backups.if_the_disk_dies"));
+            }
+            says
+        }
+    };
+    let (named, copy, check, gone) = (p.name.clone(), p.id.clone(), p.id.clone(), p.id.clone());
+    let busy = move || safe.desk.busy.get();
+    let menu = ui::more_menu(move || t!("backups.actions_for", name = named))
+        .child(ui::menu_action(
+            icons::HISTORY,
+            || t!("backups.copy_now"),
+            busy,
+            move || {
+                let id = copy.clone();
+                safe.change(
+                    move |s| async move { backup::backup_copy_now(&s, id).await },
+                    || Some(t!("backups.copied")),
+                );
+            },
+        ))
+        .child(ui::menu_action(
+            icons::CIRCLE_CHECK,
+            || t!("backups.read_back_and_check"),
+            busy,
+            move || safe.check_place(check.clone()),
+        ))
+        .child(ui::menu_action(
+            icons::X,
+            || t!("settings.stop_copying"),
+            busy,
+            move || {
+                let id = gone.clone();
+                safe.change(
+                    move |s| async move { backup::backup_remove_place(&s, id).await },
+                    || None,
+                );
+            },
+        ));
+    let mark = if p.online { icons::CLOUD } else { icons::HARD_DRIVE };
+    place_row(mark, p.name, detail, state, menu)
 }
 
 fn saved(safe: Safe, now: &BackupStatusDto) -> View {
@@ -369,7 +600,7 @@ fn saved(safe: Safe, now: &BackupStatusDto) -> View {
 fn line(safe: Safe, b: BackupDto) -> AnyElement {
     let made = clock::moment(&b.created_at);
     let about = made.clone();
-    let id = b.id.clone();
+    let (id, save) = (b.id.clone(), b.id.clone());
     let checked = {
         let id = b.id.clone();
         computed(move || {
@@ -386,8 +617,8 @@ fn line(safe: Safe, b: BackupDto) -> AnyElement {
             let mut all = vec![why(&b.kind)];
             all.extend(b.sales.map(sales));
             all.push(file_size(b.size_kb));
-            if b.second_folder_only {
-                all.push(t!("settings.second_folder_only"));
+            if let Some(place) = &b.only_in {
+                all.push(t!("backups.only_in", place = place));
             }
             if b.cloud_only {
                 all.push(t!("settings.in_the_cloud_only"));
@@ -420,6 +651,12 @@ fn line(safe: Safe, b: BackupDto) -> AnyElement {
                     || t!("settings.check"),
                     move || safe.desk.busy.get(),
                     move || safe.check(id.clone()),
+                ))
+                .child(ui::menu_action(
+                    icons::HARD_DRIVE,
+                    || t!("backups.save_or_share"),
+                    move || safe.desk.busy.get(),
+                    move || safe.save_copy(Some(save.clone())),
                 ))
                 .child(ui::menu_action(
                     icons::HISTORY,

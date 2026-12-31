@@ -86,6 +86,26 @@ pub struct BackupMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sales: Option<i64>,
     pub app_version: String,
+    /// Which till it is of, in letters that say nothing to anyone else: several tills can share a
+    /// folder, and each clears away only its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub till: Option<String>,
+}
+
+impl BackupMeta {
+    /// Whether `other` is of the same till. One from before backups said so is taken for it.
+    pub fn same_till(&self, other: &BackupMeta) -> bool {
+        self.till.is_none() || other.till.is_none() || self.till == other.till
+    }
+}
+
+/// Which older copies go when a new one has arrived.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keep {
+    /// As many of each kind as [`BackupKind::keep`] says.
+    ByKind,
+    /// This many, of whatever kind.
+    Newest(usize),
 }
 
 /// A backup on disk.
@@ -236,6 +256,13 @@ async fn describe(
     )
     .await?;
     let sales = scalar(&mut c, "sales", "SELECT count(*) FROM sales").await?;
+    // The part of the till's id that was drawn at random.
+    let till: Option<String> =
+        sqlx::query_scalar("SELECT substr(register_id, 25) FROM device_identity WHERE id = 1")
+            .fetch_optional(&mut c)
+            .await
+            .ok()
+            .flatten();
     c.close().await.map_err(StoreError::from_sqlx)?;
     Ok(BackupMeta {
         kind,
@@ -244,6 +271,7 @@ async fn describe(
         outbox_sequence,
         sales: Some(sales),
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
+        till,
     })
 }
 
@@ -291,7 +319,7 @@ pub(crate) async fn create(
     crate::replace_file(&partial, &path).map_err(io("name backup"))?;
     let meta = describe(&path, kind, created_at, key).await?;
     write_meta(&path, &meta)?;
-    prune(dir, kind)?;
+    prune(dir, &meta, Keep::ByKind)?;
     tracing::info!(kind = kind.as_str(), file = %path.display(), "backup written");
     Ok(info(path, meta))
 }
@@ -346,6 +374,7 @@ fn named(p: &Path) -> Option<BackupMeta> {
         outbox_sequence: 0,
         sales: None,
         app_version: String::new(),
+        till: None,
     })
 }
 
@@ -385,6 +414,7 @@ pub fn look_at(file: &Path) -> BackupInfo {
             outbox_sequence: 0,
             sales: None,
             app_version: String::new(),
+            till: None,
         });
     info(file.to_owned(), meta)
 }
@@ -682,12 +712,16 @@ fn event_in(r: &sqlx::sqlite::SqliteRow) -> Option<ReplayedEvent> {
     })
 }
 
-/// Keeps the newest `kind.keep()` backups of that kind.
-fn prune(dir: &Path, kind: BackupKind) -> Result<(), StoreError> {
+/// Clears away the older backups of the till that `newest` is of.
+fn prune(dir: &Path, newest: &BackupMeta, keep: Keep) -> Result<(), StoreError> {
+    let (of_kind, n) = match keep {
+        Keep::ByKind => (Some(newest.kind), newest.kind.keep()),
+        Keep::Newest(n) => (None, n),
+    };
     for old in list(dir)
         .into_iter()
-        .filter(|b| b.meta.kind == kind)
-        .skip(kind.keep())
+        .filter(|b| b.meta.same_till(newest) && of_kind.is_none_or(|k| b.meta.kind == k))
+        .skip(n)
     {
         std::fs::remove_file(&old.path).map_err(io("remove old backup"))?;
         let _ = std::fs::remove_file(meta_path(&old.path));
@@ -695,17 +729,17 @@ fn prune(dir: &Path, kind: BackupKind) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Copies a backup (and its description) into another folder, such as a USB drive, and
-/// prunes that folder the same way.
-pub fn copy_to(backup: &BackupInfo, folder: &Path) -> Result<BackupInfo, StoreError> {
-    std::fs::create_dir_all(folder).map_err(io("create the second backup folder"))?;
+/// Copies a backup (and its description) into another folder, such as one on a USB drive, and
+/// clears away the older ones there. The folder is not made: where a stick is out, a new folder
+/// would be on this computer's own disk.
+pub fn copy_to(backup: &BackupInfo, folder: &Path, keep: Keep) -> Result<BackupInfo, StoreError> {
     let target = folder.join(&backup.id);
     let partial = folder.join(format!("{}.partial", backup.id));
     std::fs::copy(&backup.path, &partial).map_err(io("copy backup"))?;
     crate::sync_file(&partial).map_err(io("sync backup copy"))?;
     crate::replace_file(&partial, &target).map_err(io("name backup copy"))?;
     write_meta(&target, &backup.meta)?;
-    prune(folder, backup.meta.kind)?;
+    prune(folder, &backup.meta, keep)?;
     Ok(info(target, backup.meta.clone()))
 }
 
@@ -997,9 +1031,10 @@ async fn keep_current(opts: &DbOptions) -> Result<BackupInfo, StoreError> {
             outbox_sequence: 0,
             sales: None,
             app_version: env!("CARGO_PKG_VERSION").to_owned(),
+            till: None,
         });
     write_meta(&target, &meta)?;
-    prune(&opts.backups_dir, BackupKind::PreRestore)?;
+    prune(&opts.backups_dir, &meta, Keep::ByKind)?;
     Ok(info(target, meta))
 }
 

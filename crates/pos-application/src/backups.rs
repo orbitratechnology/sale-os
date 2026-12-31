@@ -42,6 +42,19 @@ impl BackupAudit {
         .await
     }
 
+    /// The owner took a backup away as a file (`backup.copied`): the name it was given, never the
+    /// folder or the app it went to.
+    pub async fn copied(&self, ctx: &CommandContext, file: &str, name: &str) -> Result<(), AppError> {
+        ctx.authorize(Permission::SettingsEdit)?;
+        self.record(
+            ctx,
+            audit::BACKUP_COPIED,
+            file,
+            serde_json::json!({ "file": file, "as": name }),
+        )
+        .await
+    }
+
     /// Written into the restored database (`backup.restored`): which backup, when it was
     /// made, and the copy kept of the database it replaced.
     pub async fn restored(

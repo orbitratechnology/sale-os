@@ -218,7 +218,7 @@ fn a_lost_till_comes_back_from_a_stick() {
     let stick = tempfile::tempdir().unwrap();
     old.files.choose(stick.path().join("Sale OS"));
     let key = old.run(async {
-        backup::backup_choose_folder(&old.services).await.unwrap();
+        backup::backup_add_folder(&old.services).await.unwrap();
         backup::backup_now(&old.services).await.unwrap();
         backup::security_recovery_key(&old.services).await.unwrap()
     });

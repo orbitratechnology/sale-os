@@ -258,7 +258,7 @@ impl AppServices {
         self
     }
 
-    /// Copies backups to a second folder that the system opens (phones and tablets).
+    /// Copies backups to folders that the system opens (phones and tablets).
     pub fn set_phone_folder(&self, folder: Arc<dyn crate::PhoneFolder>) {
         if let Some(backups) = &self.backups {
             backups.set_phone(folder.clone());
@@ -626,10 +626,21 @@ impl AppServices {
         self.damaged.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// Whether the last backup failed, here or in the second folder. What went wrong is the
-    /// owner's to read (`backup_status`).
-    pub fn backup_trouble(&self) -> bool {
-        self.backups.as_ref().is_some_and(|b| b.trouble())
+    /// What is wrong with the backups, if anything. What exactly is the owner's to read
+    /// (`backup_status`).
+    pub fn backup_notice(&self) -> Option<crate::BackupNotice> {
+        self.backups.as_ref().and_then(|b| b.notice())
+    }
+
+    /// One round of what the backups do by themselves every few minutes (tests).
+    pub async fn look_after_backups(&self, now: pos_domain::Timestamp) -> Result<(), ApiError> {
+        match &self.backups {
+            Some(b) => b
+                .look(now.as_millis())
+                .await
+                .map_err(|e| ApiError::from_error(&e)),
+            None => Ok(()),
+        }
     }
 
     /// Sends a backup to the cloud if one is due or was cut off, without waiting for the next look.

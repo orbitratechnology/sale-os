@@ -593,8 +593,30 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         ),
         ("backup_status", Perm(SettingsEdit), json!({})),
         ("backup_now", Perm(SettingsEdit), json!({})),
-        ("backup_choose_folder", Perm(SettingsEdit), json!({})),
-        ("backup_clear_folder", Perm(SettingsEdit), json!({})),
+        ("backup_add_folder", Perm(SettingsEdit), json!({})),
+        (
+            "backup_add_drive",
+            Perm(SettingsEdit),
+            json!({"driveId": "/no/such/drive"}),
+        ),
+        (
+            "backup_remove_place",
+            Perm(SettingsEdit),
+            json!({"placeId": UNKNOWN_ID}),
+        ),
+        (
+            "backup_copy_now",
+            Perm(SettingsEdit),
+            json!({"placeId": UNKNOWN_ID}),
+        ),
+        (
+            "backup_check_place",
+            Perm(SettingsEdit),
+            json!({"placeId": UNKNOWN_ID}),
+        ),
+        ("backup_remind_after", Perm(SettingsEdit), json!({"days": 7})),
+        // No dialog in tests: made, and then cancelled.
+        ("backup_save_copy", Perm(SettingsEdit), json!({"backupId": null})),
         (
             "backup_verify",
             Perm(SettingsEdit),

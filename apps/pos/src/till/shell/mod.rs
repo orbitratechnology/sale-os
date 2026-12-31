@@ -18,6 +18,7 @@ use super::state::{Screen, Services, Stage, Till, till};
 use super::{approval, notices, screens};
 use crate::scan::detector;
 use crate::scan::wedge::{keep_keyboard, scan_area};
+use crate::till::words::without_a_copy;
 use crate::ui::{self, Kind, Overlays, Tone, Width};
 use nsh_base::theme;
 use nsh_core::desktop::WindowAttributes;
@@ -89,7 +90,9 @@ fn open(overlays: Overlays) -> impl IntoElement {
     let waiting = move || overlays.any() || store.waiting().is_some();
     checkout::bind_keys(cart, waiting);
     commands::bind_keys(store, waiting);
-    store.look_for_damage();
+    store.look_after_the_data();
+    // Until someone signs in again.
+    let reminded = signal(false);
     let finding = signal(false);
     let reading_keys = signal(false);
     let touched = lock_when_idle(store);
@@ -177,6 +180,12 @@ fn open(overlays: Overlays) -> impl IntoElement {
             .flex_1()
             .min_w(px(0.0))
             .child(when(move || store.damaged(), damage))
+            .child(when(
+                move || {
+                    !store.damaged() && !reminded.get() && store.manages() && store.without_a_copy().is_some()
+                },
+                move || no_copy(move || reminded.set(true)),
+            ))
             .child(
                 view()
                     .flex_1()
@@ -290,6 +299,38 @@ fn damage() -> impl IntoElement {
                 repair(),
             )
         }))
+}
+
+/// For who runs the shop: no copy of the data has left the till for long. The owner can go and see
+/// to it; a manager can tell them, or plug the stick in.
+fn no_copy(later: impl Fn() + Copy + 'static) -> impl IntoElement {
+    let store = till();
+    ui::row()
+        .flex_wrap()
+        .gap_3()
+        .px_4()
+        .pt_3()
+        .child(
+            ui::banner(Tone::Warning, move || {
+                let says = without_a_copy(store.without_a_copy().unwrap_or_default());
+                format!("{says} {}", t!("backups.plug_the_stick_in"))
+            })
+            .flex_1()
+            .min_w(px(220.0)),
+        )
+        .children(untracked(|| store.owns()).then(|| {
+            ui::button(
+                Kind::Secondary,
+                || t!("settings.backups"),
+                move || {
+                    later();
+                    store.go(Screen::Settings {
+                        group: Some("backups".into()),
+                    });
+                },
+            )
+        }))
+        .child(ui::button(Kind::Ghost, || t!("backups.later"), later))
 }
 
 fn leave_dialog() -> impl IntoElement {

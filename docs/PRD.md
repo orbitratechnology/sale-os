@@ -777,6 +777,9 @@ Known gaps by design: USB HID-POS scanners (most can be switched to keyboard or 
 | BAK-001 | P0 | Back the till up by itself, encrypted: hourly when something changed, daily, when it closes and before an update. |
 | BAK-002 | P0 | Bring a till back on a new device from a stick, a folder or one file with the recovery key, without a cloud and without anyone copying files by hand. |
 | BAK-003 | P0 | Where the till's data is damaged, say so. After an owner's PIN, put the newest good backup in its place, with what can still be read of what the till did since. |
+| BAK-004 | P0 | Copy the backups to up to five places the owner chooses: sticks, disks, network folders, a phone's folders, the folder of a drive on the web. A place that is away or slow holds up nothing else, and gets what it missed when it is back. |
+| BAK-005 | P1 | Read copies back once a week and say when one is damaged. Remind owners and managers when no copy has left the device's own disk for a number of days they choose. |
+| BAK-006 | P1 | Take one backup away as a file, or on a phone hand it to another app. |
 
 # 14. Non-functional requirements and quality targets
 

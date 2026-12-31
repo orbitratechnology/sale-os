@@ -316,7 +316,9 @@ async fn a_backup_is_known_by_its_name_when_its_description_is_gone() {
 
     // On a stick someone picks the stick, not the folder on it; or one file by whatever name.
     let stick = tempfile::tempdir().unwrap();
-    backup::copy_to(&made, &stick.path().join("Sale OS")).unwrap();
+    let folder = stick.path().join("Sale OS");
+    std::fs::create_dir(&folder).unwrap();
+    backup::copy_to(&made, &folder, backup::Keep::ByKind).unwrap();
     assert_eq!(backup::look_in(stick.path()).len(), 1);
     let renamed = stick.path().join("backup (1).db");
     std::fs::copy(&made.path, &renamed).unwrap();

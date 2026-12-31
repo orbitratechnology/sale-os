@@ -395,7 +395,7 @@ fn bringing_a_till_back_fits_in_every_language() {
     let stick = tempfile::tempdir().unwrap();
     old.files.choose(stick.path().join("Sale OS"));
     let key = old.run(async {
-        api::backup::backup_choose_folder(&old.services).await.unwrap();
+        api::backup::backup_add_folder(&old.services).await.unwrap();
         api::backup::backup_now(&old.services).await.unwrap();
         api::backup::security_recovery_key(&old.services).await.unwrap()
     });
@@ -454,6 +454,71 @@ fn bringing_a_till_back_fits_in_every_language() {
             till.press(&says(language, "recover", "another_backup"));
             till.settle();
             look(&till, width, height, language, "another backup");
+        }
+    }
+    assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
+}
+
+/// Where the copies of the backups go, with everything that can be wrong with them, and the
+/// reminder over the till.
+#[test]
+fn the_places_of_backups_fit_in_every_language() {
+    let mut problems = Vec::new();
+    for (width, height) in [(360.0, 740.0), (820.0, 1180.0), (1180.0, 820.0)] {
+        for language in ["en-LK", "si-LK", "ta-LK"] {
+            let mut till = device(width, height, language);
+            let stick = tempfile::tempdir().unwrap();
+            let copied = |days: i64| serde_json::json!({ "backup": "x", "madeAt": 1_798_000_000_000_i64 - days * 86_400_000, "at": 1, "sequence": 0 });
+            let place = |id: &str, path: &str, online: bool, more: serde_json::Value| {
+                let mut place = serde_json::json!({ "id": id, "online": online, "last": copied(3),
+                    "to": { "kind": "folder", "path": path } });
+                place
+                    .as_object_mut()
+                    .unwrap()
+                    .extend(more.as_object().unwrap().clone());
+                place
+            };
+            let places = [
+                place(
+                    "a",
+                    &stick.path().display().to_string(),
+                    false,
+                    serde_json::json!({}),
+                ),
+                place(
+                    "b",
+                    "/media/nuwan/KINGSTON",
+                    false,
+                    serde_json::json!({ "trouble": { "kind": "away" } }),
+                ),
+                place(
+                    "c",
+                    "/home/nuwan/Google Drive/Sale OS",
+                    true,
+                    serde_json::json!({
+                    "checked": { "at": 1_797_900_000_000_i64, "good": true }, "trouble": { "kind": "damaged" } }),
+                ),
+                place(
+                    "d",
+                    "/mnt/office/backups",
+                    false,
+                    serde_json::json!({
+                    "trouble": { "kind": "failed", "says": "No space left on device (os error 28)", "at": 1 } }),
+                ),
+            ];
+            let kept = serde_json::json!({ "places": places, "since": 1 }).to_string();
+            std::fs::write(till.dir.path().join("backup-config.json"), kept).unwrap();
+            till.keys(&["ctrl+,"]);
+            till.settle();
+            till.press(&format!(
+                "text:{} >> nth=0",
+                says(language, "settings", "backups")
+            ));
+            till.see("/home/nuwan/Google Drive/Sale OS");
+            till.settle();
+            for p in misplaced(&till, width, height).into_iter().chain(small(&till)) {
+                problems.push(format!("{width}×{height} {language}: {p}"));
+            }
         }
     }
     assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
@@ -1108,22 +1173,28 @@ impl PhoneFolder for Stick {
 }
 
 #[test]
-fn a_phone_copies_its_backups_to_a_second_folder() {
+fn a_phone_copies_its_backups_to_a_stick() {
     let mut till = device(390.0, 844.0, "en-LK");
     let stick = Stick::default();
     till.services.set_phone_folder(std::sync::Arc::new(stick.clone()));
     till.keys(&["ctrl+,"]);
     till.settle();
     till.press("Backups");
-    till.see("text:/No second folder: .*Android does not allow the Download folder.*/s");
+    till.see("No copy has left this till yet");
+    till.see("text:/.*Android does not allow the Download folder.*/s");
     till.press("Choose a folder…");
-    till.see("Copies also go to Kingston 32 GB.");
+    till.see("Kingston 32 GB");
     till.press("Back up now");
     till.until("a backup and its description", |_| {
         stick.0.lock().unwrap().len() == 2
     });
     let names: Vec<String> = stick.0.lock().unwrap().keys().cloned().collect();
     assert_eq!(names.len(), 2, "a backup and its description: {names:?}");
+    till.see("text:/The last copy outside this till is from .*/");
+    till.press("label:Actions for Kingston 32 GB");
+    till.press("Read back and check");
+    till.see("The copy was read back and is whole.");
+    till.press("label:Actions for Kingston 32 GB");
     till.press("Stop copying");
-    till.see("text:/No second folder: .*/s");
+    till.see("No copy has left this till yet");
 }

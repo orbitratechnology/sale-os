@@ -242,6 +242,15 @@ pulled forward because they cost little:
 - **CAT-009** (catalogue CSV export) in E14-T04
 - a minimal **REP-008** in E14-T05
 
+### Backups, and getting a till back (PRD §13.1)
+
+| Requirement | Tasks |
+|---|---|
+| BAK-001 | E19-T03, E19-T05 |
+| BAK-002 | E19-T03 ([ADR-037](../adr/0037-a-till-comes-back-without-a-cloud.md)) |
+| BAK-003 | E19-T03 ([ADR-037](../adr/0037-a-till-comes-back-without-a-cloud.md)) |
+| BAK-004 | E19-T03 ([ADR-038](../adr/0038-copies-go-to-several-places.md)) |
+
 ### Universal device support (P1, PRD §12.7)
 
 | Req | Tasks |

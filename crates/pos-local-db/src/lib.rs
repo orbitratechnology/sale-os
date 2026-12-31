@@ -399,6 +399,14 @@ impl LocalDb {
         .map_err(StoreError::from_sqlx)
     }
 
+    /// Whether the till has sold for real, and not only to practise.
+    pub async fn sells(&self) -> Result<bool, StoreError> {
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sales WHERE mode = 'live')")
+            .fetch_one(&self.readers)
+            .await
+            .map_err(StoreError::from_sqlx)
+    }
+
     /// What happened during [`LocalDb::open`].
     pub fn migration_report(&self) -> &MigrationReport {
         &self.migration

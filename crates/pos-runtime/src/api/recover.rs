@@ -7,9 +7,10 @@
 //! in the backup is asked for.
 
 use super::restore::moved_here;
-use crate::backups::{self, Place};
+use crate::backups;
 use crate::db_key::Encryption;
-use crate::phone_folder::Fetched;
+use crate::phone_folder::{self, Fetched};
+use crate::places::{self, Place, Reach, To};
 use crate::services::Cloud;
 use crate::{ApiError, AppServices, card_guard};
 use pos_application::backups::BackupAudit;
@@ -34,7 +35,8 @@ const CANDIDATES: usize = 12;
 /// What was found so far; memory only.
 #[derive(Default)]
 pub(crate) struct Recovering {
-    found: Vec<(BackupInfo, Place)>,
+    /// With where each is, unless it is a file with a path.
+    found: Vec<(BackupInfo, Option<Place>)>,
     /// The one that was looked into last, in a folder of our own: a mistyped key does not read a
     /// slow stick again.
     opened: Option<(String, PathBuf, Fetched)>,
@@ -153,6 +155,13 @@ fn work(services: &AppServices) -> PathBuf {
     backups::work_in(&services.data_dir)
 }
 
+fn reach(services: &AppServices) -> Reach {
+    Reach {
+        phone: services.phone.get().cloned(),
+        work: work(services),
+    }
+}
+
 /// The key this device has, if any.
 async fn own_key(services: &AppServices) -> Option<DbKey> {
     match &services.db {
@@ -196,7 +205,7 @@ pub async fn recover_look_here(services: &AppServices) -> Result<Vec<FoundBackup
     here(services).await?;
     let found = of_a_till(services).await;
     let out = found.iter().map(dto).collect();
-    services.recovering.lock().await.found = found.into_iter().map(|b| (b, Place::Here)).collect();
+    services.recovering.lock().await.found = found.into_iter().map(|b| (b, None)).collect();
     Ok(out)
 }
 
@@ -204,21 +213,23 @@ pub async fn recover_look_here(services: &AppServices) -> Result<Vec<FoundBackup
 /// when it was cancelled.
 pub async fn recover_choose_folder(services: &AppServices) -> Result<Option<Vec<FoundBackupDto>>, ApiError> {
     here(services).await?;
-    let found: Vec<(BackupInfo, Place)> = if let Some(phone) = services.phone.get() {
+    let found: Vec<(BackupInfo, Option<Place>)> = if let Some(phone) = services.phone.get() {
         let Some(place) = phone.choose().await.map_err(io)? else {
             return Ok(None);
         };
-        let place = Place::Phone(phone.clone(), place);
-        let work = work(services);
-        let all = backups::listed(&place, &work).await.map_err(io)?;
-        all.into_iter().map(|b| (b, place.clone())).collect()
+        let place = Place::new(To::Phone { place }, false);
+        let (there, reach) = (place.clone(), reach(services));
+        let all = backups::blocking(move || there.list(&reach, &mut phone_folder::Known::new()))
+            .await
+            .map_err(io)?;
+        all.into_iter().map(|b| (b, Some(place.clone()))).collect()
     } else {
         let Ok(Some(folder)) = services.file_dialog.folder().await else {
             return Ok(None);
         };
         let looked = tokio::task::spawn_blocking(move || backup::look_in(&folder));
         let all = looked.await.map_err(io)?;
-        all.into_iter().map(|b| (b, Place::Here)).collect()
+        all.into_iter().map(|b| (b, None)).collect()
     };
     let out = found.iter().map(|(b, _)| dto(b)).collect();
     services.recovering.lock().await.found = found;
@@ -233,7 +244,7 @@ pub async fn recover_choose_file(services: &AppServices) -> Result<Option<FoundB
     };
     let found = backup::look_at(&file);
     let out = dto(&found);
-    services.recovering.lock().await.found = vec![(found, Place::Here)];
+    services.recovering.lock().await.found = vec![(found, None)];
     Ok(Some(out))
 }
 
@@ -269,7 +280,13 @@ async fn look_into(
         Some((of, path, _)) if of == id => path.clone(),
         _ => {
             r.opened = None;
-            let (path, own) = backups::brought(&info, &place, &work).await.map_err(io)?;
+            let (one, reach) = (info.clone(), reach(services));
+            let (path, own) = backups::blocking(move || match place {
+                Some(place) => place.fetch(&one, &reach),
+                None => places::own_copy(&one.path, &reach.work),
+            })
+            .await
+            .map_err(io)?;
             r.opened = Some((id.to_owned(), path.clone(), own));
             path
         }
@@ -462,20 +479,20 @@ async fn context(
     })
 }
 
-/// What the damaged till can come back to: its newest backup that is whole, here or in the second
-/// folder, and what was sold since. `None` when there is no such backup; one can still be chosen.
+/// What the damaged till can come back to: its newest backup that is whole, here or in one of its
+/// places, and what was sold since. `None` when there is no such backup; one can still be chosen.
 pub async fn repair_offer(services: &AppServices) -> Result<Option<RepairDto>, ApiError> {
     if here(services).await? != Here::Damaged {
         return Err(refused("This till's data is not damaged."));
     }
     let mut r = services.recovering.lock().await;
-    let mut found: Vec<(BackupInfo, Place)> = Vec::new();
+    let mut found: Vec<(BackupInfo, Option<Place>)> = Vec::new();
     for b in backup::list(&DbOptions::in_dir(&services.data_dir).backups_dir) {
-        found.push((b, Place::Here));
+        found.push((b, None));
     }
-    for (b, place) in backups::elsewhere(&services.data_dir, services.phone.get()).await {
+    for (b, place) in backups::elsewhere(&services.data_dir, &reach(services)).await {
         if !found.iter().any(|(have, _)| have.id == b.id) {
-            found.push((b, place));
+            found.push((b, Some(place)));
         }
     }
     // What a restore put aside was put aside for a reason.

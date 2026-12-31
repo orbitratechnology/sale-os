@@ -97,6 +97,7 @@ actions! {
     REPORT_EXPORTED = "report.exported",
     DATA_EXPORTED = "data.exported",
     BACKUP_CREATED = "backup.created",
+    BACKUP_COPIED = "backup.copied",
     SECURITY_RECOVERY_KEY_VIEWED = "security.recovery_key_viewed",
     BACKUP_RESTORED = "backup.restored",
     BACKUP_EVENT_RESTORED = "backup.event_restored",

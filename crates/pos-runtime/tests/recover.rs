@@ -206,7 +206,7 @@ async fn a_lost_till_comes_back_from_a_stick_with_its_recovery_key() {
     sell(&s).await;
     let stick = tempfile::tempdir().unwrap();
     old.pick(stick.path().join("Sale OS"));
-    api::backup::backup_choose_folder(&s).await.unwrap();
+    api::backup::backup_add_folder(&s).await.unwrap();
     api::backup::backup_now(&s).await.unwrap();
     let key = api::backup::security_recovery_key(&s).await.unwrap();
     let sold = receipts(&s).await;
@@ -420,33 +420,27 @@ async fn backups_that_are_still_here_are_offered_when_the_database_is_gone() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_till_that_forgot_its_second_folder_says_so() {
+async fn a_till_that_forgot_where_copies_go_says_so() {
     let till = Device::new();
     let s = till.start().await;
     shop(&s).await;
     let stick = tempfile::tempdir().unwrap();
     till.pick(stick.path());
-    api::backup::backup_choose_folder(&s).await.unwrap();
-    assert!(!s.backup_trouble());
+    api::backup::backup_add_folder(&s).await.unwrap();
+    assert_eq!(s.backup_notice(), None);
     // Half of the file, as a power cut could leave it.
     let at = till.dir.path().join("backup-config.json");
     let text = std::fs::read_to_string(&at).unwrap();
     std::fs::write(&at, &text[..text.len() / 2]).unwrap();
 
     let now = api::backup::backup_status(&s).await.unwrap();
-    assert_eq!(now.second_folder, None);
-    assert!(now.second_folder_forgotten);
-    assert!(s.backup_trouble(), "the owner is told");
+    assert!(now.places.is_empty() && now.places_forgotten);
+    assert!(s.backup_notice().is_some(), "the owner is told");
     // Something else is kept there meanwhile: it does not hide the loss.
     api::backup::security_recovery_key_confirmed(&s).await.unwrap();
-    assert!(
-        api::backup::backup_status(&s)
-            .await
-            .unwrap()
-            .second_folder_forgotten
-    );
+    assert!(api::backup::backup_status(&s).await.unwrap().places_forgotten);
     till.pick(stick.path());
-    let now = api::backup::backup_choose_folder(&s).await.unwrap();
-    assert!(now.second_folder.is_some() && !now.second_folder_forgotten);
-    assert!(!s.backup_trouble());
+    let now = api::backup::backup_add_folder(&s).await.unwrap();
+    assert!(!now.places.is_empty() && !now.places_forgotten);
+    assert_eq!(s.backup_notice(), None);
 }

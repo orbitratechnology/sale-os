@@ -41,5 +41,6 @@ Template: [0000-template.md](0000-template.md)
 | ADR-035 | [An order is a cart, and the kitchen's tickets are kept until they print](0035-orders-are-carts-and-tickets-are-kept.md) | Accepted |
 | ADR-036 | [A new rate waits beside the old one, and tax invoices leave the till](0036-dated-rates-and-tax-invoices-in-the-cloud.md) | Accepted |
 | ADR-037 | [A till comes back without a cloud, with what it did since its backup](0037-a-till-comes-back-without-a-cloud.md) | Accepted |
+| ADR-038 | [Copies of the backups go to several places, and are read back](0038-copies-go-to-several-places.md) | Accepted |
 
 The numbers 012, 018 and 021 are retired: ADR-025 replaced what they decided.

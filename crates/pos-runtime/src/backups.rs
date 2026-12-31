@@ -1,64 +1,104 @@
 //! Automatic local backups (E19-T03, ADR-007): a daily copy, an hourly one when anything
-//! changed since the last backup, and one when the app closes; each also copied to the
-//! owner's second folder (a USB stick or external drive) when one is set.
+//! changed since the last backup, and one when the app closes; each also copied to the places the
+//! owner chose ([`crate::places`]). Copies are read back now and then, and the owner hears when
+//! none has left the till for long.
 //!
-//! The second folder is remembered in `backup-config.json` next to the database, outside it,
-//! so it is known even when the database is the thing that is damaged. On a phone the folder is
-//! one the system opens for the app ([`crate::phone_folder`]).
+//! The places are remembered in `backup-config.json` next to the database, outside it, so they
+//! are known even when the database is the thing that is damaged.
 //!
 //! A linked till also sends one a day to the cloud ([`crate::cloud_backups`]).
 
 use crate::ApiError;
 use crate::cloud_backups::{self, CloudCopies, Sent};
-use crate::phone_folder::{self, Fetched, PhoneFolder};
+use crate::phone_folder::{self, Fetched, Known, PhoneFolder};
+use crate::places::{self, Checked, Copied, Place, Reach, To, Trouble};
 use pos_domain::ErrorCode;
 use pos_local_db::LocalDb;
 use pos_local_db::backup::{self, BackupInfo, BackupKind};
 use pos_local_db::crypto::{self, FileKind};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 const HOUR_MS: i64 = 3_600_000;
 const DAY_MS: i64 = 24 * HOUR_MS;
 /// How often the worker looks.
 const TICK: Duration = Duration::from_secs(300);
+/// Days without a copy outside the till before the owner is reminded.
+const REMIND_AFTER: u32 = 7;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 struct Config {
+    places: Vec<Place>,
+    /// What there was before there could be several.
+    #[serde(skip_serializing_if = "Option::is_none")]
     secondary_folder: Option<PathBuf>,
-    /// The second folder on a phone, in place of `secondary_folder`.
-    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     secondary_place: Option<phone_folder::Place>,
+    /// Days; 0 is never.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remind_after: Option<u32>,
+    /// When this till began to back itself up (epoch ms).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    since: Option<i64>,
+    /// The newest backup on the till itself was read back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checked_here: Option<Checked>,
     /// When the owner confirmed writing the recovery key down (ADR-023), epoch ms.
-    #[serde(default)]
     recovery_key_confirmed_at: Option<i64>,
-    #[serde(default)]
     cloud: Sent,
-    /// The file could not be read once, and where the second copies went is not known any more.
-    #[serde(default)]
+    /// The file could not be read once, and where the copies went is not known any more.
     forgotten: bool,
 }
 
-/// What is remembered in the file, which may be missing, or damaged.
-fn remembered(path: &Path) -> Config {
-    let text = match std::fs::read_to_string(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Config::default(),
-        text => text,
-    };
-    let read = text
-        .map_err(|e| e.to_string())
-        .and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()));
-    read.unwrap_or_else(|e| {
-        tracing::error!(error = %e, "the settings of the backups could not be read");
-        Config {
-            forgotten: true,
-            ..Config::default()
+impl Config {
+    /// What is remembered in the file, which may be missing, or damaged.
+    fn read(path: &Path) -> Self {
+        let text = match std::fs::read_to_string(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            text => text,
+        };
+        let read = text
+            .map_err(|e| e.to_string())
+            .and_then(|t| serde_json::from_str::<Self>(&t).map_err(|e| e.to_string()));
+        match read {
+            Ok(config) => config.up_to_date(),
+            Err(e) => {
+                tracing::error!(error = %e, "the settings of the backups could not be read");
+                Self {
+                    forgotten: true,
+                    ..Self::default()
+                }
+            }
         }
-    })
+    }
+
+    /// The one second folder of earlier versions is the first of the places.
+    fn up_to_date(mut self) -> Self {
+        let folder = self.secondary_folder.take().map(|path| To::Folder { path });
+        let phone = self.secondary_place.take().map(|place| To::Phone { place });
+        if let Some(to) = phone.or(folder)
+            && self.places.is_empty()
+        {
+            let online = match &to {
+                To::Folder { path } => places::goes_online(path, &places::drives()),
+                To::Phone { .. } => false,
+            };
+            let mut place = Place::new(to, online);
+            // The same each time it is read, until something is written.
+            place.id = "second".into();
+            self.places.push(place);
+        }
+        self
+    }
+
+    fn place(&mut self, id: &str) -> Option<&mut Place> {
+        self.places.iter_mut().find(|p| p.id == id)
+    }
 }
 
 /// For copies that are looked into, and what is fetched from elsewhere. Emptied at every start.
@@ -68,81 +108,25 @@ pub(crate) fn work_in(data_dir: &Path) -> PathBuf {
 
 const REMEMBERED: &str = "backup-config.json";
 
-/// Where a backup that was found is read from.
-#[derive(Clone)]
-pub(crate) enum Place {
-    /// A file with a path.
-    Here,
-    Phone(Arc<dyn PhoneFolder>, phone_folder::Place),
-}
-
-/// The backups in a phone's folder.
-pub(crate) async fn listed(place: &Place, work: &Path) -> Result<Vec<BackupInfo>, String> {
-    let Place::Phone(phone, folder) = place.clone() else {
-        return Ok(Vec::new());
-    };
-    let work = work.to_owned();
-    blocking(move || {
-        phone_folder::list(phone.as_ref(), &folder, &work, &mut phone_folder::Known::new())
-            .map_err(|e| e.to_string())
-    })
-    .await
-}
-
-/// The backups in the second folder of the till in `data_dir`, whose database may not open.
-pub(crate) async fn elsewhere(
-    data_dir: &Path,
-    phone: Option<&Arc<dyn PhoneFolder>>,
-) -> Vec<(BackupInfo, Place)> {
-    let config = remembered(&data_dir.join(REMEMBERED));
-    let (found, place) = match (config.secondary_place, phone, config.secondary_folder) {
-        (Some(folder), Some(phone), _) => {
-            let place = Place::Phone(phone.clone(), folder);
-            (listed(&place, &work_in(data_dir)).await, place)
+/// The backups in the places of the till in `data_dir`, whose database may not open.
+pub(crate) async fn elsewhere(data_dir: &Path, reach: &Reach) -> Vec<(BackupInfo, Place)> {
+    let mut all = Vec::new();
+    for place in Config::read(&data_dir.join(REMEMBERED)).places {
+        let (there, reach) = (place.clone(), reach.clone());
+        match blocking(move || there.list(&reach, &mut Known::new())).await {
+            Ok(found) => all.extend(found.into_iter().map(|b| (b, place.clone()))),
+            Err(e) => tracing::warn!(error = %e, "a backup place could not be read"),
         }
-        (_, _, Some(folder)) => (blocking(move || Ok(backup::list(&folder))).await, Place::Here),
-        _ => return Vec::new(),
-    };
-    let found = found.unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "the second backup folder could not be read");
-        Vec::new()
-    });
-    found.into_iter().map(|b| (b, place.clone())).collect()
-}
-
-/// A backup as a file in a folder of our own, wherever it is.
-pub(crate) async fn brought(
-    backup: &BackupInfo,
-    place: &Place,
-    work: &Path,
-) -> Result<(PathBuf, Fetched), String> {
-    let (backup, place, work) = (backup.clone(), place.clone(), work.to_owned());
-    blocking(move || {
-        match place {
-            Place::Phone(phone, folder) => phone_folder::fetch(phone.as_ref(), &folder, &backup, &work),
-            Place::Here => Fetched::new(&work).and_then(|own| {
-                let at = own.dir().join("backup.db");
-                std::fs::copy(&backup.path, &at)?;
-                Ok((at, own))
-            }),
-        }
-        .map_err(|e| e.to_string())
-    })
-    .await
-}
-
-/// Where the second copies go.
-#[derive(Clone)]
-enum Second {
-    Folder(PathBuf),
-    Phone(Arc<dyn PhoneFolder>, phone_folder::Place),
+    }
+    all
 }
 
 /// Where a backup is.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) enum At {
     Here,
-    Second,
+    /// In one of the places.
+    Place(Place),
     Cloud,
 }
 
@@ -152,38 +136,51 @@ pub(crate) struct Opened {
     _fetched: Option<Fetched>,
 }
 
-/// The last copy to the second folder, for the settings page.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct SecondaryState {
-    pub last_ok_at: Option<i64>,
-    pub problem: Option<String>,
+/// What the owner should hear of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackupNotice {
+    /// The last backup was not written, or not where it should go, or a copy is damaged.
+    Failed,
+    /// No copy has left the till for so many days.
+    Old { days: u32 },
 }
 
 pub(crate) struct Backups {
     db: LocalDb,
+    data_dir: PathBuf,
     config_path: PathBuf,
     /// One change to that file at a time.
     changing: Mutex<()>,
     /// The way to the cloud, when this app has one.
     cloud: Option<CloudCopies>,
-    /// For copies that are looked into, and what is fetched from a phone's second folder.
+    /// For copies that are looked into, and what is fetched.
     work: PathBuf,
     phone: OnceLock<Arc<dyn PhoneFolder>>,
-    known: Arc<Mutex<phone_folder::Known>>,
-    secondary: Mutex<SecondaryState>,
+    /// Descriptions that were read, by place.
+    known: Mutex<HashMap<String, Known>>,
+    /// Places that something is copied to just now.
+    copying: Mutex<HashSet<String>>,
     /// The last attempt made no backup.
     failed: AtomicBool,
     /// The database turned out to be damaged.
     damaged: Arc<AtomicBool>,
+    /// Days without a copy outside the till, once they are worth a word; 0 until then.
+    old: AtomicI64,
+    /// What the till had done at the last look.
+    seen: AtomicI64,
     /// One backup at a time (the worker, "Back up now" and shutdown never overlap).
     running: tokio::sync::Mutex<()>,
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or(0)
+}
+
+fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// What the worker should do now, given the backups there are, the time and the last outbox
@@ -209,6 +206,18 @@ pub(crate) fn due(backups: &[BackupInfo], now: i64, outbox_sequence: i64) -> Opt
         .then_some(BackupKind::Hourly)
 }
 
+/// Days without a copy outside the till, when that is as long as `after`. `out` is the last copy
+/// that left it, `sequence` what the till has done by now: a shop that was closed since is fine.
+fn overdue(out: Option<(i64, i64)>, began: i64, now: i64, sequence: i64, after: u32) -> Option<u32> {
+    let since = match out {
+        Some((_, had)) if had >= sequence => return None,
+        Some((made_at, _)) => made_at,
+        None => began,
+    };
+    let days = u32::try_from((now - since) / DAY_MS).unwrap_or(0);
+    (after > 0 && days >= after).then_some(days)
+}
+
 impl Backups {
     pub(crate) fn new(
         db: LocalDb,
@@ -221,15 +230,18 @@ impl Backups {
         let _ = std::fs::remove_dir_all(&work);
         Arc::new(Self {
             db,
+            data_dir: data_dir.to_owned(),
             config_path: data_dir.join(REMEMBERED),
             changing: Mutex::default(),
             cloud,
             work,
             phone: OnceLock::new(),
-            known: Arc::default(),
-            secondary: Mutex::new(SecondaryState::default()),
+            known: Mutex::default(),
+            copying: Mutex::default(),
             failed: AtomicBool::new(false),
             damaged,
+            old: AtomicI64::new(0),
+            seen: AtomicI64::new(-1),
             running: tokio::sync::Mutex::new(()),
         })
     }
@@ -241,7 +253,7 @@ impl Backups {
             // The first look a minute after start-up, not during it.
             tokio::time::sleep(Duration::from_secs(60)).await;
             while let Some(me) = me.upgrade() {
-                if let Err(e) = me.tick().await {
+                if let Err(e) = me.look(now_ms()).await {
                     tracing::warn!(error = %e, "automatic backup failed");
                 }
                 drop(me);
@@ -337,8 +349,7 @@ impl Backups {
     /// The backup whose upload was cut off, or the newest one, made anew when that is not of
     /// this link: such a one could not be restored.
     async fn to_send(&self, device: &str, before: &Sent) -> Result<BackupInfo, ErrorCode> {
-        let mut here = self.db.backups();
-        here.retain(|b| !matches!(b.meta.kind, BackupKind::PreMigration | BackupKind::PreRestore));
+        let here = self.to_copy();
         if let Some(begun) = here.iter().find(|b| before.sending.as_ref() == Some(&b.id)) {
             return Ok(begun.clone());
         }
@@ -378,17 +389,38 @@ impl Backups {
         self.running.lock().await
     }
 
-    async fn tick(&self) -> Result<(), pos_local_db::StoreError> {
-        let (outbox_sequence, _) = self.db.change_marker().await?;
-        if let Some(kind) = due(&self.db.backups(), now_ms(), outbox_sequence) {
-            self.make(kind).await?;
+    /// The backups that go elsewhere, newest first.
+    fn to_copy(&self) -> Vec<BackupInfo> {
+        let mut here = self.db.backups();
+        here.retain(|b| places::is_a_copy_for_elsewhere(b.meta.kind));
+        here
+    }
+
+    /// One round of the worker: a backup when it is time, a copy where one is missing, something
+    /// to check when nothing else happens, and how long it is since a copy left the till.
+    pub(crate) async fn look(&self, now: i64) -> Result<(), pos_local_db::StoreError> {
+        let (sequence, _) = self.db.change_marker().await?;
+        let quiet = self.seen.swap(sequence, Ordering::Relaxed) == sequence;
+        if let Some(kind) = due(&self.db.backups(), now, sequence) {
+            self.make_at(kind, now).await?;
+        } else if let Some(newest) = self.to_copy().first() {
+            // A stick that was out, or a place that failed.
+            let _one = self.running.lock().await;
+            self.hand_out(newest, now, false).await;
         }
+        self.check_one(now, quiet).await;
+        self.old
+            .store(self.days_without(now, sequence).await, Ordering::Relaxed);
         Ok(())
     }
 
-    /// Makes a backup now, and copies it to the second folder if there is one. A failed copy
-    /// is reported on the settings page; the backup itself still stands.
+    /// Makes a backup now, and copies it where copies go. A copy that fails is reported on the
+    /// settings page; the backup itself still stands.
     pub(crate) async fn make(&self, kind: BackupKind) -> Result<BackupInfo, pos_local_db::StoreError> {
+        self.make_at(kind, now_ms()).await
+    }
+
+    async fn make_at(&self, kind: BackupKind, now: i64) -> Result<BackupInfo, pos_local_db::StoreError> {
         let _one = self.running.lock().await;
         let made = self.db.backup(kind).await;
         self.failed.store(made.is_err(), Ordering::Relaxed);
@@ -396,96 +428,213 @@ impl Backups {
             self.damaged.store(true, Ordering::Relaxed);
         }
         let made = made?;
-        if self.second().is_some() {
-            let _ = self.copy(&made).await;
-        }
+        self.hand_out(&made, now, kind == BackupKind::Manual).await;
         Ok(made)
     }
 
-    /// Copies a backup to the second folder, and remembers how that went.
-    async fn copy(&self, made: &BackupInfo) -> Result<(), String> {
-        let result = match self.second() {
-            None => return Ok(()),
-            Some(Second::Folder(folder)) => {
-                let made = made.clone();
-                blocking(move || {
-                    backup::copy_to(&made, &folder)
-                        .map(drop)
-                        .map_err(|e| e.to_string())
-                })
-                .await
-            }
-            Some(Second::Phone(phone, place)) => {
-                let (made, work, known) = (made.clone(), self.work.clone(), self.known.clone());
-                let (used, was) = (phone.clone(), place.clone());
-                let done = blocking(move || {
-                    // Not held while copying: a slow stick would stop the settings page.
-                    let mut mine = known.lock().unwrap_or_else(PoisonError::into_inner).clone();
-                    let done = phone_folder::copy(phone.as_ref(), &place, &made, &work, &mut mine, now_ms());
-                    *known.lock().unwrap_or_else(PoisonError::into_inner) = mine;
-                    done.map_err(|e| e.to_string())
-                })
-                .await;
-                if done.is_ok() {
-                    self.renew(used, was).await;
-                }
-                done
-            }
-        };
-        let mut s = self.secondary.lock().unwrap_or_else(PoisonError::into_inner);
-        match &result {
-            Ok(()) => {
-                s.last_ok_at = Some(made.meta.created_at);
-                s.problem = None;
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "copy to the second backup folder failed");
-                s.problem = Some(e.clone());
-            }
-        }
-        result
+    /// Copies a backup to every place that should get it now, all at once.
+    async fn hand_out(&self, made: &BackupInfo, now: i64, asked: bool) {
+        let wanting = self
+            .config()
+            .places
+            .into_iter()
+            .filter(|p| p.wants(made, now, asked) && (asked || !p.rests(now)));
+        self.copy_to(wanting.collect(), made, now).await;
     }
 
-    /// Keeps the folder's new key, when the system replaced the old one.
-    async fn renew(&self, phone: Arc<dyn PhoneFolder>, was: phone_folder::Place) {
-        let old = was.key.clone();
-        let Ok(Some(new)) = blocking(move || Ok(phone.renewed(&was))).await else {
-            return;
-        };
+    async fn copy_to(&self, wanting: Vec<Place>, made: &BackupInfo, now: i64) {
+        let mut under_way = tokio::task::JoinSet::new();
+        for place in wanting {
+            // A place that has not answered yet is not asked a second time.
+            if !held(&self.copying).insert(place.id.clone()) {
+                continue;
+            }
+            let known = held(&self.known).remove(&place.id).unwrap_or_default();
+            let (made, reach) = (made.clone(), self.reach());
+            under_way.spawn(async move {
+                let (done, known) = places::copied(place.clone(), made, reach, known, now).await;
+                (place, done, known)
+            });
+        }
+        while let Some(finished) = under_way.join_next().await {
+            let Ok((place, done, known)) = finished else {
+                continue;
+            };
+            held(&self.copying).remove(&place.id);
+            held(&self.known).insert(place.id.clone(), known);
+            if done.is_ok() {
+                self.renew(&place).await;
+            }
+            self.note(&place.id, |p| match done {
+                Ok(()) => {
+                    p.last = Some(Copied {
+                        backup: made.id.clone(),
+                        made_at: made.meta.created_at,
+                        at: now,
+                        sequence: made.meta.outbox_sequence,
+                    });
+                    p.trouble = None;
+                }
+                Err(trouble) => {
+                    tracing::warn!(?trouble, "a backup was not copied to one of its places");
+                    p.trouble = Some(trouble);
+                }
+            });
+        }
+    }
+
+    /// Keeps what is known of a place.
+    fn note(&self, id: &str, change: impl FnOnce(&mut Place)) {
         let kept = self.change(|config| {
-            if config.secondary_place.as_ref().is_some_and(|p| p.key == old) {
-                config.secondary_place = Some(new);
+            if let Some(place) = config.place(id) {
+                change(place);
             }
         });
         if let Err(e) = kept {
-            tracing::warn!(error = %e, "the second backup folder's new key was not kept");
+            tracing::warn!(error = %e, "what is known of a backup place was not kept");
         }
     }
 
-    /// A first copy straight away, so a wrong folder shows at once.
-    pub(crate) async fn copy_newest(&self) -> Result<(), String> {
+    /// Keeps a folder's new key, when the system replaced the old one.
+    async fn renew(&self, place: &Place) {
+        let (To::Phone { place: was }, Some(phone)) = (place.to.clone(), self.phone()) else {
+            return;
+        };
+        let old = was.key.clone();
+        if let Ok(Some(new)) = blocking(move || Ok(phone.renewed(&was))).await {
+            self.note(&place.id, |p| match &mut p.to {
+                To::Phone { place } if place.key == old => *place = new,
+                _ => {}
+            });
+        }
+    }
+
+    /// Reads one copy back when its week is over: the newest here, or in one of the places.
+    async fn check_one(&self, now: i64, quiet: bool) {
+        let config = self.config();
+        if places::check_due(config.checked_here.as_ref(), now, quiet)
+            && let Some(newest) = self.to_copy().first()
+        {
+            let good = backup::verify(&newest.path, self.db.key(), &self.work)
+                .await
+                .is_ok_and(|v| v.restorable());
+            if !good {
+                tracing::error!(file = %newest.id, "the newest backup is damaged");
+                self.failed.store(true, Ordering::Relaxed);
+            }
+            if let Err(e) = self.change(|c| c.checked_here = Some(Checked { at: now, good })) {
+                tracing::warn!(error = %e, "the check of a backup was not noted");
+            }
+            return;
+        }
+        if let Some(place) = config.places.iter().find(|p| p.check_due(now, quiet)) {
+            let _ = self.check(&place.id, now).await;
+        }
+    }
+
+    /// Reads the last copy in a place back, all of it. `Ok(false)`: it is not whole, and a new one
+    /// goes there next.
+    pub(crate) async fn check(&self, id: &str, now: i64) -> Result<bool, String> {
         let _one = self.running.lock().await;
-        match self.db.backups().into_iter().next() {
-            Some(newest) => self.copy(&newest).await,
-            None => Ok(()),
+        let place = self.place(id).ok_or("no such place")?;
+        let last = place.last.clone().ok_or("nothing was copied there yet")?;
+        let (there, reach) = (place.clone(), self.reach());
+        let fetched = blocking(move || {
+            let mut all = there.list(&reach, &mut Known::new())?;
+            all.retain(|b| b.id == last.backup);
+            match all.first() {
+                Some(copy) => there.fetch(copy, &reach).map(Some),
+                // Taken away by someone: as good as damaged.
+                None => Ok(None),
+            }
+        })
+        .await;
+        let fetched = match fetched {
+            Ok(f) => f,
+            Err(e) => {
+                tracing::info!(error = %e, "a backup place could not be checked");
+                self.note(id, |p| p.trouble = Some(Trouble::Away));
+                return Err(e);
+            }
+        };
+        let good = match &fetched {
+            None => false,
+            Some((file, _own)) => backup::verify(file, self.db.key(), &self.work)
+                .await
+                .is_ok_and(|v| v.restorable()),
+        };
+        self.note(id, |p| {
+            p.checked = Some(Checked { at: now, good });
+            if good {
+                p.trouble = None;
+            } else {
+                tracing::error!("the copy in a backup place is not whole");
+                p.trouble = Some(Trouble::Damaged);
+                p.last = None;
+            }
+        });
+        Ok(good)
+    }
+
+    /// The last copy that is not on the till's own disk: when it was made and what the till had
+    /// done by then.
+    async fn outside(&self) -> Option<(i64, i64)> {
+        let mut all: Vec<(i64, i64)> = Vec::new();
+        for p in self.config().places {
+            if let Some(last) = &p.last
+                && !p.same_disk(&self.data_dir)
+            {
+                all.push((last.made_at, last.sequence));
+            }
+        }
+        if let Some(at) = self.sent_made_at().await {
+            let had = self
+                .db
+                .backups()
+                .iter()
+                .find(|b| b.meta.created_at == at)
+                .map(|b| b.meta.outbox_sequence);
+            all.push((at, had.unwrap_or(0)));
+        }
+        all.into_iter().max()
+    }
+
+    /// When the last copy that left the till was made.
+    pub(crate) async fn safe_at(&self) -> Option<i64> {
+        self.outside().await.map(|(at, _)| at)
+    }
+
+    /// Days without a copy outside the till, once they are worth a word; else 0. A till where
+    /// people only practise has nothing to lose.
+    async fn days_without(&self, now: i64, sequence: i64) -> i64 {
+        let config = self.config();
+        let Some(began) = config.since else {
+            if let Err(e) = self.change(|c| c.since = Some(now)) {
+                tracing::warn!(error = %e, "when the backups began was not noted");
+            }
+            return 0;
+        };
+        if !self.db.sells().await.unwrap_or(false) {
+            return 0;
+        }
+        let after = config.remind_after.unwrap_or(REMIND_AFTER);
+        overdue(self.outside().await, began, now, sequence, after).map_or(0, i64::from)
+    }
+
+    fn reach(&self) -> Reach {
+        Reach {
+            phone: self.phone(),
+            work: self.work.clone(),
         }
     }
 
-    /// How this phone opens a second folder. The first stays.
+    /// How this phone opens folders. The first stays.
     pub(crate) fn set_phone(&self, phone: Arc<dyn PhoneFolder>) {
         let _ = self.phone.set(phone);
     }
 
     pub(crate) fn phone(&self) -> Option<Arc<dyn PhoneFolder>> {
         self.phone.get().cloned()
-    }
-
-    fn second(&self) -> Option<Second> {
-        let config = self.config();
-        match (config.secondary_place, self.phone()) {
-            (Some(place), Some(phone)) => Some(Second::Phone(phone, place)),
-            _ => config.secondary_folder.map(Second::Folder),
-        }
     }
 
     /// A folder of our own for copies that are looked into. Emptied at every start.
@@ -498,71 +647,137 @@ impl Backups {
     }
 
     fn config(&self) -> Config {
-        remembered(&self.config_path)
+        Config::read(&self.config_path)
     }
 
-    /// The second folder, as the system names it.
-    pub(crate) fn second_name(&self) -> Option<String> {
-        self.second().map(|s| match s {
-            Second::Folder(path) => path.display().to_string(),
-            Second::Phone(_, place) => place.name,
-        })
+    pub(crate) fn places(&self) -> Vec<Place> {
+        self.config().places
     }
 
-    pub(crate) fn secondary_state(&self) -> SecondaryState {
-        self.secondary
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+    pub(crate) fn place(&self, id: &str) -> Option<Place> {
+        self.places().into_iter().find(|p| p.id == id)
     }
 
-    /// Whether the last attempt failed, here or in the second folder.
-    pub(crate) fn trouble(&self) -> bool {
-        self.failed.load(Ordering::Relaxed)
-            || self.forgotten()
-            || self.secondary_state().problem.is_some()
+    /// Whether a place is on the till's own disk.
+    pub(crate) fn on_the_same_disk(&self, place: &Place) -> bool {
+        place.same_disk(&self.data_dir)
+    }
+
+    /// What the owner should hear of, the most pressing first.
+    pub(crate) fn notice(&self) -> Option<BackupNotice> {
+        let bad = |p: &Place| matches!(p.trouble, Some(Trouble::Failed { .. } | Trouble::Damaged));
+        let config = self.config();
+        if self.failed.load(Ordering::Relaxed)
+            || config.forgotten
+            || config.places.iter().any(bad)
             // The one trouble in the cloud that will not pass by itself.
             || self.cloud.as_ref().and_then(CloudCopies::problem) == Some(ErrorCode::SyncBackupsFull)
+        {
+            return Some(BackupNotice::Failed);
+        }
+        match u32::try_from(self.old.load(Ordering::Relaxed)) {
+            Ok(days) if days > 0 => Some(BackupNotice::Old { days }),
+            _ => None,
+        }
     }
 
-    /// Where the second copies went is not known any more: the owner chooses again.
+    /// Where the copies went is not known any more: the owner chooses again.
     pub(crate) fn forgotten(&self) -> bool {
         self.config().forgotten
     }
 
-    /// Sets the second folder on a computer.
-    pub(crate) fn set_folder(&self, folder: PathBuf) -> std::io::Result<()> {
-        self.set_second(Some(folder), None)
-    }
-
-    /// Sets the second folder on a phone.
-    pub(crate) fn set_place(&self, place: phone_folder::Place) -> std::io::Result<()> {
-        self.set_second(None, Some(place))
-    }
-
-    pub(crate) fn clear_second(&self) -> std::io::Result<()> {
-        self.set_second(None, None)
-    }
-
-    fn set_second(&self, folder: Option<PathBuf>, place: Option<phone_folder::Place>) -> std::io::Result<()> {
-        let now = place.as_ref().map(|p| p.key.clone());
-        let before = self.change(|config| {
-            config.forgotten = false;
-            config.secondary_folder = folder;
-            std::mem::replace(&mut config.secondary_place, place)
-        })?;
-        if let (Some(phone), Some(before)) = (self.phone(), before)
-            && now.as_ref() != Some(&before.key)
-        {
-            phone.forget(&before);
+    /// A new place, with a first copy straight away, so a wrong one shows at once and is not kept.
+    pub(crate) async fn add(&self, to: To, online: bool) -> Result<(), AddError> {
+        let config = self.config();
+        if config.places.iter().any(|p| p.to == to) {
+            return Err(AddError::Already);
         }
-        self.known.lock().unwrap_or_else(PoisonError::into_inner).clear();
-        *self.secondary.lock().unwrap_or_else(PoisonError::into_inner) = SecondaryState::default();
+        if config.places.len() >= places::MOST {
+            return Err(AddError::TooMany);
+        }
+        let place = Place::new(to, online);
+        let id = place.id.clone();
+        let io = |e: std::io::Error| AddError::Failed(e.to_string());
+        self.change(|c| {
+            c.forgotten = false;
+            c.places.push(place);
+        })
+        .map_err(io)?;
+        let first = {
+            let _one = self.running.lock().await;
+            match (self.to_copy().first(), self.place(&id)) {
+                (Some(newest), Some(place)) => {
+                    self.copy_to(vec![place], newest, now_ms()).await;
+                    self.place(&id).and_then(|p| p.trouble)
+                }
+                _ => None,
+            }
+        };
+        self.refresh().await;
+        match first {
+            None => Ok(()),
+            Some(trouble) => {
+                let _ = self.remove(&id);
+                Err(AddError::Failed(match trouble {
+                    Trouble::Failed { says, .. } => says,
+                    _ => "it is not there".into(),
+                }))
+            }
+        }
+    }
+
+    /// No more copies go there. Those that are there stay.
+    pub(crate) fn remove(&self, id: &str) -> std::io::Result<()> {
+        let gone = self.change(|c| {
+            c.forgotten = false;
+            let at = c.places.iter().position(|p| p.id == id)?;
+            Some(c.places.remove(at))
+        })?;
+        held(&self.known).remove(id);
+        if let (Some(phone), Some(To::Phone { place })) = (self.phone(), gone.map(|p| p.to)) {
+            phone.forget(&place);
+        }
+        Ok(())
+    }
+
+    /// Brings one place up to date now.
+    pub(crate) async fn copy_now(&self, id: &str) -> Result<(), String> {
+        {
+            let _one = self.running.lock().await;
+            let place = self.place(id).ok_or("no such place")?;
+            if let Some(newest) = self.to_copy().first() {
+                self.copy_to(vec![place], newest, now_ms()).await;
+            }
+        }
+        self.refresh().await;
+        match self.place(id).and_then(|p| p.trouble) {
+            None => Ok(()),
+            Some(Trouble::Failed { says, .. }) => Err(says),
+            Some(_) => Err("it is not there".into()),
+        }
+    }
+
+    /// The reminder follows what was just done, not the next look.
+    async fn refresh(&self) {
+        if let Ok((sequence, _)) = self.db.change_marker().await {
+            self.old
+                .store(self.days_without(now_ms(), sequence).await, Ordering::Relaxed);
+        }
+    }
+
+    /// Days without a copy outside the till before anyone is reminded; 0 is never.
+    pub(crate) fn remind_after(&self) -> u32 {
+        self.config().remind_after.unwrap_or(REMIND_AFTER)
+    }
+
+    pub(crate) async fn set_remind_after(&self, days: u32) -> std::io::Result<()> {
+        self.change(|c| c.remind_after = Some(days))?;
+        self.refresh().await;
         Ok(())
     }
 
     fn change<T>(&self, change: impl FnOnce(&mut Config) -> T) -> std::io::Result<T> {
-        let _one = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
+        let _one = held(&self.changing);
         let mut config = self.config();
         let out = change(&mut config);
         let text = serde_json::to_vec_pretty(&config).map_err(std::io::Error::other)?;
@@ -578,41 +793,37 @@ impl Backups {
         self.change(|c| c.recovery_key_confirmed_at = Some(now_ms()))
     }
 
-    /// The backups on this device, in the second folder and, as last heard, in the cloud, newest
-    /// first. One that is in several places is listed for the nearest.
+    /// The backups on this device, in its places and, as last heard, in the cloud, newest first.
+    /// One that is in several is listed for the nearest.
     pub(crate) async fn all(&self) -> Vec<(BackupInfo, At)> {
-        let there = match self.second() {
-            None => Vec::new(),
-            Some(Second::Folder(folder)) => blocking(move || Ok(backup::list(&folder)))
-                .await
-                .unwrap_or_default(),
-            Some(Second::Phone(phone, place)) => {
-                let (work, known) = (self.work.clone(), self.known.clone());
-                let listed = blocking(move || {
-                    let mut mine = known.lock().unwrap_or_else(PoisonError::into_inner).clone();
-                    let found = phone_folder::list(phone.as_ref(), &place, &work, &mut mine);
-                    known.lock().unwrap_or_else(PoisonError::into_inner).extend(mine);
-                    found.map_err(|e| e.to_string())
-                });
-                listed.await.unwrap_or_else(|e| {
-                    // An unplugged stick, mostly. The next copy says so on the settings page.
-                    tracing::warn!(error = %e, "the second backup folder could not be read");
-                    Vec::new()
-                })
-            }
-        };
         let mut out: Vec<(BackupInfo, At)> = self.db.backups().into_iter().map(|b| (b, At::Here)).collect();
-        let mut listed: Vec<String> = out.iter().map(|(b, _)| b.id.clone()).collect();
-        out.extend(
-            there
-                .into_iter()
-                .filter(|b| !listed.contains(&b.id))
-                .map(|b| (b, At::Second)),
-        );
+        let mut listed: HashSet<String> = out.iter().map(|(b, _)| b.id.clone()).collect();
+        for place in self.places() {
+            let known = held(&self.known).get(&place.id).cloned().unwrap_or_default();
+            let (there, reach) = (place.clone(), self.reach());
+            let found = blocking(move || {
+                let mut known = known;
+                there.list(&reach, &mut known).map(|all| (all, known))
+            });
+            match found.await {
+                Ok((all, known)) => {
+                    held(&self.known)
+                        .entry(place.id.clone())
+                        .or_default()
+                        .extend(known);
+                    for b in all {
+                        if listed.insert(b.id.clone()) {
+                            out.push((b, At::Place(place.clone())));
+                        }
+                    }
+                }
+                // An unplugged stick, mostly. The next copy says so on the settings page.
+                Err(e) => tracing::info!(error = %e, "a backup place could not be read"),
+            }
+        }
         if let Some(cloud) = &self.cloud
             && self.linked_as().await.is_some()
         {
-            listed.extend(out.iter().skip(listed.len()).map(|(b, _)| b.id.clone()));
             out.extend(
                 cloud
                     .known()
@@ -631,42 +842,49 @@ impl Backups {
         self.all().await.into_iter().find(|(b, _)| b.id == id)
     }
 
-    /// Makes a backup a file to open: from a phone's second folder and from the cloud it is
-    /// fetched first.
+    /// Makes a backup a file to open: what is not a file with a path is fetched first.
     pub(crate) async fn open(&self, (backup, at): &(BackupInfo, At)) -> Result<Opened, ApiError> {
-        if let (At::Cloud, Some(cloud)) = (at, &self.cloud) {
-            let (path, fetched) = cloud.fetch(backup, &self.work).await?;
-            return Ok(Opened {
-                path,
-                _fetched: Some(fetched),
-            });
+        match (at, &self.cloud) {
+            (At::Cloud, Some(cloud)) => {
+                let (path, fetched) = cloud.fetch(backup, &self.work).await?;
+                Ok(Opened {
+                    path,
+                    _fetched: Some(fetched),
+                })
+            }
+            (At::Place(place), _) => {
+                let (place, backup, reach) = (place.clone(), backup.clone(), self.reach());
+                let (path, fetched) = blocking(move || place.fetch(&backup, &reach))
+                    .await
+                    .map_err(|e| {
+                        ApiError::coded(
+                            ErrorCode::StoreIo,
+                            format!("The backup could not be read from where it is: {e}"),
+                        )
+                    })?;
+                Ok(Opened {
+                    path,
+                    _fetched: Some(fetched),
+                })
+            }
+            _ => Ok(Opened {
+                path: backup.path.clone(),
+                _fetched: None,
+            }),
         }
-        if let (At::Second, Some(Second::Phone(phone, place))) = (at, self.second()) {
-            let (backup, work) = (backup.clone(), self.work.clone());
-            let (path, fetched) = blocking(move || {
-                phone_folder::fetch(phone.as_ref(), &place, &backup, &work).map_err(|e| e.to_string())
-            })
-            .await
-            .map_err(|e| {
-                ApiError::coded(
-                    ErrorCode::StoreIo,
-                    format!("The backup could not be read from the second folder: {e}"),
-                )
-            })?;
-            return Ok(Opened {
-                path,
-                _fetched: Some(fetched),
-            });
-        }
-        Ok(Opened {
-            path: backup.path.clone(),
-            _fetched: None,
-        })
     }
 }
 
+/// Why a place was not added.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum AddError {
+    Already,
+    TooMany,
+    Failed(String),
+}
+
 /// Work on files, which can take long on a stick or a network folder.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     tokio::task::spawn_blocking(work)
@@ -691,6 +909,7 @@ mod tests {
                 outbox_sequence,
                 sales: Some(0),
                 app_version: String::new(),
+                till: None,
             },
         }
     }
@@ -713,5 +932,21 @@ mod tests {
         );
         let yesterday = [b(BackupKind::Daily, now - DAY_MS, 40)];
         assert_eq!(due(&yesterday, now, 40), Some(BackupKind::Daily));
+    }
+
+    #[test]
+    fn a_reminder_comes_after_a_week_without_a_copy_elsewhere() {
+        let now = 100 * DAY_MS;
+        let days = |n: i64| now - n * DAY_MS;
+        assert_eq!(overdue(None, days(6), now, 9, 7), None);
+        assert_eq!(overdue(None, days(7), now, 9, 7), Some(7), "never one at all");
+        assert_eq!(overdue(Some((days(8), 5)), days(90), now, 9, 7), Some(8));
+        assert_eq!(overdue(Some((days(1), 5)), days(90), now, 9, 7), None);
+        assert_eq!(
+            overdue(Some((days(30), 9)), days(90), now, 9, 7),
+            None,
+            "closed since: nothing is missing"
+        );
+        assert_eq!(overdue(None, days(90), now, 9, 0), None, "not wanted");
     }
 }

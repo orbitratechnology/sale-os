@@ -199,6 +199,7 @@ pub(crate) fn info(b: &CloudBackup) -> BackupInfo {
             outbox_sequence: b.about.outbox_sequence,
             sales: Some(b.about.sales),
             app_version: b.about.app_version.clone(),
+            till: None,
         },
     }
 }
@@ -349,6 +350,7 @@ mod tests {
                 outbox_sequence: 9,
                 sales: Some(4),
                 app_version: "0.1.0".into(),
+                till: None,
             },
         };
         let new = describe(&b).unwrap();
