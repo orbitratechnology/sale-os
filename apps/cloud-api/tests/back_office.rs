@@ -92,7 +92,7 @@ async fn the_owner_signs_in_and_moves_between_the_pages() {
         b.wait_for(&page, "document.title.includes('Products')").await;
         for (button, path) in [
             ("Products", "/products"),
-            ("Registers", "/registers"),
+            ("Tills", "/registers"),
             ("Account", "/account"),
             ("Sales", "/"),
         ] {
