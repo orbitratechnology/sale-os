@@ -7,7 +7,7 @@ use crate::till::errors::describe;
 use crate::till::shell::Command;
 use crate::till::state::{Return, Screen, Till};
 use crate::till::{money, words};
-use crate::ui::{self, Holds, Kind, Tone, icons};
+use crate::ui::{self, Holds, Kind, Known, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::Quantity;
@@ -375,7 +375,7 @@ fn finder(p: Post) -> impl IntoElement {
             ui::text_input(|| t!("common.scan_or_type_a_code"), Holds::Search, p.code)
                 .placeholder(|| t!("stock.scan_or_type_a_code_sku_or"))
                 .auto_focus(!ui::touch())
-                .element_ref(&p.field)
+                .known_as(&p.field)
                 .flex_1()
                 .on_submit(move |text: &str| p.look_up(text)),
         ))

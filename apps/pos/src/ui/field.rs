@@ -164,6 +164,7 @@ impl Typing {
         cleanup(release);
         let silence = stored(None);
         input
+            .known_as(&element_ref())
             .on_focus(move || {
                 this.field.set(Some(id));
                 this.held.with(|h| h.clone_from(&held));
@@ -218,6 +219,21 @@ impl Typing {
         (held.set)(caught.before);
         (scans.take)(caught.scan);
         true
+    }
+}
+
+/// A reference to a text field.
+pub trait Known {
+    /// Puts `name` on it, in place of `element_ref`: the field is given the keyboard back by that name
+    /// when the till took it just as somebody went there.
+    fn known_as(self, name: &ElementRef) -> Self;
+}
+
+impl Known for Input {
+    fn known_as(self, name: &ElementRef) -> Self {
+        let name = *name;
+        self.element_ref(&name)
+            .on_focus(move || crate::scan::field_has_it(name))
     }
 }
 
@@ -368,7 +384,7 @@ impl Entry {
         let me = element_ref();
         let last = go.is_some();
         let input = text_input(move || spoken(), holds, value)
-            .element_ref(&me)
+            .known_as(&me)
             .auto_focus(first)
             .on_focus(move || here.set(true))
             .on_blur(move || here.set(false))

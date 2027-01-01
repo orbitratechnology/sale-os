@@ -11,7 +11,7 @@ use crate::till::qr::qr;
 use crate::till::receipts::{self, Paper};
 use crate::till::state::Till;
 use crate::till::sync_text;
-use crate::ui::{self, Holds, Kind, Tone, Width, icons};
+use crate::ui::{self, Holds, Kind, Known, Tone, Width, icons};
 use nsh_base::theme;
 use nsh_core::{LiveRegion, prelude::*};
 use pos_domain::catalog::Tint;
@@ -1040,7 +1040,7 @@ fn cash(p: Pay) -> impl IntoElement {
                         move || p.cash.get(),
                         move |next| p.cash.set(next),
                     )
-                    .element_ref(&p.cash_field)
+                    .known_as(&p.cash_field)
                     .auto_focus(TYPES_CASH)
                     .on_submit(ui::entered(move |_| p.add_cash()))
                     .disabled(move || p.busy.get())

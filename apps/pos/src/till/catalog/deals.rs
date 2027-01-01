@@ -5,7 +5,7 @@ use crate::clock;
 use crate::till::errors::describe;
 use crate::till::records::settled;
 use crate::till::state::{Screen, Till, till};
-use crate::ui::{self, Holds, Kind, Slot, Tone, Width, icons};
+use crate::ui::{self, Holds, Kind, Known, Slot, Tone, Width, icons};
 use chrono::NaiveDate;
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -712,7 +712,7 @@ fn products(form: Form) -> impl IntoElement {
             ui::none,
             ui::text_input(title, Holds::Search, typed)
                 .placeholder(|| t!("deals.scan_or_type_a_name"))
-                .element_ref(&field)
+                .known_as(&field)
                 .on_submit(move |text: &str| look_up(text.to_owned())),
         ))
         .child(dynamic(move || {

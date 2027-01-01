@@ -3,7 +3,7 @@
 
 use super::cart::{Cart, Message, cart, new_scan};
 use crate::till::{money, words};
-use crate::ui::{self, Holds, Lifts, Tone, icons};
+use crate::ui::{self, Holds, Known, Lifts, Tone, icons};
 use nsh_base::theme;
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
@@ -216,7 +216,7 @@ pub fn find() -> impl IntoElement {
         .bind_motion(&shake)
         .child(
             ui::text_box(|| t!("checkout.find_or_scan"), Holds::Search)
-                .element_ref(&s.field)
+                .known_as(&s.field)
                 .value(move || s.query.get())
                 .on_change(move |text: &str| s.typed(text))
                 .on_submit(move |text: &str| s.submit(text))

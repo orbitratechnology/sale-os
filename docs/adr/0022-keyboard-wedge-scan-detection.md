@@ -35,6 +35,9 @@ apart from human typing without dropping or merging rapid scans (AT-03).
   instead of failing silently.
 - **Focus:** with no text field focused, scan characters are swallowed. In the code field they
   appear as typed. Any other text field is never intercepted.
+- **After a press the till takes the keyboard back**, so that the next scan is heard. The system hands
+  it over a moment later. On a busy computer somebody can go into a field in that moment; the field then
+  gets it back (`scan::take_keyboard`). Fields carry their reference with `known_as` for this.
 - Each scan gets a `scanEventId`. Repeated *delivery* is de-duplicated by that ID (E07-T02).
   Identical scans are never de-duplicated by value or time.
 

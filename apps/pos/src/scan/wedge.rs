@@ -38,6 +38,7 @@ pub fn scan_area(
 
     view()
         .focusable(true)
+        .on_focus(super::home_has_it)
         .capture_keys(move || {
             if pending.get() {
                 terminators()
@@ -105,7 +106,7 @@ pub fn keep_keyboard(home: ElementRef, paused: impl Fn() -> bool + 'static) {
             // later.
             next_frame().await;
             if nobody.get() && !untracked(|| paused()) {
-                home.focus();
+                super::take_keyboard(home);
             }
         });
     });

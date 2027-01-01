@@ -31,9 +31,9 @@ pub use button::{
     tab_row, tip, tool_button, way_button,
 };
 pub use field::{
-    Entry, Typing, choice, choice_of, entered, entry, field, filter, look_card, none, onwards, option_card,
-    parts, password, pick_row, picture_card, search, segmented, text_box, text_input, tick, toggle_row,
-    told_box,
+    Entry, Known, Typing, choice, choice_of, entered, entry, field, filter, look_card, none, onwards,
+    option_card, parts, password, pick_row, picture_card, search, segmented, text_box, text_input, tick,
+    toggle_row, told_box,
 };
 pub use holds::{Holds, is_email, phones_of};
 pub use icons::{glyph, icon, quiet_icon};

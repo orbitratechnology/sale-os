@@ -7,7 +7,7 @@ use super::key::{key_field, number, typed};
 use crate::clock;
 use crate::till::errors::describe;
 use crate::till::words::restored;
-use crate::ui::{self, Holds, Kind, Tone, setting, stack};
+use crate::ui::{self, Holds, Kind, Known, Tone, setting, stack};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_runtime::ApiError;
@@ -223,7 +223,7 @@ fn offered(r: Repair, found: RepairDto) -> View {
             ui::none,
             ui::text_input(|| t!("recover.owners_pin"), Holds::Pin, r.pin)
                 .auto_focus(true)
-                .element_ref(&r.pin_field)
+                .known_as(&r.pin_field)
                 .on_submit(ui::entered(move |_| r.go(by_key.clone()))),
         ))
         .child(when(r.asking.busy, || {

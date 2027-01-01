@@ -3,7 +3,9 @@ use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
+use pos_app::scan::take_keyboard;
 use pos_app::scan::wedge::scan_area;
+use pos_app::ui::{self, Holds};
 
 /// Counts scans and presses, with the keyboard on the scanning area to begin with.
 #[component]
@@ -72,4 +74,43 @@ fn enter_works_again_after_a_stray_letter() {
     app.wait(std::time::Duration::from_millis(400)).unwrap();
     app.press_key("enter").unwrap();
     assert!(app.shows("Presses: 2"), "{:?}", app.screen().texts());
+}
+
+/// F2 asks for the keyboard as the till does after a press.
+#[component]
+fn Beside() -> impl IntoElement {
+    ui::Typing::provide();
+    let typed = signal(String::new());
+    let home = element_ref();
+    nsh_core::element::desktop::window().id("main").content(move || {
+        scan_area(Default::default, || false, |_| (), |_| ())
+            .element_ref(&home)
+            .on_key_down(move |e: &KeyEvent| {
+                if e.key.as_ref() == "F2" {
+                    take_keyboard(home);
+                }
+            })
+            .flex_1()
+            .child(text(move || format!("Typed: {}", typed.get())))
+            .child(ui::text_input(|| "Name".to_owned(), Holds::Search, typed))
+    })
+}
+
+#[test]
+fn who_goes_into_a_field_as_the_till_takes_the_keyboard_gets_it_back() {
+    let mut config = EngineConfig::new(Root::of::<Beside>());
+    config.environment.os = Os::Linux;
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for("Typed: ").unwrap();
+    // Onto the area that hears scans.
+    app.press_key("tab").unwrap();
+    // The second key comes before the till could answer to the first.
+    app.press_keys(&["f2", "tab"]).unwrap();
+    app.press_key("a").unwrap();
+    assert!(app.shows("Typed: a"), "{:?}", app.screen().texts());
+    // Nobody in between: the till has it.
+    app.press_key("escape").unwrap();
+    app.press_key("f2").unwrap();
+    app.press_key("b").unwrap();
+    assert!(app.shows("Typed: a"), "{:?}", app.screen().texts());
 }
