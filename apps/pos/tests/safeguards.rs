@@ -85,7 +85,7 @@ fn an_unknown_answer_is_settled_by_a_person_who_says_why() {
     till.settle();
     till.see("Record as not charged");
     till.app
-        .type_text("label:Reason (kept in the audit log)", "No slip came out")
+        .type_text("label:Reason (it is kept)", "No slip came out")
         .unwrap();
     till.keys(&["enter"]);
     till.see("Send to terminal");
@@ -260,17 +260,17 @@ fn pending_and_synchronized_never_read_the_same() {
     assert_eq!(
         texts,
         [
-            "Synced",
-            "Sync pending (3)",
-            "Offline (3 pending)",
-            "Attention needed (1 conflict, 2 refused)",
-            "Device revoked · saved on this computer",
+            "All sent",
+            "Waiting to be sent (3)",
+            "Offline (3 waiting)",
+            "Attention needed (1 changed in two places, 2 not taken)",
+            "Taken off the shop's list · saved on this computer",
             "Update required · saved on this computer",
-            "Not linked · saved on this computer",
-            "Synced",
-            "Saved on this device · Sync pending",
+            "Saved on this computer",
+            "Saved here and sent",
+            "Saved on this device · waiting to be sent",
             "Saved on this device · It was refused: see the settings",
-            "Saved on this device · Not linked to the cloud",
+            "Saved on this device",
             "Saved on this device",
         ]
     );

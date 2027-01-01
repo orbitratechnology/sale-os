@@ -216,6 +216,13 @@ pub enum WriteOp {
         product_id: pos_domain::ProductId,
         jpeg: Option<Vec<u8>>,
     },
+    /// The shop's logo; `None` takes it away. Local only.
+    PutLogo(Option<Vec<u8>>),
+    /// A picture for the customer's screen; `None` takes it away. Local only.
+    PutDisplayPicture {
+        picture_id: uuid::Uuid,
+        jpeg: Option<Vec<u8>>,
+    },
     PutPrintJob {
         job: crate::records::PrintJobRecord,
         detail: serde_json::Value,
@@ -420,6 +427,8 @@ impl WriteOp {
             | WriteOp::PutKitchenTicket(_)
             | WriteOp::TakeOrderNumber { .. }
             | WriteOp::PutProductPhoto { .. }
+            | WriteOp::PutLogo(_)
+            | WriteOp::PutDisplayPicture { .. }
             | WriteOp::PutDevice(_)
             | WriteOp::RemoveDevice(_)
             | WriteOp::CloseCart { .. }
@@ -933,6 +942,14 @@ impl WriteSetBuilder {
         self.ops.push(WriteOp::PutProductPhoto { product_id, jpeg });
         self
     }
+    pub fn put_logo(mut self, png: Option<Vec<u8>>) -> Self {
+        self.ops.push(WriteOp::PutLogo(png));
+        self
+    }
+    pub fn put_display_picture(mut self, picture_id: uuid::Uuid, jpeg: Option<Vec<u8>>) -> Self {
+        self.ops.push(WriteOp::PutDisplayPicture { picture_id, jpeg });
+        self
+    }
     pub fn put_print_job(mut self, job: crate::records::PrintJobRecord, detail: serde_json::Value) -> Self {
         self.ops.push(WriteOp::PutPrintJob { job, detail });
         self
@@ -1233,6 +1250,8 @@ impl WriteSetBuilder {
             | WriteOp::PutKitchenTicket(_)
             | WriteOp::TakeOrderNumber { .. }
             | WriteOp::PutProductPhoto { .. }
+            | WriteOp::PutLogo(_)
+            | WriteOp::PutDisplayPicture { .. }
             | WriteOp::InsertTaxInvoice { .. }
             | WriteOp::PutDevice(_)
             | WriteOp::RemoveDevice(_)

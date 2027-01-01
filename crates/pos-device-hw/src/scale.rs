@@ -307,7 +307,7 @@ impl HwScale {
             }
             match &next {
                 DeviceHealth::Offline(why) => {
-                    tracing::warn!(target: "pos_device_hw", scale = %self.transport.describe(), problem = %why, "scale not working");
+                    tracing::warn!(target: "pos_device_hw", scale = %self.transport.describe(), problem = why.code(), "scale not working");
                 }
                 _ => tracing::info!(target: "pos_device_hw", scale = %self.transport.describe(), "scale working"),
             }
@@ -425,7 +425,7 @@ impl ScalePort for HwScale {
                 Ok(link) => *slot = Some(link),
                 Err(e) => {
                     let e = e.to_device_error();
-                    self.set_health(DeviceHealth::Offline(e.to_string()));
+                    self.set_health(DeviceHealth::Offline(e.trouble()));
                     return Err(e);
                 }
             }
@@ -441,18 +441,14 @@ impl ScalePort for HwScale {
             Err(e) => {
                 // Open afresh next time (unplugged and plugged back in, say).
                 *slot = None;
-                let (health, error) = match e {
-                    ReadError::Link(e) => {
-                        let e = e.to_device_error();
-                        (e.to_string(), e)
-                    }
-                    ReadError::NoAnswer => (
-                        "the scale did not answer (check the cable, speed and protocol)".to_owned(),
-                        DeviceError::Timeout,
-                    ),
-                    ReadError::Frame(f) => (f.to_string(), DeviceError::Io(f.to_string())),
+                let error = match e {
+                    ReadError::Link(e) => e.to_device_error(),
+                    ReadError::NoAnswer => DeviceError::Timeout,
+                    ReadError::Frame(FrameError::Fault(f)) => DeviceError::Io(f),
+                    ReadError::Frame(FrameError::Unit(_)) => DeviceError::WrongUnit,
+                    ReadError::Frame(f) => DeviceError::Garbled(f.to_string()),
                 };
-                self.set_health(DeviceHealth::Offline(health));
+                self.set_health(DeviceHealth::Offline(error.trouble()));
                 Err(error)
             }
         }

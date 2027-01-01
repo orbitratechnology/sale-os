@@ -6,7 +6,7 @@ use crate::till::errors::describe;
 use crate::till::receipts::{self, Paper};
 use crate::till::records::load;
 use crate::till::state::Till;
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Holds, Kind, Tone, Width, icons};
 use nsh_core::prelude::*;
 use pos_domain::SaleId;
 use pos_runtime::api;
@@ -109,9 +109,7 @@ fn issue(
                 || t!("sales.buyers_tin_9_digits"),
                 ui::none,
                 ui::none,
-                ui::text_input(|| t!("sales.buyers_tin_9_digits"), tin)
-                    .keyboard_type(KeyboardType::Number)
-                    .max_length(15)
+                ui::text_input(|| t!("sales.buyers_tin_9_digits"), Holds::Digits(9), tin)
                     .auto_focus(true)
                     .on_submit(ui::entered(move |_| submit())),
             ))
@@ -119,18 +117,19 @@ fn issue(
                 || t!("sales.buyers_name"),
                 ui::none,
                 ui::none,
-                ui::text_input(|| t!("sales.buyers_name"), name)
-                    .max_length(120)
+                ui::text_input(|| t!("sales.buyers_name"), Holds::Name(120), name)
                     .on_submit(ui::entered(move |_| submit())),
             ))
             .child(ui::field(
                 || t!("sales.buyers_address_up_to_4_lines"),
                 ui::none,
                 ui::none,
-                ui::text_input(|| t!("sales.buyers_address_up_to_4_lines"), address)
-                    .multiline(true)
-                    .number_of_lines(3)
-                    .max_length(330),
+                ui::text_input(
+                    || t!("sales.buyers_address_up_to_4_lines"),
+                    Holds::Lines(4, 80),
+                    address,
+                )
+                .number_of_lines(3),
             ))
             .child(dynamic(move || {
                 problem.get().map(|p| ui::banner(Tone::Danger, p).into_element())

@@ -269,7 +269,7 @@ fn every_screen_fits_the_device_in_every_language() {
                 continue;
             }
             // Those without a key.
-            for (name, title) in [("Reports", "Reports"), ("Audit log", "Audit log")] {
+            for (name, title) in [("Reports", "Reports"), ("Activity log", "Activity log")] {
                 if width < 760.0 {
                     till.press("More");
                 }
@@ -988,7 +988,7 @@ fn a_restaurant_fits_in_every_language() {
             till.press(&says(language, "checkout", "more_for_this_sale"));
             till.settle();
             look(&till, "the menu");
-            till.press(&orders("split_the_bill"));
+            till.press(&format!("role:menuitem[{}]", orders("split_the_bill")));
             till.settle();
             look(&till, "a split bill");
             till.keys(&["escape"]);
@@ -1386,9 +1386,8 @@ fn a_usb_printer_is_found_set_up_and_printed_on() {
     till.see("label:Set up Receipt printer");
     till.press("label:Set up Receipt printer");
     till.settle();
-    till.press("Find printers and ports");
-    till.see("USB · EPSON TM-T88V");
-    till.press("label:Use USB · EPSON TM-T88V");
+    // Looked for by itself.
+    till.press("EPSON TM-T88V");
     till.settle();
     till.see("text:/Android asks whether Sale OS may use the printer.*/");
     till.press("Save printer");
@@ -1418,7 +1417,7 @@ fn an_iphone_says_why_it_has_no_usb_printer() {
     till.press("Devices");
     till.see("label:Set up Receipt printer");
     till.press("label:Set up Receipt printer");
-    till.see("text:/An iPhone or iPad prints on network printers only.*/");
+    till.see("text:/An iPhone or iPad prints on printers in the network only.*/");
 }
 
 /// A folder the system opens for the till, in memory.

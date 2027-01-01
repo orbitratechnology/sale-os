@@ -217,18 +217,23 @@ pub async fn business_profile_update(
 
 // ---------- the business logo (SET-001) ----------
 
-/// The logo's file name in app data. Only this name is ever read: `logo_path` can arrive
-/// from the cloud, and a path from elsewhere must not choose which file the till opens.
-pub(crate) const LOGO_FILE: &str = "logo.png";
+/// What the business's record calls the logo. Older tills kept it in a file of this name in app data,
+/// and only this name is ever read: `logo_path` can arrive from elsewhere, and a path from there must
+/// not choose which file the till opens.
+const LOGO_FILE: &str = "logo.png";
 
-/// The stored logo when the business has one and its file is readable.
+/// The stored logo when the business has one and it is readable.
 pub(crate) async fn stored_logo(services: &AppServices) -> Option<pos_receipts::logo::Logo> {
     let app = services.app().ok()?;
     let business = app.config.config.business().await.ok()??;
     if business.logo_path.as_deref() != Some(LOGO_FILE) {
         return None;
     }
-    let bytes = std::fs::read(services.data_dir.join(LOGO_FILE)).ok()?;
+    let kept = app.config.config.logo().await.ok()?;
+    let bytes = match kept {
+        Some(png) => png,
+        None => std::fs::read(services.data_dir.join(LOGO_FILE)).ok()?,
+    };
     pos_receipts::logo::Logo::from_png(bytes).ok()
 }
 
@@ -245,8 +250,8 @@ fn logo_error(why: &str, message: String) -> ApiError {
 }
 
 /// Asks for a PNG or JPEG (the dialog opens from Rust), shrinks it to at most 512 px and
-/// keeps it as `logo.png` in app data, then records it on the business. `null` when the
-/// owner cancels. Receipts saved as PDF show it at the top.
+/// keeps it with the shop's data. `null` when the owner cancels. Receipts saved as PDF show it at the
+/// top, and so does the customer's screen.
 pub async fn business_logo_choose(
     services: &AppServices,
     business_version: u32,
@@ -276,26 +281,30 @@ pub async fn business_logo_choose(
             LogoError::NotAnImage => logo_error("notAnImage", e.to_string()),
             LogoError::Unreadable(_) => logo_error("unreadable", e.to_string()),
         })?;
-    // Written beside the current one, and swapped in only once the business records it.
-    let staged = services.data_dir.join("logo.new.png");
-    std::fs::write(&staged, &logo.png).map_err(ApiError::internal)?;
-    let saved = services
+    let view = services
         .app()?
         .config
-        .set_logo(&ctx, Some(LOGO_FILE.into()), u64::from(business_version))
-        .await;
-    let view = match saved {
-        Ok(v) => v,
-        Err(e) => {
-            let _ = std::fs::remove_file(&staged);
-            return Err(err(e));
-        }
-    };
-    std::fs::rename(&staged, services.data_dir.join(LOGO_FILE)).map_err(ApiError::internal)?;
+        .set_logo(
+            &ctx,
+            Some((LOGO_FILE.into(), logo.png)),
+            u64::from(business_version),
+        )
+        .await
+        .map_err(err)?;
+    forget_logo_file(services);
     crate::dto::BusinessProfileDto::from_view(&view).map(Some)
 }
 
-/// Removes the logo from the business and from app data.
+/// What an older version kept beside the data.
+fn forget_logo_file(services: &AppServices) {
+    match std::fs::remove_file(services.data_dir.join(LOGO_FILE)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => tracing::warn!(error = %e, "the old logo file was not removed"),
+    }
+}
+
+/// Removes the logo.
 pub async fn business_logo_clear(
     services: &AppServices,
     business_version: u32,
@@ -307,19 +316,20 @@ pub async fn business_logo_clear(
         .set_logo(&ctx, None, u64::from(business_version))
         .await
         .map_err(err)?;
-    match std::fs::remove_file(services.data_dir.join(LOGO_FILE)) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => tracing::warn!(error = %e, "the old logo file was not removed"),
-    }
+    forget_logo_file(services);
     crate::dto::BusinessProfileDto::from_view(&view)
 }
 
-/// The logo as a `data:image/png;base64,…` URL for the settings preview; `null` when none.
+/// The colour there is most of in the logo, as `#rrggbb`; `null` without a logo, or for one in
+/// black and white.
+pub async fn business_logo_colour(services: &AppServices) -> Result<Option<String>, ApiError> {
+    Ok(stored_logo(services).await.and_then(|l| l.colour()))
+}
+
+/// The logo as a `data:image/png;base64,…` URL; `null` when none. For anyone: the sign-in and the
+/// customer's screen show it.
 pub async fn business_logo_get(services: &AppServices) -> Result<Option<String>, ApiError> {
     use base64::Engine as _;
-    let ctx = services.context().await?;
-    ctx.authorize(pos_domain::Permission::SettingsEdit).map_err(err)?;
     Ok(stored_logo(services).await.map(|l| {
         format!(
             "data:image/png;base64,{}",

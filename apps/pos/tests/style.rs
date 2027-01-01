@@ -46,6 +46,84 @@ fn screens_use_the_set_for_texts_and_colours() {
     }
 }
 
+/// A screen says what a field is for (`ui::Holds`); the keyboard, what can be typed, how much of it
+/// and what the system fills in follow from that. Nobody is left with a field that takes anything.
+#[test]
+fn fields_say_what_they_hold_and_set_none_of_it_themselves() {
+    let mut files = Vec::new();
+    for screens in ["src/till", "src/office"] {
+        sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join(screens), &mut files);
+    }
+    for (file, source) in files {
+        for (n, line) in source.lines().enumerate() {
+            let own = [
+                ".keyboard_type(",
+                ".auto_capitalize(",
+                ".max_length(",
+                ".masked(",
+                " input()",
+            ];
+            assert!(
+                !own.iter().any(|c| line.contains(c)),
+                "{file}:{}: a field of its own kind: {line}",
+                n + 1
+            );
+        }
+    }
+}
+
+/// What went wrong is told in the words of `locales`, and noted in fixed ones. What the system said
+/// about it reaches neither: a log line never has anything filled in, only fields beside its words,
+/// which a shop's computer leaves out.
+#[test]
+fn nothing_the_system_says_is_shown_or_filled_into_a_log_line() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    for part in [
+        "apps/pos/src",
+        "crates/pos-application/src",
+        "crates/pos-device-hw/src",
+        "crates/pos-local-db/src",
+        "crates/pos-runtime/src",
+        "crates/pos-shop-server/src",
+        "crates/pos-sync-http/src",
+    ] {
+        sources(&root.join(part), &mut files);
+    }
+    assert!(files.len() > 100);
+    for (file, source) in files {
+        for level in ["error!(", "warn!(", "info!(", "debug!("] {
+            for (at, _) in source.match_indices(level) {
+                let before = &source[..at];
+                if !(before.ends_with("tracing::") || before.ends_with("log::")) {
+                    continue;
+                }
+                let call = &source[at..];
+                let call = &call[..call.find(");").map_or(call.len(), |end| end)];
+                // The words are the last text of the call.
+                let words = call.rsplit('"').nth(1).unwrap_or_default();
+                assert!(
+                    !words.contains('{'),
+                    "{file}:{}: filled into a log line: {words}",
+                    before.lines().count()
+                );
+            }
+        }
+        // `message` is an error's own text.
+        if file.contains("apps/pos/src") || file.contains("apps\\pos\\src") {
+            for (n, line) in source.lines().enumerate() {
+                let code = line.split("//").next().unwrap_or_default();
+                let shown = ["e.message", "correlation_id.", "{e}"];
+                assert!(
+                    !shown.iter().any(|c| code.contains(c)) || code.contains("panic!"),
+                    "{file}:{}: an error's own text: {line}",
+                    n + 1
+                );
+            }
+        }
+    }
+}
+
 /// A browser has no `std` clock: asking for it stops the back office at its first page. What the
 /// web shares with the till asks the engine (`nsh_core::time`).
 #[test]

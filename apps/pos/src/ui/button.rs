@@ -498,6 +498,33 @@ pub fn stacked_button(
         )
 }
 
+/// A small one beside others, for what is done often: its picture and its name, and its key in the tip.
+pub fn chip_button(
+    src: ImageAsset,
+    label: impl Fn() -> String + Copy + 'static,
+    key: Option<&'static str>,
+    on_press: impl Fn() + 'static,
+) -> ButtonElement {
+    frame(Kind::Soft, on_press)
+        .gap(px(6.0))
+        .px_3()
+        .min_h(tokens::snug_height)
+        .rounded(|| px(24.0))
+        .accessibility_label(move || Some(SharedString::from(label())))
+        .tooltip(tip(move || match key.filter(|_| !touch()) {
+            Some(key) => format!("{}  {}", label(), key_label(key)),
+            None => label(),
+        }))
+        .child(icon(src, move || theme().foreground).size(px(16.0)))
+        .child(
+            text(label)
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .number_of_lines(1)
+                .text_color(move || theme().foreground),
+        )
+}
+
 /// A tooltip's look.
 pub fn tip(label: impl Fn() -> String + 'static) -> nsh_base::TooltipElement {
     tooltip()

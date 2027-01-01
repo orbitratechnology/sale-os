@@ -4,11 +4,11 @@
 use super::pin_pad::{LEAST, MOST};
 use super::{centred, pin_pad};
 use crate::scan::wedge::{keep_keyboard, scan_area};
-use crate::till::checkout::shop_look;
 use crate::till::errors::describe;
 use crate::till::shell::{fast_only, hear_scanners, scanner};
+use crate::till::shop::shop_look;
 use crate::till::state::{role_name, till};
-use crate::ui::{self, Kind, Tone, icons};
+use crate::ui::{self, Holds, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::{ErrorCode, Timestamp};
@@ -264,10 +264,24 @@ fn shop_side() -> View {
         }))
         .child(when(side_by_side, move || {
             let side = || if ui::low() { 150.0 } else { 220.0 };
-            ui::poster(move || shop_look(&store.workspace().shop_kind), side)
-                .w(move || px(side()))
-                .bg(ui::card_colour)
-                .rounded(px(110.0))
+            // Its own logo, or what it sells.
+            when(
+                move || store.logo().is_some(),
+                move || {
+                    ui::shop_mark(
+                        move || store.logo(),
+                        move || store.workspace().business_name,
+                        move || side() * 0.7,
+                        false,
+                    )
+                },
+            )
+            .otherwise(move || {
+                ui::poster(move || shop_look(&store.workspace().shop_kind), side)
+                    .w(move || px(side()))
+                    .bg(ui::card_colour)
+                    .rounded(px(110.0))
+            })
         }))
         .child(
             view()
@@ -303,23 +317,20 @@ fn which_till() -> impl IntoElement {
 
 /// Everyone who works here. The first has the keyboard, so Enter and the arrow keys are enough.
 fn people(users: Signal<Vec<SignInUser>>, pick: impl Fn(SignInUser) + Clone + 'static) -> impl IntoElement {
+    let roam = ui::Roam::new();
+    roam.take_the_keyboard();
     view()
         .w(relative(1.0))
         .max_w(px(420.0))
         .gap_4()
         .child(ui::heading(|| t!("auth.who_is_signing_in")).text_center())
-        .child(view().gap_2().child(each(
+        .child(roam.area(view()).gap_2().child(each(
             users,
             |u| u.user_id,
-            move |u, at| {
+            move |u, _| {
                 let pick = pick.clone();
-                let first = element_ref();
-                if untracked(|| at.get()) == 0 {
-                    ui::focus_as_it_appears(first);
-                }
                 let shown = u;
-                nsh_base::button()
-                    .element_ref(&first)
+                roam.item(nsh_base::button(), || false)
                     .on_press(ui::by_hand(move || pick(untracked(|| u.get()))))
                     .flex_row()
                     .items_center()
@@ -425,9 +436,7 @@ pub fn pin_field(
         label.clone(),
         ui::none,
         error,
-        ui::text_input(label, value)
-            .masked(true)
-            .keyboard_type(KeyboardType::Number)
+        ui::text_input(label, Holds::Pin, value)
             .auto_focus(first)
             .on_submit(ui::entered(move |_| submit())),
     )

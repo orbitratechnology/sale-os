@@ -8,7 +8,7 @@ use pos_runtime::api;
 use pos_runtime::dto::{ProductFilterDto, ProductRowDto, ProductStatusDto};
 use support::{At, CASHIER_PIN, TestTill};
 
-const FIND: &str = "label:Filter by name, SKU or barcode";
+const FIND: &str = "label:Filter by name or code";
 
 fn products() -> TestTill {
     let mut till = TestTill::stocked(At::Till);
@@ -101,9 +101,9 @@ fn what_is_missing_is_said_at_its_field() {
     till.press("Save");
     till.see("Enter a price like 1.20.");
     till.app.type_text("label:Price for Broom", "900").unwrap();
-    till.app.type_text("label:SKU for Broom", "MUG").unwrap();
+    till.app.type_text("label:Item code for Broom", "MUG").unwrap();
     till.press("Save");
-    till.see("SKU MUG already belongs to another product.");
+    till.see("Item code MUG already belongs to another product.");
     assert!(names(&till, "Broom", ProductStatusDto::All).is_empty());
 }
 
@@ -116,7 +116,7 @@ fn options_make_variants_and_a_scan_goes_to_the_chosen_one() {
     till.app.type_text("label:Option 1", "Colour").unwrap();
     till.app.type_text("label:Option 1 values", "Red, Blue").unwrap();
     till.see("Variants (2)");
-    till.app.type_text("label:SKU for Blue", "MUG-B").unwrap();
+    till.app.type_text("label:Item code for Blue", "MUG-B").unwrap();
     // Leaves the field: what is typed in one is never a scan.
     till.press("Blue");
     till.settle();
@@ -244,7 +244,7 @@ fn a_file_is_checked_then_imported_and_its_faults_are_listed() {
         "Item,Price,SKU\nSoap,120.00,SOAP\nBrush,abc,BRUSH\nMug,1200.00,MUG\n",
     )
     .unwrap();
-    till.press("Import CSV");
+    till.press("Bring in a list");
     till.see("Choose file…");
     // Cancelling the dialog changes nothing.
     till.press("Choose file…");

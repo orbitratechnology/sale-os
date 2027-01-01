@@ -2,8 +2,9 @@
 
 use crate::SqliteStore;
 use pos_application::context::RegisterContext;
-use pos_application::queries::{QueryError, SetupQueries, StaffQueries, WorkspaceSummary};
+use pos_application::queries::{Brand, QueryError, SetupQueries, StaffQueries, WorkspaceSummary};
 use pos_application::records::{DeviceIdentity, RegisterMode, StaffRecord, ThrottleRecord};
+use pos_application::settings::{BRAND_COLOUR, DISPLAY_GREETING, DISPLAY_IDLE, SHOP_KIND};
 use pos_domain::{Timestamp, UserId};
 
 type StaffRow = (
@@ -188,11 +189,16 @@ impl SetupQueries for SqliteStore {
             i64,
             String,
             String,
-            Option<String>,
+            String,
+            String,
+            bool,
         );
         let row: Option<Row> = sqlx::query_as(
-            "SELECT b.name, r.name, r.code, b.currency_code, b.currency_exponent, b.timezone, d.mode,
-                    (SELECT json_extract(value_json, '$') FROM business_settings WHERE key = 'business.kind')
+            "SELECT b.name, r.name, r.code, b.currency_code, b.currency_exponent, b.timezone, b.country_code,
+                    d.mode,
+                    (SELECT json_group_object(key, json(value_json)) FROM business_settings
+                     WHERE key = 'business.kind' OR key LIKE 'brand.%' OR key LIKE 'display.%'),
+                    b.logo_path IS NOT NULL
              FROM device_identity d
              JOIN registers r ON r.register_id = d.register_id
              JOIN businesses b ON b.business_id = d.business_id
@@ -201,24 +207,34 @@ impl SetupQueries for SqliteStore {
         .fetch_optional(self.db().readers())
         .await
         .map_err(q)?;
-        row.map(
-            |(business_name, register_name, register_code, currency_code, exponent, timezone, mode, kind)| {
-                Ok(WorkspaceSummary {
-                    business_name,
-                    register_name,
-                    register_code,
-                    currency_code,
-                    currency_exponent: u8::try_from(exponent).map_err(q)?,
-                    timezone,
-                    mode: if mode == "live" {
-                        RegisterMode::Live
-                    } else {
-                        RegisterMode::Sandbox
-                    },
-                    shop_kind: kind.unwrap_or_else(|| "other".into()),
-                })
-            },
-        )
+        row.map(|row| {
+            let set: serde_json::Value = serde_json::from_str(&row.8).map_err(q)?;
+            let word = |key: &str, or: &str| set[key].as_str().unwrap_or(or).to_owned();
+            Ok(WorkspaceSummary {
+                business_name: row.0,
+                register_name: row.1,
+                register_code: row.2,
+                currency_code: row.3,
+                currency_exponent: u8::try_from(row.4).map_err(q)?,
+                timezone: row.5,
+                country_code: row.6,
+                mode: if row.7 == "live" {
+                    RegisterMode::Live
+                } else {
+                    RegisterMode::Sandbox
+                },
+                shop_kind: word(SHOP_KIND, "other"),
+                brand: Brand {
+                    colour: word(BRAND_COLOUR, "blue"),
+                    greeting: set[DISPLAY_GREETING]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(|l| l.as_str().map(str::to_owned)).collect())
+                        .unwrap_or_default(),
+                    idle: word(DISPLAY_IDLE, "products"),
+                    has_logo: row.9,
+                },
+            })
+        })
         .transpose()
     }
 }

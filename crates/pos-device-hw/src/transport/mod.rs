@@ -44,6 +44,9 @@ pub enum TransportError {
     /// The port or device is held by another program. Nothing was sent.
     #[error("in use by another program: {0}")]
     Busy(String),
+    /// The system does not let this program open it. Nothing was sent.
+    #[error("not allowed: {0}")]
+    Denied(String),
     /// The operation did not finish in time; `sent` job bytes had been handed over.
     #[error("timed out after {sent} byte(s) were sent")]
     Timeout { sent: usize },
@@ -72,7 +75,9 @@ impl TransportError {
 
     pub fn to_device_error(&self) -> DeviceError {
         match self {
-            TransportError::Unreachable(m) | TransportError::Busy(m) => DeviceError::Disconnected(m.clone()),
+            TransportError::Unreachable(m) => DeviceError::Disconnected(m.clone()),
+            TransportError::Busy(m) => DeviceError::InUse(m.clone()),
+            TransportError::Denied(m) => DeviceError::NotAllowed(m.clone()),
             TransportError::Timeout { .. } => DeviceError::Timeout,
             TransportError::Io { message, .. } => DeviceError::Disconnected(message.clone()),
             TransportError::Rejected(m) => DeviceError::Io(m.clone()),

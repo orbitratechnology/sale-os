@@ -70,10 +70,10 @@ pub fn shop(services: Services) -> View {
         .child(dynamic(move || {
             Some(match store.stage() {
                 Stage::Starting => ui::loading().into_element(),
-                Stage::Broken => broken().into_element(),
-                Stage::Setup => setup().into_element(),
-                Stage::SignIn => sign_in().into_element(),
-                Stage::Open => untracked(|| open(overlays)).into_element(),
+                Stage::Broken => ui::guarded(broken),
+                Stage::Setup => ui::guarded(setup),
+                Stage::SignIn => ui::guarded(sign_in),
+                Stage::Open => ui::guarded(move || untracked(|| open(overlays))),
             })
         }))
         .child(notices::notices(store.notices))
@@ -191,16 +191,17 @@ fn open(overlays: Overlays) -> impl IntoElement {
                     .flex_1()
                     .min_h(px(0.0))
                     .style_when(move || !store.at_till(), |s| s.hidden())
-                    .child(checkout::checkout()),
+                    .child(ui::guarded(checkout::checkout)),
             )
             .child(dynamic(move || {
                 let screen = store.screen();
-                (screen != Screen::Till).then(|| untracked(|| screens::screen(screen)))
+                (screen != Screen::Till)
+                    .then(|| untracked(|| ui::guarded(move || untracked(|| screens::screen(screen.clone())))))
             }))
             .child(when(|| phone() && !typing_on_screen(), sidebar::tab_bar)),
     )
     .child(when(move || store.asks_to_leave(), leave_dialog))
-    .child(checkout::ask())
+    .child(ui::guarded(checkout::ask))
     .child(find::find(cart, finding, reading_keys, waiting))
     .child(keys::keys(store, reading_keys, waiting))
     .children(native().reports_window(touched))

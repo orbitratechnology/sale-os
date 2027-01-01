@@ -6,7 +6,7 @@ use crate::till::finder::finder;
 use crate::till::receipts::failure;
 use crate::till::state::{Return, Till, till};
 use crate::till::words;
-use crate::ui::{self, Kind, Slot, Tone, icons};
+use crate::ui::{self, Holds, Kind, Slot, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::VariantId;
@@ -380,7 +380,7 @@ fn one(l: Labels, line: ReadSignal<Line>) -> impl IntoElement {
                 .child(
                     ui::told_box(
                         move || t!("labels.how_many_labels_for_name", name = name()),
-                        true,
+                        Holds::Count(5_000),
                         move || count().to_string(),
                         move |typed| {
                             if let Ok(n) = typed.trim().parse::<u32>() {
@@ -390,10 +390,6 @@ fn one(l: Labels, line: ReadSignal<Line>) -> impl IntoElement {
                             }
                         },
                     )
-                    .keyboard_type(KeyboardType::Number)
-                    .select_text_on_focus(true)
-                    .text_right()
-                    .tabular_nums()
                     .w(px(64.0)),
                 )
                 .child(ui::tool_button(
@@ -472,9 +468,7 @@ fn paper(l: Labels) -> impl IntoElement {
                             || t!("labels.labels_already_used"),
                             || Some(t!("labels.labels_already_used_help")),
                             ui::none,
-                            ui::number_text(|| t!("labels.labels_already_used"), l.used)
-                                .keyboard_type(KeyboardType::Number)
-                                .placeholder(|| "0".to_owned())
+                            ui::text_input(|| t!("labels.labels_already_used"), Holds::Count(200), l.used)
                                 .w(px(120.0)),
                         )
                     },

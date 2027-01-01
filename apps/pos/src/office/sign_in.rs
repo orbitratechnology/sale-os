@@ -1,7 +1,7 @@
 //! Signing in, making an account, and signing in again when the token ran out.
 
 use super::state::{Office, Trouble, office};
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Holds, Kind, Tone, Width, icons};
 use nsh_core::element::AutoFill;
 use nsh_core::prelude::*;
 use pos_cloud_client::{self as cloud, Refusal};
@@ -88,8 +88,7 @@ impl Form {
             || t!("settings.email"),
             ui::none,
             ui::none,
-            ui::text_input(|| t!("settings.email"), self.email)
-                .keyboard_type(KeyboardType::Email)
+            ui::text_input(|| t!("settings.email"), Holds::Email, self.email)
                 .auto_fill(AutoFill::Username)
                 .auto_focus(true)
                 .on_submit(move |_: &str| self.send()),
@@ -105,15 +104,12 @@ impl Form {
                     || t!("settings.password"),
                     move || new.then(|| t!("office.password_rule")),
                     move || self.problem.get(),
-                    ui::text_input(|| t!("settings.password"), self.password)
-                        .masked(true)
-                        .auto_fill(if new {
-                            AutoFill::NewPassword
-                        } else {
-                            AutoFill::Password
-                        })
-                        .auto_focus(first)
-                        .on_submit(move |_: &str| self.send()),
+                    ui::password(
+                        || t!("settings.password"),
+                        new,
+                        self.password,
+                        move |input| input.auto_focus(first).on_submit(move |_: &str| self.send()),
+                    ),
                 )
             }))
         })

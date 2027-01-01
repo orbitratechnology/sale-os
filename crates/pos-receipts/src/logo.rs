@@ -39,6 +39,38 @@ impl Logo {
             height: img.height,
         })
     }
+
+    /// The colour there is most of, as `#rrggbb`. Black, white and greys say nothing about a shop.
+    pub fn colour(&self) -> Option<String> {
+        // By hue, in twelve parts: how much of it there is, and the sums of red, green and blue.
+        let mut parts = [[0_u64; 4]; 12];
+        for p in decode_png(&self.png).ok()?.pixels.chunks_exact(4) {
+            let [r, g, b, a] = [p[0], p[1], p[2], p[3]].map(i64::from);
+            let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+            let strong = most - least;
+            if a < 128 || strong < 48 {
+                continue;
+            }
+            // A sixth of the circle is worth 256.
+            let hue = if most == r {
+                (g - b) * 256 / strong
+            } else if most == g {
+                512 + (b - r) * 256 / strong
+            } else {
+                1024 + (r - g) * 256 / strong
+            };
+            // Half a part on, so that a pure colour is in the middle of its part.
+            let at = usize::try_from((hue + 64).rem_euclid(1536) / 128).unwrap_or_default();
+            for (sum, v) in parts[at]
+                .iter_mut()
+                .zip([strong, r * strong, g * strong, b * strong])
+            {
+                *sum += v.unsigned_abs();
+            }
+        }
+        let [weight, r, g, b] = parts.into_iter().max_by_key(|p| p[0]).filter(|p| p[0] > 0)?;
+        Some(format!("#{:02x}{:02x}{:02x}", r / weight, g / weight, b / weight))
+    }
 }
 
 /// RGBA, 8 bits per channel.
@@ -209,6 +241,21 @@ mod tests {
             pixels: rgba.repeat(w as usize * h as usize),
         })
         .unwrap()
+    }
+
+    #[test]
+    fn the_colour_of_a_logo_is_the_one_there_is_most_of() {
+        let colour = |rgba| prepare(&solid_png(64, 32, rgba)).unwrap().colour();
+        assert_eq!(colour([200, 30, 40, 255]).as_deref(), Some("#c81e28"));
+        assert_eq!(colour([20, 120, 60, 255]).as_deref(), Some("#14783c"));
+        for nothing in [
+            [255, 255, 255, 255],
+            [0, 0, 0, 255],
+            [90, 95, 92, 255],
+            [200, 0, 0, 0],
+        ] {
+            assert_eq!(colour(nothing), None, "{nothing:?}");
+        }
     }
 
     #[test]

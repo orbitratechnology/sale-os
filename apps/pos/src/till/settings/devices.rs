@@ -4,6 +4,7 @@
 mod forms;
 
 use super::{Desk, categories};
+use crate::till::errors::trouble;
 use crate::till::receipts::failure;
 use crate::till::records::{self, Loaded};
 use crate::ui::{self, Kind as Look, Tone, Width, icons, stack};
@@ -11,7 +12,8 @@ use nsh_core::prelude::*;
 use pos_domain::catalog::Tint;
 use pos_domain::{CategoryId, DeviceId};
 use pos_runtime::api::device::{
-    DeviceDto, DeviceInputDto, DisplayStatusDto, PrinterStatusDto, ScaleStatusDto, ScannerStatusDto,
+    DeviceDto, DeviceInputDto, DisplayStatusDto, PrintedDto, PrinterStatusDto, ScaleStatusDto,
+    ScannerStatusDto, Trouble,
 };
 use pos_runtime::api::{config, device, orders};
 use pos_runtime::{ApiError, AppServices};
@@ -150,26 +152,26 @@ const ASKING: &str = "asking";
 
 impl Live {
     /// Where it is, and its state as the runtime names it, with why.
-    fn state(&self, kind: Kind, device: Option<&DeviceDto>) -> (Option<String>, String, Option<String>) {
+    fn state(&self, kind: Kind, device: Option<&DeviceDto>) -> (Option<String>, String, Option<Trouble>) {
         match kind {
             Kind::Printer => (
                 self.printer.target.clone(),
                 self.printer.state.clone(),
-                self.printer.message.clone(),
+                self.printer.trouble,
             ),
             Kind::Display => (
                 self.display.target.clone(),
                 self.display.state.clone(),
-                self.display.message.clone(),
+                self.display.trouble,
             ),
             Kind::Scale => (
                 self.scale.target.clone(),
                 self.scale.state.clone(),
-                self.scale.message.clone(),
+                self.scale.trouble,
             ),
             Kind::Serial | Kind::Usb => device
                 .and_then(|d| self.scanners.iter().find(|s| s.device_id == d.device_id))
-                .map(|s| (Some(s.target.clone()), s.state.clone(), s.message.clone()))
+                .map(|s| (Some(s.target.clone()), s.state.clone(), s.trouble))
                 .unwrap_or_default(),
             Kind::Terminal | Kind::Kitchen => (None, "ready".into(), None),
         }
@@ -296,42 +298,27 @@ impl Bench {
 
 /// What came of a test.
 enum Tried {
-    Print { good: bool, says: String },
-    Display { good: bool, says: String },
+    Print(device::PrintedDto),
+    Display(Option<Trouble>),
     Scale(device::ScaleTestDto),
 }
 
 async fn try_out(s: &AppServices, kind: Kind) -> Result<Tried, ApiError> {
     Ok(match kind {
-        Kind::Display => {
-            let t = device::display_test(s).await?;
-            Tried::Display {
-                good: t.outcome == "shown",
-                says: t.message,
-            }
-        }
+        Kind::Display => Tried::Display(device::display_test(s).await?),
         Kind::Scale => Tried::Scale(device::scale_test(s).await?),
-        _ => {
-            let t = device::printer_test(s).await?;
-            Tried::Print {
-                good: t.outcome == "printed",
-                says: t.message,
-            }
-        }
+        _ => Tried::Print(device::printer_test(s).await?),
     })
 }
 
 impl Tried {
     fn says(self) -> (bool, String) {
         match self {
-            Tried::Print { good: true, .. } => (true, t!("settings.printed_check_that_the_ruler")),
-            // Why not is the printer's own word for it.
-            Tried::Print { says, .. } => {
-                let reason = says.split_once(": ").map_or(says.as_str(), |(_, why)| why);
-                (false, t!("settings.the_printer_did_not_confirm", reason = reason))
-            }
-            Tried::Display { good: true, .. } => (true, t!("settings.sent_the_display_should_show_sale")),
-            Tried::Display { says, .. } => (false, t!("settings.the_display_did_not_take_it", reason = says)),
+            Tried::Print(PrintedDto::Printed) => (true, t!("settings.printed_check_that_the_ruler")),
+            Tried::Print(PrintedDto::Failed { why }) => (false, failure(Some(&why))),
+            Tried::Print(PrintedDto::Uncertain) => (false, t!("settings.the_printer_did_not_confirm")),
+            Tried::Display(None) => (true, t!("settings.sent_the_display_should_show_sale")),
+            Tried::Display(Some(why)) => (false, trouble(why)),
             Tried::Scale(t) => {
                 let weight = t.weight_grams.as_deref().map(grams);
                 match (t.outcome.as_str(), weight) {
@@ -340,13 +327,7 @@ impl Tried {
                     ("moving", None) => (true, t!("settings.the_scale_is_still_moving")),
                     ("overload", _) => (false, t!("settings.the_scale_says_it_is_overloaded")),
                     ("underload", _) => (false, t!("settings.the_scale_reads_below_its_range")),
-                    _ => (
-                        false,
-                        t!(
-                            "settings.the_scale_did_not_answer_reason",
-                            reason = t.message.unwrap_or_default()
-                        ),
-                    ),
+                    _ => (false, trouble(t.trouble.unwrap_or(Trouble::NoAnswer))),
                 }
             }
         }
@@ -605,7 +586,7 @@ fn line(bench: Bench, device: Option<DeviceDto>, live: Option<&Live>, kind: Kind
                         )
                         .children(
                             why.filter(|_| set && tone != Tone::Good)
-                                .map(|why| ui::toned(tone, why)),
+                                .map(|why| ui::toned(tone, move || trouble(why))),
                         ),
                 )
                 .children(set.then(|| ui::badge(tone, move || t!(word))))
@@ -689,7 +670,10 @@ fn set_up(bench: Bench, kind: Kind, was: Option<&DeviceDto>) -> AnyElement {
                 || t!("settings.use_the_sandbox_terminal_practice_mode"),
                 || true,
                 move || {
-                    bench.save("Sandbox card terminal".into(), &json!({ "provider": "sandbox" }));
+                    bench.save(
+                        t!("settings.practice_card_machine"),
+                        &json!({ "provider": "sandbox" }),
+                    );
                 },
             ))
             .into_element(),

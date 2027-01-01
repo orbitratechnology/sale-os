@@ -49,6 +49,7 @@ pub(super) fn code(of: &DriveCodeDto) -> View {
     let agree = ui::body(move || t!("drives.choose_your_account_and_allow", drive = drive));
     view()
         .gap_5()
+        .children(ui::Brand::of_folder(drive).map(|b| ui::logo(b, 40.0)))
         .child(
             ui::row()
                 .flex_wrap()
@@ -110,7 +111,7 @@ pub(super) fn trouble(answer: DriveAnswerDto) -> Option<String> {
 pub(super) fn wrong(e: &ApiError) -> String {
     match e.code {
         ErrorCode::SyncOffline => t!("drives.no_connection"),
-        ErrorCode::StoreIo => t!("drives.it_did_not_work", why = e.message),
+        ErrorCode::StoreIo => t!("drives.it_did_not_work"),
         _ => describe(e),
     }
 }

@@ -34,7 +34,7 @@ fn sold(n: usize) -> TestTill {
 
 /// How the list names a practice sale.
 fn row(number: &str) -> String {
-    format!("{number} · sandbox")
+    format!("{number} · practice")
 }
 
 /// The number of the newest sale.
@@ -164,7 +164,7 @@ fn a_return_goes_back_to_stock_and_refunds_what_was_paid() {
     till.see(&number);
     till.calm();
     till.scan(&number);
-    till.see(&format!("Sale {number} · SANDBOX"));
+    till.see(&format!("Sale {number} · PRACTICE"));
     till.settle();
     till.typed("1");
     till.see("Refund 250.00");
@@ -344,14 +344,15 @@ fn an_item_is_found_by_name_and_a_correction_may_remove_it() {
     till.see("Ceylon tea 100 g · TEA");
     till.press("Ceylon tea 100 g · TEA");
     till.see(&format!("label:Quantity: {TEA_NAME}"));
-    // Damage takes no sign.
-    till.fill(&format!("label:Quantity: {TEA_NAME}"), "-3");
+    // A sign does not get into damage, and nothing of it cannot be posted.
+    till.fill(&format!("label:Quantity: {TEA_NAME}"), "-0");
     till.press("Post adjustment");
     till.see(&format!("Check the quantity for {TEA_NAME}."));
     till.press("label:Reason");
     till.see("Count correction");
     till.press("Count correction");
     till.settle();
+    till.fill(&format!("label:Quantity: {TEA_NAME}"), "-3");
     till.press("Post adjustment");
     till.see("Posted R01-IN-000001. Stock is updated.");
     assert_eq!(tea(&till).sellable, Quantity::from_milli(-3_000));
@@ -439,7 +440,7 @@ fn reports_show_the_day_and_export_it() {
 
     let file = till.dir.path().join("top.csv");
     till.files.choose(file.clone());
-    till.press("role:button[Export CSV]");
+    till.press("role:button[Save as a spreadsheet]");
     till.see("This report");
     till.settle();
     till.press("This report");
@@ -452,7 +453,7 @@ fn reports_show_the_day_and_export_it() {
 fn the_audit_log_leads_to_what_happened() {
     let mut till = sold(1);
     let number = receipt(&till);
-    till.press("Audit log");
+    till.press("Activity log");
     till.see("Signed in");
     till.see(&number);
     till.see("Lines 1 · Payment Cash · Total 250.00");

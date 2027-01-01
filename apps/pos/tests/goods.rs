@@ -12,7 +12,7 @@ use pos_runtime::dto::{
 use support::{At, CASHIER_PIN, OWNER_PIN, TestTill, edited};
 
 const NEW_CODE: &str = "5000159407236";
-const ENTRY: &str = "label:Scan, or type a name, SKU or code";
+const ENTRY: &str = "label:Scan, or type a name or code";
 
 fn open(at: At) -> TestTill {
     let mut till = TestTill::stocked(at);
@@ -228,9 +228,9 @@ fn a_file_from_another_system_brings_stock_and_says_what_it_leaves() {
     .unwrap();
     till.files.choose(file);
     till.keys(&["f6"]);
-    till.see("Import CSV");
+    till.see("Bring in a list");
     till.settle();
-    till.press("Import CSV");
+    till.press("Bring in a list");
     till.press("Choose file…");
     till.see("text:/^Not brought in: Brand\\./");
     till.settle();

@@ -2,10 +2,10 @@
 //! a kitchen's tablet and a cash desk want different things from the same shop.
 
 use super::cart::{Ask, Cart, cart};
+use crate::till::shop::{SHOPS, profile, shop_look, shop_name};
 use crate::ui::{self, Faces, Kind, Size, Width};
 use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
-use pos_domain::catalog::{Glyph, Look};
 
 /// Where this device keeps the layout that was chosen for it.
 const KEPT: &str = "checkout-layout";
@@ -23,97 +23,10 @@ pub struct Layout {
     pub left: bool,
 }
 
-/// What a shop can be, in the order it is asked. The runtime keeps the same words.
-pub const SHOPS: [&str; 8] = [
-    "restaurant",
-    "cafe",
-    "grocery",
-    "fashion",
-    "beauty",
-    "hardware",
-    "services",
-    "other",
-];
-
-pub fn shop_name(kind: &str) -> String {
-    match kind {
-        "restaurant" => t!("setup.shop_restaurant"),
-        "cafe" => t!("setup.shop_cafe"),
-        "grocery" => t!("setup.shop_grocery"),
-        "fashion" => t!("setup.shop_fashion"),
-        "beauty" => t!("setup.shop_beauty"),
-        "hardware" => t!("setup.shop_hardware"),
-        "services" => t!("setup.shop_services"),
-        _ => t!("setup.shop_other"),
-    }
-}
-
-/// The picture of a kind of shop.
-pub fn shop_look(kind: &str) -> Look {
-    let icon = match kind {
-        "restaurant" => Glyph::Curry,
-        "cafe" => Glyph::HotDrink,
-        "grocery" => Glyph::Vegetable,
-        "fashion" => Glyph::Dress,
-        "beauty" => Glyph::Beauty,
-        "hardware" => Glyph::Tool,
-        "services" => Glyph::Service,
-        _ => Glyph::Goods,
-    };
-    Look {
-        icon,
-        colour: icon.tint(),
-        photo: None,
-    }
-}
-
 impl Layout {
     /// What suits a kind of shop.
     pub fn of_shop(kind: &str) -> Self {
-        let gallery = Self {
-            items: true,
-            faces: Faces::Gallery,
-            size: Size::Medium,
-            side: false,
-            left: false,
-        };
-        match kind {
-            // Orders jump between starters, mains and drinks: the categories are always in sight.
-            "restaurant" => Self {
-                side: true,
-                ..gallery
-            },
-            "cafe" => Self {
-                faces: Faces::Tiles,
-                size: Size::Large,
-                ..gallery
-            },
-            // What is scanned needs no picture; Shift+F2 brings the fruit.
-            "grocery" => Self {
-                items: false,
-                faces: Faces::Tiles,
-                ..gallery
-            },
-            "fashion" => Self {
-                size: Size::Large,
-                ..gallery
-            },
-            "beauty" => Self {
-                faces: Faces::Compact,
-                ..gallery
-            },
-            "hardware" => Self {
-                faces: Faces::List,
-                side: true,
-                ..gallery
-            },
-            "services" => Self {
-                faces: Faces::Compact,
-                size: Size::Large,
-                ..gallery
-            },
-            _ => gallery,
-        }
+        profile(kind).layout
     }
 
     /// What this device kept.
@@ -126,7 +39,7 @@ impl Layout {
             None => Storage::remove_item(KEPT),
             Some(layout) => {
                 if let Err(e) = Storage::set_item(KEPT, layout.write()) {
-                    tracing::warn!("the checkout's layout was not kept: {e}");
+                    tracing::warn!(error = %e, "the checkout's layout was not kept");
                 }
             }
         }
@@ -216,18 +129,18 @@ pub fn shops(
     kind: impl Fn() -> String + Copy + 'static,
     choose: impl Fn(&'static str) + Copy + 'static,
 ) -> impl IntoElement {
-    view()
+    let roam = ui::Roam::new();
+    roam.area(view())
         .flex_row()
         .flex_wrap()
         .gap_2()
         .role(AccessibilityRole::Radiogroup)
         .label(|| SharedString::from(t!("setup.kind_of_shop")))
         .children(SHOPS.map(|shop| {
-            ui::look_card(
-                shop_look(shop),
-                move || shop_name(shop),
-                computed(move || kind() == shop),
-                move || choose(shop),
+            let on = computed(move || kind() == shop);
+            roam.item(
+                ui::look_card(shop_look(shop), move || shop_name(shop), on, move || choose(shop)),
+                move || on.get(),
             )
         }))
 }
@@ -240,7 +153,9 @@ pub fn chooser(c: Cart) -> View {
         f(&mut next);
         c.set_layout(Some(next));
     };
-    let looks = view()
+    let roam = ui::Roam::new();
+    let looks = roam
+        .area(view())
         .flex_row()
         .flex_wrap()
         .gap_3()
@@ -251,20 +166,23 @@ pub fn chooser(c: Cart) -> View {
                 let now = now.get();
                 now.items.then_some(now.faces) == look
             });
-            ui::picture_card(
-                move || look_name(look),
-                move || look_help(look),
-                on,
-                move || {
-                    change(&|l| {
-                        l.items = look.is_some();
-                        l.faces = look.unwrap_or(l.faces);
-                    });
-                },
-                dynamic(move || {
-                    let now = now.get();
-                    Some(ui::sketch(look, now.side, now.left).into_element())
-                }),
+            roam.item(
+                ui::picture_card(
+                    move || look_name(look),
+                    move || look_help(look),
+                    on,
+                    move || {
+                        change(&|l| {
+                            l.items = look.is_some();
+                            l.faces = look.unwrap_or(l.faces);
+                        });
+                    },
+                    dynamic(move || {
+                        let now = now.get();
+                        Some(ui::sketch(look, now.side, now.left).into_element())
+                    }),
+                ),
+                move || on.get(),
             )
         }));
     view().gap_5().child(looks).child(ui::stack([

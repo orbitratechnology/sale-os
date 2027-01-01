@@ -121,8 +121,9 @@ HSTS. `apps/cloud-api/tests/back_office.rs` walks every page in Chromium and fai
   `api_key`, `cvv`, `pan` or `card_number` are written as `[REDACTED]`.
 - Luhn-valid 14–19 digit runs in any logged text are masked to `[CARD …1234]`.
 - No request bodies or arguments are logged, on the till or in the cloud.
-- A failed operation logs its code and message, never its arguments. The card-data refusal logs the
-  field name only.
+- A shop's log is plain (ADR-043): only what Sale OS itself says, as a fixed sentence with an error code.
+  What libraries and the system say, paths, addresses and names stay out; the toolkit's own log is off.
+- A failed operation logs its code, never its arguments. The card-data refusal logs the field name only.
 - The sweep test confirms the logs hold no card number after 195 attempts.
 
 **Dependencies:**

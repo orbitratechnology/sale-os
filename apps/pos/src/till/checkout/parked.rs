@@ -4,7 +4,8 @@ use super::asks::items;
 use super::cart::{Ask, Cart, cart};
 use crate::clock::moment;
 use crate::till::errors::describe;
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::till::usual;
+use crate::ui::{self, Holds, Kind, Tone, Width, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_runtime::api;
@@ -219,11 +220,15 @@ fn discard(
             || t!("checkout.reason_kept_in_the_audit_log"),
             ui::none,
             move || problem.get(),
-            ui::text_input(|| t!("checkout.reason_kept_in_the_audit_log"), why)
-                .max_length(200)
-                .auto_focus(true)
-                .on_submit(ui::entered(move |_| submit())),
+            ui::text_input(
+                || t!("checkout.reason_kept_in_the_audit_log"),
+                Holds::Words(200),
+                why,
+            )
+            .auto_focus(!ui::touch())
+            .on_submit(ui::entered(move |_| submit())),
         ))
+        .child(ui::usual(why, usual::texts(usual::GIVEN_UP)))
         .child(
             ui::row()
                 .justify_end()

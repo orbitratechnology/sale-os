@@ -246,6 +246,11 @@ impl AppServices {
         .await
     }
 
+    /// The other tills of the shop send their sales to this one.
+    pub fn leads(&self) -> bool {
+        self.shop.main.is_some()
+    }
+
     /// The version of the UI toolkit or web view, for the diagnostics bundle.
     pub fn with_ui_version(mut self, version: Option<String>) -> Self {
         self.ui_version = version;

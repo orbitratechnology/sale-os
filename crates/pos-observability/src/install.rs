@@ -13,7 +13,9 @@ pub struct LogConfig {
     pub dir: Option<PathBuf>,
     pub file_prefix: String,
     pub retention_days: usize,
-    /// Also write JSON lines to stderr (development, containers).
+    /// The files say only what happened, in the program's own words ([`JsonLayer::plain`]).
+    pub plain: bool,
+    /// Also write JSON lines to stderr (development, containers), with everything there is.
     pub stderr: bool,
     /// `RUST_LOG`-style filter used when `RUST_LOG` is not set.
     pub default_filter: String,
@@ -25,6 +27,7 @@ impl LogConfig {
             dir: None,
             file_prefix: String::new(),
             retention_days: 7,
+            plain: false,
             stderr: true,
             default_filter: default_filter.to_owned(),
         }
@@ -64,7 +67,12 @@ pub fn init(config: &LogConfig) -> Result<LogGuard, LogInitError> {
                 .build(dir)
                 .map_err(|e| LogInitError::Appender(e.to_string()))?;
             let (writer, guard) = tracing_appender::non_blocking(appender);
-            (Some(JsonLayer::new(writer)), Some(guard))
+            let layer = if config.plain {
+                JsonLayer::plain(writer)
+            } else {
+                JsonLayer::new(writer)
+            };
+            (Some(layer), Some(guard))
         }
         None => (None, None),
     };

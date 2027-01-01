@@ -5,7 +5,7 @@ Leeds LS1 1AA 2026-11-07 14:03
 Tel 0113 496 0000 Till 1 (R01)
 Tax no. GB123456789 Served by Olu
 REPRINT
-SANDBOX - PRACTICE SALE
+PRACTICE SALE, NOT REAL
 Item Qty Unit price Discount Amount
 A product with a very long name that has to wrap on narrow 1 1.99 1.99
 paper

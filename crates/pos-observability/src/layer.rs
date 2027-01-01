@@ -12,12 +12,34 @@ use tracing_subscriber::registry::LookupSpan;
 /// Writes one redacted JSON object per event.
 pub struct JsonLayer<W> {
     make_writer: W,
+    plain: bool,
 }
 
 impl<W> JsonLayer<W> {
     pub fn new(make_writer: W) -> Self {
-        Self { make_writer }
+        Self {
+            make_writer,
+            plain: false,
+        }
     }
+
+    /// For a computer in a shop: when, how bad and what happened, in the fixed words of the
+    /// program, with the code of an error. No path, address, name, number or message of the
+    /// system gets in, whatever the event carries; and nothing at all from libraries.
+    pub fn plain(make_writer: W) -> Self {
+        Self {
+            make_writer,
+            plain: true,
+        }
+    }
+}
+
+/// The only fields a plain line keeps: counts and codes that the program chose itself.
+const PLAIN: [&str; 3] = ["message", "code", "kind"];
+
+/// Whether an event is the program's own.
+fn is_ours(target: &str) -> bool {
+    target.starts_with("pos_") || target.starts_with("sale_os")
 }
 
 struct SpanFields(Map<String, Value>);
@@ -99,6 +121,9 @@ where
 
     fn on_event(&self, event: &Event<'_>, ctx: Context<'_, S>) {
         let meta = event.metadata();
+        if self.plain && !is_ours(meta.target()) {
+            return;
+        }
         let mut obj = Map::new();
         obj.insert(
             "ts".into(),
@@ -107,6 +132,14 @@ where
                 .into(),
         );
         obj.insert("level".into(), meta.level().as_str().into());
+        if self.plain {
+            let mut fields = Fields::default();
+            event.record(&mut fields);
+            fields.0.retain(|name, _| PLAIN.contains(&name.as_str()));
+            obj.extend(fields.0);
+            self.write(meta, obj);
+            return;
+        }
         obj.insert("target".into(), meta.target().into());
         for (k, v) in crate::context_snapshot() {
             obj.insert(k.to_owned(), Value::String(v));
@@ -124,7 +157,15 @@ where
         let mut fields = Fields::default();
         event.record(&mut fields);
         obj.extend(fields.0);
+        self.write(meta, obj);
+    }
+}
 
+impl<W> JsonLayer<W>
+where
+    W: for<'a> MakeWriter<'a> + 'static,
+{
+    fn write(&self, meta: &tracing::Metadata<'_>, obj: Map<String, Value>) {
         let mut line = Value::Object(obj).to_string();
         line.push('\n');
         let mut writer = self.make_writer.make_writer_for(meta);
@@ -144,7 +185,7 @@ mod tests_support {
     use tracing_subscriber::layer::SubscriberExt;
 
     #[derive(Clone, Default)]
-    struct Capture(Arc<Mutex<Vec<u8>>>);
+    pub(crate) struct Capture(Arc<Mutex<Vec<u8>>>);
 
     impl Write for Capture {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
@@ -167,8 +208,15 @@ mod tests_support {
     }
 
     pub(crate) fn capture(f: impl FnOnce()) -> Vec<Value> {
+        capture_as(JsonLayer::new, f)
+    }
+
+    pub(crate) fn capture_as(
+        layer: impl FnOnce(Capture) -> JsonLayer<Capture>,
+        f: impl FnOnce(),
+    ) -> Vec<Value> {
         let cap = Capture::default();
-        let subscriber = tracing_subscriber::registry().with(JsonLayer::new(cap.clone()));
+        let subscriber = tracing_subscriber::registry().with(layer(cap.clone()));
         tracing::subscriber::with_default(subscriber, f);
         let bytes = cap.0.lock().map(|b| b.clone()).unwrap_or_default();
         String::from_utf8_lossy(&bytes)
@@ -180,8 +228,28 @@ mod tests_support {
 
 #[cfg(test)]
 mod tests {
-    use super::tests_support::capture;
+    use super::tests_support::{capture, capture_as};
     use super::*;
+
+    #[test]
+    fn a_shops_log_says_what_happened_and_nothing_technical() {
+        let lines = capture_as(JsonLayer::plain, || {
+            let span = tracing::info_span!("operation", file = "/home/kamal/sale-os.db");
+            let _in = span.enter();
+            tracing::warn!(
+                error = "No such file or directory (os error 2)",
+                path = "/media/stick",
+                printer = "192.168.1.50:9100",
+                code = "STORE_IO",
+                "a backup was not copied"
+            );
+            tracing::error!(target: "hyper::proto", "connection reset by 10.0.0.7");
+        });
+        assert_eq!(lines.len(), 1, "what a library writes is left out");
+        let names: Vec<_> = lines[0].as_object().unwrap().keys().cloned().collect();
+        assert_eq!(names, ["code", "level", "message", "ts"]);
+        assert_eq!(lines[0]["message"], "a backup was not copied");
+    }
 
     #[test]
     fn lines_have_standard_fields_span_context_and_redaction() {

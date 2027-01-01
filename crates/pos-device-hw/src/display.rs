@@ -226,7 +226,7 @@ impl Shared {
         let result = self.write_inner(frame).await;
         let next = match &result {
             Ok(()) => DeviceHealth::Ready,
-            Err(e) => DeviceHealth::Offline(e.to_string()),
+            Err(e) => DeviceHealth::Offline(e.trouble()),
         };
         self.health.send_if_modified(|h| {
             if *h == next {
@@ -234,7 +234,7 @@ impl Shared {
             }
             match &next {
                 DeviceHealth::Offline(why) => {
-                    tracing::warn!(target: "pos_device_hw", display = %self.transport.describe(), problem = %why, "customer display not working");
+                    tracing::warn!(target: "pos_device_hw", display = %self.transport.describe(), problem = why.code(), "customer display not working");
                 }
                 _ => {
                     tracing::info!(target: "pos_device_hw", display = %self.transport.describe(), "customer display working");

@@ -26,11 +26,60 @@ fn refused(why: &str, message: &str) -> ApiError {
     e
 }
 
+/// A picture on the customer's screen is at most this many pixels a side.
+const DISPLAY_SIDE: u32 = 1920;
+
 /// Turns the picture the way it was held, cuts the middle square out of it, shrinks it and
 /// writes a JPEG of about 20 KB. A see-through picture gets a white ground. One that is ready
 /// already stays as it is.
 pub fn photo_prepare(input: &[u8]) -> Result<Vec<u8>, ApiError> {
-    use image::{DynamicImage, ImageDecoder, ImageReader, Rgb, RgbImage, imageops::FilterType};
+    use image::imageops::FilterType;
+    let (picture, ready) = opened(input, |w, h| (w, h) == (PHOTO_SIDE, PHOTO_SIDE))?;
+    if ready && input.len() <= READY_BYTES {
+        return Ok(input.to_vec());
+    }
+    jpeg(
+        &picture.resize_to_fill(PHOTO_SIDE, PHOTO_SIDE, FilterType::Triangle),
+        82,
+    )
+}
+
+/// The same for the customer's screen: the whole picture, as large as a screen shows it.
+fn display_prepare(input: &[u8]) -> Result<Vec<u8>, ApiError> {
+    use image::imageops::FilterType;
+    let (picture, _) = opened(input, |_, _| false)?;
+    if picture.width().max(picture.height()) <= DISPLAY_SIDE {
+        return jpeg(&picture, 85);
+    }
+    jpeg(
+        &picture.resize(DISPLAY_SIDE, DISPLAY_SIDE, FilterType::Triangle),
+        85,
+    )
+}
+
+/// A JPEG of it; a see-through picture gets a white ground.
+fn jpeg(picture: &image::DynamicImage, quality: u8) -> Result<Vec<u8>, ApiError> {
+    use image::{Rgb, RgbImage};
+    let flat = if picture.color().has_alpha() {
+        let on = picture.to_rgba8();
+        RgbImage::from_fn(picture.width(), picture.height(), |x, y| {
+            let [r, g, b, a] = on.get_pixel(x, y).0;
+            let over = |c: u8| ((u32::from(c) * u32::from(a) + 255 * (255 - u32::from(a))) / 255) as u8;
+            Rgb([over(r), over(g), over(b)])
+        })
+    } else {
+        picture.to_rgb8()
+    };
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
+        .encode_image(&flat)
+        .map_err(ApiError::internal)?;
+    Ok(out)
+}
+
+/// The picture the way it was held, and whether it is one of ours by its format and `size`.
+fn opened(input: &[u8], size: impl Fn(u32, u32) -> bool) -> Result<(image::DynamicImage, bool), ApiError> {
+    use image::{DynamicImage, ImageDecoder, ImageReader};
     let unreadable = |_| refused("unreadable", "the picture could not be read");
     if input.len() > MAX_BYTES {
         return Err(refused("tooLarge", "the picture is larger than 25 MB"));
@@ -48,29 +97,48 @@ pub fn photo_prepare(input: &[u8]) -> Result<Vec<u8>, ApiError> {
         return Err(refused("tooLarge", "the picture has too many pixels"));
     }
     let held = decoder.orientation().map_err(unreadable)?;
-    let ready =
-        ours && (w, h) == (PHOTO_SIDE, PHOTO_SIDE) && held == image::metadata::Orientation::NoTransforms;
+    let ready = ours && size(w, h) && held == image::metadata::Orientation::NoTransforms;
     let mut picture = DynamicImage::from_decoder(decoder).map_err(unreadable)?;
-    if ready && input.len() <= READY_BYTES {
-        return Ok(input.to_vec());
-    }
     picture.apply_orientation(held);
-    let small = picture.resize_to_fill(PHOTO_SIDE, PHOTO_SIDE, FilterType::Triangle);
-    let small = if small.color().has_alpha() {
-        let on = small.to_rgba8();
-        RgbImage::from_fn(PHOTO_SIDE, PHOTO_SIDE, |x, y| {
-            let [r, g, b, a] = on.get_pixel(x, y).0;
-            let over = |c: u8| ((u32::from(c) * u32::from(a) + 255 * (255 - u32::from(a))) / 255) as u8;
-            Rgb([over(r), over(g), over(b)])
-        })
-    } else {
-        small.to_rgb8()
-    };
-    let mut jpeg = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 82)
-        .encode_image(&small)
-        .map_err(ApiError::internal)?;
-    Ok(jpeg)
+    Ok((picture, ready))
+}
+
+/// The shop's pictures for its customer's screen, in order. No one has to be signed in: the screen
+/// shows them while nobody is.
+pub async fn display_pictures_list(services: &AppServices) -> Result<Vec<uuid::Uuid>, ApiError> {
+    services.app()?.config.display_pictures().await.map_err(err)
+}
+
+/// One of them, as JPEG bytes.
+pub async fn display_picture_get(
+    services: &AppServices,
+    id: uuid::Uuid,
+) -> Result<Option<Vec<u8>>, ApiError> {
+    services.app()?.config.display_picture(id).await.map_err(err)
+}
+
+pub async fn display_picture_add(services: &AppServices, image: Vec<u8>) -> Result<(), ApiError> {
+    let ctx = services.context().await?;
+    ctx.authorize(pos_domain::Permission::SettingsEdit).map_err(err)?;
+    let jpeg = tokio::task::spawn_blocking(move || display_prepare(&image))
+        .await
+        .map_err(ApiError::internal)??;
+    services
+        .app()?
+        .config
+        .set_display_picture(&ctx, None, Some(jpeg))
+        .await
+        .map_err(err)
+}
+
+pub async fn display_picture_remove(services: &AppServices, id: uuid::Uuid) -> Result<(), ApiError> {
+    let ctx = services.context().await?;
+    services
+        .app()?
+        .config
+        .set_display_picture(&ctx, Some(id), None)
+        .await
+        .map_err(err)
 }
 
 /// Puts a picture (JPEG, PNG or WebP, any size) on a product, replacing the one it had.

@@ -6,7 +6,7 @@ use super::{Desk, fault, general};
 use crate::till::errors::describe;
 use crate::till::money;
 use crate::till::records::{self, Loaded};
-use crate::ui::{self, Kind, Tone, Width, icons, part, stack};
+use crate::ui::{self, Holds, Kind, Tone, Width, icons, part, stack};
 use chrono::NaiveDate;
 use nsh_core::prelude::*;
 use pos_domain::{ErrorCode, TaxRateId};
@@ -297,7 +297,7 @@ fn edit_rate(taxes: Taxes, rate: Option<TaxRateConfigDto>) -> impl IntoElement {
                 || t!("common.name"),
                 ui::none,
                 ui::none,
-                ui::text_input(|| t!("common.name"), name)
+                ui::text_input(|| t!("common.name"), Holds::Name(80), name)
                     .auto_focus(true)
                     .placeholder(|| t!("settings.e_g_vat_20_percent"))
                     .on_submit(ui::entered(move |_| save())),
@@ -306,7 +306,7 @@ fn edit_rate(taxes: Taxes, rate: Option<TaxRateConfigDto>) -> impl IntoElement {
                 || t!("settings.rate_percent"),
                 ui::none,
                 ui::none,
-                ui::number_text(|| t!("settings.rate_percent"), percent)
+                ui::text_input(|| t!("settings.rate_percent"), Holds::Percent, percent)
                     .w(px(120.0))
                     .on_submit(ui::entered(move |_| save())),
             ))
@@ -379,10 +379,18 @@ fn edit_category(taxes: Taxes, category: Option<TaxCategoryConfigDto>) -> impl I
                 || t!("common.name"),
                 ui::none,
                 ui::none,
-                ui::text_input(|| t!("common.name"), name)
+                ui::text_input(|| t!("common.name"), Holds::Name(80), name)
                     .auto_focus(true)
                     .placeholder(|| t!("settings.e_g_zero_rated"))
                     .on_submit(ui::entered(move |_| save())),
+            ))
+            .child(ui::usual(
+                name,
+                [
+                    t!("usual.zero_rated"),
+                    t!("usual.exempt"),
+                    t!("usual.reduced_rate"),
+                ],
             ))
             .child(
                 view()

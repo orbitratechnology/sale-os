@@ -6,8 +6,8 @@ use crate::till::checkout::layout;
 use crate::till::errors::describe;
 use crate::till::money;
 use crate::till::records::{self, Loaded};
-use crate::till::state::till;
-use crate::ui::{self, Kind, stack};
+use crate::till::state::{Till, till};
+use crate::ui::{self, Holds, Kind, stack};
 use chrono::NaiveDate;
 use nsh_core::prelude::*;
 use pos_domain::{ErrorCode, Money};
@@ -62,8 +62,8 @@ fn some_of(which: fn(&SettingDto) -> bool) -> impl IntoElement {
     })
 }
 
-/// What kind of shop it is. The runtime lists it with the others; here it is chosen by picture.
-pub(super) fn kind_of_shop() -> impl IntoElement {
+/// One setting, for a page that shows it its own way.
+pub(super) fn one_of(key: &'static str, show: impl Fn(One) -> AnyElement + 'static) -> impl IntoElement {
     let desk = Desk::new();
     let all = records::load(
         desk.till,
@@ -71,26 +71,32 @@ pub(super) fn kind_of_shop() -> impl IntoElement {
         |s, ()| async move { app::settings_get(&s).await },
     );
     all.show(move |settings| {
-        let kind = settings.iter().find(|s| s.key == SHOP_KIND);
-        view().children(kind.cloned().map(|setting| {
+        let setting = settings.iter().find(|s| s.key == key);
+        view().children(setting.cloned().map(|setting| {
             let one = One {
                 desk,
                 all,
                 now: signal(setting),
                 problem: signal(None),
             };
-            view()
-                .child(layout::shops(
-                    move || one.value().as_str().unwrap_or_default().to_owned(),
-                    move |kind| one.save(Value::from(kind), false),
-                ))
-                .child(complaint(one))
+            view().child(show(one)).child(complaint(one))
         }))
     })
 }
 
+/// What kind of shop it is. The runtime lists it with the others; here it is chosen by picture.
+pub(super) fn kind_of_shop() -> impl IntoElement {
+    one_of(SHOP_KIND, |one| {
+        layout::shops(
+            move || one.value().as_str().unwrap_or_default().to_owned(),
+            move |kind| one.save(Value::from(kind), false),
+        )
+        .into_element()
+    })
+}
+
 #[derive(Clone, Copy)]
-struct One {
+pub(super) struct One {
     desk: Desk,
     all: All,
     now: Signal<SettingDto>,
@@ -98,13 +104,18 @@ struct One {
 }
 
 impl One {
-    fn value(self) -> Value {
+    pub(super) fn till(self) -> Till {
+        self.desk.till
+    }
+
+    pub(super) fn value(self) -> Value {
         self.now.with(|s| s.value.clone())
     }
 
-    fn save(self, value: Value, said: bool) {
+    pub(super) fn save(self, value: Value, said: bool) {
         let (key, version) = self.now.with_untracked(|s| (s.key.clone(), s.version));
         let key_of_charges = key.starts_with("charges.");
+        let of_the_brand = key.starts_with("brand.") || key.starts_with("display.");
         self.desk.run(
             move |s| async move { app::settings_update(&s, key, value, version).await },
             move |answer| match answer {
@@ -118,6 +129,9 @@ impl One {
                         self.all.again();
                     }
                     self.desk.till.load_preferences();
+                    if of_the_brand {
+                        self.desk.till.read_brand();
+                    }
                     if said {
                         self.desk.till.notices.done(t!("settings.saved"));
                     }
@@ -166,11 +180,19 @@ fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
             all.extend(one.value().as_u64().filter(|s| !LOCKS.contains(s)));
             all.into_iter().map(Value::from).collect()
         }),
+        SettingKindDto::Int { .. } if key == PACE => pick(one, name, about, move || {
+            let mut all: Vec<u64> = PACES.to_vec();
+            all.extend(one.value().as_u64().filter(|ms| !PACES.contains(ms)));
+            all.into_iter().map(Value::from).collect()
+        }),
+        SettingKindDto::Lines { max_lines, max_chars } if key == SCALE_LABELS => {
+            scale_labels(one, name, about, max_lines, max_chars)
+        }
         SettingKindDto::Int { min, max } => typed(
             one,
             name,
             about,
-            || t!("settings.ms"),
+            (Holds::Count(max.unsigned_abs()), String::new),
             |v| v.as_i64().map(|n| n.to_string()).unwrap_or_default(),
             move |typed| match typed.trim().parse::<i32>() {
                 Ok(n) if (min..=max).contains(&n) => Ok(Value::from(n)),
@@ -181,7 +203,7 @@ fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
             one,
             name,
             about,
-            || "%".to_owned(),
+            (Holds::Percent, || "%".to_owned()),
             |v| {
                 v.as_u64()
                     .and_then(|n| u32::try_from(n).ok())
@@ -195,7 +217,9 @@ fn row(desk: Desk, all: All, setting: SettingDto) -> AnyElement {
             },
         ),
         // It has a page part of its own.
-        SettingKindDto::PaymentCode | SettingKindDto::Products => view().into_element(),
+        SettingKindDto::PaymentCode | SettingKindDto::Products | SettingKindDto::Colour => {
+            view().into_element()
+        }
         SettingKindDto::Category => category(one, name, about),
         SettingKindDto::RateChange => rate_from(one, name, about),
         SettingKindDto::Lines { max_lines, max_chars } => lines(one, name, about, max_lines, max_chars),
@@ -206,8 +230,82 @@ const SHOP_KIND: &str = "business.kind";
 const ROUNDING: &str = "cash.rounding_increment";
 const LOCK: &str = "security.lock_timeout_secs";
 const LOCKS: [u64; 8] = [0, 60, 120, 300, 600, 900, 1800, 3600];
+const PACE: &str = "scanner.max_key_gap_ms";
+/// Scanners with a cable, those without one, and very old ones.
+const PACES: [u64; 3] = [35, 60, 100];
+const SCALE_LABELS: &str = "scanner.variable_measure_rules";
 
-fn pick(
+/// What shop scales print, as the runtime reads it. The first digits of such a code are kept for
+/// this all over the world.
+const LABELS: [(&str, &[&str]); 5] = [
+    ("none", &[]),
+    ("weight", &["20-29 PPIIIIIVVVVVC weight 3"]),
+    ("price", &["20-29 PPIIIIIVVVVVC price 2"]),
+    (
+        "both",
+        &["20-24 PPIIIIIVVVVVC price 2", "25-29 PPIIIIIVVVVVC weight 3"],
+    ),
+    ("us", &["2 PIIIIIXVVVVC price 2"]),
+];
+
+/// What the labels of the shop's own scale say. Who has others writes the rule.
+fn scale_labels(
+    one: One,
+    name: impl Fn() -> String + Clone + 'static,
+    about: impl Fn() -> String + 'static,
+    most: u32,
+    longest: u32,
+) -> AnyElement {
+    let now = computed(move || {
+        let kept = one.value();
+        LABELS
+            .iter()
+            .find(|(_, rules)| json!(rules) == kept)
+            .map_or("own", |(id, _)| *id)
+    });
+    let by_hand = signal(now.get_untracked() == "own");
+    let spoken = name.clone();
+    view()
+        .child(ui::setting(
+            name.clone(),
+            about,
+            ui::choice(
+                spoken,
+                || {
+                    [
+                        ("none", t!("scales.prints_no_labels")),
+                        ("weight", t!("scales.the_weight")),
+                        ("price", t!("scales.the_price")),
+                        ("both", t!("scales.price_or_weight")),
+                        ("us", t!("scales.the_price_american")),
+                        ("own", t!("scales.something_else")),
+                    ]
+                    .map(|(id, says)| (id.to_owned(), says))
+                    .to_vec()
+                },
+                move || if by_hand.get() { "own" } else { now.get() }.to_owned(),
+                move |id| {
+                    by_hand.set(id == "own");
+                    if let Some((_, rules)) = LABELS.iter().find(|(l, _)| *l == id) {
+                        one.save(json!(rules), false);
+                    }
+                },
+            )
+            .w(px(260.0)),
+        ))
+        .child(when(by_hand, move || {
+            lines(
+                one,
+                || t!("scales.how_the_code_is_made"),
+                || t!("scales.one_line_for_each_kind"),
+                most,
+                longest,
+            )
+        }))
+        .into_element()
+}
+
+pub(super) fn pick(
     one: One,
     name: impl Fn() -> String + Clone + 'static,
     about: impl Fn() -> String + 'static,
@@ -296,6 +394,14 @@ fn option(key: &str, value: &Value) -> String {
             _ => t!("settings.after_n_seconds", n = value),
         };
     }
+    if key == PACE {
+        return match value.as_u64() {
+            Some(35) => t!("settings.pace_usual"),
+            Some(60) => t!("settings.pace_wireless"),
+            Some(100) => t!("settings.pace_slow"),
+            _ => t!("settings.pace_own"),
+        };
+    }
     if key == ROUNDING {
         let step = Money::from_minor(value.as_i64().unwrap_or_default());
         return if step.is_zero() {
@@ -326,6 +432,9 @@ fn option(key: &str, value: &Value) -> String {
         "second" => t!("settings.the_second_name"),
         "both" => t!("settings.both_names"),
         "none" => t!("settings.nothing_a_short_pause_ends_the"),
+        "products" => t!("branding.products_with_prices"),
+        "pictures" => t!("branding.our_own_pictures"),
+        "nothing" => t!("branding.only_logo_and_greeting"),
         "58" => t!("settings.58_mm_narrow"),
         "80" => t!("settings.80_mm_standard"),
         other => other.to_owned(),
@@ -337,7 +446,7 @@ fn typed(
     one: One,
     name: impl Fn() -> String + Clone + 'static,
     about: impl Fn() -> String + 'static,
-    unit: impl Fn() -> String + 'static,
+    (holds, unit): (Holds, impl Fn() -> String + 'static),
     shown: impl Fn(&Value) -> String + Clone + 'static,
     read: impl Fn(&str) -> Result<Value, String> + Clone + 'static,
 ) -> AnyElement {
@@ -367,7 +476,7 @@ fn typed(
                     move || ui::button(Kind::Secondary, || t!("common.save"), save.clone())
                 }))
                 .child(
-                    ui::number_text(spoken, text)
+                    ui::text_input(spoken, holds, text)
                         .w(px(84.0))
                         .on_submit(ui::entered(move |_| enter())),
                 )
@@ -417,7 +526,7 @@ fn rate_from(
                 .flex_wrap()
                 .max_w(relative(1.0))
                 .gap_2()
-                .child(ui::number_text(spoken, percent).w(px(84.0)))
+                .child(ui::text_input(spoken, Holds::Percent, percent).w(px(84.0)))
                 .child(ui::muted(|| t!("settings.percent_from")))
                 .child(view().w(px(170.0)).child(ui::day(
                     || t!("settings.the_day_it_begins"),
@@ -458,7 +567,7 @@ fn complaint(one: One) -> impl IntoElement {
     })
 }
 
-fn lines(
+pub(super) fn lines(
     one: One,
     name: impl Fn() -> String + Clone + 'static,
     about: impl Fn() -> String + 'static,
@@ -498,8 +607,7 @@ fn lines(
         .gap_2()
         .child(view().child(ui::strong(name)).child(ui::caption(about)))
         .child(
-            ui::text_input(spoken, text)
-                .multiline(true)
+            ui::text_input(spoken, Holds::Lines(most as usize, longest as usize), text)
                 .min_h(|| px(76.0))
                 .items_start(),
         )
@@ -582,6 +690,11 @@ fn says(key: &str) -> Option<(&'static str, &'static str)> {
         "receipt.footer_lines" => (
             "server.lines_at_the_bottom_of_receipts",
             "server.up_to_5_lines_e_g_the_returns",
+        ),
+        "display.greeting" => ("branding.greeting", "branding.greeting_help"),
+        "display.idle" => (
+            "branding.beside_the_greeting",
+            "branding.beside_the_greeting_help",
         ),
         "scanner.variable_measure_rules" => (
             "server.scale_and_price_labels",

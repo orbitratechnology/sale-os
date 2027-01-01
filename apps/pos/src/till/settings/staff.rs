@@ -6,7 +6,7 @@ use crate::till::errors::describe;
 use crate::till::records::{self, Loaded};
 use crate::till::start::{is_pin, pin_field};
 use crate::till::state::role_name;
-use crate::ui::{self, Kind, Tone, Width, icons, part, stack};
+use crate::ui::{self, Holds, Kind, Tone, Width, icons, part, stack};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_domain::access::Role;
@@ -14,7 +14,6 @@ use pos_runtime::ApiError;
 use pos_runtime::api::app;
 use pos_runtime::dto::{NewStaffInput, StaffDto, StaffUpdateInput};
 
-const LONGEST: u32 = 80;
 const ROLES: [(&str, Role); 3] = [
     ("cashier", Role::Cashier),
     ("manager", Role::Manager),
@@ -271,9 +270,8 @@ fn name_field(team: Team, name: Signal<String>, submit: impl Fn() + 'static) -> 
         || t!("common.name"),
         || Some(t!("settings.the_name_is_shown_on_the")),
         team.says("name"),
-        ui::text_input(|| t!("common.name"), name)
+        ui::text_input(|| t!("common.name"), Holds::Person, name)
             .auto_focus(true)
-            .max_length(LONGEST)
             .on_submit(ui::entered(move |_| submit())),
     )
 }
@@ -482,8 +480,7 @@ fn card(team: Team, p: StaffDto) -> impl IntoElement {
                 || t!("settings.card"),
                 || Some(t!("settings.hold_it_to_the_reader_or")),
                 team.says("card"),
-                ui::text_input(|| t!("settings.card"), code)
-                    .masked(true)
+                ui::text_input(|| t!("settings.card"), Holds::Card, code)
                     .auto_focus(true)
                     .on_submit(ui::entered(move |_| go())),
             ))

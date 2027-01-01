@@ -5,7 +5,7 @@ use super::{Desk, fault};
 use crate::clock;
 use crate::till::errors::describe;
 use crate::till::receipts::failure;
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Holds, Kind, Tone, Width, icons};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_domain::catalog::Tint;
@@ -122,6 +122,9 @@ fn shown(desk: Desk, key: &RecoveryKeyDto, checking: Signal<bool>) -> View {
         )
 }
 
+/// Eight characters of the key and one that checks them.
+const KEY_GROUP: usize = 9;
+
 /// Two groups from the paper: what was only meant to be written down is not there.
 fn type_back(
     desk: Desk,
@@ -160,11 +163,13 @@ fn type_back(
             move || t!("keys.group_n", n = n),
             ui::none,
             move || (wrong.get() == Some(n)).then(|| t!("keys.not_what_the_key_says")),
-            ui::text_input(move || t!("keys.group_n", n = n), text)
-                .font_family("monospace")
-                .auto_correct(false)
-                .auto_focus(at == 0)
-                .on_submit(ui::entered(move |_| send())),
+            ui::text_input(
+                move || t!("keys.group_n", n = n),
+                Holds::Groups(KEY_GROUP, 1),
+                text,
+            )
+            .auto_focus(at == 0)
+            .on_submit(ui::entered(move |_| send())),
         )
     });
     view()
@@ -225,9 +230,7 @@ pub(super) fn new_key_dialog(
                 || t!("recover.owners_pin"),
                 ui::none,
                 ui::none,
-                ui::text_input(|| t!("recover.owners_pin"), pin)
-                    .masked(true)
-                    .keyboard_type(KeyboardType::Number)
+                ui::text_input(|| t!("recover.owners_pin"), Holds::Pin, pin)
                     .auto_focus(true)
                     .on_submit(ui::entered(move |_| go())),
             ))

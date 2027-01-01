@@ -1,13 +1,15 @@
-//! The set-up of each kind of device. What a form gives is the JSON that `pos-device-hw` reads.
+//! The set-up of each kind of device. What is there is found and offered; only a printer that the
+//! till cannot find is described by hand. What a form gives is the JSON that `pos-device-hw` reads.
 
 use super::Bench;
 use crate::till::errors::describe;
 use crate::till::settings::categories;
-use crate::ui::{self, Kind as Look};
+use crate::ui::{self, Holds, Kind as Look, icons};
+use nsh_base::radio_group;
 use nsh_core::platform::Os;
 use nsh_core::prelude::*;
 use pos_domain::CategoryId;
-use pos_runtime::api::device::{DeviceDto, DiscoveryDto, PrinterProfileDto};
+use pos_runtime::api::device::{DeviceDto, DiscoveryDto, LikelyDevice, PrinterProfileDto, SerialCandidate};
 use pos_runtime::api::{config, device};
 use serde_json::{Value, json};
 use std::rc::Rc;
@@ -34,15 +36,6 @@ pub(super) fn actions(
     ui::dialog_actions(
         move || bench.show(None),
         ui::button(Look::Primary, label, save).disabled(move || bench.desk.busy.get() || !ready()),
-    )
-}
-
-fn labelled(name: fn() -> String, value: Signal<String>, eg: fn() -> String) -> View {
-    ui::field(
-        name,
-        ui::none,
-        ui::none,
-        ui::text_input(name, value).placeholder(eg),
     )
 }
 
@@ -77,6 +70,131 @@ fn baud(v: Signal<String>) -> u32 {
     v.with_untracked(|b| b.parse().unwrap_or(9600))
 }
 
+/// What is seldom needed, behind a button.
+fn more(rest: impl Fn() -> View + 'static) -> impl IntoElement {
+    let open = signal(false);
+    when(open, rest).otherwise(move || {
+        ui::row().child(ui::button(
+            Look::Ghost,
+            || t!("settings.more_options"),
+            move || open.set(true),
+        ))
+    })
+}
+
+// ---------- what is there ----------
+
+/// A device the till found, and what choosing it sets.
+#[derive(Clone)]
+struct Found {
+    /// The same as [`Printer::place`] gives for it, or the port of what is on a serial line.
+    place: String,
+    name: String,
+    at: String,
+    choose: Rc<dyn Fn()>,
+}
+
+/// It is always the same device at one place.
+impl PartialEq for Found {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.place, &self.name, &self.at) == (&other.place, &other.name, &other.at)
+    }
+}
+
+/// The devices there are, one of which is chosen, and a button to look again. `nothing` says what
+/// to do where there are none.
+fn offered(
+    icon: ImageAsset,
+    found: impl Fn() -> Option<Vec<Found>> + Clone + 'static,
+    chosen: impl Fn() -> String + Clone + 'static,
+    nothing: impl Fn() -> String + 'static,
+    again: impl Fn() + 'static,
+) -> View {
+    let (none, looking, rows) = (found.clone(), found.clone(), found);
+    view()
+        .gap_2()
+        .child(
+            radio_group()
+                .gap_2()
+                .accessibility_label(|| Some(SharedString::from(t!("settings.found_devices"))))
+                .child(each(
+                    move || rows().unwrap_or_default(),
+                    |f| f.place.clone(),
+                    move |f: ReadSignal<Found>, _| {
+                        let (chosen, place) = (chosen.clone(), f.with_untracked(|f| f.place.clone()));
+                        ui::pick_row(
+                            icon,
+                            move || f.with(|f| f.name.clone()),
+                            move || f.with(|f| f.at.clone()),
+                            computed(move || chosen() == place),
+                            move || f.with_untracked(|f| f.choose.clone())(),
+                        )
+                    },
+                )),
+        )
+        .child(when(
+            move || none().is_some_and(|f| f.is_empty()),
+            move || ui::banner(ui::Tone::Warning, nothing()),
+        ))
+        .child(
+            ui::row().child(
+                ui::icon_button(
+                    Look::Ghost,
+                    icons::REFRESH_CW,
+                    {
+                        let looking = looking.clone();
+                        move || {
+                            if looking().is_none() {
+                                t!("settings.searching")
+                            } else {
+                                t!("settings.look_again")
+                            }
+                        }
+                    },
+                    again,
+                )
+                .disabled(move || looking().is_none()),
+            ),
+        )
+}
+
+/// Looks for devices, at once and whenever it is asked to. Nothing while it looks.
+fn discover(bench: Bench, network: bool) -> (Signal<Option<Rc<DiscoveryDto>>>, impl Fn() + Copy + 'static) {
+    let all = signal(None::<Rc<DiscoveryDto>>);
+    let look = move || {
+        all.set(None);
+        spawn(async move {
+            let answer = bench
+                .desk
+                .till
+                .ask(move |s| async move { device::devices_discover(&s, network).await })
+                .await;
+            match answer {
+                Ok(found) => {
+                    all.try_set(Some(Rc::new(found)));
+                }
+                Err(e) => {
+                    all.try_set(Some(Rc::default()));
+                    bench.desk.problem.try_set(Some(describe(&e)));
+                }
+            }
+        });
+    };
+    look();
+    (all, look)
+}
+
+/// What is on the other end of a cable, as far as it says.
+fn on_the_line(p: &SerialCandidate) -> String {
+    let guess = match p.likely {
+        LikelyDevice::Printer => Some(t!("settings.looks_like_a_printer")),
+        LikelyDevice::Scanner => Some(t!("settings.looks_like_a_scanner")),
+        _ => None,
+    };
+    let at = t!("settings.on_a_cable", at = p.port);
+    guess.map_or(at.clone(), |g| format!("{at} · {g}"))
+}
+
 // ---------- the receipt printer ----------
 
 fn connections() -> Vec<(String, String)> {
@@ -88,11 +206,13 @@ fn connections() -> Vec<(String, String)> {
                 t!("settings.installed_printer_usb_bluetooth_any_driver"),
             ),
             ("serial".to_owned(), t!("settings.serial_com_port_rs_232_usb")),
-            (
-                "deviceFile".to_owned(),
-                t!("settings.device_file_linux_usb_dev_usb"),
-            ),
         ]);
+    }
+    if os() == Os::Linux {
+        all.push((
+            "deviceFile".to_owned(),
+            t!("settings.device_file_linux_usb_dev_usb"),
+        ));
     }
     // Android has no printer drivers: the till writes to the printer itself. Apple gives apps no
     // way to do that.
@@ -220,6 +340,180 @@ impl Printer {
         };
         at.with(|s| !s.trim().is_empty())
     }
+
+    /// Where it is, in one word: what tells it from the others that are found.
+    fn place(self) -> String {
+        let kind = self.connection.get();
+        let at = match kind.as_str() {
+            "serial" => self.serial.get(),
+            "deviceFile" => self.path.get(),
+            "spooler" => self.queue.get(),
+            "usb" => self.usb.with(usb_place),
+            _ => self.host.get(),
+        };
+        format!("{kind} {}", at.trim())
+    }
+
+    /// What there is to choose from, the one in use first where it does not show itself.
+    fn found(self, all: &DiscoveryDto) -> Vec<Found> {
+        let mut found = Vec::new();
+        let mut offer = |place: String, name: String, at: String, choose: Rc<dyn Fn()>| {
+            found.push(Found {
+                place,
+                name,
+                at,
+                choose,
+            });
+        };
+        let set = move |kind: &'static str| self.connection.set(kind.into());
+        for n in &all.network {
+            let (host, port) = (n.host.clone(), n.port.to_string());
+            offer(
+                format!("network {host}"),
+                t!("settings.a_network_printer"),
+                t!("settings.on_the_network_at", at = host),
+                Rc::new(move || {
+                    batch(|| {
+                        set("network");
+                        self.host.set(host.clone());
+                        self.port.set(port.clone());
+                    });
+                    self.ask_who_it_is(host.clone());
+                }),
+            );
+        }
+        for u in &all.usb_printers {
+            let (chosen, profile) = (json!(u.settings), u.profile_id.clone());
+            offer(
+                format!("usb {}", usb_place(&chosen)),
+                u.settings
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| t!("settings.receipt_printer")),
+                t!("settings.usb_cable"),
+                Rc::new(move || {
+                    batch(|| {
+                        set("usb");
+                        self.usb.set(chosen.clone());
+                        if let Some(profile) = &profile {
+                            self.profile.set(profile.clone());
+                        }
+                    });
+                }),
+            );
+        }
+        for queue in all.queues.iter().filter(|q| prints_on_paper(q)) {
+            let chosen = queue.clone();
+            offer(
+                format!("spooler {queue}"),
+                queue.clone(),
+                t!("settings.installed_on_this_computer"),
+                Rc::new(move || {
+                    batch(|| {
+                        set("spooler");
+                        self.queue.set(chosen.clone());
+                    });
+                }),
+            );
+        }
+        for p in all
+            .serial_ports
+            .iter()
+            .filter(|p| may_be(p, LikelyDevice::Printer))
+        {
+            let port = p.port.clone();
+            offer(
+                format!("serial {port}"),
+                p.vendor.clone().unwrap_or_else(|| t!("settings.receipt_printer")),
+                on_the_line(p),
+                Rc::new(move || {
+                    batch(|| {
+                        set("serial");
+                        self.serial.set(port.clone());
+                    });
+                }),
+            );
+        }
+        for path in &all.device_files {
+            let chosen = path.clone();
+            offer(
+                format!("deviceFile {path}"),
+                t!("settings.receipt_printer"),
+                t!("settings.on_a_cable", at = path),
+                Rc::new(move || {
+                    batch(|| {
+                        set("deviceFile");
+                        self.path.set(chosen.clone());
+                    });
+                }),
+            );
+        }
+        found
+    }
+
+    /// As it was before another was looked at.
+    fn back_to(self, kept: &Value) {
+        let word = |key: &str| match &kept[key] {
+            Value::String(s) => s.clone(),
+            Value::Number(n) => n.to_string(),
+            _ => String::new(),
+        };
+        let kind = word("kind");
+        batch(|| {
+            match kind.as_str() {
+                "serial" => self.serial.set(word("port")),
+                "deviceFile" => self.path.set(word("path")),
+                "spooler" => self.queue.set(word("queue")),
+                "usb" => self.usb.set(kept.clone()),
+                _ => {
+                    self.host.set(word("host"));
+                    self.port.set(word("port"));
+                }
+            }
+            self.connection.set(kind);
+        });
+    }
+
+    /// Which model a printer in the network is: only the one that was chosen is asked.
+    fn ask_who_it_is(self, host: String) {
+        let till = self.bench.desk.till;
+        spawn(async move {
+            let at = host.clone();
+            let answer = till
+                .ask(move |s| async move { device::printer_identify(&s, at).await })
+                .await;
+            if let Ok(Some(there)) = answer
+                && let Some(profile) = there.profile_id
+                && untracked(|| self.host.try_get()).as_ref() == Some(&host)
+            {
+                self.profile.try_set(profile);
+            }
+        });
+    }
+}
+
+/// Two printers of one model differ by their serial number.
+fn usb_place(chosen: &Value) -> String {
+    let part = |key: &str| chosen.get(key).map(Value::to_string).unwrap_or_default();
+    format!(
+        "{}:{}:{}",
+        part("vendorId"),
+        part("productId"),
+        part("serialNumber")
+    )
+}
+
+/// Windows lists programs that make files among its printers.
+fn prints_on_paper(queue: &str) -> bool {
+    let name = queue.to_lowercase();
+    !["pdf", "xps", "onenote", "fax", "document writer"]
+        .iter()
+        .any(|not| name.contains(not))
+}
+
+/// Whether something on a serial line may be one of these: it says so, or says nothing.
+fn may_be(p: &SerialCandidate, what: LikelyDevice) -> bool {
+    p.likely == what || matches!(p.likely, LikelyDevice::Either)
 }
 
 /// `kitchen`: it only makes tickets.
@@ -258,7 +552,7 @@ pub(super) fn printer(
         serial: port("serial", ""),
         baud: text_at(config, "/connection/baud", "9600"),
         flow: text_at(config, "/connection/flow", "none"),
-        path: text_at(config, "/connection/path", "/dev/usb/lp0"),
+        path: text_at(config, "/connection/path", ""),
         queue: text_at(config, "/connection/queue", ""),
         profile: text_at(config, "/profileId", PROFILE),
         columns: text_at(config, "/columnsOverride", ""),
@@ -287,21 +581,60 @@ pub(super) fn printer(
             .ask(|s| async move { device::printer_profiles(&s).await })
             .await
         {
-            models.set(Rc::new(all));
+            models.try_set(Rc::new(all));
         }
     });
-    let more = signal(false);
+    let (there, look) = discover(bench, true);
+    let in_use = was.map(|d| (untracked(|| p.place()), d.name.clone()));
+    let found = move || {
+        let all = there.get()?;
+        let mut found = p.found(&all);
+        // The one in use may be off just now.
+        if let Some((place, name)) = &in_use
+            && !found.iter().any(|f| f.place == *place)
+        {
+            let again = Rc::new(untracked(|| p.config()["connection"].clone()));
+            found.insert(
+                0,
+                Found {
+                    place: place.clone(),
+                    name: name.clone(),
+                    at: t!("settings.the_one_in_use"),
+                    choose: Rc::new(move || p.back_to(&again)),
+                },
+            );
+        }
+        Some(found)
+    };
+    let by_hand = signal(false);
     view()
         .gap_4()
-        .child(find(p))
-        .child(pick(|| t!("settings.connection"), connections, p.connection))
+        .child(
+            view()
+                .gap_2()
+                .child(ui::strong(|| t!("settings.printers_found")))
+                .child(offered(
+                    icons::PRINTER,
+                    found,
+                    move || p.place(),
+                    || t!("settings.no_printer_found"),
+                    look,
+                )),
+        )
         .children(
             (os() == Os::Ios)
                 .then(|| ui::caption(|| t!("settings.an_iphone_or_ipad_prints_over_the_network_only"))),
         )
-        .child(dynamic(move || {
-            let kind = p.connection.get();
-            Some(untracked(|| place(p, &kind)).into_element())
+        .children(
+            (os() == Os::Android)
+                .then(|| ui::caption(|| t!("settings.android_asks_before_it_lets_the_till_use"))),
+        )
+        .child(when(by_hand, move || described(p, there)).otherwise(move || {
+            ui::row().child(ui::button(
+                Look::Ghost,
+                || t!("settings.it_is_not_in_the_list"),
+                move || by_hand.set(true),
+            ))
         }))
         .child(
             view()
@@ -330,19 +663,13 @@ pub(super) fn printer(
         )
         .children(kitchen.then(|| {
             // It stands on every ticket: "Kitchen", "Bar".
-            labelled(|| t!("common.name"), p.name, || t!("orders.kitchen"))
+            ui::entry(|| t!("common.name"), Holds::Name(80), p.name).example(|| t!("orders.kitchen"))
         }))
         .child(when(
             move || kitchen || bench.desk.till.reads(|p| p.orders),
             move || tickets(bench, p.route, kitchen),
         ))
-        .child(when(more, move || details(p)).otherwise(move || {
-            ui::row().child(ui::button(
-                Look::Ghost,
-                || t!("settings.more_options"),
-                move || more.set(true),
-            ))
-        }))
+        .child(more(move || details(p, kitchen)))
         .child(actions(
             bench,
             || t!("settings.save_printer"),
@@ -423,6 +750,17 @@ fn tickets(bench: Bench, r: Route, kitchen: bool) -> impl IntoElement {
 }
 
 fn model(m: &PrinterProfileDto) -> String {
+    // Those of no maker are for every printer that is not in the list: by their paper.
+    if m.vendor == "Generic" {
+        let (mm, n) = (m.paper_width_mm.unwrap_or(80), m.columns);
+        return match m.dialect.as_str() {
+            "starLine" => t!("devices.another_star_printer", mm = mm),
+            "plainText" => t!("devices.a_printer_for_text_only", n = n),
+            _ if m.id.contains("impact") => t!("devices.another_needle_printer", mm = mm),
+            _ if (mm, n) == (80, 48) || (mm, n) == (58, 32) => t!("devices.another_printer", mm = mm),
+            _ => t!("devices.another_printer_n", mm = mm, n = n),
+        };
+    }
     let name = if m.name.starts_with(&m.vendor) {
         m.name.clone()
     } else {
@@ -452,73 +790,109 @@ fn can(m: &PrinterProfileDto) -> String {
     all.join(" · ")
 }
 
-fn place(p: Printer, kind: &str) -> View {
-    let help = match kind {
-        "serial" => "settings.for_older_serial_printers_and_usb",
-        "deviceFile" => "settings.writes_straight_to_the_device_dev",
-        "spooler" => "settings.sends_receipts_raw_through_the_system",
-        "usb" => "settings.android_asks_before_it_lets_the_till_use",
-        _ => "settings.raw_tcp_usually_port_9100_works",
+/// A printer that the till did not find.
+fn described(p: Printer, there: Signal<Option<Rc<DiscoveryDto>>>) -> View {
+    let of_this_computer = move |f: fn(&DiscoveryDto) -> Vec<(String, String)>, now: Signal<String>| {
+        move || {
+            let mut all = there.get().map(|a| f(&a)).unwrap_or_default();
+            let now = now.get();
+            if !now.is_empty() && !all.iter().any(|(id, _)| *id == now) {
+                all.insert(0, (now.clone(), now));
+            }
+            all
+        }
     };
-    let fields = match kind {
-        "serial" => view()
-            .gap_4()
-            .child(pair(
-                labelled(
+    ui::inset()
+        .p_4()
+        .gap_4()
+        .child(pick(
+            || t!("settings.how_it_is_connected"),
+            connections,
+            p.connection,
+        ))
+        .child(dynamic(move || {
+            let kind = p.connection.get();
+            let fields = untracked(|| match kind.as_str() {
+                "serial" => {
+                    let ports = of_this_computer(
+                        |a| {
+                            a.serial_ports
+                                .iter()
+                                .map(|p| (p.port.clone(), on_the_line(p)))
+                                .collect()
+                        },
+                        p.serial,
+                    );
+                    let none = ports;
+                    view()
+                        .gap_4()
+                        .child(pair(
+                            pick(|| t!("settings.port"), ports, p.serial),
+                            pick(|| t!("settings.speed_baud"), speeds, p.baud),
+                        ))
+                        .child(when(
+                            move || there.with(Option::is_some) && none().is_empty(),
+                            || ui::caption(|| t!("settings.nothing_is_plugged_in")),
+                        ))
+                        .child(pick(
+                            || t!("settings.flow_control"),
+                            || {
+                                vec![
+                                    ("none".into(), t!("common.no")),
+                                    ("rtsCts".into(), t!("settings.hardware_rts_cts")),
+                                    ("xonXoff".into(), t!("settings.software_xon_xoff")),
+                                ]
+                            },
+                            p.flow,
+                        ))
+                }
+                "deviceFile" => view().child(pick(
                     || t!("settings.port"),
-                    p.serial,
-                    || t!("settings.com3_or_dev_ttyusb0"),
+                    of_this_computer(
+                        |a| a.device_files.iter().map(|f| (f.clone(), f.clone())).collect(),
+                        p.path,
+                    ),
+                    p.path,
+                )),
+                "spooler" => {
+                    let queues = of_this_computer(
+                        |a| a.queues.iter().map(|q| (q.clone(), q.clone())).collect(),
+                        p.queue,
+                    );
+                    let none = queues;
+                    view()
+                        .gap_2()
+                        .child(pick(|| t!("settings.printer"), queues, p.queue))
+                        .child(when(
+                            move || there.with(Option::is_some) && none().is_empty(),
+                            || ui::caption(|| t!("settings.no_printer_is_installed")),
+                        ))
+                }
+                "usb" => view().child(ui::body(|| t!("settings.plug_the_printer_in_and_find_it"))),
+                _ => view().child(
+                    ui::entry(|| t!("settings.ip_address_or_name"), Holds::Host, p.host)
+                        .note(|| Some(t!("settings.its_address_is_on_its_test_page"))),
                 ),
-                pick(|| t!("settings.speed_baud"), speeds, p.baud),
-            ))
-            .child(pick(
-                || t!("settings.flow_control"),
-                || {
-                    vec![
-                        ("none".into(), t!("common.none")),
-                        ("rtsCts".into(), t!("settings.hardware_rts_cts")),
-                        ("xonXoff".into(), t!("settings.software_xon_xoff")),
-                    ]
-                },
-                p.flow,
-            )),
-        "deviceFile" => labelled(|| t!("settings.device"), p.path, || "/dev/usb/lp0".into()),
-        "spooler" => labelled(|| t!("settings.printer"), p.queue, || "EPSON TM-T20III".into()),
-        "usb" => view().child(ui::body(move || {
-            p.usb.with(|chosen| match chosen {
-                Value::Null => t!("settings.plug_the_printer_in_and_find_it"),
-                chosen => match chosen["name"].as_str() {
-                    Some(name) => name.to_owned(),
-                    None => t!("settings.usb_cable"),
-                },
-            })
-        })),
-        _ => pair(
-            labelled(
-                || t!("settings.ip_address_or_name"),
-                p.host,
-                || "192.168.1.50".into(),
-            ),
-            labelled(|| t!("settings.port"), p.port, || "9100".into()),
-        ),
-    };
-    view().gap_2().child(fields).child(ui::caption(move || t!(help)))
+            });
+            Some(fields.into_element())
+        }))
 }
 
-fn details(p: Printer) -> View {
+fn details(p: Printer, kitchen: bool) -> View {
+    let named = || {
+        ui::entry(|| t!("common.name"), Holds::Name(80), p.name).example(|| t!("settings.receipt_printer"))
+    };
     view()
         .gap_4()
-        .child(labelled(
-            || t!("common.name"),
-            p.name,
-            || t!("settings.receipt_printer"),
-        ))
+        .children((!kitchen).then(named))
         .child(pair(
-            labelled(
+            ui::entry(
                 || t!("settings.characters_per_line_optional"),
+                Holds::Count(200),
                 p.columns,
-                || t!("settings.as_the_model"),
-            ),
+            )
+            .example(|| t!("settings.as_the_model"))
+            .show(),
             pick(
                 || t!("settings.cut"),
                 || {
@@ -555,206 +929,66 @@ fn details(p: Printer) -> View {
                 p.barcode,
             ),
         ))
-}
-
-/// Looks for printers on this machine and, when asked, on the network.
-fn find(p: Printer) -> impl IntoElement {
-    let subnet = signal(String::new());
-    let looking = signal(false);
-    let found = signal(None::<Result<Rc<DiscoveryDto>, String>>);
-    let search = move || {
-        if looking.get_untracked() {
-            return;
-        }
-        looking.set(true);
-        let net = subnet.with_untracked(|s| Some(s.trim().to_owned()).filter(|s| !s.is_empty()));
-        spawn(async move {
-            let answer = p
-                .bench
-                .desk
-                .till
-                .ask(move |s| async move { device::devices_discover(&s, net, None).await })
-                .await;
-            batch(|| {
-                looking.set(false);
-                found.set(Some(answer.map(Rc::new).map_err(|e| describe(&e))));
-            });
-        });
-    };
-    let field = ui::text_input(|| t!("settings.also_search_the_network_e_g"), subnet)
-        .placeholder(|| t!("settings.also_search_the_network_e_g"))
-        .on_submit(ui::entered(move |_| search()));
-    ui::card()
-        .p_3()
-        .gap_2()
-        .child(
-            ui::row()
-                .flex_wrap()
-                .content_center()
-                .gap_2()
-                .child(view().flex_1().min_w(px(200.0)).child(field))
-                .child(
-                    ui::button(
-                        Look::Secondary,
-                        move || {
-                            if looking.get() {
-                                t!("settings.searching")
-                            } else {
-                                t!("settings.find_printers_and_ports")
-                            }
-                        },
-                        search,
-                    )
-                    .disabled(move || looking.get()),
-                ),
-        )
-        .child(dynamic(move || {
-            Some(match found.get()? {
-                Err(why) => ui::toned(ui::Tone::Danger, why).into_element(),
-                Ok(all) => untracked(|| results(p, &all)).into_element(),
-            })
-        }))
-}
-
-fn results(p: Printer, all: &DiscoveryDto) -> View {
-    let mut rows = Vec::new();
-    let mut offer = |what: String, choose: Box<dyn Fn()>| {
-        let name = what.clone();
-        rows.push(ui::row().gap_2().child(ui::body(what).flex_1()).child(
-            ui::button(Look::Ghost, || t!("settings.use"), choose).accessibility_label(move || {
-                Some(SharedString::from(format!("{} {name}", t!("settings.use"))))
-            }),
-        ));
-    };
-    for n in &all.network {
-        let (host, port, profile) = (n.host.clone(), n.port.to_string(), n.profile_id.clone());
-        let maker = n
-            .identified
-            .as_ref()
-            .map(|i| {
-                [i.maker.as_ref(), i.model.as_ref()]
-                    .into_iter()
-                    .flatten()
-                    .map(|part| format!(" · {part}"))
-                    .collect::<String>()
-            })
-            .unwrap_or_default();
-        offer(
-            format!("{host}:{port}{maker}"),
-            Box::new(move || {
-                batch(|| {
-                    p.connection.set("network".into());
-                    p.host.set(host.clone());
-                    p.port.set(port.clone());
-                    if let Some(profile) = &profile {
-                        p.profile.set(profile.clone());
-                    }
-                });
-            }),
-        );
-    }
-    for u in &all.usb_printers {
-        let (chosen, profile) = (json!(u.settings), u.profile_id.clone());
-        offer(
-            format!("USB · {}", u.settings.name.as_deref().unwrap_or("?")),
-            Box::new(move || {
-                batch(|| {
-                    p.connection.set("usb".into());
-                    p.usb.set(chosen.clone());
-                    if let Some(profile) = &profile {
-                        p.profile.set(profile.clone());
-                    }
-                });
-            }),
-        );
-    }
-    for q in &all.queues {
-        let queue = q.clone();
-        offer(
-            t!("settings.printer_queue_queue", queue = q),
-            Box::new(move || {
-                batch(|| {
-                    p.connection.set("spooler".into());
-                    p.queue.set(queue.clone());
-                });
-            }),
-        );
-    }
-    for s in &all.serial_ports {
-        let port = s.port.clone();
-        offer(
-            s.label.clone(),
-            Box::new(move || {
-                batch(|| {
-                    p.connection.set("serial".into());
-                    p.serial.set(port.clone());
-                });
-            }),
-        );
-    }
-    for f in &all.device_files {
-        let path = f.clone();
-        offer(
-            t!("settings.device_path", path = f),
-            Box::new(move || {
-                batch(|| {
-                    p.connection.set("deviceFile".into());
-                    p.path.set(path.clone());
-                });
-            }),
-        );
-    }
-    let nothing = rows.is_empty();
-    view()
-        .role(AccessibilityRole::List)
-        .label(|| SharedString::from(t!("settings.found_devices")))
-        .children(nothing.then(|| ui::muted(|| t!("settings.nothing_found"))))
-        .children(rows)
-        .children(
-            all.network_problem
-                .clone()
-                .map(|why| ui::toned(ui::Tone::Warning, why)),
-        )
+        .child(when(
+            move || p.connection.with(|c| c == "network"),
+            move || ui::entry(|| t!("settings.port_number"), Holds::Count(65_535), p.port),
+        ))
 }
 
 // ---------- scanners ----------
 
-/// The port and speed of what is on a serial line, with the ports this machine has to pick from.
-fn line(bench: Bench, port: Signal<String>, speed: Signal<String>, eg: fn() -> String) -> View {
-    let ports = signal(Vec::<(String, String)>::new());
-    spawn(async move {
-        if let Ok(all) = bench
-            .desk
-            .till
-            .ask(|s| async move { device::devices_discover(&s, None, None).await })
-            .await
-        {
-            ports.set(all.serial_ports.into_iter().map(|p| (p.port, p.label)).collect());
+/// The cables there are, one of which `port` is, and the speed behind "More options".
+fn cables(
+    bench: Bench,
+    icon: ImageAsset,
+    what: Option<LikelyDevice>,
+    port: Signal<String>,
+) -> impl IntoElement {
+    let (there, look) = discover(bench, false);
+    let in_use = port.get_untracked();
+    let found = move || {
+        let all = there.get()?;
+        let mut found: Vec<Found> = all
+            .serial_ports
+            .iter()
+            .filter(|p| what.is_none_or(|w| p.likely == LikelyDevice::Unknown || may_be(p, w)))
+            .map(|p| {
+                let at = p.port.clone();
+                Found {
+                    place: p.port.clone(),
+                    name: p.vendor.clone().unwrap_or_else(|| p.port.clone()),
+                    at: on_the_line(p),
+                    choose: Rc::new(move || port.set(at.clone())),
+                }
+            })
+            .collect();
+        if !in_use.is_empty() && !found.iter().any(|f| f.place == in_use) {
+            let back = in_use.clone();
+            found.insert(
+                0,
+                Found {
+                    place: in_use.clone(),
+                    name: in_use.clone(),
+                    at: t!("settings.the_one_in_use"),
+                    choose: Rc::new(move || port.set(back.clone())),
+                },
+            );
         }
-    });
-    view()
-        .gap_3()
-        .child(pair(
-            labelled(|| t!("settings.port"), port, eg),
-            pick(|| t!("settings.speed_baud"), speeds, speed),
-        ))
-        .child(when(
-            move || ports.with(|p| !p.is_empty()),
-            move || {
-                ui::choice(
-                    || t!("settings.found_devices"),
-                    move || {
-                        let mut all = ports.get();
-                        if !port.with(|now| all.iter().any(|(p, _)| p == now)) {
-                            all.insert(0, (port.get(), t!("settings.ports_of_this_computer")));
-                        }
-                        all
-                    },
-                    move || port.get(),
-                    move |p| port.set(p),
-                )
-            },
-        ))
+        // There is nothing to choose between.
+        if let [only] = &found[..]
+            && port.with_untracked(String::is_empty)
+        {
+            (only.choose)();
+        }
+        Some(found)
+    };
+    offered(
+        icon,
+        found,
+        move || port.get(),
+        || t!("settings.nothing_is_plugged_in"),
+        look,
+    )
 }
 
 pub(super) fn scanner(bench: Bench, config: &Value) -> impl IntoElement {
@@ -763,7 +997,13 @@ pub(super) fn scanner(bench: Bench, config: &Value) -> impl IntoElement {
     view()
         .gap_4()
         .child(ui::body(|| t!("settings.most_usb_scanners_need_nothing_here")))
-        .child(line(bench, port, speed, || t!("settings.com4_or_dev_ttyacm0")))
+        .child(cables(
+            bench,
+            icons::SCAN_BARCODE,
+            Some(LikelyDevice::Scanner),
+            port,
+        ))
+        .child(more(move || pick(|| t!("settings.speed_baud"), speeds, speed)))
         .child(actions(
             bench,
             || t!("settings.save_scanner"),
@@ -771,97 +1011,83 @@ pub(super) fn scanner(bench: Bench, config: &Value) -> impl IntoElement {
             move || {
                 let at = port.with_untracked(|p| p.trim().to_owned());
                 bench.save(
-                    format!("Scanner on {at}"),
+                    t!("settings.scanner_on", at = at),
                     &json!({ "serial": { "port": at, "baud": baud(speed) } }),
                 );
             },
         ))
 }
 
+/// Scanners that send their codes to the till instead of typing them.
 pub(super) fn usb(bench: Bench) -> impl IntoElement {
-    let found = signal(None::<Vec<(String, Value)>>);
+    let there = signal(None::<Vec<(String, Value)>>);
     let chosen = signal(String::new());
-    let looking = signal(false);
-    let search = move || {
-        looking.set(true);
+    let look = move || {
+        there.set(None);
         spawn(async move {
             let answer = bench
                 .desk
                 .till
                 .ask(|s| async move { device::hid_scanners_list(&s).await })
                 .await;
-            looking.set(false);
-            match answer {
-                Ok(all) => {
-                    let all: Vec<_> = all
-                        .into_iter()
-                        .map(|d| {
-                            let label = [d.manufacturer.clone(), d.product.clone()]
-                                .into_iter()
-                                .flatten()
-                                .collect::<Vec<_>>()
-                                .join(" ");
-                            let label = if label.trim().is_empty() {
-                                format!("USB {:04x}:{:04x}", d.vendor_id, d.product_id)
-                            } else {
-                                label
-                            };
-                            let config = json!({
-                                "vendorId": d.vendor_id, "productId": d.product_id,
-                                "serialNumber": d.serial_number, "path": d.path, "label": label,
-                            });
-                            (label, config)
-                        })
-                        .collect();
-                    chosen.set(if all.is_empty() { String::new() } else { "0".into() });
-                    found.set(Some(all));
+            let all = match answer {
+                Ok(all) => all,
+                Err(e) => {
+                    bench.desk.failed(&e);
+                    Vec::new()
                 }
-                Err(e) => bench.desk.failed(&e),
-            }
+            };
+            let all: Vec<_> = all
+                .into_iter()
+                .map(|d| {
+                    let said = [d.manufacturer.clone(), d.product.clone()]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let label = if said.trim().is_empty() {
+                        t!("settings.scanner")
+                    } else {
+                        said
+                    };
+                    let config = json!({
+                        "vendorId": d.vendor_id, "productId": d.product_id,
+                        "serialNumber": d.serial_number, "path": d.path, "label": label,
+                    });
+                    (label, config)
+                })
+                .collect();
+            chosen.try_set(if all.is_empty() { String::new() } else { "0".into() });
+            there.try_set(Some(all));
         });
     };
-    search();
+    look();
+    let found = move || {
+        let all = there.get()?;
+        let one = |(n, (name, _)): (usize, &(String, Value))| Found {
+            place: n.to_string(),
+            name: name.clone(),
+            at: t!("settings.usb_cable"),
+            choose: Rc::new(move || chosen.set(n.to_string())),
+        };
+        Some(all.iter().enumerate().map(one).collect())
+    };
     view()
         .gap_4()
         .child(ui::body(|| t!("settings.for_a_usb_scanner_set_to")))
-        .child(dynamic(move || {
-            let all = found.get()?;
-            Some(if all.is_empty() {
-                ui::banner(ui::Tone::Warning, || {
-                    t!("settings.no_hid_pos_scanner_found_check")
-                })
-                .into_element()
-            } else {
-                let items: Vec<_> = all
-                    .iter()
-                    .enumerate()
-                    .map(|(n, (label, _))| (n.to_string(), label.clone()))
-                    .collect();
-                pick(|| t!("settings.scanner"), move || items.clone(), chosen).into_element()
-            })
-        }))
-        .child(
-            ui::row().child(
-                ui::button(
-                    Look::Secondary,
-                    move || {
-                        if looking.get() {
-                            t!("settings.searching")
-                        } else {
-                            t!("settings.find_usb_scanners")
-                        }
-                    },
-                    search,
-                )
-                .disabled(move || looking.get()),
-            ),
-        )
+        .child(offered(
+            icons::SCAN_BARCODE,
+            found,
+            move || chosen.get(),
+            || t!("settings.no_hid_pos_scanner_found_check"),
+            look,
+        ))
         .child(actions(
             bench,
             || t!("settings.save_usb_scanner"),
             move || chosen.with(|c| !c.is_empty()),
             move || {
-                let picked = found.with_untracked(|all| {
+                let picked = there.with_untracked(|all| {
                     let n: usize = chosen.with_untracked(|c| c.parse().ok())?;
                     all.as_ref()?.get(n).cloned()
                 });
@@ -881,7 +1107,7 @@ pub(super) fn display(bench: Bench, config: &Value) -> impl IntoElement {
     view()
         .gap_4()
         .child(ui::body(|| t!("settings.a_pole_display_facing_the_customer")))
-        .child(line(bench, port, speed, || t!("settings.com6_or_dev_ttyusb1")))
+        .child(cables(bench, icons::MONITOR, None, port))
         .child(pick(
             || t!("settings.command_set"),
             || {
@@ -895,6 +1121,7 @@ pub(super) fn display(bench: Bench, config: &Value) -> impl IntoElement {
             },
             protocol,
         ))
+        .child(more(move || pick(|| t!("settings.speed_baud"), speeds, speed)))
         .child(actions(
             bench,
             || t!("settings.save_display"),
@@ -902,7 +1129,7 @@ pub(super) fn display(bench: Bench, config: &Value) -> impl IntoElement {
             move || {
                 let at = port.with_untracked(|p| p.trim().to_owned());
                 bench.save(
-                    format!("Customer display on {at}"),
+                    t!("settings.display_on", at = at),
                     &json!({
                         "serial": { "port": at, "baud": baud(speed) },
                         "protocol": protocol.get_untracked(),
@@ -936,30 +1163,20 @@ pub(super) fn scale(bench: Bench, config: &Value) -> impl IntoElement {
     view()
         .gap_4()
         .child(ui::body(|| t!("settings.a_counter_scale_on_a_com")))
-        .child(line(bench, port, speed, || t!("settings.com3_or_dev_ttyusb2")))
-        .child(pick(
-            || t!("settings.protocol"),
-            || {
-                vec![
-                    ("toledo8217".into(), t!("settings.toledo_8217_the_till_asks_with")),
-                    (
-                        "continuousAscii".into(),
-                        t!("settings.continuous_output_st_gs_plus_1"),
-                    ),
-                ]
-            },
-            protocol,
-        ))
+        .child(cables(bench, icons::SCALE, None, port))
         .child(pair(
             pick(
-                || t!("settings.data_format"),
+                || t!("settings.protocol"),
                 || {
-                    FORMATS
-                        .iter()
-                        .map(|(f, ..)| ((*f).to_owned(), (*f).to_owned()))
-                        .collect()
+                    vec![
+                        ("toledo8217".into(), t!("settings.toledo_8217_the_till_asks_with")),
+                        (
+                            "continuousAscii".into(),
+                            t!("settings.continuous_output_st_gs_plus_1"),
+                        ),
+                    ]
                 },
-                format,
+                protocol,
             ),
             pick(
                 || t!("settings.the_scale_weighs_in"),
@@ -972,6 +1189,21 @@ pub(super) fn scale(bench: Bench, config: &Value) -> impl IntoElement {
                 unit,
             ),
         ))
+        .child(more(move || {
+            pair(
+                pick(|| t!("settings.speed_baud"), speeds, speed),
+                pick(
+                    || t!("settings.data_format"),
+                    || {
+                        FORMATS
+                            .iter()
+                            .map(|(f, ..)| ((*f).to_owned(), (*f).to_owned()))
+                            .collect()
+                    },
+                    format,
+                ),
+            )
+        }))
         .child(actions(
             bench,
             || t!("settings.save_scale"),
@@ -985,7 +1217,7 @@ pub(super) fn scale(bench: Bench, config: &Value) -> impl IntoElement {
                         .unwrap_or(FORMATS[0])
                 });
                 bench.save(
-                    format!("Scale on {at}"),
+                    t!("settings.scale_on", at = at),
                     &json!({
                         "serial": { "port": at, "baud": baud(speed), "dataBits": bits, "parity": parity },
                         "protocol": protocol.get_untracked(),
@@ -994,4 +1226,24 @@ pub(super) fn scale(bench: Bench, config: &Value) -> impl IntoElement {
                 );
             },
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::prints_on_paper;
+
+    #[test]
+    fn programs_that_make_files_are_no_printers() {
+        for real in ["EPSON TM-T20III Receipt", "XP-80C", "Star TSP100", "HP LaserJet"] {
+            assert!(prints_on_paper(real), "{real}");
+        }
+        for file in [
+            "Microsoft Print to PDF",
+            "Microsoft XPS Document Writer",
+            "OneNote (Desktop)",
+            "Fax",
+        ] {
+            assert!(!prints_on_paper(file), "{file}");
+        }
+    }
 }

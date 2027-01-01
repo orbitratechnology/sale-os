@@ -1,7 +1,7 @@
 //! The shop's clock. Days and times on screen are the shop's, as in its records and on its
 //! receipts, wherever the computer thinks it is.
 
-use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, NaiveDate, Offset, TimeZone, Utc};
 use chrono_tz::Tz;
 use pos_domain::time::{Timestamp, parse_time_zone};
 use std::cell::Cell;
@@ -44,6 +44,21 @@ fn local<R>(
         Some(zone) => shop(zone.from_utc_datetime(&at.naive_utc())),
         None => computer(at.with_timezone(&chrono::Local)),
     }
+}
+
+/// How far a zone is from Greenwich just now: "UTC+5:30".
+pub fn offset_of(zone: &str) -> Option<String> {
+    let minutes = parse_time_zone(zone)
+        .ok()?
+        .offset_from_utc_datetime(&now().naive_utc())
+        .fix()
+        .local_minus_utc()
+        / 60;
+    let (sign, size) = (if minutes < 0 { '−' } else { '+' }, minutes.unsigned_abs());
+    Some(match size % 60 {
+        0 => format!("UTC{sign}{}", size / 60),
+        part => format!("UTC{sign}{}:{part:02}", size / 60),
+    })
 }
 
 /// `at` as chrono's `pattern` writes it.
@@ -103,5 +118,8 @@ mod tests {
         let at = parsed("2025-12-27T19:00:00Z").unwrap();
         assert_eq!(day(at).to_string(), "2025-12-28");
         assert_eq!(moment("soon"), "soon");
+        assert_eq!(offset_of("Asia/Colombo").as_deref(), Some("UTC+5:30"));
+        assert_eq!(offset_of("Asia/Dubai").as_deref(), Some("UTC+4"));
+        assert_eq!(offset_of("nowhere"), None);
     }
 }

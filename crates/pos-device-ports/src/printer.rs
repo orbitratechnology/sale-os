@@ -1,6 +1,6 @@
 //! Receipt printers (E13-T06, E20-T03/T04, ADR-024).
 
-use crate::DeviceError;
+use crate::{DeviceError, Trouble};
 
 /// Why a printer did not print. Each maps to an actionable message in the UI. A failure
 /// means **nothing was printed**, so trying again is safe.
@@ -131,6 +131,17 @@ impl PrinterStatus {
         }
     }
 
+    /// What there is to tell about it, and whether it stops the printer.
+    pub fn trouble(&self) -> Option<(Trouble, bool)> {
+        match self.blocking_failure() {
+            Some(PrintFailure::PaperOut) => Some((Trouble::PaperOut, true)),
+            Some(PrintFailure::CoverOpen) => Some((Trouble::CoverOpen, true)),
+            Some(_) if self.error.is_none() => Some((Trouble::NoAnswer, true)),
+            Some(_) => Some((Trouble::Faulty, true)),
+            None => (self.paper == PaperLevel::NearEnd).then_some((Trouble::PaperLow, false)),
+        }
+    }
+
     /// The failure this state means for a job about to be sent, if any. Nothing has been
     /// sent yet, so these are safe to report as failed.
     pub fn blocking_failure(&self) -> Option<PrintFailure> {
@@ -194,5 +205,5 @@ pub enum PushedStatus {
     /// The printer's state, as it reported it.
     Status(PrinterStatus),
     /// The link the status arrives on was lost and could not be opened again.
-    Lost(String),
+    Lost(Trouble),
 }

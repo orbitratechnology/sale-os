@@ -14,7 +14,7 @@
 | Products, prices, staff, settings | While in use; archived products stay for history | The owner |
 | Carts | Open and parked carts until finished or discarded; finished carts stay as audit history | — |
 | What the tills of a shop share, on its main till (`<app data>\shop`) | As the sales. It stays when the till is no longer the main till | The owner |
-| Logs (`<app data>\logs`) | **7 days** (daily files; older ones deleted automatically) | Sale OS (enforced by the log writer) |
+| Logs (`<app data>\logs`): the time, our own short sentences and error codes; no names, addresses or paths | **7 days** (daily files; older ones deleted automatically) | Sale OS (enforced by the log writer) |
 | Backups (`<app data>\backups`, and copies on sticks, disks and network folders) | Hourly 24, daily 14, at shutdown 5, before an update 10, made by hand 20, before a restore 5; fewer once they take more than 6 GB in one folder, the daily ones last | Sale OS, per kind and till, as new ones are made |
 | Copies in the folder of a drive on the web | The newest 7 of each till | Sale OS, as new ones are made. The drive may keep deleted files longer |
 | Copies in a place that was removed from the list, and backups saved or shared by hand | Until someone deletes them | The user |

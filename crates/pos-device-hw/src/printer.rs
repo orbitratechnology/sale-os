@@ -49,8 +49,8 @@
 use crate::escpos::{self, StatusBytes, StatusDemux};
 use crate::transport::{Link, SendOutcome, Transport, TransportError, read_until, remaining};
 use pos_device_ports::{
-    CashDrawerPort, CommandDialect, DeviceError, DeviceHealth, DrawerPin, PaperLevel, PrintFailure,
-    PrintResult, PrinterCapabilities, PrinterStatus, PushedStatus, ReceiptOutputPort,
+    CashDrawerPort, CommandDialect, DeviceError, DeviceHealth, DrawerPin, PrintFailure, PrintResult,
+    PrinterCapabilities, PrinterStatus, PushedStatus, ReceiptOutputPort, Trouble,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -347,7 +347,7 @@ impl HwPrinter {
         if self.status_source() == StatusSource::Pushed {
             match &*self.pushed.borrow() {
                 PushedStatus::Status(st) => return Ok(Some(st.clone())),
-                PushedStatus::Lost(why) => return Err(DeviceError::Disconnected(why.clone())),
+                PushedStatus::Lost(_) => return Err(DeviceError::Disconnected("its status stopped".into())),
                 PushedStatus::None => {}
             }
         }
@@ -372,13 +372,11 @@ impl HwPrinter {
     /// The printer's state for the status bar.
     pub async fn health(&self) -> DeviceHealth {
         match self.read_status().await {
-            Err(e) => DeviceHealth::Offline(e.to_string()),
+            Err(e) => DeviceHealth::Offline(e.trouble()),
             Ok(None) => DeviceHealth::Unknown,
-            Ok(Some(st)) => match st.blocking_failure() {
-                Some(PrintFailure::PaperOut) => DeviceHealth::Offline("out of paper".into()),
-                Some(PrintFailure::CoverOpen) => DeviceHealth::Offline("cover open".into()),
-                Some(_) => DeviceHealth::Offline(st.error.unwrap_or_else(|| "printer offline".into())),
-                None if st.paper == PaperLevel::NearEnd => DeviceHealth::Warning("paper running low".into()),
+            Ok(Some(st)) => match st.trouble() {
+                Some((why, true)) => DeviceHealth::Offline(why),
+                Some((why, false)) => DeviceHealth::Warning(why),
                 None => DeviceHealth::Ready,
             },
         }
@@ -419,7 +417,7 @@ impl HwPrinter {
                 POLLED => "asked when needed (DLE EOT)",
                 _ => "being probed",
             };
-            tracing::info!(target: "pos_device_hw", printer = %self.target(), "printer status is {now}");
+            tracing::info!(target: "pos_device_hw", printer = %self.target(), now, "how the printer tells its state changed");
         }
     }
 
@@ -448,7 +446,7 @@ impl HwPrinter {
         });
     }
 
-    fn publish_lost(&self, why: String) {
+    fn publish_lost(&self, why: Trouble) {
         self.pushed.send_if_modified(|current| {
             let next = PushedStatus::Lost(why);
             if *current == next {
@@ -491,7 +489,7 @@ impl HwPrinter {
         if turn.is_none() {
             let mut link = match self.transport.open(self.timeouts.connect).await {
                 Ok(l) => l,
-                Err(e) => return self.unreachable(w, e.to_string()),
+                Err(e) => return self.unreachable(w, e.to_device_error().trouble()),
             };
             if !self.transport.bidirectional() {
                 // A one-way device file: nothing will ever come back.
@@ -502,7 +500,7 @@ impl HwPrinter {
                 .write_all(&escpos::gs_a(escpos::ASB_ALL), self.timeouts.write)
                 .await
             {
-                return self.unreachable(w, e.to_string());
+                return self.unreachable(w, e.to_device_error().trouble());
             }
             w.demux = StatusDemux::default();
             w.awaiting = Some(Instant::now() + self.asb.first);
@@ -549,7 +547,7 @@ impl HwPrinter {
             {
                 *turn = None;
                 drop(turn);
-                return self.unreachable(w, e.to_string());
+                return self.unreachable(w, e.to_device_error().trouble());
             }
             w.awaiting = Some(now + self.asb.first);
         }
@@ -560,7 +558,7 @@ impl HwPrinter {
     fn quiet(&self, w: &mut Watcher) -> Step {
         w.quiet += 1;
         if self.status_source() == StatusSource::Pushed {
-            self.publish_lost("the printer stopped reporting its status".into());
+            self.publish_lost(Trouble::NoAnswer);
             if w.quiet < 5 {
                 return Step::Sleep(backoff(w.quiet, self.asb.retry_max));
             }
@@ -574,7 +572,7 @@ impl HwPrinter {
     }
 
     /// The printer could not be reached: lost while it was pushing, then retried.
-    fn unreachable(&self, w: &mut Watcher, why: String) -> Step {
+    fn unreachable(&self, w: &mut Watcher, why: Trouble) -> Step {
         w.failures += 1;
         w.awaiting = None;
         if self.status_source() == StatusSource::Pushed {

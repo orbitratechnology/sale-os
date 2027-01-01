@@ -120,7 +120,7 @@ pub async fn serve(mut requests: mpsc::UnboundedReceiver<Request>, again: impl F
             }
         };
         let chosen = chosen.unwrap_or_else(|e| {
-            tracing::warn!("file dialog: {e}");
+            tracing::warn!(error = %e, "file dialog");
             None
         });
         let _ = answer.send(chosen);
@@ -133,7 +133,7 @@ fn shared_file(name: &str) -> Option<PathBuf> {
     let folder = data_dir()?.join("shared");
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder)
-        .map_err(|e| tracing::warn!("no folder to share from: {e}"))
+        .map_err(|e| tracing::warn!(error = %e, "no folder to share from"))
         .ok()?;
     Some(folder.join(name))
 }
@@ -142,11 +142,11 @@ fn shared_file(name: &str) -> Option<PathBuf> {
 async fn share(path: PathBuf) {
     use nsh_extra::share::{self, ShareRequest};
     if let Err(e) = share::show(ShareRequest::new().file(path)).await {
-        tracing::warn!("the file could not be shared: {e}");
+        tracing::warn!(error = %e, "the file could not be shared");
     }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 async fn share(path: PathBuf) {
-    tracing::debug!("no share sheet here for {}", path.display());
+    tracing::debug!(path = %path.display(), "no share sheet here");
 }

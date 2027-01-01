@@ -5,7 +5,7 @@ use crate::till::checkout::short_way;
 use crate::till::errors::describe;
 use crate::till::state::Till;
 use crate::till::{marks, money, words};
-use crate::ui::{self, Kind, Tone, Width};
+use crate::ui::{self, Holds, Kind, Tone, Width};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_domain::settlement::TenderKind;
@@ -143,8 +143,7 @@ pub fn correct(store: Till, sale: &SaleDetailDto, close: impl Fn(bool) + Copy + 
                         || t!("common.reference_optional"),
                         || Some(t!("returns.terminal_approval_code_never_the_card")),
                         ui::none,
-                        ui::text_input(|| t!("common.reference_optional"), reference)
-                            .max_length(64)
+                        ui::text_input(|| t!("common.reference_optional"), Holds::Words(64), reference)
                             .on_submit(ui::entered(move |_| save())),
                     )
                 },

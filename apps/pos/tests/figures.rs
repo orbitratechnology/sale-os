@@ -81,7 +81,7 @@ fn the_list_says_what_to_order_and_goes_along_as_a_file() {
     let file = till.dir.path().join("order.csv");
     till.files.choose(file.clone());
     till.press("Print or save");
-    till.press("Save as CSV");
+    till.press("Save as a spreadsheet");
     till.see("Saved order.csv.");
     let csv = std::fs::read_to_string(&file).unwrap();
     assert!(csv.contains("Lanka Tea") && csv.contains(",7,1050.00"), "{csv}");
@@ -146,7 +146,7 @@ fn the_vat_and_its_tax_invoices_are_in_the_reports() {
     till.settle();
     let file = till.dir.path().join("vat.csv");
     till.files.choose(file.clone());
-    till.press("Export CSV");
+    till.press("Save as a spreadsheet");
     till.press("This report");
     till.see("text:/^Saved 1 row to/");
     let csv = std::fs::read_to_string(&file).unwrap();

@@ -9,7 +9,7 @@ use crate::till::checkout::cart::{Cart, cart, new_scan};
 use crate::till::errors::describe;
 use crate::till::photos::{self, Sitting};
 use crate::till::state::{Return, Screen, Till, till};
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Holds, Kind, Tone, Width, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::catalog::{BarcodeQualifier, Chosen, Look, ProductType, Unit};
@@ -421,19 +421,13 @@ pub fn editor(opening: Opening) -> impl IntoElement {
     )
 }
 
-/// A text input of the draft.
+/// The longest name of a product.
+const NAME: u32 = 120;
+
+/// A field of the draft.
 fn typed(
     e: Editor,
-    name: impl Fn() -> String + 'static,
-    get: impl Fn(&Draft) -> String + 'static,
-    set: impl Fn(&mut Draft, String) + 'static,
-) -> Input {
-    kept(e, false, name, get, set)
-}
-
-fn kept(
-    e: Editor,
-    amount: bool,
+    holds: Holds,
     name: impl Fn() -> String + 'static,
     get: impl Fn(&Draft) -> String + 'static,
     set: impl Fn(&mut Draft, String) + 'static,
@@ -441,23 +435,11 @@ fn kept(
     let (get, set) = (Rc::new(get), Rc::new(set));
     ui::told_box(
         name,
-        amount,
+        holds,
         move || e.read(&*get),
         move |next| e.edit(|d| set(d, next)),
     )
     .readonly(e.fixed)
-}
-
-fn number(
-    e: Editor,
-    name: impl Fn() -> String + 'static,
-    get: impl Fn(&Draft) -> String + 'static,
-    set: impl Fn(&mut Draft, String) + 'static,
-) -> Input {
-    kept(e, true, name, get, set)
-        .keyboard_type(KeyboardType::Decimal)
-        .text_right()
-        .tabular_nums()
 }
 
 /// Fields side by side, as many as fit.
@@ -519,8 +501,14 @@ fn face(e: Editor) -> impl IntoElement {
                                 || t!("common.name"),
                                 ui::none,
                                 move || e.says(Place::Name),
-                                typed(e, || t!("common.name"), |d| d.name.clone(), |d, v| d.name = v)
-                                    .auto_focus(!e.fixed && e.opening.with(|o| o.product.is_none())),
+                                typed(
+                                    e,
+                                    Holds::Name(NAME),
+                                    || t!("common.name"),
+                                    |d| d.name.clone(),
+                                    |d, v| d.name = v,
+                                )
+                                .auto_focus(!e.fixed && e.opening.with(|o| o.product.is_none())),
                             )
                             .flex_grow(2.0)
                             .basis(px(240.0)),
@@ -532,6 +520,7 @@ fn face(e: Editor) -> impl IntoElement {
                                 ui::none,
                                 typed(
                                     e,
+                                    Holds::Name(NAME),
                                     || t!("catalog.second_name"),
                                     |d| d.other_name.clone(),
                                     |d, v| d.other_name = v,
@@ -761,8 +750,9 @@ fn variant(e: Editor, many: Memo<bool>, i: usize) -> impl IntoElement {
                     move || t!("catalog.price_currency", currency = currency.clone()),
                     move || e.below_cost(i, |v| &v.price),
                     move || e.says(Place::Price(i)),
-                    number(
+                    typed(
                         e,
+                        e.till.amounts(),
                         move || t!("catalog.price_for_name", name = called()),
                         get(|v| &v.price),
                         set(|v| &mut v.price),
@@ -774,8 +764,9 @@ fn variant(e: Editor, many: Memo<bool>, i: usize) -> impl IntoElement {
                         move || t!("catalog.wholesale_price_currency", currency = wholesale.clone()),
                         move || e.below_cost(i, |v| &v.wholesale),
                         move || e.says(Place::Wholesale(i)),
-                        number(
+                        typed(
                             e,
+                            e.till.amounts(),
                             move || t!("catalog.wholesale_price_for_name", name = called()),
                             get(|v| &v.wholesale),
                             set(|v| &mut v.wholesale),
@@ -789,8 +780,9 @@ fn variant(e: Editor, many: Memo<bool>, i: usize) -> impl IntoElement {
                         move || t!("catalog.cost_currency", currency = cost.clone()),
                         ui::none,
                         move || e.says(Place::Cost(i)),
-                        number(
+                        typed(
                             e,
+                            e.till.amounts(),
                             move || t!("catalog.cost_for_name", name = called()),
                             get(|v| &v.cost),
                             set(|v| &mut v.cost),
@@ -805,6 +797,7 @@ fn variant(e: Editor, many: Memo<bool>, i: usize) -> impl IntoElement {
                     move || e.says(Place::Sku(i)),
                     typed(
                         e,
+                        Holds::Code(40),
                         move || t!("catalog.sku_for_name", name = called()),
                         get(|v| &v.sku),
                         set(|v| &mut v.sku),
@@ -818,8 +811,9 @@ fn variant(e: Editor, many: Memo<bool>, i: usize) -> impl IntoElement {
                             || t!("catalog.low_stock_alert"),
                             ui::none,
                             move || e.says(Place::Low(i)),
-                            number(
+                            typed(
                                 e,
+                                Holds::Quantity,
                                 move || t!("catalog.low_stock_alert_for_name", name = called()),
                                 get(|v| &v.low),
                                 set(|v| &mut v.low),
@@ -833,8 +827,9 @@ fn variant(e: Editor, many: Memo<bool>, i: usize) -> impl IntoElement {
                     || t!("catalog.units_per_scan"),
                     ui::none,
                     move || e.says(Place::PerScan(i)),
-                    number(
+                    typed(
                         e,
+                        Holds::Quantity,
                         move || t!("catalog.units_per_scan_for_name", name = called()),
                         get(|v| &v.per_scan),
                         set(|v| &mut v.per_scan),
@@ -847,11 +842,11 @@ fn variant(e: Editor, many: Memo<bool>, i: usize) -> impl IntoElement {
                     ui::none,
                     typed(
                         e,
+                        Holds::Words(40),
                         move || t!("catalog.shelf_for_name", name = called()),
                         get(|v| &v.place),
                         set(|v| &mut v.place),
                     )
-                    .max_length(40)
                     .placeholder(|| t!("catalog.such_as_a3"))
                     .on_focus(choose),
                 )),
@@ -913,17 +908,61 @@ fn codes(e: Editor, i: usize) -> impl IntoElement {
                 },
             ))
             .children((!e.fixed).then(|| {
-                ui::text_input(move || t!("catalog.add_barcode_for_name", name = called()), typed)
-                    .placeholder(|| t!("catalog.scan_or_type_enter"))
-                    .w(px(200.0))
-                    .on_focus(move || e.chosen.set(i))
-                    .on_submit(move |code: &str| {
-                        e.edit(|d| d.add_code(i, code));
-                        typed.set(String::new());
-                    })
+                ui::text_input(
+                    move || t!("catalog.add_barcode_for_name", name = called()),
+                    Holds::Barcode,
+                    typed,
+                )
+                .placeholder(|| t!("catalog.scan_or_type_enter"))
+                .w(px(200.0))
+                .on_focus(move || e.chosen.set(i))
+                .on_submit(move |code: &str| {
+                    e.edit(|d| d.add_code(i, code));
+                    typed.set(String::new());
+                })
             }))
             .children((!e.fixed).then(|| camera::button_for(move || e.chosen.set(i)))),
     )
+}
+
+/// What this kind of shop's products usually come in, one press each: "Size: S, M, L".
+fn usual_choices(e: Editor) -> impl IntoElement {
+    let all = untracked(|| e.till.shop()).options;
+    ui::row()
+        .flex_wrap()
+        .gap_2()
+        .children(all.iter().map(|(name, values)| {
+            let (name, values) = (*name, *values);
+            // One of a name is enough, and three are all there is room for.
+            let offered = move || {
+                e.read(|d| {
+                    d.axes.len() < 3
+                        && !d
+                            .axes
+                            .iter()
+                            .any(|a| a.values == t!(values) || (!a.name.is_empty() && a.name == t!(name)))
+                })
+            };
+            when(offered, move || {
+                ui::icon_button(
+                    Kind::Soft,
+                    icons::PLUS,
+                    move || format!("{}: {}", t!(name), t!(values)),
+                    move || {
+                        e.edit(|d| {
+                            let mut axes = d.axes.clone();
+                            axes.retain(|a| !a.name.is_empty() || !a.values.is_empty());
+                            axes.push(Axis {
+                                name: t!(name),
+                                values: t!(values),
+                            });
+                            d.set_axes(axes);
+                        });
+                    },
+                )
+                .flex_shrink(1.0)
+            })
+        }))
 }
 
 fn options(e: Editor) -> impl IntoElement {
@@ -959,6 +998,7 @@ fn options(e: Editor) -> impl IntoElement {
                             ui::none,
                             typed(
                                 e,
+                                Holds::Name(40),
                                 move || t!("catalog.option_n", n = i + 1),
                                 move |d| d.axes.get(i).map(|a| a.name.clone()).unwrap_or_default(),
                                 move |d, v| {
@@ -980,6 +1020,7 @@ fn options(e: Editor) -> impl IntoElement {
                             ui::none,
                             typed(
                                 e,
+                                Holds::Words(400),
                                 move || t!("catalog.option_n_values", n = i + 1),
                                 move |d| d.axes.get(i).map(|a| a.values.clone()).unwrap_or_default(),
                                 move |d, v| {
@@ -1010,6 +1051,7 @@ fn options(e: Editor) -> impl IntoElement {
                     }))
             },
         ))
+        .children((!e.fixed).then(|| usual_choices(e)))
         .child(dynamic(move || {
             e.says(Place::Options)
                 .map(|p| ui::toned(Tone::Danger, p).into_element())

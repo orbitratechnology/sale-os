@@ -26,8 +26,8 @@ pub fn kept() -> &'static str {
 
 pub fn choose(tag: &'static str) {
     set_color_scheme(known(Some(tag)).1);
-    if let Err(e) = Storage::set_item(KEPT, tag) {
-        log::warn!("the appearance was not kept: {e}");
+    if Storage::set_item(KEPT, tag).is_err() {
+        log::warn!("the appearance was not kept");
     }
 }
 

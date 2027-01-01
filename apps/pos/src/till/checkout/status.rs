@@ -4,6 +4,7 @@
 use super::cart::{Ask, Cart, cart};
 use super::order;
 use crate::clock::moment;
+use crate::till::errors::trouble_in_short;
 use crate::till::native::native;
 use crate::till::receipts::failure;
 use crate::till::state::{Screen, Till};
@@ -310,7 +311,7 @@ fn printer_tone(p: &PrinterStatusDto) -> Tone {
 }
 
 fn printer_text(p: &PrinterStatusDto) -> String {
-    let or = |words: String| p.message.clone().unwrap_or(words);
+    let or = |words: String| p.trouble.map_or(words, trouble_in_short);
     match p.state.as_str() {
         "ready" => t!("checkout.printer_ready"),
         "warning" => t!("checkout.printer_state", state = or(t!("checkout.check_it"))),

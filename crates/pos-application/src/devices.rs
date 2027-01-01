@@ -22,7 +22,7 @@ use crate::scale::Scale;
 use crate::{LocalStore, WriteSet};
 use pos_device_ports::{
     CashDrawerPort, CustomerDisplayPort, DeviceError, DeviceHealth, DrawerPin, PrintResult,
-    PrinterCapabilities, PrinterStatus, ReceiptOutputPort, ScalePort, ScaleReading,
+    PrinterCapabilities, PrinterStatus, ReceiptOutputPort, ScalePort, ScaleReading, Trouble,
 };
 use pos_domain::{DeviceId, ErrorCode, Permission, RegisterId};
 use serde_json::Value;
@@ -190,7 +190,7 @@ pub struct PrinterView {
     pub target: Option<String>,
     pub status: Option<PrinterStatus>,
     /// Why the status could not be read, when it could not.
-    pub problem: Option<String>,
+    pub problem: Option<Trouble>,
     pub drawer: bool,
     /// The printer pushes its status (automatic status back): polling is only a slow
     /// check, and changes arrive by themselves.
@@ -203,7 +203,7 @@ pub enum DrawerKick {
     NotNeeded,
     NoDrawer,
     Opened,
-    Failed(String),
+    Failed,
 }
 
 pub struct DeviceService {
@@ -230,7 +230,7 @@ pub struct ScaleView {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScaleTest {
     Read(ScaleReading),
-    Failed(String),
+    Failed(Trouble),
 }
 
 fn is_main_scale(d: &DeviceRecord) -> bool {
@@ -655,7 +655,7 @@ impl DeviceService {
             .ok_or_else(|| AppError::Device("no scale is set up on this till".into()))?;
         let result = match port.read().await {
             Ok(r) => ScaleTest::Read(r),
-            Err(e) => ScaleTest::Failed(e.to_string()),
+            Err(e) => ScaleTest::Failed(e.trouble()),
         };
         let entry = AuditEntry::new(
             ctx.ids.as_ref(),
@@ -667,7 +667,7 @@ impl DeviceService {
             "target": port.describe(),
             "outcome": match &result {
                 ScaleTest::Read(r) => reading_text(r),
-                ScaleTest::Failed(e) => format!("failed: {e}"),
+                ScaleTest::Failed(why) => format!("failed: {}", why.code()),
             },
         }));
         let set = WriteSet::builder(ctx.write_context()).audit(entry).build()?;
@@ -688,14 +688,14 @@ impl DeviceService {
 
     /// Shows the test pattern on the customer display (audited) and says whether it got
     /// there. A display that is not working is an answer here, not an error.
-    pub async fn test_display(&self, ctx: &CommandContext) -> Result<Result<String, String>, AppError> {
+    pub async fn test_display(&self, ctx: &CommandContext) -> Result<Result<(), Trouble>, AppError> {
         ctx.authorize(Permission::DeviceConfigure)?;
         if self.display.port().is_none() {
             return Err(AppError::Device(
                 "no customer display is set up on this till".into(),
             ));
         }
-        let result = self.display.test().await.map_err(|e| e.to_string());
+        let result = self.display.test().await.map_err(|e| e.trouble());
         let entry = AuditEntry::new(
             ctx.ids.as_ref(),
             audit::DEVICE_TEST_DISPLAYED,
@@ -706,7 +706,7 @@ impl DeviceService {
             "target": self.display.port().map(|p| p.describe()),
             "outcome": match &result {
                 Ok(_) => "shown".to_owned(),
-                Err(e) => format!("failed: {e}"),
+                Err(why) => format!("failed: {}", why.code()),
             },
         }));
         let set = WriteSet::builder(ctx.write_context()).audit(entry).build()?;
@@ -722,7 +722,7 @@ impl DeviceService {
         let push = handle.printer.pushes_status();
         let (status, problem) = match handle.printer.status().await {
             Ok(s) => (Some(s), None),
-            Err(e) => (None, Some(e.to_string())),
+            Err(e) => (None, Some(e.trouble())),
         };
         Ok(PrinterView {
             configured: self.printer.is_configured(),
@@ -744,7 +744,7 @@ impl DeviceService {
         let outcome = match &result {
             PrintResult::Printed => "printed".to_owned(),
             PrintResult::Failed(f) => format!("failed: {}", f.code()),
-            PrintResult::Uncertain(r) => format!("uncertain: {r}"),
+            PrintResult::Uncertain(_) => "uncertain".to_owned(),
         };
         let entry = AuditEntry::new(
             ctx.ids.as_ref(),
@@ -834,15 +834,15 @@ impl DeviceService {
         let Some(drawer) = handle.drawer else {
             return DrawerKick::NoDrawer;
         };
-        if let Err(e) = drawer.open(handle.drawer_pin).await {
-            return DrawerKick::Failed(e.to_string());
+        if drawer.open(handle.drawer_pin).await.is_err() {
+            return DrawerKick::Failed;
         }
         match WriteSet::builder(ctx.write_context()).audit(entry).build() {
             Ok(set) => match self.store.apply(set).await {
                 Ok(_) => DrawerKick::Opened,
-                Err(e) => DrawerKick::Failed(format!("opened, but the audit entry failed: {e}")),
+                Err(_) => DrawerKick::Failed,
             },
-            Err(e) => DrawerKick::Failed(format!("opened, but the audit entry failed: {e}")),
+            Err(_) => DrawerKick::Failed,
         }
     }
 }

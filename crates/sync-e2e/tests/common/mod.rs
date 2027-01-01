@@ -57,6 +57,18 @@ pub async fn cloud_with(config: cloud_api::Config) -> Cloud {
     }
 }
 
+/// An address nobody has yet. Without digits: a long run of them may look like a card number, which a
+/// till refuses wherever it is typed.
+pub fn new_email(whose: &str) -> String {
+    let unique: String = uuid::Uuid::now_v7()
+        .simple()
+        .to_string()
+        .bytes()
+        .map(|b| char::from(if b.is_ascii_digit() { b - b'0' + b'g' } else { b }))
+        .collect();
+    format!("{whose}-{unique}@example.com")
+}
+
 impl Cloud {
     /// Another server on the same databases, with its own configuration (E19-T09: a raised
     /// minimum app version). Returns its URL.
@@ -77,7 +89,7 @@ impl Cloud {
 
     /// A new owner account; returns its credentials.
     pub async fn owner(&self) -> (String, Secret<String>) {
-        let email = format!("owner-{}@example.com", uuid::Uuid::now_v7().simple());
+        let email = new_email("owner");
         let password = "correct horse battery staple";
         let http = CloudClient::new(&self.url, "0.1.0").unwrap();
         let _ = http; // the account API has no sign-up call: use the endpoint directly
@@ -139,6 +151,7 @@ pub async fn register_at(url: &str, owner_pin: &str) -> Register {
     .create_workspace(CreateWorkspace {
         business_name: "Corner Shop".into(),
         shop_kind: None,
+        colour: None,
         legal_name: None,
         address: serde_json::json!({}),
         phone: None,

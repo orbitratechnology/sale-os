@@ -53,6 +53,20 @@ in System Settings → Keyboard. Everything is also in the menu bar, the rail at
 | `Shift+F5` | Another way |
 | `Esc` | Back to the bill. What was recorded stays with the sale, also through a lock or a power cut |
 
+## Everywhere
+
+| Key | What it does |
+|---|---|
+| `Tab`, `Shift+Tab` | To the next or the previous group: the rail, the search field, the categories, the items, the bill |
+| `←` `↑` `→` `↓` | To the neighbour in the group: items, categories, tables, people at the sign-in, kinds of shop, pages of the settings, reasons to pick |
+| `Home`, `End` | To the first and the last of it |
+| `Enter`, `Space` | Presses what has the outline |
+| `Enter` in a field | To the next field; in the last one it does what the form is for |
+| `Esc` | One step back: closes a menu, a dialog, a page |
+
+The arrows belong to a group only while someone came to it with the keyboard. After a click on an item
+`↑` and `↓` still choose a line of the bill.
+
 ## Why `+`/`−` are on the numpad
 
 A keyboard-wedge scanner types like a keyboard. In scanner-ready mode the app treats every

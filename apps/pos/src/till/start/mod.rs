@@ -71,12 +71,6 @@ pub fn broken() -> impl IntoElement {
                 .child(ui::banner(Tone::Danger, move || {
                     store.fault().map(|e| describe(&e)).unwrap_or_default()
                 }))
-                .child(ui::caption(move || {
-                    store
-                        .fault()
-                        .map(|e| format!("{} · {} {}", e.code.as_str(), t!("common.ref"), e.correlation_id))
-                        .unwrap_or_default()
-                }))
                 .child(
                     ui::button(Kind::Secondary, || t!("shell.try_again"), move || store.refresh())
                         .self_start(),

@@ -11,7 +11,8 @@ use super::words;
 use crate::chart::{self, Part};
 use crate::clock::moment;
 use crate::till::shell::Command;
-use crate::ui::{self, Kind, Mark, Tone, Width, icons};
+use crate::till::usual;
+use crate::ui::{self, Holds, Kind, Mark, Tone, Width, icons};
 use nsh_base::theme;
 use nsh_core::LiveRegion;
 use nsh_core::prelude::*;
@@ -245,7 +246,7 @@ fn start(d: Drawer, now: &CashStateDto, open: impl Fn() + Copy + 'static) -> Vie
                     name.clone(),
                     || Some(t!("cash.the_change_already_in_the_drawer")),
                     move || d.problem.get(),
-                    large(ui::number_text(name, d.amount))
+                    large(ui::text_input(name, d.till.amounts(), d.amount))
                         .placeholder(|| t!("cash.e_g_100_00"))
                         .auto_focus(true)
                         .on_submit(ui::entered(move |_| open())),
@@ -359,7 +360,7 @@ fn running(d: Drawer, now: &CashStateDto, s: &CashSessionDto) -> View {
                     name.clone(),
                     ui::none,
                     move || d.problem.get(),
-                    large(ui::number_text(name, d.amount))
+                    large(ui::text_input(name, d.till.amounts(), d.amount))
                         .placeholder(|| t!("cash.count_the_drawer"))
                         .auto_focus(true)
                         .on_submit(ui::entered(move |_| ask())),
@@ -370,8 +371,7 @@ fn running(d: Drawer, now: &CashStateDto, s: &CashSessionDto) -> View {
                     || t!("common.note_optional"),
                     ui::none,
                     ui::none,
-                    ui::text_input(|| t!("common.note_optional"), d.note)
-                        .max_length(200)
+                    ui::text_input(|| t!("common.note_optional"), Holds::Words(200), d.note)
                         .on_submit(ui::entered(move |_| ask())),
                 ))
                 .child(
@@ -405,7 +405,8 @@ fn others(read: Vec<(TenderKind, Signal<String>)>, ask: impl Fn() + Copy + 'stat
                         name,
                         ui::none,
                         ui::none,
-                        ui::number_text(name, typed).on_submit(ui::entered(move |_| ask())),
+                        ui::text_input(name, Holds::Count(100_000), typed)
+                            .on_submit(ui::entered(move |_| ask())),
                     )
                     .flex_1()
                     .min_w(px(210.0))
@@ -588,7 +589,7 @@ fn move_cash(d: Drawer, kind: MovementKind, then: impl Fn() + Copy + 'static) ->
                 label.clone(),
                 ui::none,
                 says("amount"),
-                large(ui::number_text(label, amount))
+                large(ui::text_input(label, store.amounts(), amount))
                     .auto_focus(true)
                     .on_submit(ui::entered(move |_| go())),
             ))
@@ -603,10 +604,17 @@ fn move_cash(d: Drawer, kind: MovementKind, then: impl Fn() + Copy + 'static) ->
                 },
                 ui::none,
                 says("reason"),
-                ui::text_input(|| t!("cash.what_the_money_is_for"), reason)
-                    .max_length(200)
+                ui::text_input(|| t!("cash.what_the_money_is_for"), Holds::Words(200), reason)
                     .on_submit(ui::entered(move |_| go())),
             ))
+            .children(needs_reason.then(|| {
+                let all = if kind == MovementKind::PaidIn {
+                    usual::PAID_IN
+                } else {
+                    usual::PAID_OUT
+                };
+                ui::usual(reason, usual::texts(all))
+            }))
             .child(ui::dialog_actions(
                 close,
                 ui::button(Kind::Primary, || t!("common.save"), go).disabled(move || d.busy.get()),

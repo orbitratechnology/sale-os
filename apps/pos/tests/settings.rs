@@ -125,7 +125,8 @@ fn a_tax_rate_is_added_and_a_wrong_one_refused() {
     till.press("Add a rate");
     till.settle();
     till.fill("label:Name", "Levy");
-    till.fill("label:Rate (%)", "250");
+    // Letters do not get in, so there is no rate yet.
+    till.fill("label:Rate (%)", "much");
     till.press("role:dialog[Add a rate] >> role:button[Save]");
     till.see("Enter the rate as a percentage, e.g. 20 or 7.5.");
     till.fill("label:Rate (%)", "2.5");
@@ -158,7 +159,8 @@ fn a_network_printer_is_set_up_and_can_be_removed() {
     till.see("Receipt printer");
     till.press("label:Set up Receipt printer");
     till.settle();
-    till.fill("label:IP address or name", "192.0.2.10");
+    till.press("It is not in the list");
+    till.fill("label:The printer's address", "192.0.2.10");
     till.press("Save printer");
     till.see("Saved. The next receipt prints here.");
     let kept = till.run(api::device::devices_list(&till.services)).unwrap();
@@ -181,9 +183,25 @@ fn a_network_printer_is_set_up_and_can_be_removed() {
 fn a_serial_scale_keeps_its_format() {
     let mut till = settings("Devices");
     till.see("Scale");
-    till.press("label:Set up Scale");
+    // One that is not plugged in now is still in the list, as the one in use.
+    till.run(async {
+        let scale = pos_runtime::api::device::DeviceInputDto {
+            device_id: None,
+            kind: "scale".into(),
+            role: None,
+            name: "Scale".into(),
+            config: serde_json::json!({"serial": {"port": "/dev/ttyNONE", "baud": 9600}}),
+            enabled: true,
+            base_version: None,
+        };
+        api::device::device_save(&till.services, scale).await.unwrap();
+    });
+    till.press("Backups");
+    till.press("Devices");
+    till.press("label:Actions for Scale");
+    till.press("Change…");
+    till.see("In use now");
     till.settle();
-    till.fill("label:Port", "/dev/ttyNONE");
     till.press("Save scale");
     till.see("text:/Saved\\. .*/");
     let kept = till.run(api::device::devices_list(&till.services)).unwrap();
@@ -303,8 +321,8 @@ fn a_conflict_is_settled_field_by_field() {
     disagree(&till);
     let mut till = till.reopened();
     // The pill on the till says so, and leads there.
-    till.press("Resolve conflicts");
-    till.press("role:dialog >> role:button[Resolve conflicts]");
+    till.press("Choose what to keep");
+    till.press("role:dialog >> role:button[Choose what to keep]");
     till.see("text:/1,250\\.00/");
     assert!(till.app.shows("Large mug"));
     // The name from the cloud, and a price of neither.
@@ -315,7 +333,7 @@ fn a_conflict_is_settled_field_by_field() {
     till.see("text:/Price: enter an amount.*/");
     till.app.type_text("label:New value: Price", "1275").unwrap();
     till.press("Keep these");
-    till.see("No conflicts");
+    till.see("Nothing was changed in two places");
     let mug = till
         .run(api::sale::product_list(
             &till.services,
@@ -458,7 +476,7 @@ fn everything_leaves_the_till_locked_unless_the_owner_says_otherwise() {
 fn where_the_data_is_is_said_as_it_is() {
     let mut till = with_a_key("Your data");
     till.see("The shop's data stays with you");
-    till.see("text:/Everything, encrypted.*/");
+    till.see("text:/Everything, locked.*/");
     till.see("text:/This till sends nothing over the internet.*/");
     let stick = tempfile::tempdir().unwrap();
     till.files.choose(stick.path().into());
@@ -466,13 +484,13 @@ fn where_the_data_is_is_said_as_it_is() {
     till.press("Checkout");
     till.press("Your data");
     till.see(&stick.path().display().to_string());
-    till.see("text:/Backups of everything, encrypted. They open.*/");
+    till.see("text:/Backups of everything, locked. They open.*/");
 
     // Without a key it does not claim that anything is locked.
     let mut open = settings("Your data");
-    open.see("text:/Everything, not encrypted.*/");
+    open.see("text:/Everything, not locked.*/");
     assert!(
-        !open.texts().iter().any(|t| t.contains(", encrypted")),
+        !open.texts().iter().any(|t| t.contains(", locked")),
         "{:?}",
         open.texts()
     );

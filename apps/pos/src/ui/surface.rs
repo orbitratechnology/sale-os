@@ -298,6 +298,31 @@ pub fn modal(
         )
 }
 
+/// `content`; and where something in it fails, a few plain words in its place, with the way on.
+/// The rest of the window is not touched.
+pub fn guarded<E: IntoElements>(content: impl Fn() -> E + 'static) -> AnyElement {
+    catch_error(content, |_, again| {
+        view().flex_1().items_center().justify_center().p_6().child(
+            card()
+                .max_w(px(440.0))
+                .items_center()
+                .gap_3()
+                .p_6()
+                .role(AccessibilityRole::Alert)
+                .child(super::mark(icons::LIFE_BUOY, Tint::Amber, super::Slot::Large))
+                .child(heading(|| t!("common.this_page_stopped")).text_center())
+                .child(super::muted(|| t!("common.what_was_saved_is_safe")).text_center())
+                .child(super::button(
+                    super::Kind::Primary,
+                    || t!("common.open_it_again"),
+                    move || {
+                        again.reset();
+                    },
+                )),
+        )
+    })
+}
+
 /// A dialog that takes the whole window: its name and `tools` at the top, then `content`. Escape and
 /// the back button ask `on_close`.
 pub fn whole_window(

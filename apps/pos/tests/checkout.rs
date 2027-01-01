@@ -8,7 +8,7 @@ use pos_runtime::dto::ScanSourceDto;
 use support::{At, CASHIER_PIN, OWNER_PIN, TestTill};
 
 const TEA: &str = "4791234567891";
-const FIND: &str = "label:Scan, or type a name, SKU or code";
+const FIND: &str = "label:Scan, or type a name or code";
 
 /// The till with its practice notice read and the scanner heard.
 fn open(at: At) -> TestTill {
@@ -166,7 +166,7 @@ fn a_split_payment_and_the_change() {
     till.keys(&["enter"]);
     till.see("Still due");
     till.see("150.00");
-    till.see("Externally confirmed by operator");
+    till.see("Confirmed by hand");
     till.settle();
     till.app.type_text("label:Cash received (LKR)", "200").unwrap();
     till.keys(&["enter"]);
@@ -368,10 +368,10 @@ fn a_cashier_needs_a_manager_for_a_large_discount() {
         .type_text("label:Discount % for Ceylon tea 100 g", "50")
         .unwrap();
     till.keys(&["enter"]);
-    till.see("Reason (kept in the audit log)");
+    till.see("Reason (it is kept)");
     till.settle();
     till.app
-        .type_text("label:Reason (kept in the audit log)", "Torn box")
+        .type_text("label:Reason (it is kept)", "Torn box")
         .unwrap();
     till.keys(&["enter"]);
     till.see("This needs approval: a 50% discount.");
@@ -404,7 +404,7 @@ fn a_manager_approves_with_a_card() {
     till.settle();
     till.fill("label:Unit price (LKR)", "100");
     till.app
-        .type_text("label:Reason (kept in the audit log)", "Torn box")
+        .type_text("label:Reason (it is kept)", "Torn box")
         .unwrap();
     till.keys(&["enter"]);
     till.see("This needs approval: a price change.");
@@ -426,9 +426,7 @@ fn an_approval_nobody_gives_changes_nothing() {
     till.press("Change price");
     till.settle();
     till.fill("label:Unit price (LKR)", "1");
-    till.app
-        .type_text("label:Reason (kept in the audit log)", "Friend")
-        .unwrap();
+    till.app.type_text("label:Reason (it is kept)", "Friend").unwrap();
     till.keys(&["enter"]);
     till.see("This needs approval: a price change.");
     till.settle();
@@ -595,7 +593,7 @@ fn a_scale_that_cannot_be_read_leaves_typing_the_weight() {
     till.settle();
     find_rice(&mut till);
     till.see("Weigh Loose rice");
-    till.see("text:/The scale could not be read/");
+    till.see("It is not connected. Check that it is switched on and its cable is in.");
     assert!(till.cart().lines.is_empty(), "nothing is sold unweighed");
     till.press("Type the weight");
     till.settle();

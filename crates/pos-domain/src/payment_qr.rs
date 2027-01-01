@@ -22,6 +22,7 @@ const AMOUNT: u8 = 54;
 const TIPS: std::ops::RangeInclusive<u8> = 55..=57;
 const NAME: u8 = 59;
 const CITY: u8 = 60;
+const COUNTRY: u8 = 58;
 const MORE: u8 = 62;
 const CHECK: u8 = 63;
 /// Within [`MORE`].
@@ -96,6 +97,11 @@ impl ShopCode {
 
     pub fn city(&self) -> &str {
         self.field(CITY).unwrap_or_default().trim()
+    }
+
+    /// A code of Sri Lanka's own scheme, which every bank app there reads.
+    pub fn is_lanka_qr(&self) -> bool {
+        self.field(COUNTRY) == Some("LK")
     }
 
     fn field(&self, id: u8) -> Option<&str> {

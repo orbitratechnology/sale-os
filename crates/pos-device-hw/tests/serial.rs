@@ -9,7 +9,7 @@ use pos_device_hw::transport::{SerialTransport, Transport, TransportError};
 use pos_device_hw::{HwPrinter, PrinterTimeouts, ScannerConfig, SerialScanner, Terminator};
 use pos_device_ports::{
     BarcodeInputPort, CashDrawerPort, DeviceHealth, DrawerPin, PrintFailure, PrintResult,
-    PrinterCapabilities, ReceiptOutputPort, ScanEvent, ScanSource,
+    PrinterCapabilities, ReceiptOutputPort, ScanEvent, ScanSource, Trouble,
 };
 use std::io::Write;
 use std::sync::Arc;
@@ -252,10 +252,9 @@ async fn scanner_starts_offline_when_the_port_is_missing() {
     let s = scanner(&link, |_| {});
     let mut health = s.health();
     s.start().await.unwrap();
-    wait_health(
-        &mut health,
-        |h| matches!(h, DeviceHealth::Offline(m) if m.contains("not found")),
-    )
+    wait_health(&mut health, |h| {
+        matches!(h, DeviceHealth::Offline(Trouble::NotThere))
+    })
     .await;
     // Plugged in later: it connects by itself.
     let mut cable = plug(&link);

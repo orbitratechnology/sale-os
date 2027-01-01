@@ -101,6 +101,9 @@ pub fn keep_keyboard(home: ElementRef, paused: impl Fn() -> bool + 'static) {
         let (nobody, paused) = (nobody.clone(), paused.clone());
         spawn(async move {
             next_frame().await;
+            // What comes in place of the one that had it takes it as it appears, and says so a frame
+            // later.
+            next_frame().await;
             if nobody.get() && !untracked(|| paused()) {
                 home.focus();
             }

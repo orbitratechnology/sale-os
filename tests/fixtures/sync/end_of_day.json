@@ -1,19 +1,19 @@
 [
   {
-    "eventId": "01a2ca18-c418-767d-b145-ca8e4a6405b5",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+    "eventId": "01a2d0a0-442e-76de-8661-314ab2e9946f",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
     "localSequence": 1,
     "eventType": "business.updated",
     "schemaVersion": 1,
     "aggregateType": "business",
-    "aggregateId": "01a2ca18-c418-767d-b145-ca8878708979",
+    "aggregateId": "01a2d0a0-442d-7722-b639-1cecc7264248",
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "address": {},
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "countryCode": "GB",
       "createdAt": 1767225600000,
       "currency": {
@@ -33,135 +33,135 @@
     }
   },
   {
-    "eventId": "01a2ca18-c418-767d-b145-ca9039040adf",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+    "eventId": "01a2d0a0-442e-76de-8661-314c16b48ccd",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
     "localSequence": 2,
     "eventType": "location.upserted",
     "schemaVersion": 1,
     "aggregateType": "location",
-    "aggregateId": "01a2ca18-c418-767d-b145-ca892ee34507",
+    "aggregateId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "address": {},
       "archived": false,
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "createdAt": 1767225600000,
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "name": "Main",
       "updatedAt": 1767225600000,
       "version": 1
     }
   },
   {
-    "eventId": "01a2ca18-c418-767d-b145-ca91859cefc0",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+    "eventId": "01a2d0a0-442e-76de-8661-314d434d79cc",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
     "localSequence": 3,
     "eventType": "register.upserted",
     "schemaVersion": 1,
     "aggregateType": "register",
-    "aggregateId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+    "aggregateId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "code": "R01",
       "createdAt": 1767225600000,
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "name": "Till",
       "receiptPrefix": "",
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "retired": false,
       "updatedAt": 1767225600000,
       "version": 1
     }
   },
   {
-    "eventId": "01a2ca18-c418-767d-b145-ca92021b1866",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+    "eventId": "01a2d0a0-442e-76de-8661-314e179a9cb1",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
     "localSequence": 4,
     "eventType": "staff.upserted",
     "schemaVersion": 1,
     "aggregateType": "staff_user",
-    "aggregateId": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+    "aggregateId": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "active": true,
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "createdAt": 1767225600000,
       "displayName": "Olu",
       "mustChangePin": false,
-      "pinHash": "$argon2id$v=19$m=256,t=1,p=1$We5FujQzvEk5w7SFizuqTQ$b0Q+hpaHCP7CRfa7AXC5m6uV2r7/xx5AgQLf5ZVO02I",
+      "pinHash": "$argon2id$v=19$m=256,t=1,p=1$kkgoJsrXu4sP5g4k3zYDrA$F9SlWPfhDmi+QtcNnb6WgD0fape0Kq2oUIBfTY/tnto",
       "pinUpdatedAt": 1767225600000,
       "role": "owner",
       "updatedAt": 1767225600000,
-      "userId": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "userId": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "version": 1
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-634aeb442e94",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+    "eventId": "01a2d0a0-442e-76de-8661-3151b5c01e43",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
     "localSequence": 5,
     "eventType": "tax_rate.upserted",
     "schemaVersion": 1,
     "aggregateType": "tax_rate",
-    "aggregateId": "01a2ca18-c418-767d-b145-ca8c107689ed",
+    "aggregateId": "01a2d0a0-442e-76de-8661-3148f69256a9",
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "archived": false,
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "createdAt": 1767225600000,
       "effectiveFrom": null,
       "effectiveTo": null,
       "name": "VAT 20%",
       "rate": 200000,
-      "taxRateId": "01a2ca18-c418-767d-b145-ca8c107689ed",
+      "taxRateId": "01a2d0a0-442e-76de-8661-3148f69256a9",
       "updatedAt": 1767225600000,
       "version": 1
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-634bbc71cb4f",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+    "eventId": "01a2d0a0-442e-76de-8661-3152421e518f",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
     "localSequence": 6,
     "eventType": "tax_category.upserted",
     "schemaVersion": 1,
     "aggregateType": "tax_category",
-    "aggregateId": "01a2ca18-c418-767d-b145-ca8d9958748d",
+    "aggregateId": "01a2d0a0-442e-76de-8661-3149dd5f2cae",
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "archived": false,
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "createdAt": 1767225600000,
       "isDefault": true,
       "name": "Standard",
       "rateIds": [
-        "01a2ca18-c418-767d-b145-ca8c107689ed"
+        "01a2d0a0-442e-76de-8661-3148f69256a9"
       ],
-      "taxCategoryId": "01a2ca18-c418-767d-b145-ca8d9958748d",
+      "taxCategoryId": "01a2d0a0-442e-76de-8661-3149dd5f2cae",
       "updatedAt": 1767225600000,
       "version": 1
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-634cf4c248b5",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+    "eventId": "01a2d0a0-442e-76de-8661-31535baf0eb2",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
     "localSequence": 7,
     "eventType": "setting.updated",
     "schemaVersion": 1,
@@ -170,7 +170,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "business.kind",
       "updatedAt": 1767225600000,
       "value": "other",
@@ -178,11 +178,71 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-634dd3846cfe",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+    "eventId": "01a2d0a0-442e-76de-8661-3154712ed2b9",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
     "localSequence": 8,
+    "eventType": "setting.updated",
+    "schemaVersion": 1,
+    "aggregateType": "setting",
+    "aggregateId": "brand.colour",
+    "baseVersion": 0,
+    "occurredAt": "2026-01-01T00:00:00.000Z",
+    "payload": {
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+      "key": "brand.colour",
+      "updatedAt": 1767225600000,
+      "value": "blue",
+      "version": 1
+    }
+  },
+  {
+    "eventId": "01a2d0a0-442e-76de-8661-3155623cea13",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 9,
+    "eventType": "setting.updated",
+    "schemaVersion": 1,
+    "aggregateType": "setting",
+    "aggregateId": "display.greeting",
+    "baseVersion": 0,
+    "occurredAt": "2026-01-01T00:00:00.000Z",
+    "payload": {
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+      "key": "display.greeting",
+      "updatedAt": 1767225600000,
+      "value": [],
+      "version": 1
+    }
+  },
+  {
+    "eventId": "01a2d0a0-442e-76de-8661-3156ccfa8a69",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 10,
+    "eventType": "setting.updated",
+    "schemaVersion": 1,
+    "aggregateType": "setting",
+    "aggregateId": "display.idle",
+    "baseVersion": 0,
+    "occurredAt": "2026-01-01T00:00:00.000Z",
+    "payload": {
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+      "key": "display.idle",
+      "updatedAt": 1767225600000,
+      "value": "products",
+      "version": 1
+    }
+  },
+  {
+    "eventId": "01a2d0a0-442e-76de-8661-3157311ae529",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 11,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -190,7 +250,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "cart.ask_above_quantity",
       "updatedAt": 1767225600000,
       "value": 100,
@@ -198,11 +258,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-634e6968c1d7",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 9,
+    "eventId": "01a2d0a0-442e-76de-8661-31589a8c99b5",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 12,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -210,7 +270,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "inventory.allow_negative",
       "updatedAt": 1767225600000,
       "value": true,
@@ -218,11 +278,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-634f4b055d29",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 10,
+    "eventId": "01a2d0a0-442e-76de-8661-31590fea3b7e",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 13,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -230,7 +290,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "catalog.default_unit",
       "updatedAt": 1767225600000,
       "value": "ea",
@@ -238,11 +298,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-6350c41589f7",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 11,
+    "eventId": "01a2d0a0-442e-76de-8661-315a5498b7b4",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 14,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -250,7 +310,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "catalog.default_track_stock",
       "updatedAt": 1767225600000,
       "value": true,
@@ -258,11 +318,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-6351fa92d743",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 12,
+    "eventId": "01a2d0a0-442e-76de-8661-315b3e66b0fb",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 15,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -270,7 +330,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "catalog.quick_order",
       "updatedAt": 1767225600000,
       "value": [],
@@ -278,11 +338,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-63526621492c",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 13,
+    "eventId": "01a2d0a0-442e-76de-8661-315c7818b3e0",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 16,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -290,7 +350,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "payments.qr_code",
       "updatedAt": 1767225600000,
       "value": null,
@@ -298,11 +358,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-6353df19c9bb",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 14,
+    "eventId": "01a2d0a0-442e-76de-8661-315d00ab52e5",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 17,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -310,7 +370,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "cash.require_session_for_sale",
       "updatedAt": 1767225600000,
       "value": true,
@@ -318,11 +378,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-6354595b1003",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 15,
+    "eventId": "01a2d0a0-442e-76de-8661-315e733ff35f",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 18,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -330,7 +390,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "cash.blind_count",
       "updatedAt": 1767225600000,
       "value": true,
@@ -338,11 +398,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-6355a30d4e9b",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 16,
+    "eventId": "01a2d0a0-442e-76de-8661-315fe422d678",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 19,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -350,7 +410,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "cash.rounding_increment",
       "updatedAt": 1767225600000,
       "value": 0,
@@ -358,11 +418,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-6356871344ee",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 17,
+    "eventId": "01a2d0a0-442e-76de-8661-3160f7c8e14b",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 20,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -370,7 +430,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "drawer.open_on_cash_sale",
       "updatedAt": 1767225600000,
       "value": true,
@@ -378,11 +438,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-6357dd451b81",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 18,
+    "eventId": "01a2d0a0-442e-76de-8661-31619eab9cbf",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 21,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -390,7 +450,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "discount.cashier_max_ppm",
       "updatedAt": 1767225600000,
       "value": 100000,
@@ -398,11 +458,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-6358e3e5d89c",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 19,
+    "eventId": "01a2d0a0-442e-76de-8661-31622badbf3f",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 22,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -410,7 +470,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "discount.below_cost_needs_manager",
       "updatedAt": 1767225600000,
       "value": true,
@@ -418,11 +478,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-635958bd5e3d",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 20,
+    "eventId": "01a2d0a0-442e-76de-8661-3163f739d55e",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 23,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -430,7 +490,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "prices.wholesale_needs_manager",
       "updatedAt": 1767225600000,
       "value": true,
@@ -438,11 +498,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-635a57fa54e8",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 21,
+    "eventId": "01a2d0a0-442e-76de-8661-31644fddef20",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 24,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -450,7 +510,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "returns.cashier_requires_approval",
       "updatedAt": 1767225600000,
       "value": true,
@@ -458,11 +518,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-635b5a0b570d",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 22,
+    "eventId": "01a2d0a0-442e-76de-8661-3165bfd44818",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 25,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -470,7 +530,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "payments.cashier_external_tender",
       "updatedAt": 1767225600000,
       "value": true,
@@ -478,11 +538,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-635c6461fa96",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 23,
+    "eventId": "01a2d0a0-442e-76de-8661-3166247f5757",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 26,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -490,7 +550,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "security.lock_timeout_secs",
       "updatedAt": 1767225600000,
       "value": 300,
@@ -498,11 +558,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-635d2c427031",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 24,
+    "eventId": "01a2d0a0-442e-76de-8661-3167d1c7626b",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 27,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -510,7 +570,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "receipt.paper_width_mm",
       "updatedAt": 1767225600000,
       "value": 80,
@@ -518,11 +578,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-635ec0a8ccae",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 25,
+    "eventId": "01a2d0a0-442e-76de-8661-3168a2786d0f",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 28,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -530,7 +590,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "receipt.auto_print",
       "updatedAt": 1767225600000,
       "value": false,
@@ -538,11 +598,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-635f2a19002a",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 26,
+    "eventId": "01a2d0a0-442e-76de-8661-31699392c9a1",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 29,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -550,7 +610,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "receipt.names",
       "updatedAt": 1767225600000,
       "value": "both",
@@ -558,11 +618,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-6360180a3ea1",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 27,
+    "eventId": "01a2d0a0-442e-76de-8661-316a9699c326",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 30,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -570,7 +630,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "receipt.header_lines",
       "updatedAt": 1767225600000,
       "value": [],
@@ -578,11 +638,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-636194abcff5",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 28,
+    "eventId": "01a2d0a0-442e-76de-8661-316b513115ee",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 31,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -590,7 +650,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "receipt.footer_lines",
       "updatedAt": 1767225600000,
       "value": [],
@@ -598,11 +658,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-63627303b7ac",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 29,
+    "eventId": "01a2d0a0-442e-76de-8661-316c2378ee08",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 32,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -610,7 +670,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "scanner.variable_measure_rules",
       "updatedAt": 1767225600000,
       "value": [],
@@ -618,11 +678,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-6363f0fba683",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 30,
+    "eventId": "01a2d0a0-442e-76de-8661-316d89f3bb22",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 33,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -630,7 +690,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "scanner.suffix",
       "updatedAt": 1767225600000,
       "value": "Enter",
@@ -638,11 +698,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-636458d0ffc9",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 31,
+    "eventId": "01a2d0a0-442e-76de-8661-316e1d088aae",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 34,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -650,7 +710,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "scanner.max_key_gap_ms",
       "updatedAt": 1767225600000,
       "value": 35,
@@ -658,11 +718,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-6365c7ff30eb",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 32,
+    "eventId": "01a2d0a0-442e-76de-8661-316fab886604",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 35,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -670,7 +730,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "scanner.error_sound",
       "updatedAt": 1767225600000,
       "value": true,
@@ -678,11 +738,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-63660ba2fb04",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 33,
+    "eventId": "01a2d0a0-442e-76de-8661-317004da5e99",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 36,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -690,7 +750,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "tax.registered",
       "updatedAt": 1767225600000,
       "value": true,
@@ -698,11 +758,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-6367e1542b4e",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 34,
+    "eventId": "01a2d0a0-442e-76de-8661-31712ba634f1",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 37,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -710,7 +770,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "charges.service_ppm",
       "updatedAt": 1767225600000,
       "value": 0,
@@ -718,11 +778,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-6368d35cca65",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 35,
+    "eventId": "01a2d0a0-442e-76de-8661-3172e9b7c11c",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 38,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -730,7 +790,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "charges.service_change",
       "updatedAt": 1767225600000,
       "value": null,
@@ -738,11 +798,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-6369c792602d",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 36,
+    "eventId": "01a2d0a0-442e-76de-8661-31733cf6bdcf",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 39,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -750,7 +810,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "charges.levy_ppm",
       "updatedAt": 1767225600000,
       "value": 0,
@@ -758,11 +818,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-636a9c3d631d",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 37,
+    "eventId": "01a2d0a0-442e-76de-8661-31748e57c5ed",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 40,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -770,7 +830,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "charges.levy_change",
       "updatedAt": 1767225600000,
       "value": null,
@@ -778,11 +838,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-636bc0611b2f",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 38,
+    "eventId": "01a2d0a0-442e-76de-8661-3175a9448c40",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 41,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -790,7 +850,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "orders.mode",
       "updatedAt": 1767225600000,
       "value": "auto",
@@ -798,11 +858,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-636cdc10041d",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 39,
+    "eventId": "01a2d0a0-442e-76de-8661-3176800d75cb",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 42,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -810,7 +870,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "orders.tables",
       "updatedAt": 1767225600000,
       "value": [
@@ -829,11 +889,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-636d67f7897a",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 40,
+    "eventId": "01a2d0a0-442e-76de-8661-3177038a67b2",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 43,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -841,7 +901,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "orders.notes",
       "updatedAt": 1767225600000,
       "value": [
@@ -856,11 +916,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-636eec944dd6",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 41,
+    "eventId": "01a2d0a0-442e-76de-8661-3178bd1a595d",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 44,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -868,7 +928,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "orders.extras_category",
       "updatedAt": 1767225600000,
       "value": null,
@@ -876,11 +936,11 @@
     }
   },
   {
-    "eventId": "01a2ca18-c419-74be-bef8-636f0c66042f",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 42,
+    "eventId": "01a2d0a0-442e-76de-8661-31791c866a80",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 45,
     "eventType": "setting.updated",
     "schemaVersion": 1,
     "aggregateType": "setting",
@@ -888,7 +948,7 @@
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
+      "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
       "key": "orders.send_when_paid",
       "updatedAt": 1767225600000,
       "value": true,
@@ -896,34 +956,34 @@
     }
   },
   {
-    "eventId": "01a2ca18-c42c-771e-b638-299218202dc4",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 43,
+    "eventId": "01a2d0a0-4440-73ae-8b70-7e816d230bba",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 46,
     "eventType": "product.upserted",
     "schemaVersion": 1,
     "aggregateType": "product",
-    "aggregateId": "01a2ca18-c42c-771e-b638-29902f925b68",
+    "aggregateId": "01a2d0a0-443f-771d-b722-8858444d349e",
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "archived": false,
       "categoryId": null,
       "description": null,
-      "id": "01a2ca18-c42c-771e-b638-29902f925b68",
+      "id": "01a2d0a0-443f-771d-b722-8858444d349e",
       "name": "Cola",
       "otherName": "කෝලා",
       "productType": "stock",
       "quickSelect": false,
-      "taxCategoryId": "01a2ca18-c418-767d-b145-ca8d9958748d",
+      "taxCategoryId": "01a2d0a0-442e-76de-8661-3149dd5f2cae",
       "unit": "ea",
       "variants": [
         {
           "archived": false,
           "barcodes": [],
           "cost": null,
-          "id": "01a2ca18-c42c-771e-b638-2991ab6e564f",
+          "id": "01a2d0a0-443f-771d-b722-88591f2c65df",
           "isDefault": true,
           "lowStockThreshold": null,
           "options": {},
@@ -938,33 +998,33 @@
     }
   },
   {
-    "eventId": "01a2ca18-c42f-74e7-8a10-2d5b7b35965b",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 44,
+    "eventId": "01a2d0a0-4443-7616-a2a3-134468d3febe",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 47,
     "eventType": "product.upserted",
     "schemaVersion": 1,
     "aggregateType": "product",
-    "aggregateId": "01a2ca18-c42f-74e7-8a10-2d598855b497",
+    "aggregateId": "01a2d0a0-4442-719d-8b76-98feb22e97c9",
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "archived": false,
       "categoryId": null,
       "description": null,
-      "id": "01a2ca18-c42f-74e7-8a10-2d598855b497",
+      "id": "01a2d0a0-4442-719d-8b76-98feb22e97c9",
       "name": "Bread",
       "productType": "stock",
       "quickSelect": false,
-      "taxCategoryId": "01a2ca18-c418-767d-b145-ca8d9958748d",
+      "taxCategoryId": "01a2d0a0-442e-76de-8661-3149dd5f2cae",
       "unit": "ea",
       "variants": [
         {
           "archived": false,
           "barcodes": [],
           "cost": null,
-          "id": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172",
+          "id": "01a2d0a0-4443-7616-a2a3-13436a6e6f29",
           "isDefault": true,
           "lowStockThreshold": null,
           "options": {},
@@ -978,33 +1038,33 @@
     }
   },
   {
-    "eventId": "01a2ca18-c432-7309-ad5a-e833215c944e",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 45,
+    "eventId": "01a2d0a0-4445-702a-bde6-7014197aeca8",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 48,
     "eventType": "product.upserted",
     "schemaVersion": 1,
     "aggregateType": "product",
-    "aggregateId": "01a2ca18-c432-7309-ad5a-e8315e78bca9",
+    "aggregateId": "01a2d0a0-4445-702a-bde6-70126fe99e13",
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "archived": false,
       "categoryId": null,
       "description": null,
-      "id": "01a2ca18-c432-7309-ad5a-e8315e78bca9",
+      "id": "01a2d0a0-4445-702a-bde6-70126fe99e13",
       "name": "Flour",
       "productType": "stock",
       "quickSelect": false,
-      "taxCategoryId": "01a2ca18-c418-767d-b145-ca8d9958748d",
+      "taxCategoryId": "01a2d0a0-442e-76de-8661-3149dd5f2cae",
       "unit": "kg",
       "variants": [
         {
           "archived": false,
           "barcodes": [],
           "cost": null,
-          "id": "01a2ca18-c432-7309-ad5a-e832fe11bb3a",
+          "id": "01a2d0a0-4445-702a-bde6-70133ecdab36",
           "isDefault": true,
           "lowStockThreshold": null,
           "options": {},
@@ -1018,33 +1078,33 @@
     }
   },
   {
-    "eventId": "01a2ca18-c434-7630-b9ed-860b2dc7ec3d",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 46,
+    "eventId": "01a2d0a0-4447-7043-bcab-9aefaab9136f",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 49,
     "eventType": "product.upserted",
     "schemaVersion": 1,
     "aggregateType": "product",
-    "aggregateId": "01a2ca18-c434-7630-b9ed-8609be3d6329",
+    "aggregateId": "01a2d0a0-4447-7043-bcab-9aed4a0e22e3",
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "archived": false,
       "categoryId": null,
       "description": null,
-      "id": "01a2ca18-c434-7630-b9ed-8609be3d6329",
+      "id": "01a2d0a0-4447-7043-bcab-9aed4a0e22e3",
       "name": "Gum",
       "productType": "stock",
       "quickSelect": false,
-      "taxCategoryId": "01a2ca18-c418-767d-b145-ca8d9958748d",
+      "taxCategoryId": "01a2d0a0-442e-76de-8661-3149dd5f2cae",
       "unit": "ea",
       "variants": [
         {
           "archived": false,
           "barcodes": [],
           "cost": null,
-          "id": "01a2ca18-c434-7630-b9ed-860a0646cfaf",
+          "id": "01a2d0a0-4447-7043-bcab-9aee9510cb1d",
           "isDefault": true,
           "lowStockThreshold": null,
           "options": {},
@@ -1058,28 +1118,28 @@
     }
   },
   {
-    "eventId": "01a2ca18-c436-72de-86ce-8847c28b1238",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 47,
+    "eventId": "01a2d0a0-4449-757a-9b6b-cdc2378c7e89",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 50,
     "eventType": "deal.upserted",
     "schemaVersion": 1,
     "aggregateType": "deal",
-    "aggregateId": "01a2ca18-c436-72de-86ce-8845ab53a145",
+    "aggregateId": "01a2d0a0-4449-757a-9b6b-cdc0931c5786",
     "baseVersion": 0,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "active": true,
       "firstDay": "2030-01-01",
-      "id": "01a2ca18-c436-72de-86ce-8845ab53a145",
+      "id": "01a2d0a0-4449-757a-9b6b-cdc0931c5786",
       "items": [
         {
-          "productId": "01a2ca18-c42c-771e-b638-29902f925b68",
+          "productId": "01a2d0a0-443f-771d-b722-8858444d349e",
           "quantity": 1
         },
         {
-          "productId": "01a2ca18-c42f-74e7-8a10-2d598855b497",
+          "productId": "01a2d0a0-4442-719d-8b76-98feb22e97c9",
           "quantity": 1
         }
       ],
@@ -1093,166 +1153,166 @@
     }
   },
   {
-    "eventId": "01a2ca18-c442-7497-b874-0ad8df2c6a7e",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 48,
+    "eventId": "01a2d0a0-4455-73fe-a7db-3752261e4e83",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 51,
     "eventType": "inventory.document_posted",
     "schemaVersion": 1,
     "aggregateType": "inventory_document",
-    "aggregateId": "01a2ca18-c442-7497-b874-0ad441cf1fd5",
+    "aggregateId": "01a2d0a0-4455-73fe-a7db-374eec147b13",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "businessDate": "2026-01-01",
       "docType": "opening",
       "documentNo": "R01-IN-000001",
       "documentSeq": 1,
-      "id": "01a2ca18-c442-7497-b874-0ad441cf1fd5",
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "id": "01a2d0a0-4455-73fe-a7db-374eec147b13",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "movements": [
         {
           "bucket": "sellable",
           "delta": 50000,
           "movementType": "opening",
           "unitCost": null,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f"
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df"
         },
         {
           "bucket": "sellable",
           "delta": 10000,
           "movementType": "opening",
           "unitCost": null,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172"
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29"
         },
         {
           "bucket": "sellable",
           "delta": 20000,
           "movementType": "opening",
           "unitCost": null,
-          "variantId": "01a2ca18-c432-7309-ad5a-e832fe11bb3a"
+          "variantId": "01a2d0a0-4445-702a-bde6-70133ecdab36"
         }
       ],
       "note": null,
       "occurredAt": 1767225600000,
       "reason": null,
       "reference": null,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": 50000,
-          "id": "01a2ca18-c442-7497-b874-0ad5d78bfc5a",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-4455-73fe-a7db-374fd29c7350",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "opening",
           "occurredAt": 1767225600000,
           "source": {
-            "document_id": "01a2ca18-c442-7497-b874-0ad441cf1fd5",
+            "document_id": "01a2d0a0-4455-73fe-a7db-374eec147b13",
             "type": "inventory_document"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f"
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df"
         },
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": 10000,
-          "id": "01a2ca18-c442-7497-b874-0ad60b820dee",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-4455-73fe-a7db-375020108895",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "opening",
           "occurredAt": 1767225600000,
           "source": {
-            "document_id": "01a2ca18-c442-7497-b874-0ad441cf1fd5",
+            "document_id": "01a2d0a0-4455-73fe-a7db-374eec147b13",
             "type": "inventory_document"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172"
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29"
         },
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": 20000,
-          "id": "01a2ca18-c442-7497-b874-0ad729c532db",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-4455-73fe-a7db-375182c0afb7",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "opening",
           "occurredAt": 1767225600000,
           "source": {
-            "document_id": "01a2ca18-c442-7497-b874-0ad441cf1fd5",
+            "document_id": "01a2d0a0-4455-73fe-a7db-374eec147b13",
             "type": "inventory_document"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c432-7309-ad5a-e832fe11bb3a"
+          "variantId": "01a2d0a0-4445-702a-bde6-70133ecdab36"
         }
       ],
       "supplierName": null
     }
   },
   {
-    "eventId": "01a2ca18-c446-76d4-a30e-b7f332c9e039",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 49,
+    "eventId": "01a2d0a0-4459-72a2-8aa8-7a8b43190cb4",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 52,
     "eventType": "cash_session.opened",
     "schemaVersion": 1,
     "aggregateType": "cash_session",
-    "aggregateId": "01a2ca18-c446-76d4-a30e-b7f2c8ecd29e",
+    "aggregateId": "01a2d0a0-4459-72a2-8aa8-7a8abfc3c1c3",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "session": {
         "businessDate": "2026-01-01",
-        "id": "01a2ca18-c446-76d4-a30e-b7f2c8ecd29e",
+        "id": "01a2d0a0-4459-72a2-8aa8-7a8abfc3c1c3",
         "openedAt": 1767225600000,
-        "openedBy": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+        "openedBy": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
         "openingFloat": 10000
       }
     }
   },
   {
-    "eventId": "01a2ca18-c455-73ca-aec6-d4b3977d185b",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 50,
+    "eventId": "01a2d0a0-4464-74c0-a670-e8ba14707b4d",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 53,
     "eventType": "sale.completed",
     "schemaVersion": 1,
     "aggregateType": "sale",
-    "aggregateId": "01a2ca18-c452-72ae-bcd2-ae4fc57f7d8e",
+    "aggregateId": "01a2d0a0-4462-7461-b5d4-91c07e3ef75d",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "approver": null,
       "businessDate": "2026-01-01",
-      "cartId": "01a2ca18-c44c-7014-894f-47845205e7fc",
-      "cashier": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "cartId": "01a2d0a0-445c-742b-81e8-04c8a7d542d6",
+      "cashier": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "change": 260,
       "currency": {
         "code": "GBP",
         "exponent": 2
       },
-      "id": "01a2ca18-c452-72ae-bcd2-ae4fc57f7d8e",
+      "id": "01a2d0a0-4462-7461-b5d4-91c07e3ef75d",
       "lineDiscountTotal": 0,
       "lines": [
         {
           "discount": null,
           "gross": 240,
-          "id": "01a2ca18-c452-72ae-bcd2-ae4d51db644a",
+          "id": "01a2d0a0-4462-7461-b5d4-91be1aca3fb1",
           "lineDiscount": 0,
           "lineNo": 1,
           "name": "Cola",
           "orderDiscountAlloc": 0,
           "otherName": "කෝලා",
           "priceOverridden": false,
-          "productId": "01a2ca18-c42c-771e-b638-29902f925b68",
+          "productId": "01a2d0a0-443f-771d-b722-8858444d349e",
           "productType": "stock",
           "quantity": 2000,
           "sku": null,
@@ -1262,7 +1322,7 @@
               "name": "VAT 20%",
               "rate": 200000,
               "tax": 40,
-              "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+              "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
               "taxable": 200
             }
           ],
@@ -1271,11 +1331,11 @@
           "unit": "ea",
           "unitCost": null,
           "unitPrice": 120,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f",
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df",
           "variantLabel": ""
         }
       ],
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "mode": "live",
       "occurredAt": 1767225600000,
       "orderDiscount": null,
@@ -1283,25 +1343,25 @@
       "pricesIncludeTax": true,
       "receiptNumber": "R01-000001",
       "receiptSeq": 1,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "rounding": 0,
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": -2000,
-          "id": "01a2ca18-c452-72ae-bcd2-ae50a043339b",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-4462-7461-b5d4-91c1f7285123",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "sale",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c452-72ae-bcd2-ae4d51db644a",
-            "sale_id": "01a2ca18-c452-72ae-bcd2-ae4fc57f7d8e",
+            "line_id": "01a2d0a0-4462-7461-b5d4-91be1aca3fb1",
+            "sale_id": "01a2d0a0-4462-7461-b5d4-91c07e3ef75d",
             "type": "sale"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f"
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df"
         }
       ],
       "subtotal": 240,
@@ -1310,7 +1370,7 @@
           "name": "VAT 20%",
           "rate": 200000,
           "tax": 40,
-          "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+          "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
           "taxable": 200
         }
       ],
@@ -1322,7 +1382,7 @@
           "change": 260,
           "confirmation": "operator",
           "external_reference": null,
-          "id": "01a2ca18-c452-72ae-bcd2-ae4edadf1a03",
+          "id": "01a2d0a0-4462-7461-b5d4-91bf98c7ef7d",
           "kind": "cash",
           "received": 500,
           "seq": 1,
@@ -1334,40 +1394,40 @@
     }
   },
   {
-    "eventId": "01a2ca18-c464-7293-8da3-3641da658d7c",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 51,
+    "eventId": "01a2d0a0-4472-72ed-9081-a163ed4805fb",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 54,
     "eventType": "sale.completed",
     "schemaVersion": 1,
     "aggregateType": "sale",
-    "aggregateId": "01a2ca18-c461-733a-a562-5c69b533bb30",
+    "aggregateId": "01a2d0a0-446d-720f-8c2b-8b260bbfc53e",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "approver": null,
       "businessDate": "2026-01-01",
-      "cartId": "01a2ca18-c45a-7118-a139-fe63470a0102",
-      "cashier": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "cartId": "01a2d0a0-4469-729f-917e-822ca1b6ded0",
+      "cashier": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "change": 0,
       "currency": {
         "code": "GBP",
         "exponent": 2
       },
-      "id": "01a2ca18-c461-733a-a562-5c69b533bb30",
+      "id": "01a2d0a0-446d-720f-8c2b-8b260bbfc53e",
       "lineDiscountTotal": 0,
       "lines": [
         {
           "discount": null,
           "gross": 250,
-          "id": "01a2ca18-c461-733a-a562-5c679cac9d3f",
+          "id": "01a2d0a0-446d-720f-8c2b-8b2431e03460",
           "lineDiscount": 0,
           "lineNo": 1,
           "name": "Bread",
           "orderDiscountAlloc": 0,
           "priceOverridden": false,
-          "productId": "01a2ca18-c42f-74e7-8a10-2d598855b497",
+          "productId": "01a2d0a0-4442-719d-8b76-98feb22e97c9",
           "productType": "stock",
           "quantity": 1000,
           "sku": null,
@@ -1377,7 +1437,7 @@
               "name": "VAT 20%",
               "rate": 200000,
               "tax": 42,
-              "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+              "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
               "taxable": 208
             }
           ],
@@ -1386,11 +1446,11 @@
           "unit": "ea",
           "unitCost": null,
           "unitPrice": 250,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172",
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29",
           "variantLabel": ""
         }
       ],
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "mode": "live",
       "occurredAt": 1767225600000,
       "orderDiscount": null,
@@ -1398,25 +1458,25 @@
       "pricesIncludeTax": true,
       "receiptNumber": "R01-000002",
       "receiptSeq": 2,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "rounding": 0,
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": -1000,
-          "id": "01a2ca18-c461-733a-a562-5c6afb6aba41",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-446d-720f-8c2b-8b27096ccabc",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "sale",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c461-733a-a562-5c679cac9d3f",
-            "sale_id": "01a2ca18-c461-733a-a562-5c69b533bb30",
+            "line_id": "01a2d0a0-446d-720f-8c2b-8b2431e03460",
+            "sale_id": "01a2d0a0-446d-720f-8c2b-8b260bbfc53e",
             "type": "sale"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172"
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29"
         }
       ],
       "subtotal": 250,
@@ -1425,7 +1485,7 @@
           "name": "VAT 20%",
           "rate": 200000,
           "tax": 42,
-          "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+          "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
           "taxable": 208
         }
       ],
@@ -1437,7 +1497,7 @@
           "change": 0,
           "confirmation": "operator",
           "external_reference": null,
-          "id": "01a2ca18-c461-733a-a562-5c684eeb234b",
+          "id": "01a2d0a0-446d-720f-8c2b-8b25df1e0829",
           "kind": "cash",
           "received": 250,
           "seq": 1,
@@ -1449,40 +1509,40 @@
     }
   },
   {
-    "eventId": "01a2ca18-c478-7278-b3db-1bee84ea9922",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 52,
+    "eventId": "01a2d0a0-447e-75ab-b9fd-c34e6a0a4995",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 55,
     "eventType": "sale.completed",
     "schemaVersion": 1,
     "aggregateType": "sale",
-    "aggregateId": "01a2ca18-c474-76b8-85a7-463a5881e989",
+    "aggregateId": "01a2d0a0-447c-724b-a57d-d23e456e476e",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "approver": null,
       "businessDate": "2026-01-01",
-      "cartId": "01a2ca18-c46a-7229-8238-98e13395ea2c",
-      "cashier": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "cartId": "01a2d0a0-4476-7540-a6b2-67b60c2ff786",
+      "cashier": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "change": 0,
       "currency": {
         "code": "GBP",
         "exponent": 2
       },
-      "id": "01a2ca18-c474-76b8-85a7-463a5881e989",
+      "id": "01a2d0a0-447c-724b-a57d-d23e456e476e",
       "lineDiscountTotal": 0,
       "lines": [
         {
           "discount": null,
           "gross": 225,
-          "id": "01a2ca18-c474-76b8-85a7-4638553e7b47",
+          "id": "01a2d0a0-447c-724b-a57d-d23cb6583b05",
           "lineDiscount": 0,
           "lineNo": 1,
           "name": "Flour",
           "orderDiscountAlloc": 0,
           "priceOverridden": false,
-          "productId": "01a2ca18-c432-7309-ad5a-e8315e78bca9",
+          "productId": "01a2d0a0-4445-702a-bde6-70126fe99e13",
           "productType": "stock",
           "quantity": 1250,
           "sku": null,
@@ -1492,7 +1552,7 @@
               "name": "VAT 20%",
               "rate": 200000,
               "tax": 38,
-              "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+              "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
               "taxable": 187
             }
           ],
@@ -1501,11 +1561,11 @@
           "unit": "kg",
           "unitCost": null,
           "unitPrice": 180,
-          "variantId": "01a2ca18-c432-7309-ad5a-e832fe11bb3a",
+          "variantId": "01a2d0a0-4445-702a-bde6-70133ecdab36",
           "variantLabel": ""
         }
       ],
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "mode": "live",
       "occurredAt": 1767225600000,
       "orderDiscount": null,
@@ -1513,25 +1573,25 @@
       "pricesIncludeTax": true,
       "receiptNumber": "R01-000003",
       "receiptSeq": 3,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "rounding": 0,
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": -1250,
-          "id": "01a2ca18-c474-76b8-85a7-463bbb4c3a70",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-447c-724b-a57d-d23f23a4efe3",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "sale",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c474-76b8-85a7-4638553e7b47",
-            "sale_id": "01a2ca18-c474-76b8-85a7-463a5881e989",
+            "line_id": "01a2d0a0-447c-724b-a57d-d23cb6583b05",
+            "sale_id": "01a2d0a0-447c-724b-a57d-d23e456e476e",
             "type": "sale"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c432-7309-ad5a-e832fe11bb3a"
+          "variantId": "01a2d0a0-4445-702a-bde6-70133ecdab36"
         }
       ],
       "subtotal": 225,
@@ -1540,7 +1600,7 @@
           "name": "VAT 20%",
           "rate": 200000,
           "tax": 38,
-          "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+          "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
           "taxable": 187
         }
       ],
@@ -1552,7 +1612,7 @@
           "change": 0,
           "confirmation": "operator",
           "external_reference": null,
-          "id": "01a2ca18-c474-76b8-85a7-46392b4d67ee",
+          "id": "01a2d0a0-447c-724b-a57d-d23dea69e23b",
           "kind": "cash",
           "received": 225,
           "seq": 1,
@@ -1564,41 +1624,41 @@
     }
   },
   {
-    "eventId": "01a2ca18-c487-719e-951b-4ad765261463",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 53,
+    "eventId": "01a2d0a0-448a-74ae-bdfc-d211e6464c62",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 56,
     "eventType": "sale.completed",
     "schemaVersion": 1,
     "aggregateType": "sale",
-    "aggregateId": "01a2ca18-c485-7600-ac93-bf2acec42682",
+    "aggregateId": "01a2d0a0-4488-7413-8318-1ba11aca9d42",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "approver": null,
       "businessDate": "2026-01-01",
-      "cartId": "01a2ca18-c47d-7366-b47a-38bd8375d95f",
-      "cashier": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "cartId": "01a2d0a0-4482-7340-aafe-a254737d7330",
+      "cashier": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "change": 0,
       "currency": {
         "code": "GBP",
         "exponent": 2
       },
-      "id": "01a2ca18-c485-7600-ac93-bf2acec42682",
+      "id": "01a2d0a0-4488-7413-8318-1ba11aca9d42",
       "lineDiscountTotal": 0,
       "lines": [
         {
           "discount": null,
           "gross": 360,
-          "id": "01a2ca18-c485-7600-ac93-bf28cc1764b7",
+          "id": "01a2d0a0-4488-7413-8318-1b9fd6c1f9ce",
           "lineDiscount": 0,
           "lineNo": 1,
           "name": "Cola",
           "orderDiscountAlloc": 0,
           "otherName": "කෝලා",
           "priceOverridden": false,
-          "productId": "01a2ca18-c42c-771e-b638-29902f925b68",
+          "productId": "01a2d0a0-443f-771d-b722-8858444d349e",
           "productType": "stock",
           "quantity": 3000,
           "sku": null,
@@ -1608,7 +1668,7 @@
               "name": "VAT 20%",
               "rate": 200000,
               "tax": 60,
-              "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+              "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
               "taxable": 300
             }
           ],
@@ -1617,11 +1677,11 @@
           "unit": "ea",
           "unitCost": null,
           "unitPrice": 120,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f",
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df",
           "variantLabel": ""
         }
       ],
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "mode": "live",
       "occurredAt": 1767225600000,
       "orderDiscount": null,
@@ -1629,25 +1689,25 @@
       "pricesIncludeTax": true,
       "receiptNumber": "R01-000004",
       "receiptSeq": 4,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "rounding": 0,
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": -3000,
-          "id": "01a2ca18-c485-7600-ac93-bf2bbe23ab48",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-4488-7413-8318-1ba2d2cff7fb",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "sale",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c485-7600-ac93-bf28cc1764b7",
-            "sale_id": "01a2ca18-c485-7600-ac93-bf2acec42682",
+            "line_id": "01a2d0a0-4488-7413-8318-1b9fd6c1f9ce",
+            "sale_id": "01a2d0a0-4488-7413-8318-1ba11aca9d42",
             "type": "sale"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f"
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df"
         }
       ],
       "subtotal": 360,
@@ -1656,7 +1716,7 @@
           "name": "VAT 20%",
           "rate": 200000,
           "tax": 60,
-          "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+          "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
           "taxable": 300
         }
       ],
@@ -1668,7 +1728,7 @@
           "change": 0,
           "confirmation": "operator",
           "external_reference": "AUTH 001",
-          "id": "01a2ca18-c485-7600-ac93-bf2969682d63",
+          "id": "01a2d0a0-4488-7413-8318-1ba07c2f5808",
           "kind": "card_external",
           "received": null,
           "seq": 1,
@@ -1680,40 +1740,40 @@
     }
   },
   {
-    "eventId": "01a2ca18-c494-76ce-a93d-2fd3b6e595bf",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 54,
+    "eventId": "01a2d0a0-4495-7490-bc23-237f34bcf571",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 57,
     "eventType": "sale.completed",
     "schemaVersion": 1,
     "aggregateType": "sale",
-    "aggregateId": "01a2ca18-c492-7279-90d4-2b4043ea49c0",
+    "aggregateId": "01a2d0a0-4493-73bd-a176-3744c5838725",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "approver": null,
       "businessDate": "2026-01-01",
-      "cartId": "01a2ca18-c48c-76ee-80c3-cdd13bb54938",
-      "cashier": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "cartId": "01a2d0a0-448e-72ac-bbba-07eff0a4f67e",
+      "cashier": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "change": 300,
       "currency": {
         "code": "GBP",
         "exponent": 2
       },
-      "id": "01a2ca18-c492-7279-90d4-2b4043ea49c0",
+      "id": "01a2d0a0-4493-73bd-a176-3744c5838725",
       "lineDiscountTotal": 0,
       "lines": [
         {
           "discount": null,
           "gross": 500,
-          "id": "01a2ca18-c492-7279-90d4-2b3d5446cb4e",
+          "id": "01a2d0a0-4493-73bd-a176-37415ee8aa32",
           "lineDiscount": 0,
           "lineNo": 1,
           "name": "Bread",
           "orderDiscountAlloc": 0,
           "priceOverridden": false,
-          "productId": "01a2ca18-c42f-74e7-8a10-2d598855b497",
+          "productId": "01a2d0a0-4442-719d-8b76-98feb22e97c9",
           "productType": "stock",
           "quantity": 2000,
           "sku": null,
@@ -1723,7 +1783,7 @@
               "name": "VAT 20%",
               "rate": 200000,
               "tax": 83,
-              "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+              "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
               "taxable": 417
             }
           ],
@@ -1732,11 +1792,11 @@
           "unit": "ea",
           "unitCost": null,
           "unitPrice": 250,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172",
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29",
           "variantLabel": ""
         }
       ],
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "mode": "live",
       "occurredAt": 1767225600000,
       "orderDiscount": null,
@@ -1744,25 +1804,25 @@
       "pricesIncludeTax": true,
       "receiptNumber": "R01-000005",
       "receiptSeq": 5,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "rounding": 0,
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": -2000,
-          "id": "01a2ca18-c492-7279-90d4-2b411ac9a852",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-4493-73bd-a176-3745b93f0fa3",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "sale",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c492-7279-90d4-2b3d5446cb4e",
-            "sale_id": "01a2ca18-c492-7279-90d4-2b4043ea49c0",
+            "line_id": "01a2d0a0-4493-73bd-a176-37415ee8aa32",
+            "sale_id": "01a2d0a0-4493-73bd-a176-3744c5838725",
             "type": "sale"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172"
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29"
         }
       ],
       "subtotal": 500,
@@ -1771,7 +1831,7 @@
           "name": "VAT 20%",
           "rate": 200000,
           "tax": 83,
-          "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+          "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
           "taxable": 417
         }
       ],
@@ -1783,7 +1843,7 @@
           "change": 0,
           "confirmation": "operator",
           "external_reference": "AUTH 002",
-          "id": "01a2ca18-c492-7279-90d4-2b3e173cc124",
+          "id": "01a2d0a0-4493-73bd-a176-37423d92d073",
           "kind": "card_external",
           "received": null,
           "seq": 1,
@@ -1794,7 +1854,7 @@
           "change": 300,
           "confirmation": "operator",
           "external_reference": null,
-          "id": "01a2ca18-c492-7279-90d4-2b3f174dd06f",
+          "id": "01a2d0a0-4493-73bd-a176-374392b17c74",
           "kind": "cash",
           "received": 500,
           "seq": 2,
@@ -1806,28 +1866,28 @@
     }
   },
   {
-    "eventId": "01a2ca18-c4a9-772d-a15a-9f7e776ec320",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 55,
+    "eventId": "01a2d0a0-44a6-76bc-a6f4-74a08ce03664",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 58,
     "eventType": "sale.completed",
     "schemaVersion": 1,
     "aggregateType": "sale",
-    "aggregateId": "01a2ca18-c4a7-7135-bf4e-113c9d543e6b",
+    "aggregateId": "01a2d0a0-44a4-7615-9375-75452c4a8f16",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "approver": null,
       "businessDate": "2026-01-01",
-      "cartId": "01a2ca18-c499-754d-bd25-38ba6e4c6346",
-      "cashier": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "cartId": "01a2d0a0-449b-76c7-8680-44c02560baa3",
+      "cashier": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "change": 0,
       "currency": {
         "code": "GBP",
         "exponent": 2
       },
-      "id": "01a2ca18-c4a7-7135-bf4e-113c9d543e6b",
+      "id": "01a2d0a0-44a4-7615-9375-75452c4a8f16",
       "lineDiscountTotal": 12,
       "lines": [
         {
@@ -1839,14 +1899,14 @@
             }
           },
           "gross": 120,
-          "id": "01a2ca18-c4a7-7135-bf4e-113afc42c599",
+          "id": "01a2d0a0-44a4-7615-9375-754351ce7cab",
           "lineDiscount": 12,
           "lineNo": 1,
           "name": "Cola",
           "orderDiscountAlloc": 0,
           "otherName": "කෝලා",
           "priceOverridden": false,
-          "productId": "01a2ca18-c42c-771e-b638-29902f925b68",
+          "productId": "01a2d0a0-443f-771d-b722-8858444d349e",
           "productType": "stock",
           "quantity": 1000,
           "sku": null,
@@ -1856,7 +1916,7 @@
               "name": "VAT 20%",
               "rate": 200000,
               "tax": 18,
-              "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+              "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
               "taxable": 90
             }
           ],
@@ -1865,11 +1925,11 @@
           "unit": "ea",
           "unitCost": null,
           "unitPrice": 120,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f",
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df",
           "variantLabel": ""
         }
       ],
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "mode": "live",
       "occurredAt": 1767225600000,
       "orderDiscount": null,
@@ -1877,25 +1937,25 @@
       "pricesIncludeTax": true,
       "receiptNumber": "R01-000006",
       "receiptSeq": 6,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "rounding": 0,
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": -1000,
-          "id": "01a2ca18-c4a7-7135-bf4e-113d1ffcb215",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-44a4-7615-9375-7546f22d4aac",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "sale",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c4a7-7135-bf4e-113afc42c599",
-            "sale_id": "01a2ca18-c4a7-7135-bf4e-113c9d543e6b",
+            "line_id": "01a2d0a0-44a4-7615-9375-754351ce7cab",
+            "sale_id": "01a2d0a0-44a4-7615-9375-75452c4a8f16",
             "type": "sale"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f"
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df"
         }
       ],
       "subtotal": 120,
@@ -1904,7 +1964,7 @@
           "name": "VAT 20%",
           "rate": 200000,
           "tax": 18,
-          "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+          "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
           "taxable": 90
         }
       ],
@@ -1916,7 +1976,7 @@
           "change": 0,
           "confirmation": "operator",
           "external_reference": null,
-          "id": "01a2ca18-c4a7-7135-bf4e-113b897bc275",
+          "id": "01a2d0a0-44a4-7615-9375-754414615b08",
           "kind": "cash",
           "received": 108,
           "seq": 1,
@@ -1928,40 +1988,40 @@
     }
   },
   {
-    "eventId": "01a2ca18-c4bf-73e7-901f-1e9d46e495c1",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 56,
+    "eventId": "01a2d0a0-44b9-73b4-b927-e7fc143f476e",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 59,
     "eventType": "sale.completed",
     "schemaVersion": 1,
     "aggregateType": "sale",
-    "aggregateId": "01a2ca18-c4bd-73e9-b3da-319ded51df96",
+    "aggregateId": "01a2d0a0-44b7-72d9-a567-166dae42d122",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "approver": null,
       "businessDate": "2026-01-01",
-      "cartId": "01a2ca18-c4ad-7299-9d91-7156d7def150",
-      "cashier": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "cartId": "01a2d0a0-44aa-76bf-b2a0-8a26293a069c",
+      "cashier": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "change": 442,
       "currency": {
         "code": "GBP",
         "exponent": 2
       },
-      "id": "01a2ca18-c4bd-73e9-b3da-319ded51df96",
+      "id": "01a2d0a0-44b7-72d9-a567-166dae42d122",
       "lineDiscountTotal": 0,
       "lines": [
         {
           "discount": null,
           "gross": 500,
-          "id": "01a2ca18-c4bd-73e9-b3da-319a17e1f1db",
+          "id": "01a2d0a0-44b7-72d9-a567-166a5f1a5e0b",
           "lineDiscount": 0,
           "lineNo": 1,
           "name": "Bread",
           "orderDiscountAlloc": 50,
           "priceOverridden": false,
-          "productId": "01a2ca18-c42f-74e7-8a10-2d598855b497",
+          "productId": "01a2d0a0-4442-719d-8b76-98feb22e97c9",
           "productType": "stock",
           "quantity": 2000,
           "sku": null,
@@ -1971,7 +2031,7 @@
               "name": "VAT 20%",
               "rate": 200000,
               "tax": 75,
-              "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+              "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
               "taxable": 375
             }
           ],
@@ -1980,20 +2040,20 @@
           "unit": "ea",
           "unitCost": null,
           "unitPrice": 250,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172",
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29",
           "variantLabel": ""
         },
         {
           "discount": null,
           "gross": 120,
-          "id": "01a2ca18-c4bd-73e9-b3da-319b35b04f0f",
+          "id": "01a2d0a0-44b7-72d9-a567-166b5356777f",
           "lineDiscount": 0,
           "lineNo": 2,
           "name": "Cola",
           "orderDiscountAlloc": 12,
           "otherName": "කෝලා",
           "priceOverridden": false,
-          "productId": "01a2ca18-c42c-771e-b638-29902f925b68",
+          "productId": "01a2d0a0-443f-771d-b722-8858444d349e",
           "productType": "stock",
           "quantity": 1000,
           "sku": null,
@@ -2003,7 +2063,7 @@
               "name": "VAT 20%",
               "rate": 200000,
               "tax": 18,
-              "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+              "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
               "taxable": 90
             }
           ],
@@ -2012,11 +2072,11 @@
           "unit": "ea",
           "unitCost": null,
           "unitPrice": 120,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f",
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df",
           "variantLabel": ""
         }
       ],
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "mode": "live",
       "occurredAt": 1767225600000,
       "orderDiscount": {
@@ -2030,42 +2090,42 @@
       "pricesIncludeTax": true,
       "receiptNumber": "R01-000007",
       "receiptSeq": 7,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "rounding": 0,
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": -2000,
-          "id": "01a2ca18-c4bd-73e9-b3da-319e3d2e5d42",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-44b7-72d9-a567-166e80549418",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "sale",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c4bd-73e9-b3da-319a17e1f1db",
-            "sale_id": "01a2ca18-c4bd-73e9-b3da-319ded51df96",
+            "line_id": "01a2d0a0-44b7-72d9-a567-166a5f1a5e0b",
+            "sale_id": "01a2d0a0-44b7-72d9-a567-166dae42d122",
             "type": "sale"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172"
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29"
         },
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": -1000,
-          "id": "01a2ca18-c4bd-73e9-b3da-319f21ef1121",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-44b7-72d9-a567-166f544877de",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "sale",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c4bd-73e9-b3da-319b35b04f0f",
-            "sale_id": "01a2ca18-c4bd-73e9-b3da-319ded51df96",
+            "line_id": "01a2d0a0-44b7-72d9-a567-166b5356777f",
+            "sale_id": "01a2d0a0-44b7-72d9-a567-166dae42d122",
             "type": "sale"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f"
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df"
         }
       ],
       "subtotal": 620,
@@ -2074,7 +2134,7 @@
           "name": "VAT 20%",
           "rate": 200000,
           "tax": 93,
-          "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+          "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
           "taxable": 465
         }
       ],
@@ -2086,7 +2146,7 @@
           "change": 442,
           "confirmation": "operator",
           "external_reference": null,
-          "id": "01a2ca18-c4bd-73e9-b3da-319c78e5d368",
+          "id": "01a2d0a0-44b7-72d9-a567-166cdce1035e",
           "kind": "cash",
           "received": 1000,
           "seq": 1,
@@ -2098,40 +2158,40 @@
     }
   },
   {
-    "eventId": "01a2ca18-c4cc-7677-98c3-13a3bb22bab8",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 57,
+    "eventId": "01a2d0a0-44c3-70e8-819f-77e5aecf47ec",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 60,
     "eventType": "sale.completed",
     "schemaVersion": 1,
     "aggregateType": "sale",
-    "aggregateId": "01a2ca18-c4c9-74c5-8ecf-2cc9875e4b2b",
+    "aggregateId": "01a2d0a0-44c1-74a9-8bc1-e364cbaf32ba",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "approver": null,
       "businessDate": "2026-01-01",
-      "cartId": "01a2ca18-c4c4-70f2-8aa0-8750f3e207d5",
-      "cashier": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "cartId": "01a2d0a0-44bd-7233-9819-3245f5cc8b63",
+      "cashier": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "change": 0,
       "currency": {
         "code": "GBP",
         "exponent": 2
       },
-      "id": "01a2ca18-c4c9-74c5-8ecf-2cc9875e4b2b",
+      "id": "01a2d0a0-44c1-74a9-8bc1-e364cbaf32ba",
       "lineDiscountTotal": 0,
       "lines": [
         {
           "discount": null,
           "gross": 75,
-          "id": "01a2ca18-c4c9-74c5-8ecf-2cc70346f1b9",
+          "id": "01a2d0a0-44c1-74a9-8bc1-e3629a71fd0e",
           "lineDiscount": 0,
           "lineNo": 1,
           "name": "Gum",
           "orderDiscountAlloc": 0,
           "priceOverridden": false,
-          "productId": "01a2ca18-c434-7630-b9ed-8609be3d6329",
+          "productId": "01a2d0a0-4447-7043-bcab-9aed4a0e22e3",
           "productType": "stock",
           "quantity": 1000,
           "sku": null,
@@ -2141,7 +2201,7 @@
               "name": "VAT 20%",
               "rate": 200000,
               "tax": 13,
-              "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+              "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
               "taxable": 62
             }
           ],
@@ -2150,11 +2210,11 @@
           "unit": "ea",
           "unitCost": null,
           "unitPrice": 75,
-          "variantId": "01a2ca18-c434-7630-b9ed-860a0646cfaf",
+          "variantId": "01a2d0a0-4447-7043-bcab-9aee9510cb1d",
           "variantLabel": ""
         }
       ],
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "mode": "live",
       "occurredAt": 1767225600000,
       "orderDiscount": null,
@@ -2162,25 +2222,25 @@
       "pricesIncludeTax": true,
       "receiptNumber": "R01-000008",
       "receiptSeq": 8,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "rounding": 0,
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": -1000,
-          "id": "01a2ca18-c4c9-74c5-8ecf-2ccae8e475df",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-44c1-74a9-8bc1-e36543438126",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "sale",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c4c9-74c5-8ecf-2cc70346f1b9",
-            "sale_id": "01a2ca18-c4c9-74c5-8ecf-2cc9875e4b2b",
+            "line_id": "01a2d0a0-44c1-74a9-8bc1-e3629a71fd0e",
+            "sale_id": "01a2d0a0-44c1-74a9-8bc1-e364cbaf32ba",
             "type": "sale"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c434-7630-b9ed-860a0646cfaf"
+          "variantId": "01a2d0a0-4447-7043-bcab-9aee9510cb1d"
         }
       ],
       "subtotal": 75,
@@ -2189,7 +2249,7 @@
           "name": "VAT 20%",
           "rate": 200000,
           "tax": 13,
-          "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+          "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
           "taxable": 62
         }
       ],
@@ -2201,7 +2261,7 @@
           "change": 0,
           "confirmation": "operator",
           "external_reference": null,
-          "id": "01a2ca18-c4c9-74c5-8ecf-2cc896856f96",
+          "id": "01a2d0a0-44c1-74a9-8bc1-e363dae11cd1",
           "kind": "cash",
           "received": 75,
           "seq": 1,
@@ -2213,41 +2273,41 @@
     }
   },
   {
-    "eventId": "01a2ca18-c4d8-77c7-9de8-07dcb2976312",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 58,
+    "eventId": "01a2d0a0-44ce-777c-af7d-0d39b3220c1e",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 61,
     "eventType": "sale.completed",
     "schemaVersion": 1,
     "aggregateType": "sale",
-    "aggregateId": "01a2ca18-c4d6-734b-93b4-285c2c25819b",
+    "aggregateId": "01a2d0a0-44cc-70e6-83f6-4fac3751d44c",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "approver": null,
       "businessDate": "2026-01-01",
-      "cartId": "01a2ca18-c4d0-7315-adbd-b225ef011b1c",
-      "cashier": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "cartId": "01a2d0a0-44c7-7574-b4bb-d988cbd0760a",
+      "cashier": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "change": 0,
       "currency": {
         "code": "GBP",
         "exponent": 2
       },
-      "id": "01a2ca18-c4d6-734b-93b4-285c2c25819b",
+      "id": "01a2d0a0-44cc-70e6-83f6-4fac3751d44c",
       "lineDiscountTotal": 0,
       "lines": [
         {
           "discount": null,
           "gross": 120,
-          "id": "01a2ca18-c4d6-734b-93b4-285aad02ede0",
+          "id": "01a2d0a0-44cc-70e6-83f6-4faaa123f8f5",
           "lineDiscount": 0,
           "lineNo": 1,
           "name": "Cola",
           "orderDiscountAlloc": 0,
           "otherName": "කෝලා",
           "priceOverridden": false,
-          "productId": "01a2ca18-c42c-771e-b638-29902f925b68",
+          "productId": "01a2d0a0-443f-771d-b722-8858444d349e",
           "productType": "stock",
           "quantity": 1000,
           "sku": null,
@@ -2257,7 +2317,7 @@
               "name": "VAT 20%",
               "rate": 200000,
               "tax": 20,
-              "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+              "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
               "taxable": 100
             }
           ],
@@ -2266,11 +2326,11 @@
           "unit": "ea",
           "unitCost": null,
           "unitPrice": 120,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f",
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df",
           "variantLabel": ""
         }
       ],
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "mode": "live",
       "occurredAt": 1767225600000,
       "orderDiscount": null,
@@ -2278,25 +2338,25 @@
       "pricesIncludeTax": true,
       "receiptNumber": "R01-000009",
       "receiptSeq": 9,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "rounding": 0,
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": -1000,
-          "id": "01a2ca18-c4d6-734b-93b4-285dde2a14d3",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-44cc-70e6-83f6-4fad7d0b19c4",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "sale",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c4d6-734b-93b4-285aad02ede0",
-            "sale_id": "01a2ca18-c4d6-734b-93b4-285c2c25819b",
+            "line_id": "01a2d0a0-44cc-70e6-83f6-4faaa123f8f5",
+            "sale_id": "01a2d0a0-44cc-70e6-83f6-4fac3751d44c",
             "type": "sale"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f"
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df"
         }
       ],
       "subtotal": 120,
@@ -2305,7 +2365,7 @@
           "name": "VAT 20%",
           "rate": 200000,
           "tax": 20,
-          "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+          "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
           "taxable": 100
         }
       ],
@@ -2317,7 +2377,7 @@
           "change": 0,
           "confirmation": "operator",
           "external_reference": null,
-          "id": "01a2ca18-c4d6-734b-93b4-285bd84c2bff",
+          "id": "01a2d0a0-44cc-70e6-83f6-4fab4ee917ea",
           "kind": "card_external",
           "received": null,
           "seq": 1,
@@ -2329,40 +2389,40 @@
     }
   },
   {
-    "eventId": "01a2ca18-c4e5-746d-9095-2af59f097603",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 59,
+    "eventId": "01a2d0a0-44d8-738f-895b-27c6194d03bc",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 62,
     "eventType": "sale.completed",
     "schemaVersion": 1,
     "aggregateType": "sale",
-    "aggregateId": "01a2ca18-c4e3-7344-bafe-a21c18d34f15",
+    "aggregateId": "01a2d0a0-44d6-7671-afbd-cd2c2b3a5ec5",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "approver": null,
       "businessDate": "2026-01-01",
-      "cartId": "01a2ca18-c4dd-7018-aa9f-83ef29f4c66b",
-      "cashier": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "cartId": "01a2d0a0-44d1-70bb-b3e9-0d695b73c591",
+      "cashier": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "change": 10,
       "currency": {
         "code": "GBP",
         "exponent": 2
       },
-      "id": "01a2ca18-c4e3-7344-bafe-a21c18d34f15",
+      "id": "01a2d0a0-44d6-7671-afbd-cd2c2b3a5ec5",
       "lineDiscountTotal": 0,
       "lines": [
         {
           "discount": null,
           "gross": 90,
-          "id": "01a2ca18-c4e3-7344-bafe-a21abf21294d",
+          "id": "01a2d0a0-44d6-7671-afbd-cd2aae947a13",
           "lineDiscount": 0,
           "lineNo": 1,
           "name": "Flour",
           "orderDiscountAlloc": 0,
           "priceOverridden": false,
-          "productId": "01a2ca18-c432-7309-ad5a-e8315e78bca9",
+          "productId": "01a2d0a0-4445-702a-bde6-70126fe99e13",
           "productType": "stock",
           "quantity": 500,
           "sku": null,
@@ -2372,7 +2432,7 @@
               "name": "VAT 20%",
               "rate": 200000,
               "tax": 15,
-              "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+              "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
               "taxable": 75
             }
           ],
@@ -2381,11 +2441,11 @@
           "unit": "kg",
           "unitCost": null,
           "unitPrice": 180,
-          "variantId": "01a2ca18-c432-7309-ad5a-e832fe11bb3a",
+          "variantId": "01a2d0a0-4445-702a-bde6-70133ecdab36",
           "variantLabel": ""
         }
       ],
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "mode": "live",
       "occurredAt": 1767225600000,
       "orderDiscount": null,
@@ -2393,25 +2453,25 @@
       "pricesIncludeTax": true,
       "receiptNumber": "R01-000010",
       "receiptSeq": 10,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "rounding": 0,
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": -500,
-          "id": "01a2ca18-c4e3-7344-bafe-a21d181cc737",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-44d6-7671-afbd-cd2d21a2a36b",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "sale",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c4e3-7344-bafe-a21abf21294d",
-            "sale_id": "01a2ca18-c4e3-7344-bafe-a21c18d34f15",
+            "line_id": "01a2d0a0-44d6-7671-afbd-cd2aae947a13",
+            "sale_id": "01a2d0a0-44d6-7671-afbd-cd2c2b3a5ec5",
             "type": "sale"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c432-7309-ad5a-e832fe11bb3a"
+          "variantId": "01a2d0a0-4445-702a-bde6-70133ecdab36"
         }
       ],
       "subtotal": 90,
@@ -2420,7 +2480,7 @@
           "name": "VAT 20%",
           "rate": 200000,
           "tax": 15,
-          "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+          "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
           "taxable": 75
         }
       ],
@@ -2432,7 +2492,7 @@
           "change": 10,
           "confirmation": "operator",
           "external_reference": null,
-          "id": "01a2ca18-c4e3-7344-bafe-a21b53661998",
+          "id": "01a2d0a0-44d6-7671-afbd-cd2b45d29029",
           "kind": "cash",
           "received": 100,
           "seq": 1,
@@ -2444,40 +2504,40 @@
     }
   },
   {
-    "eventId": "01a2ca18-c4f1-7589-b140-ce68d3f00dd6",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 60,
+    "eventId": "01a2d0a0-44e2-759a-b52e-bdf5a9ce2050",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 63,
     "eventType": "sale.completed",
     "schemaVersion": 1,
     "aggregateType": "sale",
-    "aggregateId": "01a2ca18-c4ef-7602-9366-f7d1cbc8df97",
+    "aggregateId": "01a2d0a0-44e0-7799-bf12-33bc653b6e64",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "approver": null,
       "businessDate": "2026-01-01",
-      "cartId": "01a2ca18-c4e9-70fb-a209-4f5a04ddce6d",
-      "cashier": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "cartId": "01a2d0a0-44db-761d-a06a-ed50f46f7adb",
+      "cashier": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "change": 0,
       "currency": {
         "code": "GBP",
         "exponent": 2
       },
-      "id": "01a2ca18-c4ef-7602-9366-f7d1cbc8df97",
+      "id": "01a2d0a0-44e0-7799-bf12-33bc653b6e64",
       "lineDiscountTotal": 0,
       "lines": [
         {
           "discount": null,
           "gross": 250,
-          "id": "01a2ca18-c4ef-7602-9366-f7cf09393416",
+          "id": "01a2d0a0-44e0-7799-bf12-33ba7e66307c",
           "lineDiscount": 0,
           "lineNo": 1,
           "name": "Bread",
           "orderDiscountAlloc": 0,
           "priceOverridden": false,
-          "productId": "01a2ca18-c42f-74e7-8a10-2d598855b497",
+          "productId": "01a2d0a0-4442-719d-8b76-98feb22e97c9",
           "productType": "stock",
           "quantity": 1000,
           "sku": null,
@@ -2487,7 +2547,7 @@
               "name": "VAT 20%",
               "rate": 200000,
               "tax": 42,
-              "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+              "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
               "taxable": 208
             }
           ],
@@ -2496,11 +2556,11 @@
           "unit": "ea",
           "unitCost": null,
           "unitPrice": 250,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172",
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29",
           "variantLabel": ""
         }
       ],
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "mode": "live",
       "occurredAt": 1767225600000,
       "orderDiscount": null,
@@ -2508,25 +2568,25 @@
       "pricesIncludeTax": true,
       "receiptNumber": "R01-000011",
       "receiptSeq": 11,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "rounding": 0,
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": -1000,
-          "id": "01a2ca18-c4ef-7602-9366-f7d2453782c3",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-44e0-7799-bf12-33bda9e285ec",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "sale",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c4ef-7602-9366-f7cf09393416",
-            "sale_id": "01a2ca18-c4ef-7602-9366-f7d1cbc8df97",
+            "line_id": "01a2d0a0-44e0-7799-bf12-33ba7e66307c",
+            "sale_id": "01a2d0a0-44e0-7799-bf12-33bc653b6e64",
             "type": "sale"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172"
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29"
         }
       ],
       "subtotal": 250,
@@ -2535,7 +2595,7 @@
           "name": "VAT 20%",
           "rate": 200000,
           "tax": 42,
-          "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+          "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
           "taxable": 208
         }
       ],
@@ -2547,7 +2607,7 @@
           "change": 0,
           "confirmation": "operator",
           "external_reference": "TRF 77",
-          "id": "01a2ca18-c4ef-7602-9366-f7d06eba0b3f",
+          "id": "01a2d0a0-44e0-7799-bf12-33bbf7ea96ab",
           "kind": "bank_transfer_external",
           "received": null,
           "seq": 1,
@@ -2559,41 +2619,41 @@
     }
   },
   {
-    "eventId": "01a2ca18-c4fd-7567-bc75-db35b7e53464",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 61,
+    "eventId": "01a2d0a0-44ed-74be-94a0-b03ff9592550",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 64,
     "eventType": "sale.completed",
     "schemaVersion": 1,
     "aggregateType": "sale",
-    "aggregateId": "01a2ca18-c4fb-73f8-89f5-79d058de40cc",
+    "aggregateId": "01a2d0a0-44eb-7623-b2ef-a9cdd58a6cf4",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "approver": null,
       "businessDate": "2026-01-01",
-      "cartId": "01a2ca18-c4f5-72f6-b3f4-93a714d46212",
-      "cashier": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "cartId": "01a2d0a0-44e6-712f-b912-c3779c1b3543",
+      "cashier": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "change": 0,
       "currency": {
         "code": "GBP",
         "exponent": 2
       },
-      "id": "01a2ca18-c4fb-73f8-89f5-79d058de40cc",
+      "id": "01a2d0a0-44eb-7623-b2ef-a9cdd58a6cf4",
       "lineDiscountTotal": 0,
       "lines": [
         {
           "discount": null,
           "gross": 240,
-          "id": "01a2ca18-c4fb-73f8-89f5-79ce6ea73a6b",
+          "id": "01a2d0a0-44eb-7623-b2ef-a9cba1d62b3f",
           "lineDiscount": 0,
           "lineNo": 1,
           "name": "Cola",
           "orderDiscountAlloc": 0,
           "otherName": "කෝලා",
           "priceOverridden": false,
-          "productId": "01a2ca18-c42c-771e-b638-29902f925b68",
+          "productId": "01a2d0a0-443f-771d-b722-8858444d349e",
           "productType": "stock",
           "quantity": 2000,
           "sku": null,
@@ -2603,7 +2663,7 @@
               "name": "VAT 20%",
               "rate": 200000,
               "tax": 40,
-              "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+              "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
               "taxable": 200
             }
           ],
@@ -2612,11 +2672,11 @@
           "unit": "ea",
           "unitCost": null,
           "unitPrice": 120,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f",
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df",
           "variantLabel": ""
         }
       ],
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "mode": "live",
       "occurredAt": 1767225600000,
       "orderDiscount": null,
@@ -2624,25 +2684,25 @@
       "pricesIncludeTax": true,
       "receiptNumber": "R01-000012",
       "receiptSeq": 12,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "rounding": 0,
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": -2000,
-          "id": "01a2ca18-c4fb-73f8-89f5-79d1830f3759",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-44eb-7623-b2ef-a9ce65a46532",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "sale",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c4fb-73f8-89f5-79ce6ea73a6b",
-            "sale_id": "01a2ca18-c4fb-73f8-89f5-79d058de40cc",
+            "line_id": "01a2d0a0-44eb-7623-b2ef-a9cba1d62b3f",
+            "sale_id": "01a2d0a0-44eb-7623-b2ef-a9cdd58a6cf4",
             "type": "sale"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f"
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df"
         }
       ],
       "subtotal": 240,
@@ -2651,7 +2711,7 @@
           "name": "VAT 20%",
           "rate": 200000,
           "tax": 40,
-          "tax_rate_id": "01a2ca18-c418-767d-b145-ca8c107689ed",
+          "tax_rate_id": "01a2d0a0-442e-76de-8661-3148f69256a9",
           "taxable": 200
         }
       ],
@@ -2663,7 +2723,7 @@
           "change": 0,
           "confirmation": "operator",
           "external_reference": null,
-          "id": "01a2ca18-c4fb-73f8-89f5-79cfb5445d16",
+          "id": "01a2d0a0-44eb-7623-b2ef-a9cc2314f74f",
           "kind": "cash",
           "received": 240,
           "seq": 1,
@@ -2675,204 +2735,204 @@
     }
   },
   {
-    "eventId": "01a2ca18-c502-754b-97dc-0bf927ece11a",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 62,
+    "eventId": "01a2d0a0-44f1-732b-9cfa-0e8f77cde230",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 65,
     "eventType": "inventory.document_posted",
     "schemaVersion": 1,
     "aggregateType": "inventory_document",
-    "aggregateId": "01a2ca18-c502-754b-97dc-0bf6e4677e38",
+    "aggregateId": "01a2d0a0-44f1-732b-9cfa-0e8c4b14293e",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "businessDate": "2026-01-01",
       "docType": "receipt",
       "documentNo": "R01-IN-000002",
       "documentSeq": 2,
-      "id": "01a2ca18-c502-754b-97dc-0bf6e4677e38",
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "id": "01a2d0a0-44f1-732b-9cfa-0e8c4b14293e",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "movements": [
         {
           "bucket": "sellable",
           "delta": 24000,
           "movementType": "receipt",
           "unitCost": null,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f"
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df"
         },
         {
           "bucket": "sellable",
           "delta": 12000,
           "movementType": "receipt",
           "unitCost": null,
-          "variantId": "01a2ca18-c434-7630-b9ed-860a0646cfaf"
+          "variantId": "01a2d0a0-4447-7043-bcab-9aee9510cb1d"
         }
       ],
       "note": null,
       "occurredAt": 1767225600000,
       "reason": null,
       "reference": null,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": 24000,
-          "id": "01a2ca18-c502-754b-97dc-0bf7fcf650f2",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-44f1-732b-9cfa-0e8da9c57c18",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "receipt",
           "occurredAt": 1767225600000,
           "source": {
-            "document_id": "01a2ca18-c502-754b-97dc-0bf6e4677e38",
+            "document_id": "01a2d0a0-44f1-732b-9cfa-0e8c4b14293e",
             "type": "inventory_document"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f"
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df"
         },
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": 12000,
-          "id": "01a2ca18-c502-754b-97dc-0bf83d39f80a",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-44f1-732b-9cfa-0e8e7f8ac2ff",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "receipt",
           "occurredAt": 1767225600000,
           "source": {
-            "document_id": "01a2ca18-c502-754b-97dc-0bf6e4677e38",
+            "document_id": "01a2d0a0-44f1-732b-9cfa-0e8c4b14293e",
             "type": "inventory_document"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c434-7630-b9ed-860a0646cfaf"
+          "variantId": "01a2d0a0-4447-7043-bcab-9aee9510cb1d"
         }
       ],
       "supplierName": null
     }
   },
   {
-    "eventId": "01a2ca18-c505-7196-99b0-08ed46b236e2",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 63,
+    "eventId": "01a2d0a0-44f3-7347-965e-550142a754a5",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 66,
     "eventType": "inventory.document_posted",
     "schemaVersion": 1,
     "aggregateType": "inventory_document",
-    "aggregateId": "01a2ca18-c505-7196-99b0-08eaab78d9bd",
+    "aggregateId": "01a2d0a0-44f3-7347-965e-54fec8306e4a",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "businessDate": "2026-01-01",
       "docType": "adjustment",
       "documentNo": "R01-IN-000003",
       "documentSeq": 3,
-      "id": "01a2ca18-c505-7196-99b0-08eaab78d9bd",
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "id": "01a2d0a0-44f3-7347-965e-54fec8306e4a",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "movements": [
         {
           "bucket": "sellable",
           "delta": -1000,
           "movementType": "damage",
           "unitCost": null,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172"
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29"
         },
         {
           "bucket": "damaged",
           "delta": 1000,
           "movementType": "damage",
           "unitCost": null,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172"
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29"
         }
       ],
       "note": null,
       "occurredAt": 1767225600000,
       "reason": "damage",
       "reference": null,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": -1000,
-          "id": "01a2ca18-c505-7196-99b0-08ebda524ce5",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-44f3-7347-965e-54ffb4633cf2",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "damage",
           "occurredAt": 1767225600000,
           "source": {
-            "document_id": "01a2ca18-c505-7196-99b0-08eaab78d9bd",
+            "document_id": "01a2d0a0-44f3-7347-965e-54fec8306e4a",
             "type": "inventory_document"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172"
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29"
         },
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "damaged",
           "businessDate": "2026-01-01",
           "delta": 1000,
-          "id": "01a2ca18-c505-7196-99b0-08ecd0069661",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-44f3-7347-965e-55006d254dd8",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "damage",
           "occurredAt": 1767225600000,
           "source": {
-            "document_id": "01a2ca18-c505-7196-99b0-08eaab78d9bd",
+            "document_id": "01a2d0a0-44f3-7347-965e-54fec8306e4a",
             "type": "inventory_document"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172"
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29"
         }
       ],
       "supplierName": null
     }
   },
   {
-    "eventId": "01a2ca18-c50d-75f1-84ed-b6fecbbf8cd7",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 64,
+    "eventId": "01a2d0a0-44fa-7723-bd34-d45e28b38194",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 67,
     "eventType": "return.completed",
     "schemaVersion": 1,
     "aggregateType": "return",
-    "aggregateId": "01a2ca18-c50a-73de-9e06-1c7eb851cfda",
+    "aggregateId": "01a2d0a0-44f8-7292-bde1-cd2cb9e04293",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "approver": null,
       "businessDate": "2026-01-01",
       "currency": {
         "code": "GBP",
         "exponent": 2
       },
-      "id": "01a2ca18-c50a-73de-9e06-1c7eb851cfda",
+      "id": "01a2d0a0-44f8-7292-bde1-cd2cb9e04293",
       "lines": [
         {
           "disposition": "restock",
-          "id": "01a2ca18-c50b-7660-acb3-ae76ea8098b3",
+          "id": "01a2d0a0-44f9-7116-8842-439cc2971200",
           "name": "Bread",
-          "productId": "01a2ca18-c42f-74e7-8a10-2d598855b497",
+          "productId": "01a2d0a0-4442-719d-8b76-98feb22e97c9",
           "quantity": 1000,
           "refund": 250,
-          "saleLineId": "01a2ca18-c461-733a-a562-5c679cac9d3f",
+          "saleLineId": "01a2d0a0-446d-720f-8c2b-8b2431e03460",
           "tax": 42,
           "trackStock": true,
           "unit": "ea",
           "unitCost": null,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172",
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29",
           "variantLabel": ""
         }
       ],
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "note": null,
       "occurredAt": 1767225600000,
       "originalReceiptNumber": "R01-000002",
-      "originalSale": "01a2ca18-c461-733a-a562-5c69b533bb30",
+      "originalSale": "01a2d0a0-446d-720f-8c2b-8b260bbfc53e",
       "reason": "changed_mind",
       "receiptNumber": "R01-R-000001",
       "receiptSeq": 1,
@@ -2882,31 +2942,31 @@
           "change": 0,
           "confirmation": "operator",
           "external_reference": null,
-          "id": "01a2ca18-c50b-7660-acb3-ae77f8ad6578",
+          "id": "01a2d0a0-44f9-7116-8842-439dc13f974b",
           "kind": "cash",
           "received": null,
           "seq": 1,
           "status": "confirmed"
         }
       ],
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "sellable",
           "businessDate": "2026-01-01",
           "delta": 1000,
-          "id": "01a2ca18-c50b-7660-acb3-ae78db6545ce",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-44f9-7116-8842-439e08dae70b",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "return_restock",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c50b-7660-acb3-ae76ea8098b3",
-            "return_id": "01a2ca18-c50a-73de-9e06-1c7eb851cfda",
+            "line_id": "01a2d0a0-44f9-7116-8842-439cc2971200",
+            "return_id": "01a2d0a0-44f8-7292-bde1-cd2cb9e04293",
             "type": "return"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42f-74e7-8a10-2d5a4ee39172"
+          "variantId": "01a2d0a0-4443-7616-a2a3-13436a6e6f29"
         }
       ],
       "subtotal": 208,
@@ -2916,48 +2976,48 @@
     }
   },
   {
-    "eventId": "01a2ca18-c515-7564-a4cb-4215f4461e5c",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 65,
+    "eventId": "01a2d0a0-4501-7622-a18b-1b526573970b",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 68,
     "eventType": "return.completed",
     "schemaVersion": 1,
     "aggregateType": "return",
-    "aggregateId": "01a2ca18-c512-7239-a145-e31485623095",
+    "aggregateId": "01a2d0a0-44ff-7510-993c-08bfd74601a5",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+      "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
       "approver": null,
       "businessDate": "2026-01-01",
       "currency": {
         "code": "GBP",
         "exponent": 2
       },
-      "id": "01a2ca18-c512-7239-a145-e31485623095",
+      "id": "01a2d0a0-44ff-7510-993c-08bfd74601a5",
       "lines": [
         {
           "disposition": "damaged",
-          "id": "01a2ca18-c513-71c8-a5df-2f4ad0a205a2",
+          "id": "01a2d0a0-4500-77a3-b0dc-51df358238cf",
           "name": "Cola",
-          "productId": "01a2ca18-c42c-771e-b638-29902f925b68",
+          "productId": "01a2d0a0-443f-771d-b722-8858444d349e",
           "quantity": 1000,
           "refund": 120,
-          "saleLineId": "01a2ca18-c485-7600-ac93-bf28cc1764b7",
+          "saleLineId": "01a2d0a0-4488-7413-8318-1b9fd6c1f9ce",
           "tax": 20,
           "trackStock": true,
           "unit": "ea",
           "unitCost": null,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f",
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df",
           "variantLabel": ""
         }
       ],
-      "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+      "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
       "note": null,
       "occurredAt": 1767225600000,
       "originalReceiptNumber": "R01-000004",
-      "originalSale": "01a2ca18-c485-7600-ac93-bf2acec42682",
+      "originalSale": "01a2d0a0-4488-7413-8318-1ba11aca9d42",
       "reason": "changed_mind",
       "receiptNumber": "R01-R-000002",
       "receiptSeq": 2,
@@ -2967,31 +3027,31 @@
           "change": 0,
           "confirmation": "operator",
           "external_reference": "REFUND 9",
-          "id": "01a2ca18-c513-71c8-a5df-2f4b794f856b",
+          "id": "01a2d0a0-4500-77a3-b0dc-51e0269a0872",
           "kind": "card_external",
           "received": null,
           "seq": 1,
           "status": "confirmed"
         }
       ],
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "stockMovements": [
         {
-          "actor": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+          "actor": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
           "bucket": "damaged",
           "businessDate": "2026-01-01",
           "delta": 1000,
-          "id": "01a2ca18-c513-71c8-a5df-2f4cbe03dd08",
-          "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
+          "id": "01a2d0a0-4500-77a3-b0dc-51e16289e6ed",
+          "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
           "movementType": "return_damaged",
           "occurredAt": 1767225600000,
           "source": {
-            "line_id": "01a2ca18-c513-71c8-a5df-2f4ad0a205a2",
-            "return_id": "01a2ca18-c512-7239-a145-e31485623095",
+            "line_id": "01a2d0a0-4500-77a3-b0dc-51df358238cf",
+            "return_id": "01a2d0a0-44ff-7510-993c-08bfd74601a5",
             "type": "return"
           },
           "unitCost": null,
-          "variantId": "01a2ca18-c42c-771e-b638-2991ab6e564f"
+          "variantId": "01a2d0a0-443f-771d-b722-88591f2c65df"
         }
       ],
       "subtotal": 100,
@@ -3001,15 +3061,15 @@
     }
   },
   {
-    "eventId": "01a2ca18-c595-739c-adb2-4a6e7a9594f4",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 66,
+    "eventId": "01a2d0a0-4581-70fd-bb92-892d4ece1595",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 69,
     "eventType": "sale.payment_corrected",
     "schemaVersion": 1,
     "aggregateType": "sale",
-    "aggregateId": "01a2ca18-c4ef-7602-9366-f7d1cbc8df97",
+    "aggregateId": "01a2d0a0-44e0-7799-bf12-33bc653b6e64",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
@@ -3017,27 +3077,27 @@
         "amount": 250,
         "approvedBy": null,
         "from": "bank_transfer_external",
-        "id": "01a2ca18-c595-739c-adb2-4a6c40ae5767",
+        "id": "01a2d0a0-4580-7399-abd5-a156d52f8f4f",
         "madeAt": 1767225600000,
-        "madeBy": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+        "madeBy": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
         "reference": "QR 7F3A2C",
-        "saleId": "01a2ca18-c4ef-7602-9366-f7d1cbc8df97",
-        "tenderId": "01a2ca18-c4ef-7602-9366-f7d06eba0b3f",
+        "saleId": "01a2d0a0-44e0-7799-bf12-33bc653b6e64",
+        "tenderId": "01a2d0a0-44e0-7799-bf12-33bbf7ea96ab",
         "to": "qr_external"
       },
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0"
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66"
     }
   },
   {
-    "eventId": "01a2ca18-c59d-7780-aa6e-9547f202f1b0",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 67,
+    "eventId": "01a2d0a0-4588-7772-84f4-3799b7cc943e",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 70,
     "eventType": "tax_invoice.issued",
     "schemaVersion": 1,
     "aggregateType": "sale",
-    "aggregateId": "01a2ca18-c4ef-7602-9366-f7d1cbc8df97",
+    "aggregateId": "01a2d0a0-44e0-7799-bf12-33bc653b6e64",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
@@ -3115,117 +3175,117 @@
         "version": 1
       },
       "invoice": {
-        "id": "01a2ca18-c59d-7780-aa6e-9545b9533080",
+        "id": "01a2d0a0-4588-7772-84f4-3797a899172f",
         "issuedAt": 1767225600000,
-        "issuedBy": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+        "issuedBy": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
         "numberPrefix": "26JAN_",
         "purchaserAddress": [
           "45 Duplication Road"
         ],
         "purchaserName": "Office Supplies Ltd",
         "purchaserTin": "114223344",
-        "saleId": "01a2ca18-c4ef-7602-9366-f7d1cbc8df97"
+        "saleId": "01a2d0a0-44e0-7799-bf12-33bc653b6e64"
       },
       "invoiceNumber": "26JAN_R01_00001",
       "invoiceSeq": 1,
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "total": 250,
       "valueOfSupply": 208,
       "vat": 42
     }
   },
   {
-    "eventId": "01a2ca18-c5a1-7526-83c7-ef79de96a6dd",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 68,
+    "eventId": "01a2d0a0-458c-77f8-97ec-5c2b78b8be69",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 71,
     "eventType": "cash_session.movement",
     "schemaVersion": 1,
     "aggregateType": "cash_session",
-    "aggregateId": "01a2ca18-c446-76d4-a30e-b7f2c8ecd29e",
+    "aggregateId": "01a2d0a0-4459-72a2-8aa8-7a8abfc3c1c3",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "movement": {
         "amount": 5000,
         "approvedBy": null,
-        "id": "01a2ca18-c5a1-7526-83c7-ef771ee886ee",
+        "id": "01a2d0a0-458c-77f8-97ec-5c29ec517b8d",
         "kind": "drop",
         "madeAt": 1767225600000,
-        "madeBy": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+        "madeBy": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
         "reason": null,
-        "sessionId": "01a2ca18-c446-76d4-a30e-b7f2c8ecd29e"
+        "sessionId": "01a2d0a0-4459-72a2-8aa8-7a8abfc3c1c3"
       },
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0"
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66"
     }
   },
   {
-    "eventId": "01a2ca18-c5a3-7006-a48f-ae83ee5142c1",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 69,
+    "eventId": "01a2d0a0-458e-7253-b7cf-a923b2da7b41",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 72,
     "eventType": "cash_session.movement",
     "schemaVersion": 1,
     "aggregateType": "cash_session",
-    "aggregateId": "01a2ca18-c446-76d4-a30e-b7f2c8ecd29e",
+    "aggregateId": "01a2d0a0-4459-72a2-8aa8-7a8abfc3c1c3",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "movement": {
         "amount": 1000,
         "approvedBy": null,
-        "id": "01a2ca18-c5a3-7006-a48f-ae813c46881e",
+        "id": "01a2d0a0-458e-7253-b7cf-a921ac985c63",
         "kind": "paid_in",
         "madeAt": 1767225600000,
-        "madeBy": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+        "madeBy": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
         "reason": "change from the bank",
-        "sessionId": "01a2ca18-c446-76d4-a30e-b7f2c8ecd29e"
+        "sessionId": "01a2d0a0-4459-72a2-8aa8-7a8abfc3c1c3"
       },
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0"
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66"
     }
   },
   {
-    "eventId": "01a2ca18-c5a5-7007-afe9-fac085c21955",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 70,
+    "eventId": "01a2d0a0-4590-725a-ad24-5f456b06c7e2",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 73,
     "eventType": "cash_session.movement",
     "schemaVersion": 1,
     "aggregateType": "cash_session",
-    "aggregateId": "01a2ca18-c446-76d4-a30e-b7f2c8ecd29e",
+    "aggregateId": "01a2d0a0-4459-72a2-8aa8-7a8abfc3c1c3",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
       "movement": {
         "amount": 250,
         "approvedBy": null,
-        "id": "01a2ca18-c5a5-7007-afe9-fabe7f3035b3",
+        "id": "01a2d0a0-4590-725a-ad24-5f439ae20484",
         "kind": "paid_out",
         "madeAt": 1767225600000,
-        "madeBy": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+        "madeBy": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
         "reason": "window cleaner",
-        "sessionId": "01a2ca18-c446-76d4-a30e-b7f2c8ecd29e"
+        "sessionId": "01a2d0a0-4459-72a2-8aa8-7a8abfc3c1c3"
       },
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0"
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66"
     }
   },
   {
-    "eventId": "01a2ca18-c5ab-772f-9e69-f400bed49a5c",
-    "businessId": "01a2ca18-c418-767d-b145-ca8878708979",
-    "locationId": "01a2ca18-c418-767d-b145-ca892ee34507",
-    "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
-    "localSequence": 71,
+    "eventId": "01a2d0a0-4596-76a6-92f3-b2b2c3cc2cef",
+    "businessId": "01a2d0a0-442d-7722-b639-1cecc7264248",
+    "locationId": "01a2d0a0-442d-7722-b639-1ced0c8bb59c",
+    "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
+    "localSequence": 74,
     "eventType": "cash_session.closed",
     "schemaVersion": 1,
     "aggregateType": "cash_session",
-    "aggregateId": "01a2ca18-c446-76d4-a30e-b7f2c8ecd29e",
+    "aggregateId": "01a2d0a0-4459-72a2-8aa8-7a8abfc3c1c3",
     "baseVersion": null,
     "occurredAt": "2026-01-01T00:00:00.000Z",
     "payload": {
-      "registerId": "01a2ca18-c418-767d-b145-ca8a776822c0",
+      "registerId": "01a2d0a0-442d-7722-b639-1ceeaf38cb66",
       "session": {
         "checked": [
           {
@@ -3235,10 +3295,10 @@
           }
         ],
         "closedAt": 1767225600000,
-        "closedBy": "01a2ca18-c418-767d-b145-ca8b01bcd8ab",
+        "closedBy": "01a2d0a0-442d-7722-b639-1cefa6587a6a",
         "counted": 7450,
         "expected": 7486,
-        "id": "01a2ca18-c446-76d4-a30e-b7f2c8ecd29e",
+        "id": "01a2d0a0-4459-72a2-8aa8-7a8abfc3c1c3",
         "note": null,
         "openingFloat": 10000,
         "totals": {

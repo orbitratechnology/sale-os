@@ -2,6 +2,7 @@
 //! colour. Also the same square for other kinds of things, such as a way to pay.
 
 use super::icons::{glyph, icon};
+use super::tokens;
 use super::tokens::{tint_ink, tint_soft};
 use nsh_core::element::{ImageSrc, ResizeMode};
 use nsh_core::prelude::*;
@@ -242,18 +243,67 @@ pub fn initials(name: impl Fn() -> String + 'static, slot: Slot) -> View {
 
 /// The shop: its letters on the colour of what matters most.
 pub fn monogram(name: impl Fn() -> String + 'static) -> View {
+    letters_on(name, tokens::primary, tokens::on_primary)
+}
+
+fn letters_on(
+    name: impl Fn() -> String + 'static,
+    ground: fn() -> AdaptiveColor,
+    ink: fn() -> AdaptiveColor,
+) -> View {
     view()
         .size(px(44.0))
         .items_center()
         .justify_center()
         .rounded(px(14.0))
-        .bg(super::tokens::primary)
+        .bg(ground)
         .accessibility_elements_hidden(true)
         .child(
             super::sized(super::strong(move || letters(&name())), 17.0)
                 .font_weight(FontWeight::BOLD)
-                .text_color(super::tokens::on_primary),
+                .text_color(ink),
         )
+}
+
+/// The shop's logo on white, which is what a logo is drawn for, as wide as it needs to be; its letters
+/// while it has none. `high` is asked for again when it follows something. `on_colour`: it stands on the
+/// shop's colour, where letters on that colour would not be seen.
+pub fn shop_mark(
+    logo: impl Fn() -> Option<String> + 'static,
+    name: impl Fn() -> String + Copy + 'static,
+    high: impl Fn() -> f32 + Copy + 'static,
+    on_colour: bool,
+) -> View {
+    view().flex_row().flex_shrink(0.0).child(dynamic(move || {
+        Some(match logo() {
+            Some(logo) => view()
+                .h(move || px(high()))
+                .min_w(move || px(high()))
+                .max_w(move || px(high() * 3.4))
+                .p(move || px(high() * 0.1))
+                .rounded(move || px(high() * 0.28))
+                .items_center()
+                .justify_center()
+                .bg(super::tokens::paper)
+                .role(AccessibilityRole::Image)
+                .label(move || SharedString::from(name()))
+                .child(
+                    image(logo)
+                        .h(move || px(high() * 0.8))
+                        .max_w_full()
+                        .object_fit(ResizeMode::Contain),
+                )
+                .into_element(),
+            None if on_colour => letters_on(name, tokens::on_primary, tokens::primary)
+                .size(move || px(high()))
+                .rounded(move || px(high() * 0.32))
+                .into_element(),
+            None => monogram(name)
+                .size(move || px(high()))
+                .rounded(move || px(high() * 0.32))
+                .into_element(),
+        })
+    }))
 }
 
 /// "KP" for Kamala Perera. A Sinhala or a Tamil letter is wide enough alone.

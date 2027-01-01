@@ -53,6 +53,8 @@ icons! {
     DOWNLOAD = "icons/download.svg",
     ELLIPSIS = "icons/ellipsis.svg",
     EXTERNAL_LINK = "icons/external-link.svg",
+    EYE = "icons/eye.svg",
+    EYE_OFF = "icons/eye-off.svg",
     FILE_DOWN = "icons/file-down.svg",
     FILE_SPREADSHEET = "icons/file-spreadsheet.svg",
     FILE_TEXT = "icons/file-text.svg",

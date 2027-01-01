@@ -13,7 +13,7 @@
 
 use crate::config::{ScannerConfig, Terminator};
 use crate::transport::serial::{is_vanished, open_port};
-use pos_device_ports::{BarcodeInputPort, DeviceError, DeviceHealth, ScanEvent, ScanSource};
+use pos_device_ports::{BarcodeInputPort, DeviceError, DeviceHealth, ScanEvent, ScanSource, Trouble};
 use pos_domain::{Clock, IdGenerator, ScanEventId, SystemClock, UuidV7Generator};
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -307,7 +307,7 @@ impl Reader {
             let mut port = match open_port(&self.config.serial, slice) {
                 Ok(p) => p,
                 Err(e) => {
-                    self.set_health(DeviceHealth::Offline(e.to_string()));
+                    self.set_health(DeviceHealth::Offline(e.to_device_error().trouble()));
                     self.pause(delay);
                     delay = (delay * 2).min(self.backoff.max);
                     continue;
@@ -328,7 +328,7 @@ impl Reader {
                 }
                 match read {
                     Ok(0) => {
-                        self.set_health(DeviceHealth::Offline("the scanner disconnected".into()));
+                        self.set_health(DeviceHealth::Offline(Trouble::NotThere));
                         break;
                     }
                     Ok(n) => {
@@ -348,9 +348,9 @@ impl Reader {
                     }
                     Err(e) => {
                         let why = if is_vanished(&e) {
-                            format!("{} disappeared (unplugged?)", self.config.serial.port)
+                            Trouble::NotThere
                         } else {
-                            format!("{}: {e}", self.config.serial.port)
+                            Trouble::Faulty
                         };
                         self.set_health(DeviceHealth::Offline(why));
                         break;

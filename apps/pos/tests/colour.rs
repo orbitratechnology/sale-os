@@ -13,8 +13,12 @@ const TINTS: [&str; 8] = [
 type Rgb = [f32; 3];
 
 fn theme(look: &str) -> impl Fn(&str) -> Rgb + use<> {
-    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/theme.json");
-    let all: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    theme_in("blue", look)
+}
+
+/// The theme of a shop with this colour.
+fn theme_in(colour: &str, look: &str) -> impl Fn(&str) -> Rgb + use<> {
+    let all: Value = serde_json::from_str(&pos_app::brand::theme_in(colour)).unwrap();
     let colours = all["cssVars"][look].clone();
     move |name| {
         let says = colours[name]
@@ -103,8 +107,27 @@ const NO_GREEN: [[f32; 3]; 3] = [
 
 #[test]
 fn words_can_be_read_on_what_they_stand_on() {
+    for (name, _) in pos_app::brand::COLOURS {
+        readable_in(name);
+    }
+}
+
+/// Whatever colour an owner mixes, or a logo has: from white to black and through every hue.
+#[test]
+fn words_can_be_read_in_any_colour_a_shop_can_have() {
+    let steps = ["00", "33", "66", "99", "cc", "ff"];
+    for r in steps {
+        for g in steps {
+            for b in steps {
+                readable_in(&format!("#{r}{g}{b}"));
+            }
+        }
+    }
+}
+
+fn readable_in(shops: &str) {
     for look in ["light", "dark"] {
-        let colour = theme(look);
+        let colour = theme_in(shops, look);
         let mut pairs: Vec<(String, String)> = Vec::new();
         for on in [
             "background",
@@ -136,13 +159,16 @@ fn words_can_be_read_on_what_they_stand_on() {
         pairs.extend(TINTS.map(|t| (format!("tint-{t}-ink"), format!("tint-{t}"))));
         for (ink, on) in pairs {
             let ratio = contrast(colour(&ink), colour(&on));
-            assert!(ratio >= 4.5, "{look}: {ink} on {on} is {ratio:.2} to 1");
+            assert!(ratio >= 4.5, "{shops}, {look}: {ink} on {on} is {ratio:.2} to 1");
         }
         // What marks the thing to press, and the one that has the keyboard.
         for shape in ["primary", "ring"] {
             for on in ["background", "card", "muted"] {
                 let ratio = contrast(colour(shape), colour(on));
-                assert!(ratio >= 3.0, "{look}: {shape} on {on} is {ratio:.2} to 1");
+                assert!(
+                    ratio >= 3.0,
+                    "{shops}, {look}: {shape} on {on} is {ratio:.2} to 1"
+                );
             }
         }
     }

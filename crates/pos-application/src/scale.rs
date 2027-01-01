@@ -18,7 +18,7 @@
 
 use crate::cart::{CartService, CartView, Loaded, cart_err};
 use crate::context::{AppError, CommandContext};
-use pos_device_ports::{ScalePort, ScaleReading, Weight};
+use pos_device_ports::{ScalePort, ScaleReading, Trouble, Weight};
 use pos_domain::cart::{AddVia, CartChange};
 use pos_domain::catalog::Unit;
 use pos_domain::{CartLineId, Permission, Quantity, VariantId};
@@ -44,7 +44,7 @@ pub enum WeighRefusal {
     Overload,
     Underload,
     /// The scale could not be read: unplugged, no answer, unreadable answer.
-    Failed(String),
+    Failed(Trouble),
 }
 
 impl WeighRefusal {
@@ -62,16 +62,11 @@ impl WeighRefusal {
         }
     }
 
-    /// What to tell the cashier (the UI translates by [`WeighRefusal::code`]).
-    pub fn message(&self) -> String {
+    /// What is wrong with a scale that could not be read.
+    pub fn trouble(&self) -> Option<Trouble> {
         match self {
-            WeighRefusal::NoScale => "no scale is set up on this till".into(),
-            WeighRefusal::Unstable => "the weight did not settle; hold the item still and weigh again".into(),
-            WeighRefusal::Zero => "nothing is on the scale".into(),
-            WeighRefusal::Negative => "the scale reads below zero; zero it and weigh again".into(),
-            WeighRefusal::Overload => "too heavy for the scale".into(),
-            WeighRefusal::Underload => "the scale reads below its range; zero it and weigh again".into(),
-            WeighRefusal::Failed(why) => format!("the scale could not be read: {why}"),
+            WeighRefusal::Failed(why) => Some(*why),
+            _ => None,
         }
     }
 }
@@ -96,7 +91,7 @@ pub async fn weigh_stable(
                 }
                 tokio::time::sleep(poll).await;
             }
-            Err(e) => return Err(WeighRefusal::Failed(e.to_string())),
+            Err(e) => return Err(WeighRefusal::Failed(e.trouble())),
         }
     }
 }
@@ -384,7 +379,7 @@ mod tests {
         assert_eq!(weigh(vec![Ok(Underload)]).await, Err(WeighRefusal::Underload));
         assert_eq!(
             weigh(vec![Err(DeviceError::Timeout)]).await,
-            Err(WeighRefusal::Failed("the device did not answer in time".into()))
+            Err(WeighRefusal::Failed(Trouble::NoAnswer))
         );
     }
 

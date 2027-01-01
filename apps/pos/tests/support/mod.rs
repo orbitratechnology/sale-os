@@ -25,7 +25,7 @@ pub const OWNER_PIN: &str = "1234";
 pub const CASHIER_PIN: &str = "5678";
 
 /// The search field, in each language: the till is open.
-const ENTRY: &str = "label:/^(Scan, or type a name, SKU or code|ස්කෑන් කරන්න, නැත්නම් නමක්, SKU එකක් හෝ කේතයක් ටයිප් කරන්න|ஸ்கேன் செய்யவும், அல்லது பெயர், SKU அல்லது குறியீட்டைத் தட்டச்சு செய்யவும்)$/";
+const ENTRY: &str = "label:/^(Scan, or type a name or code|ස්කෑන් කරන්න, නැත්නම් නමක් හෝ කේතයක් ටයිප් කරන්න|ஸ்கேன் செய்யவும், அல்லது பெயர் அல்லது குறியீட்டைத் தட்டச்சு செய்யவும்)$/";
 
 /// How long a slow computer may take over one step.
 const PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
@@ -840,6 +840,7 @@ fn shop() -> CreateWorkspaceInput {
     CreateWorkspaceInput {
         business_name: "Nuwan Stores".into(),
         shop_kind: None,
+        colour: None,
         legal_name: None,
         address_lines: vec!["12 Galle Road".into(), "Colombo 3".into()],
         phone: Some("011 234 5678".into()),

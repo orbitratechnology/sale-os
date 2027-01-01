@@ -1,5 +1,6 @@
 //! Form controls. Every one has a visible label, and says its problem in words next to it.
 
+use super::holds::Holds;
 use super::icons::{self, quiet_icon};
 use super::tokens::{self, Lift, Lifts, Tone};
 use super::touch::touch;
@@ -230,27 +231,46 @@ pub fn entered(act: impl Fn(&str) + 'static) -> impl Fn(&str) + 'static {
     }
 }
 
-/// The look every text field has. One made by itself keeps what is scanned into it.
-pub fn text_box(name: impl Fn() -> String + 'static) -> Input {
-    dressed(name, None)
+/// The look every text field has. One made by itself keeps what is scanned into it, and its owner
+/// takes what is typed.
+pub fn text_box(name: impl Fn() -> String + 'static, holds: Holds) -> Input {
+    holds.dress(dressed(name, None))
 }
 
 /// A text field that is told what it holds, so that a code scanned into it can be taken out again.
-/// `amount`: it is for a number, which a code never is.
+/// Only what `holds` keeps gets in, and it reads as it should once it was left.
 pub fn told_box(
     name: impl Fn() -> String + 'static,
-    amount: bool,
+    holds: Holds,
     get: impl Fn() -> String + Clone + 'static,
     set: impl Fn(String) + Clone + 'static,
 ) -> Input {
     let held = Held {
         get: Rc::new(get.clone()),
         set: Rc::new(set.clone()),
-        amount,
+        amount: holds.number(),
     };
-    dressed(name, Some(held))
+    let (typed, came, left) = (set.clone(), get.clone(), get.clone());
+    // What only passes through a field does not change what it holds.
+    let before = stored(String::new());
+    holds
+        .dress(dressed(name, Some(held)))
         .value(get)
-        .on_change(move |next: &str| set(next.to_owned()))
+        .on_change(move |next: &str| typed(holds.keeps(next)))
+        .on_focus(move || before.with(|b| *b = untracked(&came)))
+        .on_blur(move || {
+            // One that goes from the screen with the keyboard in it is left too: nothing of it is there
+            // to be read any more.
+            let Some(was) = before.try_with(|b| b.clone()) else {
+                return;
+            };
+            let now = untracked(&left);
+            if was != now
+                && let Some(settled) = holds.settles(&now)
+            {
+                set(settled);
+            }
+        })
 }
 
 fn dressed(name: impl Fn() -> String + 'static, held: Option<Held>) -> Input {
@@ -271,16 +291,147 @@ fn dressed(name: impl Fn() -> String + 'static, held: Option<Held>) -> Input {
 }
 
 /// A text field that keeps `value`.
-pub fn text_input(name: impl Fn() -> String + 'static, value: Signal<String>) -> Input {
-    told_box(name, false, move || value.get(), move |next| value.set(next))
+pub fn text_input(name: impl Fn() -> String + 'static, holds: Holds, value: Signal<String>) -> Input {
+    told_box(name, holds, move || value.get(), move |next| value.set(next))
 }
 
-/// A field for an amount or a count: digits line up at the right, and phones show digits.
-pub fn number_text(name: impl Fn() -> String + 'static, value: Signal<String>) -> Input {
-    told_box(name, true, move || value.get(), move |next| value.set(next))
-        .keyboard_type(KeyboardType::Decimal)
-        .text_right()
-        .tabular_nums()
+/// A field with its name, for what stands by itself in a signal: it says what is wrong with what was
+/// typed once it was left, and Enter goes on.
+pub struct Entry {
+    name: Rc<dyn Fn() -> String>,
+    holds: Holds,
+    value: Signal<String>,
+    note: Rc<dyn Fn() -> Option<String>>,
+    error: Rc<dyn Fn() -> Option<String>>,
+    example: Option<Rc<dyn Fn() -> String>>,
+    first: bool,
+    go: Option<Rc<dyn Fn()>>,
+}
+
+pub fn entry(name: impl Fn() -> String + 'static, holds: Holds, value: Signal<String>) -> Entry {
+    Entry {
+        name: Rc::new(name),
+        holds,
+        value,
+        note: Rc::new(none),
+        error: Rc::new(none),
+        example: None,
+        first: false,
+        go: None,
+    }
+}
+
+impl Entry {
+    /// Help under it.
+    pub fn note(mut self, note: impl Fn() -> Option<String> + 'static) -> Self {
+        self.note = Rc::new(note);
+        self
+    }
+
+    /// What the form has against it, before what the field finds itself.
+    pub fn error(mut self, error: impl Fn() -> Option<String> + 'static) -> Self {
+        self.error = Rc::new(error);
+        self
+    }
+
+    /// Shown while it is empty.
+    pub fn example(mut self, example: impl Fn() -> String + 'static) -> Self {
+        self.example = Some(Rc::new(example));
+        self
+    }
+
+    /// It has the keyboard when it appears.
+    pub fn first(mut self, first: bool) -> Self {
+        self.first = first;
+        self
+    }
+
+    /// What Enter does here; otherwise it goes to the next field.
+    pub fn go(mut self, go: impl Fn() + 'static) -> Self {
+        self.go = Some(Rc::new(go));
+        self
+    }
+
+    pub fn show(self) -> View {
+        let Self {
+            name,
+            holds,
+            value,
+            note,
+            error,
+            example,
+            first,
+            go,
+        } = self;
+        let here = signal(false);
+        let (label, spoken) = (name.clone(), name);
+        let me = element_ref();
+        let last = go.is_some();
+        let input = text_input(move || spoken(), holds, value)
+            .element_ref(&me)
+            .auto_focus(first)
+            .on_focus(move || here.set(true))
+            .on_blur(move || here.set(false))
+            .return_key_type(if last {
+                ReturnKeyType::Done
+            } else {
+                ReturnKeyType::Next
+            })
+            .on_submit(entered(move |_| match &go {
+                Some(go) => go(),
+                None => onwards(me),
+            }));
+        let input = match example {
+            Some(example) => input.placeholder(move || example()),
+            None => input,
+        };
+        field(
+            move || label(),
+            move || note(),
+            move || {
+                error().or_else(|| {
+                    // Nobody is told off in the middle of a word.
+                    (!here.get()).then(|| value.with(|v| holds.wrong(v))).flatten()
+                })
+            },
+            input,
+        )
+    }
+}
+
+impl IntoElement for Entry {
+    fn into_element(self) -> AnyElement {
+        self.show().into_element()
+    }
+}
+
+/// The keyboard goes from the field `from` to what comes after it, as with Tab.
+pub fn onwards(from: ElementRef) {
+    from.focus_past(None, true);
+}
+
+/// A password, which its owner may look at while it is typed.
+pub fn password(
+    name: impl Fn() -> String + Clone + 'static,
+    new: bool,
+    value: Signal<String>,
+    with: impl FnOnce(Input) -> Input,
+) -> View {
+    let shown = signal(false);
+    let input = text_input(name, Holds::Password { new }, value)
+        .masked(move || !shown.get())
+        .pr(px(48.0));
+    view()
+        .justify_center()
+        .child(with(input))
+        .child(view().absolute().right(px(4.0)).child(dynamic(move || {
+            let (icon, says): (_, fn() -> String) = if shown.get() {
+                (icons::EYE_OFF, || t!("fields.hide_it"))
+            } else {
+                (icons::EYE, || t!("fields.show_it"))
+            };
+            Some(super::tool_button(icon, says, move || shown.set(!shown.get_untracked())).into_element())
+        })))
 }
 
 /// One of a few choices, from a list. `value` is the choice's stable id.
@@ -290,8 +441,33 @@ pub fn choice(
     value: impl Fn() -> String + Clone + 'static,
     on_change: impl Fn(String) + 'static,
 ) -> SelectElement {
+    picker(name, false, plain(items), value, on_change)
+}
+
+/// The same from a long list, such as every country: it is searched by name and by the other words
+/// each item has.
+pub fn choice_of(
+    name: impl Fn() -> String + 'static,
+    items: impl Fn() -> Vec<SelectItem> + Clone + 'static,
+    value: impl Fn() -> String + Clone + 'static,
+    on_change: impl Fn(String) + 'static,
+) -> SelectElement {
     picker(name, false, items, value, on_change)
 }
+
+fn plain(
+    items: impl Fn() -> Vec<(String, String)> + Clone + 'static,
+) -> impl Fn() -> Vec<SelectItem> + Clone + 'static {
+    move || {
+        items()
+            .into_iter()
+            .map(|(id, title)| SelectItem::new(id, title))
+            .collect()
+    }
+}
+
+/// More than this are searched, not read.
+const MANY: usize = 12;
 
 /// A choice in a row of filters: it carries its own name, "Status  Active".
 pub fn filter(
@@ -300,7 +476,7 @@ pub fn filter(
     value: impl Fn() -> String + Clone + 'static,
     on_change: impl Fn(String) + 'static,
 ) -> SelectElement {
-    picker(name, true, items, value, on_change)
+    picker(name, true, plain(items), value, on_change)
 }
 
 /// The search field above a list.
@@ -310,7 +486,11 @@ pub fn search(name: impl Fn() -> String + Clone + 'static, value: Signal<String>
         .flex_1()
         .min_w(px(200.0))
         .justify_center()
-        .child(text_input(name, value).placeholder(shown).pl(px(42.0)))
+        .child(
+            text_input(name, Holds::Search, value)
+                .placeholder(shown)
+                .pl(px(42.0)),
+        )
         .child(
             view()
                 .absolute()
@@ -323,28 +503,39 @@ pub fn search(name: impl Fn() -> String + Clone + 'static, value: Signal<String>
 fn picker(
     name: impl Fn() -> String + 'static,
     says_name: bool,
-    items: impl Fn() -> Vec<(String, String)> + Clone + 'static,
+    items: impl Fn() -> Vec<SelectItem> + Clone + 'static,
     value: impl Fn() -> String + Clone + 'static,
     on_change: impl Fn(String) + 'static,
 ) -> SelectElement {
     let name = std::rc::Rc::new(name);
     let spoken = name.clone();
-    let (all, chosen) = (items.clone(), value.clone());
-    let shown = move || {
+    let (all, chosen, many) = (items.clone(), value.clone(), items.clone());
+    let now = computed(move || {
         let v = chosen();
-        all()
-            .into_iter()
-            .find(|(id, _)| *id == v)
-            .map(|(_, title)| title)
-            .unwrap_or_default()
-    };
+        all().into_iter().find(|i| *i.value == *v).map(|i| i.title)
+    });
+    let missing = move || now.with(Option::is_none);
+    let shown = move || now.get().unwrap_or_else(|| t!("fields.choose").into());
     select()
-        .items(move || {
-            items()
-                .into_iter()
-                .map(|(id, title)| SelectItem::new(id, title))
-                .collect::<Vec<_>>()
+        .items(items)
+        .searchable(move || many().len() > MANY)
+        .search_placeholder(|| Some(SharedString::from(t!("fields.type_to_search"))))
+        .search_accessibility_label(|| Some(SharedString::from(t!("fields.type_to_search"))))
+        .search_style(|s| {
+            s.min_h(tokens::control_height)
+                .mb(px(4.0))
+                .px(px(12.0))
+                .rounded(px(10.0))
+                .bg(move || theme().accent)
+                .text_color(move || theme().foreground)
+                .text_size(|| px(if touch() { 16.0 } else { 14.0 }))
+                .placeholder_color(move || color(theme().muted_foreground))
         })
+        .empty(
+            view()
+                .p_4()
+                .child(super::muted(|| t!("fields.nothing_fits")).text_center()),
+        )
         .value(move || Some(SharedString::from(value())))
         .on_change(move |next: &Option<SharedString>| {
             if let Some(next) = next {
@@ -382,7 +573,8 @@ fn picker(
                     super::body(shown)
                         .number_of_lines(1)
                         .flex_shrink(1.0)
-                        .style_when(!says_name, |s| s.flex_1()),
+                        .style_when(!says_name, |s| s.flex_1())
+                        .style_when(missing, |s| s.text_color(move || theme().muted_foreground)),
                 )
                 .child(quiet_icon(icons::CHEVRON_DOWN)),
         )
@@ -574,13 +766,44 @@ pub fn option_card(
         .child(super::muted(says))
 }
 
+/// One of a list of things, each a row with what it is and where: the printers that were found.
+pub fn pick_row(
+    src: ImageAsset,
+    name: impl Fn() -> String + 'static,
+    says: impl Fn() -> String + 'static,
+    chosen: Memo<bool>,
+    on_choose: impl Fn() + 'static,
+) -> impl IntoElement {
+    framed(chosen, on_choose)
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .px_4()
+        .py_2()
+        .min_h(tokens::row_height)
+        .rounded(px(14.0))
+        .child(quiet_icon(src))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(strong(name))
+                .child(caption(says)),
+        )
+        .child(when(chosen, || {
+            image(icons::CIRCLE_CHECK)
+                .size(px(20.0))
+                .tint_color(move || theme().primary)
+        }))
+}
+
 /// One of several kinds of something, by its picture.
 pub fn look_card(
     look: pos_domain::catalog::Look,
     name: impl Fn() -> String + 'static,
     chosen: Memo<bool>,
     on_choose: impl Fn() + 'static,
-) -> impl IntoElement {
+) -> nsh_base::RadioElement {
     framed(chosen, on_choose)
         // Four beside each other, or as many as a phone has room for.
         .basis(relative(0.23))
@@ -639,7 +862,7 @@ pub fn picture_card(
     chosen: Memo<bool>,
     on_choose: impl Fn() + 'static,
     looks: impl IntoElement,
-) -> impl IntoElement {
+) -> nsh_base::RadioElement {
     framed(chosen, on_choose)
         .w(px(140.0))
         .max_w(px(260.0))

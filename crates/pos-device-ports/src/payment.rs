@@ -162,8 +162,12 @@ impl Default for PaymentCapabilities {
 /// `false` means nothing can have been charged.
 pub fn may_have_been_sent(error: &DeviceError) -> bool {
     match error {
-        DeviceError::NotConfigured | DeviceError::Disconnected(_) | DeviceError::Unsupported(_) => false,
-        DeviceError::Timeout | DeviceError::Io(_) => true,
+        DeviceError::NotConfigured
+        | DeviceError::Disconnected(_)
+        | DeviceError::InUse(_)
+        | DeviceError::NotAllowed(_)
+        | DeviceError::Unsupported(_) => false,
+        DeviceError::Timeout | DeviceError::WrongUnit | DeviceError::Garbled(_) | DeviceError::Io(_) => true,
     }
 }
 

@@ -259,7 +259,7 @@ fn a_bill_is_paid_in_two_parts() {
     till.press("role:button[/Table 7, Free/]");
     till.see("Table 7");
     till.settle();
-    till.press("More for this sale");
+    // What a restaurant does often is one press away.
     till.press("Split the bill");
     till.see("0 of 2");
     till.settle();
@@ -339,8 +339,10 @@ fn a_kitchen_printer_is_set_up_and_tried() {
     till.see("What it prints");
     till.settle();
     till.fill("Name", "Kitchen bar");
-    till.fill("IP address or name", "127.0.0.1");
-    till.fill("Port", &port.to_string());
+    till.press("It is not in the list");
+    till.fill("The printer's address", "127.0.0.1");
+    till.press("More options");
+    till.fill("Port (nearly always 9100)", &port.to_string());
     till.press("Save printer");
     till.see("Saved. Orders print at Kitchen bar.");
     till.settle();

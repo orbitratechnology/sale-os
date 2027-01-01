@@ -225,7 +225,7 @@ fn main(t: Tills, now: &ShopStatusDto) -> View {
     let reached = !now.addresses.is_empty();
     view()
         .gap_5()
-        .children(why.map(|why| ui::banner(Tone::Danger, move || t!("tills.it_is_not_at_work", why = why))))
+        .children(why.map(|_| ui::banner(Tone::Danger, || t!("tills.it_is_not_at_work"))))
         .child(
             ui::card().p_5().child(ui::marked(
                 icons::MONITOR,

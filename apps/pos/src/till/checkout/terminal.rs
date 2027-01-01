@@ -4,7 +4,7 @@
 
 use crate::till::errors::describe;
 use crate::till::state::till;
-use crate::ui::{self, Kind, Tone};
+use crate::ui::{self, Holds, Kind, Tone};
 use nsh_core::{LiveRegion, prelude::*};
 use pos_domain::CartId;
 use pos_domain::Money;
@@ -212,7 +212,7 @@ pub fn terminal(
                             label,
                             ui::none,
                             ui::none,
-                            ui::number_text(named, amount)
+                            ui::text_input(named, store.amounts(), amount)
                                 .auto_focus(true)
                                 .on_submit(ui::entered(move |_| enter())),
                         ))
@@ -371,7 +371,7 @@ fn unknown(
                                 slip,
                                 ui::none,
                                 ui::none,
-                                ui::text_input(slip, reference).max_length(64).auto_correct(false),
+                                ui::text_input(slip, Holds::Words(64), reference).auto_correct(false),
                             )
                         },
                     ))
@@ -379,8 +379,7 @@ fn unknown(
                         kept,
                         ui::none,
                         ui::none,
-                        ui::text_input(kept, why)
-                            .max_length(200)
+                        ui::text_input(kept, Holds::Words(200), why)
                             .auto_focus(true)
                             .on_submit(ui::entered(move |_| enter())),
                     ))

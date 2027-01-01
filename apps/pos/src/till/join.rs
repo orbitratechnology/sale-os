@@ -4,7 +4,7 @@
 use super::camera;
 use super::errors::describe;
 use super::start::Asking;
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Holds, Kind, Tone, Width, icons};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_domain::catalog::Tint;
@@ -29,11 +29,8 @@ pub(super) fn code_field(code: Signal<String>, go: impl Fn() + Clone + 'static) 
         || Some(t!("tills.twelve_letters")),
         ui::none,
         camera::beside_text(
-            ui::text_input(|| t!("tills.the_code"), code)
-                .font_family("monospace")
+            ui::text_input(|| t!("tills.the_code"), Holds::Groups(4, 3), code)
                 .auto_focus(true)
-                .auto_correct(false)
-                .auto_capitalize(AutoCapitalize::Characters)
                 .on_submit(ui::entered(move |_| go())),
             code,
         ),

@@ -85,6 +85,11 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | `catalog_shelf` | CatalogView | `{shelf, offset, limit} → {categories, quick, total, products}` | E09-T04 |
 | `product_photo_get` / `_set` / `_clear` | CatalogView / CatalogEdit | the photo stays on this till: a 320 px square JPEG | CAT-010 |
 | `product_photos_match` | CatalogEdit | `{files} → [product or null]`, by barcode, SKU or name | CAT-010 |
+| `business_logo_get` / `_colour` | anyone | the logo as a `data:` URL, and the colour there is most of in it (`#rrggbb`); `null` without one | SET-001 |
+| `business_logo_choose` / `_clear` | SettingsEdit | `{businessVersion} → profile`; kept in the database, so that backups have it | SET-001 |
+| `display_pictures_list` / `display_picture_get` | anyone | the shop's own pictures for its customer's screen, whole, at most 1920 px | ADR-042 |
+| `display_picture_add` / `_remove` | SettingsEdit | `{image}` / `{id}`; ten at most, on this till only | ADR-042 |
+| `stock_suppliers` | InventoryView | who goods came from, the latest first, at most 12 | E11 |
 | `import_products_open` | CatalogImport | `→ { jobId, fileName, encoding, delimiter, header, sample, totalRows, mapping } \| null`: Rust opens the system "Open" dialog and reads the file ; null when cancelled | E06-T07 |
 | `import_products_validate` | CatalogImport | `{ jobId, mapping: [{ column, index }], onDuplicate: skip\|update\|error } → { totalRows, validRows, errorRows, duplicateRows, skippedRows, productsToCreate, productsToUpdate, problems: [{ line, status, messages }] }` (first 200 problems); repeatable until committed | E06-T07 |
 | `import_products_commit` | CatalogImport | `{ jobId } → { productsCreated, productsUpdated, rowsCommitted }`; 500 products per transaction, each with one `catalog.import_committed` audit row; run again to resume | E06-T07 |
@@ -370,7 +375,7 @@ Server-side validation for facts (they are `rejected` if any check fails):
 ```text
 auth.login, auth.login_failed, auth.locked_out, auth.logout, auth.session_locked, auth.approval_granted,
 staff.created, staff.updated, staff.deactivated, staff.reactivated, staff.pin_reset, staff.card_given, staff.card_removed,
-settings.updated, business.created, business.updated, location.upserted, register.updated, mode.changed,
+settings.updated, settings.display_pictures, business.created, business.updated, location.upserted, register.updated, mode.changed,
 catalog.product_created, catalog.product_updated, catalog.barcode_added, catalog.product_archived, catalog.product_photo, catalog.import_committed, catalog.category_saved, catalog.deal_saved,
 tax.config_updated,
 cart.cleared, cart.voided, cart.parked, cart.resumed, cart.parked_discarded, cart.price_overridden, cart.discount_applied, cart.wholesale_set, cart.service_charge_set, cart.payments_recorded, cart.recovered, cart.recovery_discarded, cart.split, cart.bill_printed, kitchen.cancelled,

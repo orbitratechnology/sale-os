@@ -101,7 +101,7 @@ pub fn render(doc: &ReceiptDocument, width: usize) -> Vec<TextLine> {
             centered(&mut out, "*** COPY ***");
         }
         if doc.sandbox {
-            centered(&mut out, "*** SANDBOX - PRACTICE ***");
+            centered(&mut out, "*** PRACTICE, NOT REAL ***");
         }
         rule(&mut out);
         render_tax_invoice(&mut out, doc, ti, width);
@@ -127,7 +127,7 @@ pub fn render(doc: &ReceiptDocument, width: usize) -> Vec<TextLine> {
             centered(&mut out, "*** REPRINT ***");
         }
         if doc.sandbox {
-            centered(&mut out, "*** SANDBOX - PRACTICE ***");
+            centered(&mut out, "*** PRACTICE, NOT REAL ***");
         }
         rule(&mut out);
         render_z(&mut out, doc, z, width);
@@ -144,7 +144,7 @@ pub fn render(doc: &ReceiptDocument, width: usize) -> Vec<TextLine> {
         centered(&mut out, "*** REPRINT ***");
     }
     if doc.sandbox {
-        centered(&mut out, "*** SANDBOX - PRACTICE SALE ***");
+        centered(&mut out, "*** PRACTICE SALE, NOT REAL ***");
     }
     rule(&mut out);
     let bill = doc.kind == DocumentKind::Bill;

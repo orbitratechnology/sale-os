@@ -64,7 +64,7 @@ fn specimens() -> impl IntoElement {
                             "Name",
                             || Some("Shown on the receipt.".into()),
                             none,
-                            text_input(|| "Name".into(), name),
+                            text_input(|| "Name".into(), Holds::Name(80), name),
                         )
                         .flex_1(),
                     )
@@ -73,7 +73,7 @@ fn specimens() -> impl IntoElement {
                             "Price",
                             none,
                             || Some("Enter a price above zero.".into()),
-                            number_text(|| "Price".into(), amount),
+                            text_input(|| "Price".into(), Holds::Amount(2), amount),
                         )
                         .flex_1(),
                     )

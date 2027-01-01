@@ -11,7 +11,8 @@ use nsh_core::prelude::*;
 /// `finding`: opens the palette.
 pub fn sidebar(finding: Signal<bool>) -> impl IntoElement {
     let store = till();
-    view()
+    let roam = ui::Roam::new();
+    roam.area(view())
         .w(px(92.0))
         .flex_shrink(0.0)
         .bg(move || theme().card)
@@ -19,8 +20,13 @@ pub fn sidebar(finding: Signal<bool>) -> impl IntoElement {
         .child(title_bar())
         .child(
             view().items_center().pt_3().pb_2().child(
-                ui::monogram(move || store.workspace().business_name)
-                    .tooltip(ui::tip(move || store.workspace().business_name)),
+                ui::shop_mark(
+                    move || store.logo(),
+                    move || store.workspace().business_name,
+                    || 44.0,
+                    false,
+                )
+                .tooltip(ui::tip(move || store.workspace().business_name)),
             ),
         )
         .child(
@@ -34,7 +40,7 @@ pub fn sidebar(finding: Signal<bool>) -> impl IntoElement {
                     .children(Group::ALL.map(|group| {
                         view()
                             .gap(px(2.0))
-                            .children(group.commands().iter().map(|c| entry(*c)))
+                            .children(group.commands().iter().map(|c| entry(*c, roam)))
                     })),
             ),
         )
@@ -44,38 +50,45 @@ pub fn sidebar(finding: Signal<bool>) -> impl IntoElement {
                 .pt_1()
                 .pb_3()
                 .gap(px(2.0))
-                .child(ui::rail_item(
-                    icons::SEARCH,
-                    || t!("shell.commands"),
-                    computed(|| false),
-                    Some(super::find::KEY),
-                    move || finding.set(true),
+                .child(roam.item(
+                    ui::rail_item(
+                        icons::SEARCH,
+                        || t!("shell.commands"),
+                        computed(|| false),
+                        Some(super::find::KEY),
+                        move || finding.set(true),
+                    ),
+                    || false,
                 ))
-                .child(entry(Command::Settings))
-                .child(who()),
+                .child(entry(Command::Settings, roam))
+                .child(who(roam)),
         )
 }
 
-fn entry(command: Command) -> impl IntoElement {
+fn entry(command: Command, roam: ui::Roam) -> impl IntoElement {
     let store = till();
     when(
         move || command.offered(store),
         move || {
-            ui::rail_item(
-                command.icon(),
-                move || command.name(),
-                computed(move || command.current(store)),
-                command.key(),
-                move || command.run(store),
+            let on = computed(move || command.current(store));
+            roam.item(
+                ui::rail_item(
+                    command.icon(),
+                    move || command.name(),
+                    on,
+                    command.key(),
+                    move || command.run(store),
+                ),
+                move || on.get(),
             )
         },
     )
 }
 
 /// Who is signed in. Pressing it locks the till.
-fn who() -> impl IntoElement {
+fn who(roam: ui::Roam) -> impl IntoElement {
     let store = till();
-    ui::frameless(move || Command::Lock.run(store))
+    roam.item(ui::frameless(move || Command::Lock.run(store)), || false)
         .accessibility_label(|| Some(SharedString::from(t!("common.lock"))))
         .tooltip(ui::tip(move || {
             format!(

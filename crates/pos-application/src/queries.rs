@@ -51,9 +51,24 @@ pub struct WorkspaceSummary {
     pub currency_exponent: u8,
     /// IANA name of the shop's time zone.
     pub timezone: String,
+    /// ISO 3166-1 alpha-2.
+    pub country_code: String,
     pub mode: crate::records::RegisterMode,
     /// `business.kind`.
     pub shop_kind: String,
+    pub brand: Brand,
+}
+
+/// How the shop presents itself, before anyone has signed in and on its customer's screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Brand {
+    /// `brand.colour`.
+    pub colour: String,
+    /// `display.greeting`.
+    pub greeting: Vec<String>,
+    /// `display.idle`.
+    pub idle: String,
+    pub has_logo: bool,
 }
 
 /// A tax category with its active rates, for the product editor (`tax_list`).
@@ -379,6 +394,8 @@ pub trait StockQueries: Send + Sync {
         variants: &[pos_domain::VariantId],
     ) -> Result<std::collections::BTreeMap<pos_domain::VariantId, pos_domain::Quantity>, QueryError>;
     /// The movements of one variant, newest first (E11-T05).
+    /// Who goods came from, the latest first: at most `limit`.
+    async fn suppliers(&self, limit: u32) -> Result<Vec<String>, QueryError>;
     async fn stock_history(
         &self,
         variant: pos_domain::VariantId,

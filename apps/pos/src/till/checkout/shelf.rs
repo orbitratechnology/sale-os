@@ -2,13 +2,13 @@
 //! bill where there is room, and in a dialog where there is not. They stay open: a basket of
 //! fruit is several presses.
 
-use super::cart::{Cart, cart, steps};
+use super::cart::{Ask, Cart, cart, steps};
 use super::find::full_name;
 use crate::till::errors::describe;
 use crate::till::money;
 use crate::ui::{self, Faces, Kind, Need, Rows, Shape, Size, Tone, Width, icons};
 use nsh_core::prelude::*;
-use pos_domain::catalog::Tint;
+use pos_domain::catalog::{Tint, Unit};
 use pos_domain::{ProductId, Quantity};
 use pos_runtime::api;
 use pos_runtime::api::sale::{ShelfCategoryDto, ShelfDto, ShelfProductDto};
@@ -148,6 +148,7 @@ fn products(
     added: impl Fn(String) + Copy + 'static,
 ) -> impl IntoElement {
     let on_bill = computed(move || on_bill(c));
+    let shop = untracked(|| c.till.shop());
     let add = move |hit: &CatalogHitDto| {
         let name = full_name(&hit.name, &hit.label);
         c.add(hit.variant_id, name.clone(), hit.unit, AddViaDto::QuickSelect);
@@ -161,10 +162,16 @@ fn products(
             look: p.look,
             name: p.name.clone(),
             detail: match p.variants.as_slice() {
-                [only] => only.sku.clone().unwrap_or_default(),
-                several => t!("checkout.n_kinds", n = several.len()),
+                [only] if shop.codes => only.sku.clone().unwrap_or_default(),
+                [_] => String::new(),
+                several => kinds(several),
             },
-            stock: stock(&p.variants),
+            // Sizes say more than a number that is of none of them.
+            stock: match p.variants.as_slice() {
+                [_] if shop.stock => stock(&p.variants),
+                [_] => String::new(),
+                several => kinds(several),
+            },
             price: price_range(c, &p.variants),
             count: on_bill.with(|n| {
                 n.get(&p.product_id).map(|(n, steps)| ui::Count {
@@ -233,34 +240,45 @@ impl Shelves {
     }
 
     /// Every shelf there is, each in `shape`.
-    fn buttons(self, shape: Shape) -> [AnyElement; 3] {
+    fn buttons(self, shape: Shape, roam: ui::Roam) -> [AnyElement; 3] {
         let Self { on, parts } = self;
+        let stop = move |b: nsh_base::ButtonElement, on: Memo<bool>| roam.item(b, move || on.get());
         let categories =
             computed(move || parts.with(|p| p.as_ref().map(|p| p.categories.clone()).unwrap_or_default()));
         [
             when(
                 move || parts.with(|p| p.as_ref().is_some_and(|p| p.quick > 0)),
                 move || {
-                    ui::shelf_button(
-                        shape,
-                        ui::Mark::Icon(icons::STAR, Tint::Amber),
-                        || t!("checkout.quick_items"),
-                        move || parts.with(|p| p.as_ref().map(|p| p.quick)),
-                        self.is(ShelfDto::Quick),
-                        move || on.set(ShelfDto::Quick),
+                    let now = self.is(ShelfDto::Quick);
+                    stop(
+                        ui::shelf_button(
+                            shape,
+                            ui::Mark::Icon(icons::STAR, Tint::Amber),
+                            || t!("checkout.quick_items"),
+                            move || parts.with(|p| p.as_ref().map(|p| p.quick)),
+                            now,
+                            move || on.set(ShelfDto::Quick),
+                        ),
+                        now,
                     )
                 },
             )
             .into_element(),
-            ui::shelf_button(
-                shape,
-                ui::Mark::Icon(icons::LAYOUT_GRID, Tint::Blue),
-                || t!("common.all"),
-                move || parts.with(|p| p.as_ref().map(|p| p.all)),
-                self.is(ShelfDto::All),
-                move || on.set(ShelfDto::All),
-            )
-            .into_element(),
+            {
+                let now = self.is(ShelfDto::All);
+                stop(
+                    ui::shelf_button(
+                        shape,
+                        ui::Mark::Icon(icons::LAYOUT_GRID, Tint::Blue),
+                        || t!("common.all"),
+                        move || parts.with(|p| p.as_ref().map(|p| p.all)),
+                        now,
+                        move || on.set(ShelfDto::All),
+                    ),
+                    now,
+                )
+                .into_element()
+            },
             each(
                 categories,
                 // Another look makes another button.
@@ -268,13 +286,17 @@ impl Shelves {
                 move |k, _| {
                     let (id, look) = untracked(|| k.with(|k| (k.category_id, k.look)));
                     let what = ShelfDto::Category { category_id: id };
-                    ui::shelf_button(
-                        shape,
-                        ui::Mark::Product(look),
-                        move || k.with(|k| k.name.clone()),
-                        move || k.with(|k| Some(k.count)),
-                        self.is(what),
-                        move || on.set(what),
+                    let now = self.is(what);
+                    stop(
+                        ui::shelf_button(
+                            shape,
+                            ui::Mark::Product(look),
+                            move || k.with(|k| k.name.clone()),
+                            move || k.with(|k| Some(k.count)),
+                            now,
+                            move || on.set(what),
+                        ),
+                        now,
                     )
                 },
             )
@@ -295,6 +317,7 @@ fn strip(shelves: Shelves) -> impl IntoElement {
     });
     dynamic(move || {
         let shape = shape.get();
+        let roam = ui::Roam::new();
         Some(untracked(|| {
             scroll()
                 .horizontal()
@@ -304,13 +327,13 @@ fn strip(shelves: Shelves) -> impl IntoElement {
                 // The outline of the one with the keyboard is not cut.
                 .mx(px(-4.0))
                 .child(
-                    view()
+                    roam.area(view())
                         .flex_row()
                         .gap(px(10.0))
                         .p(px(4.0))
                         .role(AccessibilityRole::Tablist)
                         .label(|| SharedString::from(t!("checkout.which_items")))
-                        .children(shelves.buttons(shape)),
+                        .children(shelves.buttons(shape, roam)),
                 )
                 .into_element()
         }))
@@ -319,6 +342,7 @@ fn strip(shelves: Shelves) -> impl IntoElement {
 
 /// Beside the products, under each other.
 fn column(shelves: Shelves) -> impl IntoElement {
+    let roam = ui::Roam::new();
     ui::scroller()
         .flex_grow(0.0)
         .flex_shrink(0.0)
@@ -327,13 +351,24 @@ fn column(shelves: Shelves) -> impl IntoElement {
         .mt(px(-4.0))
         .ml(px(-4.0))
         .child(
-            view()
+            roam.area(view())
                 .gap(px(6.0))
                 .p(px(4.0))
                 .role(AccessibilityRole::Tablist)
                 .label(|| SharedString::from(t!("checkout.which_items")))
-                .children(shelves.buttons(Shape::Row)),
+                .children(shelves.buttons(Shape::Row, roam)),
         )
+}
+
+/// "S · M · L · XL" where that is short enough to read at a glance, else how many there are.
+fn kinds(variants: &[CatalogHitDto]) -> String {
+    let labels: Vec<&str> = variants.iter().map(|v| v.label.as_str()).collect();
+    let length: usize = labels.iter().map(|l| l.chars().count()).sum();
+    if length <= 14 && labels.iter().all(|l| !l.is_empty()) {
+        labels.join(" · ")
+    } else {
+        t!("checkout.n_kinds", n = variants.len())
+    }
 }
 
 /// "24 in stock", where one thing is counted.
@@ -358,9 +393,80 @@ fn price_range(c: Cart, variants: &[CatalogHitDto]) -> String {
         (Some(low), Some(high)) if low != high => {
             format!("{} – {}", c.till.money(low), c.till.money(high))
         }
-        (Some(only), _) => c.till.money(only),
+        (Some(only), _) => {
+            let unit = variants.first().map_or(Unit::Ea, |v| v.unit);
+            c.till.price_of(only, unit)
+        }
         _ => String::new(),
     }
+}
+
+/// The quick items over the bill, where everything else is scanned: bananas and bread have no barcode.
+/// Nothing in a shop that marked none.
+pub fn strip_of_quick_items(c: Cart) -> impl IntoElement {
+    let items = signal(Vec::<ShelfProductDto>::new());
+    effect(move || {
+        c.shelf_asked();
+        spawn(async move {
+            let page = c
+                .till
+                .ask(|s| async move { api::sale::catalog_shelf(&s, ShelfDto::Quick, 0, 20).await })
+                .await;
+            if let Ok(page) = page {
+                items.try_set(page.products);
+            }
+        });
+    });
+    when(
+        move || !items.with(Vec::is_empty),
+        move || {
+            let roam = ui::Roam::new();
+            scroll()
+                .horizontal()
+                .scrollbar(false)
+                .flex_grow(0.0)
+                .flex_shrink(0.0)
+                .child(
+                    roam.area(view())
+                        .flex_row()
+                        .gap_2()
+                        .px_4()
+                        .pt(px(4.0))
+                        .pb_3()
+                        .role(AccessibilityRole::Toolbar)
+                        .label(|| SharedString::from(t!("checkout.quick_items")))
+                        .child(each(
+                            items,
+                            |p| (p.product_id, p.look.icon, p.look.colour),
+                            move |p, _| {
+                                let p = untracked(|| p.get());
+                                let name = p.name.clone();
+                                let press = move || match p.variants.as_slice() {
+                                    [only] => c.add(
+                                        only.variant_id,
+                                        full_name(&only.name, &only.label),
+                                        only.unit,
+                                        AddViaDto::QuickSelect,
+                                    ),
+                                    // Which of them is asked where they all stand.
+                                    _ => c.ask(Ask::Quick),
+                                };
+                                roam.item(
+                                    ui::shelf_button(
+                                        Shape::Pill,
+                                        ui::Mark::Product(p.look),
+                                        move || name.clone(),
+                                        || None,
+                                        computed(|| false),
+                                        press,
+                                    ),
+                                    || false,
+                                )
+                            },
+                        )),
+                )
+        },
+    )
 }
 
 /// The items over the till, where the window has no room for them beside the bill.

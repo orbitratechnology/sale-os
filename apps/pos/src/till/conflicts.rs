@@ -7,7 +7,7 @@ use super::money;
 use super::records::{self, Loaded};
 use super::state::{Screen, Till, till};
 use super::words;
-use crate::ui::{self, Kind, Tone, icons};
+use crate::ui::{self, Holds, Kind, Tone, icons};
 use nsh_base::radio_group;
 use nsh_core::prelude::*;
 use pos_domain::Money;
@@ -362,10 +362,16 @@ fn field(f: Field, exponent: u8) -> impl IntoElement {
             move || f.keep.get() == Keep::Other,
             move || {
                 let label = move || t!("sync.new_field", field = name());
-                if f.typed == Some(Typed::Text) {
-                    ui::text_input(label, f.other).auto_focus(true)
+                let holds = match f.typed {
+                    Some(Typed::Money) => till().amounts(),
+                    Some(Typed::Number) => Holds::Quantity,
+                    _ => Holds::Words(200),
+                };
+                let field = ui::text_input(label, holds, f.other).auto_focus(true);
+                if holds.number() {
+                    field.max_w(px(160.0))
                 } else {
-                    ui::number_text(label, f.other).auto_focus(true).max_w(px(160.0))
+                    field
                 }
             },
         ))

@@ -32,7 +32,6 @@ use pos_domain::CartLineId;
 pub use asks::ask;
 pub use cart::Exchange;
 pub use find::full_name;
-pub use layout::shop_look;
 pub use lines::amount;
 pub use pay::short_way;
 pub use summary::charge_rows;
@@ -58,6 +57,10 @@ pub fn checkout() -> impl IntoElement {
                 .style_when(move || phone() && busy(c), |s| s.hidden())
                 .child(entry(beside))
                 .child(messages())
+                .child(when(
+                    move || !beside.get() && !busy(c),
+                    move || shelf::strip_of_quick_items(c),
+                ))
                 .child(when(beside, move || {
                     view()
                         .flex_1()
@@ -294,15 +297,7 @@ fn message(c: Cart, m: Message) -> AnyElement {
     let close = move || ui::tool_button(icons::X, || t!("common.close"), move || c.hush());
     match m {
         Message::Info(_) => notice(tone, icons::INFO, says).child(close()),
-        Message::Problem(e) => {
-            let reference: String = {
-                let id = e.correlation_id.as_str();
-                id.get(id.len().saturating_sub(8)..).unwrap_or(id).to_owned()
-            };
-            notice(tone, icons::CIRCLE_ALERT, says)
-                .child(ui::caption(move || format!("{} {reference}", t!("common.ref"))))
-                .child(close())
-        }
+        Message::Problem(_) => notice(tone, icons::CIRCLE_ALERT, says).child(close()),
         Message::NotFound { code, .. } => {
             let (other, create) = (code.clone(), code.clone());
             // Digits are a barcode; anything else is a name somebody typed.

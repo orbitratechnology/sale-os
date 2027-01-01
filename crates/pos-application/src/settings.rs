@@ -39,6 +39,8 @@ pub enum SettingKind {
     },
     /// A category's id, or `null`.
     Category,
+    /// A colour: one of those the app offers by name, or `#rrggbb`.
+    Colour,
     /// The rate of another setting from a day on (`pos_domain::pricing::RateChange`), or `null`.
     RateChange,
 }
@@ -82,8 +84,27 @@ pub fn takes_orders(mode: &str, shop_kind: &str) -> bool {
     }
 }
 
+/// How a setting starts in a kind of shop, where that is not as everywhere. A meal and a haircut are
+/// not counted in stock, and nobody orders a hundred of them.
+pub fn starts_as(key: &str, shop_kind: &str) -> Option<Value> {
+    let served = matches!(shop_kind, "restaurant" | "cafe" | "services");
+    match key {
+        "catalog.default_track_stock" if served => Some(Value::Bool(false)),
+        "cart.ask_above_quantity" if served => Some(Value::from(30)),
+        "cart.ask_above_quantity" if matches!(shop_kind, "fashion" | "beauty" | "electronics") => {
+            Some(Value::from(20))
+        }
+        _ => None,
+    }
+}
+
 /// The setting that says what kind of shop this is.
 pub const SHOP_KIND: &str = "business.kind";
+/// The shop's own colour.
+pub const BRAND_COLOUR: &str = "brand.colour";
+/// What the customer's screen says while nobody is served, and what it shows beside it.
+pub const DISPLAY_GREETING: &str = "display.greeting";
+pub const DISPLAY_IDLE: &str = "display.idle";
 
 /// Every business setting. Order is the settings screen's order.
 pub const REGISTRY: &[SettingDef] = &[
@@ -93,16 +114,48 @@ pub const REGISTRY: &[SettingDef] = &[
             "\"other\"",
             "\"cafe\"",
             "\"restaurant\"",
+            "\"bakery\"",
             "\"grocery\"",
+            "\"supermarket\"",
             "\"fashion\"",
             "\"beauty\"",
+            "\"pharmacy\"",
+            "\"electronics\"",
             "\"hardware\"",
+            "\"books\"",
             "\"services\"",
         ]),
         default: "\"other\"",
         group: "Checkout",
         label: "What the shop sells",
         help: "How the checkout is laid out on every till that did not choose a layout of its own.",
+    },
+    SettingDef {
+        key: BRAND_COLOUR,
+        kind: SettingKind::Colour,
+        default: "\"blue\"",
+        group: "Branding",
+        label: "The shop's colour",
+        help: "What is pressed and what is chosen has it, on every till and on the customer's screen.",
+    },
+    SettingDef {
+        key: DISPLAY_GREETING,
+        kind: SettingKind::Lines {
+            max_lines: 2,
+            max_chars: 60,
+        },
+        default: "[]",
+        group: "Branding",
+        label: "Greeting on the customer's screen",
+        help: "Shown while nobody is served, over the shop's name. Empty: a welcome in the till's language.",
+    },
+    SettingDef {
+        key: DISPLAY_IDLE,
+        kind: SettingKind::Choice(&["\"products\"", "\"pictures\"", "\"nothing\""]),
+        default: "\"products\"",
+        group: "Branding",
+        label: "Beside the greeting",
+        help: "Products with their prices pass by, or the shop's own pictures, or only the logo and the greeting.",
     },
     SettingDef {
         key: "cart.ask_above_quantity",
@@ -483,6 +536,15 @@ pub fn validate(key: &str, value: &Value) -> Result<&'static SettingDef, Setting
                 return wrong(format!("up to {max} products, each once"));
             }
         }
+        SettingKind::Colour => {
+            let ok = value.as_str().is_some_and(|s| match s.strip_prefix('#') {
+                Some(hex) => hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()),
+                None => (1..=20).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase()),
+            });
+            if !ok {
+                return wrong("a colour's name or #rrggbb".into());
+            }
+        }
         SettingKind::RateChange => {
             if serde_json::from_value::<Option<RateChange>>(value.clone()).is_err() {
                 return wrong("a rate and the day it begins, or nothing".into());
@@ -757,6 +819,7 @@ pub fn settings_doc() -> String {
             SettingKind::PaymentCode => "payment QR code, or null".to_owned(),
             SettingKind::Products { max } => format!("up to {max} product ids"),
             SettingKind::Category => "category id, or null".to_owned(),
+            SettingKind::Colour => "a colour's name, or `#rrggbb`".to_owned(),
             SettingKind::RateChange => "rate (ppm) and the day it begins, or null".to_owned(),
             SettingKind::Lines { max_lines, max_chars } => {
                 format!("up to {max_lines} lines × {max_chars} chars")

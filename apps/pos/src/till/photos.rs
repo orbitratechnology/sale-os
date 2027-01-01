@@ -36,7 +36,7 @@ pub fn provide(store: Till) {
         match found {
             Ok(jpeg) => jpeg.map(|j| shown(&j)),
             Err(e) => {
-                tracing::warn!("a photo was not read: {e}");
+                tracing::warn!(error = %e, "a photo was not read");
                 None
             }
         }
@@ -98,7 +98,7 @@ async fn taken(store: Till) -> Option<Given> {
             None
         }
         Err(e) => {
-            tracing::warn!("no photo of a product: {e}");
+            tracing::warn!(error = %e, "no photo of a product");
             store
                 .notices
                 .problem(t!("common.the_camera_did_not_give_a_photo"));
@@ -112,7 +112,7 @@ pub async fn prepared(bytes: Vec<u8>) -> Result<Vec<u8>, ApiError> {
     background(async move { api::photo_prepare(&bytes) })
         .await
         .unwrap_or_else(|e| {
-            tracing::error!("a picture stopped the till's work on it: {e}");
+            tracing::error!(error = %e, "a picture stopped the till's work on it");
             Err(ApiError::coded(pos_domain::ErrorCode::Internal, "photo"))
         })
 }

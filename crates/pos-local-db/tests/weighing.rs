@@ -234,7 +234,7 @@ async fn only_a_stable_positive_weight_is_sold() {
     assert_eq!(refused(vec![Ok(Underload)]).await, WeighRefusal::Underload);
     assert_eq!(
         refused(vec![Err(DeviceError::Disconnected("COM3 not found".into()))]).await,
-        WeighRefusal::Failed("the device is not connected: COM3 not found".into())
+        WeighRefusal::Failed(pos_device_ports::Trouble::NotThere)
     );
     // Still moving after the settle time (3 s): refused, after asking several times.
     let before = t.device.reads();

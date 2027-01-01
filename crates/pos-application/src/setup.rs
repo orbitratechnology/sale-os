@@ -30,6 +30,8 @@ pub struct CreateWorkspace {
     pub business_name: String,
     /// One of [`crate::settings::SHOP_KIND`]'s values; `None`: not said.
     pub shop_kind: Option<String>,
+    /// [`crate::settings::BRAND_COLOUR`]; `None`: not said.
+    pub colour: Option<String>,
     pub legal_name: Option<String>,
     pub address: serde_json::Value,
     pub phone: Option<String>,
@@ -126,6 +128,10 @@ impl SetupService {
         let shop_kind = input.shop_kind.map(serde_json::Value::String);
         if let Some(kind) = &shop_kind {
             crate::settings::validate(crate::settings::SHOP_KIND, kind)?;
+        }
+        let colour = input.colour.map(serde_json::Value::String);
+        if let Some(colour) = &colour {
+            crate::settings::validate(crate::settings::BRAND_COLOUR, colour)?;
         }
         let mut names = std::collections::HashSet::new();
         if input
@@ -268,6 +274,13 @@ impl SetupService {
             .outbox(OutboxDraft::tax_category_upserted(ids, &category)?)
             .put_tax_category(category, None);
         for (key, mut value) in crate::settings::defaults() {
+            if let Some(starts) = shop_kind
+                .as_ref()
+                .and_then(serde_json::Value::as_str)
+                .and_then(|kind| crate::settings::starts_as(key, kind))
+            {
+                value = starts;
+            }
             if key == "tax.registered" {
                 value = serde_json::Value::Bool(registered);
             }
@@ -275,6 +288,11 @@ impl SetupService {
                 && let Some(kind) = &shop_kind
             {
                 value = kind.clone();
+            }
+            if key == crate::settings::BRAND_COLOUR
+                && let Some(colour) = &colour
+            {
+                value = colour.clone();
             }
             let s = SettingRecord {
                 business_id: register.business_id,

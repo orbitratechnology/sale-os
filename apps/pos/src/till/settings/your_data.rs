@@ -108,7 +108,7 @@ fn in_short(backups: &BackupStatusDto, cloud: &SyncStatusDto) -> View {
 
 /// One thing that is so.
 fn says(
-    mark: ImageAsset,
+    mark: impl IntoElement,
     name: impl IntoReactive<SharedString>,
     detail: impl IntoReactive<SharedString>,
 ) -> View {
@@ -117,7 +117,7 @@ fn says(
         .gap_3()
         .px_5()
         .py_3()
-        .child(ui::quiet_icon(mark).mt(px(2.0)))
+        .child(view().mt(px(2.0)).child(mark))
         .child(
             view()
                 .flex_1()
@@ -131,11 +131,11 @@ fn says(
 fn places(backups: &BackupStatusDto, cloud: &SyncStatusDto) -> impl Iterator<Item = View> + use<> {
     let (encrypted, part) = (backups.encrypted, cloud.part);
     let device = says(
-        if os().is_desktop() {
+        ui::quiet_icon(if os().is_desktop() {
             icons::MONITOR
         } else {
             icons::SMARTPHONE
-        },
+        }),
         || t!("recover.this_device"),
         move || {
             if encrypted {
@@ -147,19 +147,17 @@ fn places(backups: &BackupStatusDto, cloud: &SyncStatusDto) -> impl Iterator<Ite
     );
     let copies = backups.places.clone().into_iter().map(move |p| {
         let online = p.online;
-        says(
-            if online { icons::CLOUD } else { icons::HARD_DRIVE },
-            p.name,
-            move || match (encrypted, online) {
+        says(ui::place_mark(&p.name, online), p.name, move || {
+            match (encrypted, online) {
                 (true, true) => t!("data.encrypted_backups_on_a_drive"),
                 (true, false) => t!("data.encrypted_backups"),
                 (false, _) => t!("data.open_backups"),
-            },
-        )
+            }
+        })
     });
     let cloud = linked(cloud).then(|| {
         says(
-            icons::CLOUD,
+            ui::quiet_icon(icons::CLOUD),
             || t!("data.the_shops_cloud"),
             || t!("data.what_the_cloud_has"),
         )
@@ -167,12 +165,12 @@ fn places(backups: &BackupStatusDto, cloud: &SyncStatusDto) -> impl Iterator<Ite
     let others = match part {
         ShopPart::Alone => None,
         ShopPart::Main => Some(says(
-            icons::MONITOR_SMARTPHONE,
+            ui::quiet_icon(icons::MONITOR_SMARTPHONE),
             || t!("data.the_other_tills"),
             || t!("data.the_other_tills_what"),
         )),
         ShopPart::Joined => Some(says(
-            icons::MONITOR,
+            ui::quiet_icon(icons::MONITOR),
             || t!("data.the_main_till"),
             || t!("data.the_main_till_what"),
         )),
@@ -186,21 +184,21 @@ fn internet(backups: &BackupStatusDto, cloud: &SyncStatusDto) -> impl Iterator<I
     let sent = [
         linked.then(|| {
             says(
-                icons::CLOUD,
+                ui::quiet_icon(icons::CLOUD),
                 || t!("data.to_your_cloud"),
                 || t!("data.to_your_cloud_what"),
             )
         }),
         drives.then(|| {
             says(
-                icons::HARD_DRIVE,
+                ui::quiet_icon(icons::HARD_DRIVE),
                 || t!("data.to_your_drive"),
                 || t!("data.to_your_drive_what"),
             )
         }),
         updates::known().then(|| {
             says(
-                icons::DOWNLOAD,
+                ui::quiet_icon(icons::DOWNLOAD),
                 || t!("data.newer_versions"),
                 || t!("data.newer_versions_what"),
             )
@@ -208,7 +206,7 @@ fn internet(backups: &BackupStatusDto, cloud: &SyncStatusDto) -> impl Iterator<I
     ];
     let nothing = sent.iter().all(Option::is_none).then(|| {
         says(
-            icons::CLOUD_OFF,
+            ui::quiet_icon(icons::CLOUD_OFF),
             || t!("data.nothing_goes_out"),
             || t!("data.nothing_goes_out_what"),
         )
@@ -220,17 +218,17 @@ fn readers(cloud: &SyncStatusDto) -> impl Iterator<Item = View> + use<> {
     let linked = linked(cloud);
     [
         says(
-            icons::USERS,
+            ui::quiet_icon(icons::USERS),
             || t!("data.you_and_your_staff"),
             || t!("data.you_and_your_staff_what"),
         ),
         says(
-            icons::KEY_ROUND,
+            ui::quiet_icon(icons::KEY_ROUND),
             || t!("data.whoever_has_the_key"),
             || t!("data.whoever_has_the_key_what"),
         ),
         says(
-            icons::SHIELD_CHECK,
+            ui::quiet_icon(icons::SHIELD_CHECK),
             || t!("data.the_makers_of_sale_os"),
             move || {
                 if linked {
@@ -241,7 +239,7 @@ fn readers(cloud: &SyncStatusDto) -> impl Iterator<Item = View> + use<> {
             },
         ),
         says(
-            icons::CREDIT_CARD,
+            ui::quiet_icon(icons::CREDIT_CARD),
             || t!("data.card_numbers"),
             || t!("data.card_numbers_what"),
         ),

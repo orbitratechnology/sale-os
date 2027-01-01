@@ -3,7 +3,7 @@
 
 use crate::till::photos::{self, Given};
 use crate::till::state::{Till, till};
-use crate::ui::{self, Kind, Slot, Width, icons};
+use crate::ui::{self, Holds, Kind, Slot, Width, icons};
 use nsh_base::theme;
 use nsh_core::element::{FileDropEvent, ImageSrc};
 use nsh_core::prelude::*;
@@ -147,7 +147,7 @@ impl Many {
                     .await;
                 match set {
                     Ok(()) => kept += 1,
-                    Err(e) => tracing::warn!("a photo was not kept: {e}"),
+                    Err(e) => tracing::warn!(error = %e, "a photo was not kept"),
                 }
                 self.busy.set(Some((i + 1, total)));
             }
@@ -359,7 +359,7 @@ fn finder(store: Till, found: impl Fn(Whose) + Copy + 'static) -> impl IntoEleme
     view()
         .gap_1()
         .child(
-            ui::text_input(|| t!("catalog.which_product_is_it"), typed)
+            ui::text_input(|| t!("catalog.which_product_is_it"), Holds::Search, typed)
                 .placeholder(|| t!("catalog.which_product_is_it")),
         )
         .child(each(

@@ -4,16 +4,20 @@
 
 use super::centred;
 use super::sign_in::{is_pin, pin_field};
+use crate::brand;
+use crate::places;
 use crate::till::checkout::layout;
 use crate::till::errors::describe;
 use crate::till::join;
 use crate::till::money::percent_to_ppm;
 use crate::till::shell::phone;
+use crate::till::shop::profile;
 use crate::till::state::till;
-use crate::ui::{self, Kind, Tone, icons};
+use crate::ui::{self, Holds, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
-use pos_domain::catalog::Tint;
+use pos_domain::catalog::{Glyph, Tint};
+use pos_domain::geo;
 use pos_runtime::api;
 use pos_runtime::dto::{CreateWorkspaceInput, TaxRateInput};
 
@@ -69,6 +73,12 @@ struct Draft {
     business: Signal<String>,
     /// What kind of shop it is; the checkout is laid out for it.
     kind: Signal<&'static str>,
+    /// The shop's colour: everything is shown in it from then on. It is what suits the kind of shop
+    /// until one is picked.
+    colour: Signal<String>,
+    picked: Signal<bool>,
+    /// The shop starts with the usual categories of its kind.
+    categories: Signal<bool>,
     address: Signal<String>,
     phone: Signal<String>,
     email: Signal<String>,
@@ -86,29 +96,34 @@ fn trimmed(s: Signal<String>) -> String {
     s.with(|s| s.trim().to_owned())
 }
 
-fn letters(s: &str, n: usize) -> bool {
-    s.len() == n && s.bytes().all(|b| b.is_ascii_alphabetic())
-}
-
 impl Draft {
-    /// Region, time zone and currency start as the device's.
+    /// Country, time zone and currency start as what follows from where the device is.
     fn new() -> Self {
-        let device = locale_settings();
-        let country = locale().region().unwrap_or_default().to_ascii_uppercase();
+        let (country, zone) = places::of_this_device();
+        let there = geo::country(country);
+        let currency = there.map_or("", |c| c.currency);
+        // A computer that keeps the time of no country in particular says nothing about the shop.
+        let zone = there
+            .filter(|c| !c.zones.contains(&zone.as_str()))
+            .and_then(|c| c.zones.first())
+            .map_or(zone, |first| (*first).to_owned());
         let empty = || signal(String::new());
         Self {
             business: empty(),
             kind: signal("other"),
+            colour: signal("blue".to_owned()),
+            picked: signal(false),
+            categories: signal(true),
             address: empty(),
             phone: empty(),
             email: empty(),
-            currency: signal(currency_of(&country).to_owned()),
-            country: signal(country),
-            timezone: signal(device.time_zone.as_str().to_owned()),
+            currency: signal(currency.to_owned()),
+            country: signal(country.to_owned()),
+            timezone: signal(zone),
             prices_include_tax: signal(true),
             rates: signal(vec![Rate {
                 id: 0,
-                name: signal("Standard".to_owned()),
+                name: empty(),
                 percent: empty(),
             }]),
             owner: empty(),
@@ -122,16 +137,15 @@ impl Draft {
         match step {
             Step::Business => trimmed(self.business)
                 .is_empty()
-                .then(|| t!("setup.enter_the_business_name")),
+                .then(|| t!("setup.enter_the_business_name"))
+                .or_else(|| self.phone.with(|p| Holds::Phone.wrong(p)))
+                .or_else(|| self.email.with(|e| Holds::Email.wrong(e))),
             Step::Region => {
-                if !letters(&trimmed(self.country), 2) {
-                    Some(t!("setup.enter_a_two_letter_country_code"))
-                } else if trimmed(self.timezone).is_empty() {
-                    Some(t!("setup.enter_a_time_zone_e_g"))
-                } else {
-                    (!letters(&trimmed(self.currency), 3))
-                        .then(|| t!("setup.enter_a_three_letter_currency_code"))
-                }
+                let none = |s: Signal<String>| s.with(String::is_empty);
+                none(self.country)
+                    .then(|| t!("setup.choose_the_country"))
+                    .or_else(|| none(self.timezone).then(|| t!("setup.choose_the_time_zone")))
+                    .or_else(|| none(self.currency).then(|| t!("setup.choose_the_currency")))
             }
             Step::Tax => self.check_rates(),
             Step::Owner => {
@@ -153,8 +167,7 @@ impl Draft {
             .get()
             .into_iter()
             .map(|r| (trimmed(r.name), trimmed(r.percent)))
-            // The suggested name alone is not a rate yet.
-            .filter(|(name, percent)| !percent.is_empty() || !(name.is_empty() || name == "Standard"))
+            .filter(|(name, percent)| !percent.is_empty() || !name.is_empty())
             .collect()
     }
 
@@ -187,13 +200,14 @@ impl Draft {
             }),
             phone: some(trimmed(self.phone)),
             email: some(trimmed(self.email)),
-            country_code: trimmed(self.country).to_uppercase(),
+            country_code: trimmed(self.country),
             timezone: trimmed(self.timezone),
-            currency_code: trimmed(self.currency).to_uppercase(),
+            currency_code: trimmed(self.currency),
             prices_include_tax: self.prices_include_tax.get(),
             location_name: "Main".into(),
             register_name: "Till 1".into(),
             shop_kind: Some(self.kind.get().to_owned()),
+            colour: Some(self.colour.get()),
             owner_name: trimmed(self.owner),
             owner_pin: self.pin.get(),
             tax_rates: self
@@ -210,29 +224,21 @@ impl Draft {
     }
 }
 
-fn currency_of(country: &str) -> &'static str {
-    match country {
-        "LK" => "LKR",
-        "GB" => "GBP",
-        "US" => "USD",
-        "CA" => "CAD",
-        "AU" => "AUD",
-        "NZ" => "NZD",
-        "IE" | "DE" | "FR" | "ES" | "IT" | "NL" | "BE" | "AT" | "PT" | "FI" => "EUR",
-        "NG" => "NGN",
-        "GH" => "GHS",
-        "KE" => "KES",
-        "ZA" => "ZAR",
-        "IN" => "INR",
-        "AE" => "AED",
-        "SA" => "SAR",
-        "JP" => "JPY",
-        "KW" => "KWD",
-        "SG" => "SGD",
-        "MY" => "MYR",
-        "PH" => "PHP",
-        _ => "",
-    }
+/// What the tax on sales is called in a country and what it is, where that is the same for most
+/// goods.
+fn usual_tax(country: &str) -> Option<(&'static str, &'static str)> {
+    Some(match country {
+        "LK" => ("VAT", "18"),
+        "GB" => ("VAT", "20"),
+        "AE" => ("VAT", "5"),
+        "SA" => ("VAT", "15"),
+        "ZA" => ("VAT", "15"),
+        "KE" => ("VAT", "16"),
+        "SG" => ("GST", "9"),
+        "AU" => ("GST", "10"),
+        "NZ" => ("GST", "15"),
+        _ => return None,
+    })
 }
 
 #[component]
@@ -243,6 +249,8 @@ pub fn Setup() -> impl IntoElement {
     let problem = signal(None::<String>);
     let busy = signal(false);
     let forward = element_ref();
+    // What a phone number looks like there.
+    effect(move || draft.country.with(|c| ui::phones_of(c)));
     // A till that has a backup can come back here instead.
     let ways = signal(api::recover::RecoverWaysDto::default());
     let restoring = signal(false);
@@ -254,15 +262,20 @@ pub fn Setup() -> impl IntoElement {
             .await;
         ways.set(found.unwrap_or_default());
     });
-    // The review has no field to type in: Enter creates the shop.
+    // These have no field to type in: Enter goes on, and creates the shop in the end.
     effect(move || {
-        if step.get() == Step::Review {
+        if matches!(step.get(), Step::Region | Step::Review) {
             forward.focus();
         }
     });
 
     let create = move || {
         let input = draft.input();
+        let first: Vec<(String, Glyph)> = untracked(|| {
+            let all = profile(draft.kind.get()).categories;
+            let wanted = if draft.categories.get() { all } else { &[] };
+            wanted.iter().map(|(name, glyph)| (t!(*name), *glyph)).collect()
+        });
         let pin = draft.pin.get_untracked();
         busy.set(true);
         store.start(async move {
@@ -272,6 +285,18 @@ pub fn Setup() -> impl IntoElement {
                     // A real, audited sign-in. If it fails, the sign-in screen is next anyway.
                     if let Err(e) = api::app::auth_login(&s, made.owner_user_id, pin).await {
                         tracing::warn!(code = e.code.as_str(), "sign-in after setup failed");
+                        return Ok(());
+                    }
+                    for (name, glyph) in first {
+                        let icon = Some(glyph);
+                        let colour = Some(glyph.tint());
+                        // The shop is there without them too.
+                        if let Err(e) =
+                            api::config::category_save(&s, None, name, None, icon, colour, None).await
+                        {
+                            tracing::warn!(code = e.code.as_str(), "a first category was not made");
+                            break;
+                        }
                     }
                     Ok(())
                 })
@@ -455,52 +480,148 @@ fn steps(step: Signal<Step>) -> impl IntoElement {
         .child(when(phone, move || ui::caption(move || step.get().name())))
 }
 
-fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {
-    let entry = move |label: fn() -> String, value: Signal<String>, first: bool| {
-        ui::field(
-            label,
-            ui::none,
-            ui::none,
-            ui::text_input(label, value)
-                .auto_focus(first)
-                .on_submit(ui::entered(move |_| next())),
-        )
-        .flex_1()
-        .min_w(px(180.0))
+/// What the kind of shop usually sells, to start with.
+fn first_categories(draft: Draft) -> impl IntoElement {
+    let names = move || {
+        profile(draft.kind.get())
+            .categories
+            .iter()
+            .map(|(name, _)| t!(*name))
+            .collect::<Vec<_>>()
+            .join(" · ")
     };
+    ui::inset().px_4().py_2().gap_1().child(ui::toggle_row(
+        || t!("shops.start_with_these_categories"),
+        move || format!("{}\n{}", names(), t!("shops.start_with_these_categories_help")),
+        move || draft.categories.get(),
+        move |on| draft.categories.set(on),
+    ))
+}
+
+fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {
     let side_by_side = || view().flex_row().flex_wrap().gap_3();
+    let wide = |e: ui::Entry| e.show().flex_1().min_w(px(180.0));
     let body = view().gap_4();
     match step {
         Step::Business => body
-            .child(entry(|| t!("common.business_name"), draft.business, true))
+            .child(
+                ui::entry(|| t!("common.business_name"), Holds::Name(80), draft.business)
+                    .example(|| t!("setup.eg_business"))
+                    .first(true)
+                    .go(next),
+            )
             .child(
                 view()
                     .gap_2()
                     .child(ui::strong(|| t!("setup.kind_of_shop")))
                     .child(layout::shops(
                         move || draft.kind.get().to_owned(),
-                        move |kind| draft.kind.set(kind),
+                        move |kind| {
+                            draft.kind.set(kind);
+                            if !draft.picked.get_untracked() {
+                                let colour = profile(kind).colour;
+                                brand::show(colour);
+                                draft.colour.set(colour.to_owned());
+                            }
+                        },
+                    ))
+                    .child(when(
+                        move || !profile(draft.kind.get()).categories.is_empty(),
+                        move || first_categories(draft),
+                    )),
+            )
+            .child(
+                view()
+                    .gap_2()
+                    .child(ui::strong(|| t!("branding.colour")))
+                    .child(ui::swatches(
+                        move || draft.colour.get(),
+                        move |colour| {
+                            brand::show(colour);
+                            draft.picked.set(true);
+                            draft.colour.set(colour.to_owned());
+                        },
                     )),
             )
             .child(ui::field(
                 || t!("setup.address_printed_on_receipts_one_line"),
                 ui::none,
                 ui::none,
-                ui::text_input(|| t!("setup.address_printed_on_receipts_one_line"), draft.address)
-                    .multiline(true)
-                    .min_h(|| px(76.0)),
+                ui::text_input(
+                    || t!("setup.address_printed_on_receipts_one_line"),
+                    Holds::Lines(4, 80),
+                    draft.address,
+                )
+                .placeholder(|| t!("setup.eg_address"))
+                .min_h(|| px(76.0)),
             ))
             .child(
                 side_by_side()
-                    .child(entry(|| t!("setup.phone_optional"), draft.phone, false))
-                    .child(entry(|| t!("setup.email_optional"), draft.email, false)),
+                    .child(wide(
+                        ui::entry(|| t!("setup.phone_optional"), Holds::Phone, draft.phone).go(next),
+                    ))
+                    .child(wide(
+                        ui::entry(|| t!("setup.email_optional"), Holds::Email, draft.email).go(next),
+                    )),
             ),
-        Step::Region => body.child(
-            side_by_side()
-                .child(entry(|| t!("setup.country_code"), draft.country, true))
-                .child(entry(|| t!("common.time_zone"), draft.timezone, false))
-                .child(entry(|| t!("common.currency"), draft.currency, false)),
-        ),
+        Step::Region => {
+            // The rest follows from the country, and can still be another.
+            let moved = move |code: String| {
+                batch(|| {
+                    if let Some(c) = geo::country(&code) {
+                        draft.currency.set(c.currency.to_owned());
+                        if let Some(first) = c.zones.first() {
+                            draft.timezone.set((*first).to_owned());
+                        }
+                    }
+                    draft.country.set(code);
+                });
+            };
+            body.child(ui::field(
+                || t!("settings.country"),
+                ui::none,
+                ui::none,
+                ui::choice_of(
+                    || t!("settings.country"),
+                    places::countries,
+                    move || draft.country.get(),
+                    moved,
+                ),
+            ))
+            .child(
+                side_by_side()
+                    .child(
+                        ui::field(
+                            || t!("common.currency"),
+                            ui::none,
+                            ui::none,
+                            ui::choice_of(
+                                || t!("common.currency"),
+                                places::currencies,
+                                move || draft.currency.get(),
+                                move |c| draft.currency.set(c),
+                            ),
+                        )
+                        .flex_1()
+                        .min_w(px(220.0)),
+                    )
+                    .child(
+                        ui::field(
+                            || t!("common.time_zone"),
+                            ui::none,
+                            ui::none,
+                            ui::choice_of(
+                                || t!("common.time_zone"),
+                                move || draft.country.with(|c| places::zones(c)),
+                                move || draft.timezone.get(),
+                                move |z| draft.timezone.set(z),
+                            ),
+                        )
+                        .flex_1()
+                        .min_w(px(220.0)),
+                    ),
+            )
+        }
         Step::Tax => body
             .child(ui::toggle_row(
                 || t!("setup.prices_include_tax"),
@@ -515,6 +636,27 @@ fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {
                 move |on| draft.prices_include_tax.set(on),
             ))
             .child(ui::muted(|| t!("setup.up_to_n_rates_now_more", n = MOST_RATES)))
+            .child(dynamic(move || {
+                // One press where nothing is typed yet.
+                let (name, percent) = draft.country.with(|c| usual_tax(c))?;
+                let first = draft.rates.with(|r| r.first().copied())?;
+                let empty = first.percent.with(String::is_empty) && first.name.with(String::is_empty);
+                empty.then(|| {
+                    ui::icon_button(
+                        Kind::Soft,
+                        icons::PERCENT,
+                        t!("setup.use_the_usual_rate", name = name, percent = percent),
+                        move || {
+                            batch(|| {
+                                first.name.set(name.to_owned());
+                                first.percent.set(percent.to_owned());
+                            });
+                        },
+                    )
+                    .self_start()
+                    .into_element()
+                })
+            }))
             .child(each(
                 draft.rates,
                 |r| r.id,
@@ -530,7 +672,9 @@ fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {
                                 name_label,
                                 ui::none,
                                 ui::none,
-                                ui::text_input(name_label, name).on_submit(ui::entered(move |_| next())),
+                                ui::text_input(name_label, Holds::Name(80), name)
+                                    .placeholder(|| t!("setup.eg_tax"))
+                                    .on_submit(ui::entered(move |_| next())),
                             )
                             .flex_1(),
                         )
@@ -539,7 +683,7 @@ fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {
                                 rate_label,
                                 ui::none,
                                 ui::none,
-                                ui::number_text(rate_label, percent)
+                                ui::text_input(rate_label, Holds::Percent, percent)
                                     .auto_focus(move || at.get() == 0)
                                     .on_submit(ui::entered(move |_| next())),
                             )
@@ -568,7 +712,12 @@ fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {
                 },
             )),
         Step::Owner => body
-            .child(entry(|| t!("setup.owners_name"), draft.owner, true))
+            .child(
+                ui::entry(|| t!("setup.owners_name"), Holds::Person, draft.owner)
+                    .example(|| t!("setup.eg_person"))
+                    .first(true)
+                    .go(next),
+            )
             .child(
                 side_by_side()
                     .child(
@@ -597,12 +746,12 @@ fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {
             body.child(line(|| t!("common.business"), trimmed(draft.business)))
                 .child(line(
                     || t!("setup.region"),
-                    format!(
-                        "{} · {} · {}",
-                        trimmed(draft.country).to_uppercase(),
-                        trimmed(draft.timezone),
-                        trimmed(draft.currency).to_uppercase()
-                    ),
+                    [
+                        places::country(&trimmed(draft.country)),
+                        places::zone(&trimmed(draft.timezone)),
+                        places::currency(&trimmed(draft.currency)),
+                    ]
+                    .join(" · "),
                 ))
                 .child(line(|| t!("common.tax"), tax.join(" · ")))
                 .child(line(|| t!("common.owner"), trimmed(draft.owner)))

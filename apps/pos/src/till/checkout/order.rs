@@ -6,7 +6,7 @@ use super::cart::{Ask, Cart};
 use super::find::full_name;
 use crate::till::money;
 use crate::till::native::native;
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Holds, Kind, Tone, Width, icons};
 use nsh_base::theme;
 use nsh_core::{Checked, prelude::*};
 use pos_domain::catalog::Unit;
@@ -296,9 +296,8 @@ pub fn dish(c: Cart, line: CartLineId) -> impl IntoElement {
                             }))
                     }))
                     .child(
-                        ui::text_input(|| t!("orders.note"), note)
+                        ui::text_input(|| t!("orders.note"), Holds::Words(80), note)
                             .placeholder(|| t!("orders.no_onion"))
-                            .max_length(80)
                             .auto_focus(!ui::touch())
                             .on_submit(ui::entered(move |_| done())),
                     ),

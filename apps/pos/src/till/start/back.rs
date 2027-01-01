@@ -323,13 +323,18 @@ fn drive_help() -> String {
 
 fn choose_way(b: Back, ways: RecoverWaysDto, previous: impl Fn() + Copy + 'static) -> View {
     let way = move |name: fn() -> String, help: fn() -> String, act: fn(Back)| {
-        setting(
+        let brand = ui::Brand::of_folder(&name()).map(|b| ui::logo(b, 32.0));
+        let choose = setting(
             name,
             help,
             ui::button(Kind::Secondary, || t!("setup.choose"), move || act(b))
                 .accessibility_label(move || Some(SharedString::from(name())))
                 .disabled(b.asking.busy),
-        )
+        );
+        match brand {
+            Some(logo) => ui::row().pl_5().child(logo).child(choose.flex_1().min_w(px(0.0))),
+            None => choose,
+        }
     };
     let ways = [
         ways.here.then(|| {

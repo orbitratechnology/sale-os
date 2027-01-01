@@ -34,6 +34,18 @@ impl StockQueries for SqliteStore {
         self.bucket_on_hand(location, variants, "sellable").await
     }
 
+    async fn suppliers(&self, limit: u32) -> Result<Vec<String>, QueryError> {
+        sqlx::query_scalar(
+            "SELECT supplier_name FROM inventory_documents
+             WHERE doc_type = 'receipt' AND supplier_name IS NOT NULL AND supplier_name <> ''
+             GROUP BY supplier_name COLLATE NOCASE ORDER BY max(occurred_at) DESC LIMIT ?",
+        )
+        .bind(limit)
+        .fetch_all(self.db().readers())
+        .await
+        .map_err(q)
+    }
+
     async fn stock_history(
         &self,
         variant: VariantId,

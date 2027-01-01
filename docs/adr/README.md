@@ -45,5 +45,7 @@ Template: [0000-template.md](0000-template.md)
 | ADR-039 | [The owner's key is on paper, checked, and can be changed](0039-the-owners-key-on-paper.md) | Accepted |
 | ADR-040 | [Backups go to the owner's Google Drive or OneDrive, with a code on their phone](0040-the-owners-drive-with-a-code.md) | Accepted |
 | ADR-041 | [Several tills in one shop work together through a main till, without a cloud](0041-one-till-is-the-main-till.md) | Accepted |
+| ADR-042 | [The shop picks its colour and its kind, and both are data](0042-the-shop-picks-its-colour-and-its-kind.md) | Accepted |
+| ADR-043 | [Nothing technical reaches a person or a shop's log](0043-nothing-technical-reaches-a-person.md) | Accepted |
 
 The numbers 012, 018 and 021 are retired: ADR-025 replaced what they decided.

@@ -120,6 +120,11 @@ commands! {
     business_logo_choose(business_version: u32);
     business_logo_clear(business_version: u32);
     business_logo_get();
+    business_logo_colour();
+    display_pictures_list();
+    display_picture_get(id: uuid::Uuid);
+    display_picture_add(image: Vec<u8>);
+    display_picture_remove(id: uuid::Uuid);
     devices_list();
     device_save(input: DeviceInputDto);
     device_remove(device_id: DeviceId);
@@ -128,7 +133,8 @@ commands! {
     printer_look_for();
     printer_use_address(host: String, approval_token_id: Option<pos_domain::ApprovalId>);
     printer_profiles();
-    devices_discover(subnet: Option<String>, port: Option<u16>);
+    devices_discover(network: bool);
+    printer_identify(host: String);
     hid_scanners_list();
     scanner_status();
     drawer_open(reason: String, approval_token_id: Option<pos_domain::ApprovalId>);
@@ -238,6 +244,7 @@ commands! {
     stock_rebuild();
     stock_overview(low_only: bool);
     stock_document_get(document_id: pos_domain::InventoryDocumentId);
+    stock_suppliers();
     stock_history(variant_id: VariantId, limit: u32);
     sync_retry_now();
     shop_status();

@@ -40,7 +40,9 @@ pub fn Office() -> impl IntoElement {
     view()
         .flex_1()
         .bg(move || theme().background)
-        .child(when(move || office.signed_in(), shell::shell).otherwise(sign_in::sign_in))
+        .child(ui::guarded(move || {
+            when(move || office.signed_in(), shell::shell).otherwise(sign_in::sign_in)
+        }))
         .child(when(move || office.expired(), sign_in::again))
         .child(notices(office.notices))
 }

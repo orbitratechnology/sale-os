@@ -47,7 +47,7 @@ fn data_dir() -> Option<std::path::PathBuf> {
 fn dev_assets() -> Option<nsh_core::image::AssetBase> {
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let base = here.join(".nsh/cargo-run");
-    for part in ["icons", "fonts", "things"] {
+    for part in ["icons", "fonts", "things", "brands"] {
         let to = base.join("@pos-app").join(part);
         std::fs::create_dir_all(&to).ok()?;
         for file in std::fs::read_dir(here.join("assets").join(part)).ok()?.flatten() {

@@ -1600,6 +1600,37 @@ pub(crate) async fn run_ops(
                 .await
                 .map_err(map_sqlx)?;
             }
+            WriteOp::PutLogo(png) => {
+                st.step()?;
+                match png {
+                    Some(png) => sqlx::query(
+                        "INSERT INTO shop_logo (id, png, set_at) VALUES (1, ?1, ?2)
+                         ON CONFLICT (id) DO UPDATE SET png = ?1, set_at = ?2",
+                    )
+                    .bind(png)
+                    .bind(ctx.occurred_at.as_millis()),
+                    None => sqlx::query("DELETE FROM shop_logo"),
+                }
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
+            }
+            WriteOp::PutDisplayPicture { picture_id, jpeg } => {
+                st.step()?;
+                match jpeg {
+                    Some(jpeg) => sqlx::query(
+                        "INSERT INTO display_pictures (picture_id, jpeg, added_at) VALUES (?1, ?2, ?3)",
+                    )
+                    .bind(picture_id.to_string())
+                    .bind(jpeg)
+                    .bind(ctx.occurred_at.as_millis()),
+                    None => sqlx::query("DELETE FROM display_pictures WHERE picture_id = ?")
+                        .bind(picture_id.to_string()),
+                }
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
+            }
             WriteOp::PutPrintJob { job, detail } => {
                 st.step()?;
                 sqlx::query(

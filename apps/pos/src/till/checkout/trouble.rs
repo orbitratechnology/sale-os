@@ -4,12 +4,14 @@
 use super::cart::{Ask, Cart, cart};
 use crate::till::errors::describe;
 use crate::till::native::native;
+use crate::till::receipts::failure;
 use crate::till::state::Till;
 use crate::ui::{self, Kind, Mark, Tone, Width, icons};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_domain::catalog::Tint;
 use pos_runtime::api;
+use pos_runtime::api::device::PrintedDto;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum What {
@@ -185,8 +187,9 @@ fn printer(store: Till) -> impl IntoElement {
                         .ask(|s| async move { api::device::printer_test(&s).await })
                         .await;
                     said.try_set(Some(match answer {
-                        Ok(t) if t.outcome == "printed" => (true, t!("trouble.it_printed")),
-                        Ok(t) => (false, t.message),
+                        Ok(PrintedDto::Printed) => (true, t!("trouble.it_printed")),
+                        Ok(PrintedDto::Failed { why }) => (false, failure(Some(&why))),
+                        Ok(PrintedDto::Uncertain) => (false, t!("settings.the_printer_did_not_confirm")),
                         Err(e) => (false, describe(&e)),
                     }));
                 }

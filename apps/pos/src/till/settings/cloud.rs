@@ -6,7 +6,7 @@ use crate::clock;
 use crate::till::records::{self, Loaded};
 use crate::till::state::Screen;
 use crate::till::sync_text;
-use crate::ui::{self, Kind, Tone, Width, icons, part, setting, stack};
+use crate::ui::{self, Holds, Kind, Tone, Width, icons, part, setting, stack};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_runtime::api::shop::ShopPart;
@@ -394,17 +394,19 @@ fn account(c: Cloud) -> impl IntoElement {
                 || t!("settings.cloud_account_email"),
                 ui::none,
                 ui::none,
-                ui::text_input(|| t!("settings.cloud_account_email"), c.email)
-                    .keyboard_type(KeyboardType::Email)
+                ui::text_input(|| t!("settings.cloud_account_email"), Holds::Email, c.email)
                     .on_submit(ui::entered(move |_| c.sign_in())),
             ))
             .child(ui::field(
                 || t!("settings.password"),
                 ui::none,
                 ui::none,
-                ui::text_input(|| t!("settings.password"), c.password)
-                    .masked(true)
-                    .on_submit(ui::entered(move |_| c.sign_in())),
+                ui::password(
+                    || t!("settings.password"),
+                    false,
+                    c.password,
+                    move |input| input.on_submit(ui::entered(move |_| c.sign_in())),
+                ),
             ))
             .child(
                 ui::row().child(

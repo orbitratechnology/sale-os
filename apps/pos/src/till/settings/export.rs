@@ -1,7 +1,7 @@
 //! Everything the till holds, as one file: locked with a password unless the owner says otherwise.
 
 use super::Desk;
-use crate::ui::{self, Kind, Tone, Width};
+use crate::ui::{self, Holds, Kind, Tone, Width};
 use nsh_core::prelude::*;
 use pos_runtime::api::backup::{self, DataExportDto, EXPORT_PASSWORD_SHORTEST};
 
@@ -59,6 +59,7 @@ fn ask(
             move || locked.get(),
             move |on| locked.set(on),
         ))
+        .child(when(locked, || ui::logo(ui::Brand::SevenZip, 28.0)))
         .child(
             when(locked, move || {
                 ui::field(
@@ -69,7 +70,7 @@ fn ask(
                             .get()
                             .then(|| t!("export.at_least_n_characters", n = EXPORT_PASSWORD_SHORTEST))
                     },
-                    ui::text_input(|| t!("settings.password"), password)
+                    ui::text_input(|| t!("settings.password"), Holds::Words(128), password)
                         .font_family("monospace")
                         .auto_correct(false)
                         .on_submit(ui::entered(move |_| save())),

@@ -479,7 +479,7 @@ fn a_z_summary_on_a4_is_laid_out_from_its_section() {
         .flat_map(|(_, l)| l)
         .collect::<Vec<_>>();
     // (The right-hand header column reads back on the same line as the shop's details.)
-    for want in ["REPRINT", "SANDBOX - PRACTICE", "None", "Variance (over) +0.25"] {
+    for want in ["REPRINT", "PRACTICE, NOT REAL", "None", "Variance (over) +0.25"] {
         assert!(
             lines
                 .iter()

@@ -71,6 +71,8 @@ pub const LOCAL_ONLY: &[(&str, &str)] = &[
         "product_photos",
         "photos stay on the till that took them until they can sync (CAT-010)",
     ),
+    ("shop_logo", "a picture, as the photos of products"),
+    ("display_pictures", "for the customer's screen of this till"),
     ("carts", "drafts (ADR-009)"),
     ("cart_lines", "drafts (ADR-009)"),
     ("scan_events_seen", "scan de-duplication window"),

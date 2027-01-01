@@ -152,10 +152,8 @@ impl Office {
             return;
         }
         self.page.set(page);
-        if os() == Os::Web
-            && let Err(e) = set_app_url_with(page.path(), HistoryBehavior::Push)
-        {
-            log::warn!("the address stays as it was: {e}");
+        if os() == Os::Web && set_app_url_with(page.path(), HistoryBehavior::Push).is_err() {
+            log::warn!("the address stays as it was");
         }
     }
 
@@ -188,10 +186,7 @@ impl Office {
                 .header("content-type", "application/json")
                 .body(body.expose().as_bytes().to_vec());
         }
-        let reply = fetch(request).await.map_err(|e| {
-            log::warn!("the cloud did not answer: {e}");
-            Trouble::Unreachable
-        })?;
+        let reply = fetch(request).await.map_err(|_| Trouble::Unreachable)?;
         call.read(
             reply.status(),
             reply.header("retry-after"),

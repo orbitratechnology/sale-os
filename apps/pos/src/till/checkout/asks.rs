@@ -3,7 +3,8 @@
 use super::cart::{Ask, Cart, cart};
 use super::{arrange, belongs, layout, order, parked, practice, shelf, status, tables, trouble, weigh};
 use crate::till::money;
-use crate::ui::{self, Kind, Tone, Width};
+use crate::till::usual;
+use crate::ui::{self, Holds, Kind, Tone, Width};
 use nsh_core::prelude::*;
 use pos_domain::{CartId, CartLineId, Quantity};
 use pos_runtime::api::sale::RecoveredCartDto;
@@ -42,6 +43,7 @@ fn dialog_for(c: Cart, what: Ask) -> AnyElement {
             || t!("checkout.the_cart_is_closed_and_kept"),
             Kind::Danger,
             || t!("checkout.void_sale"),
+            usual::GIVEN_UP,
             Cart::void,
         )
         .into_element(),
@@ -51,6 +53,7 @@ fn dialog_for(c: Cart, what: Ask) -> AnyElement {
             || t!("checkout.why_open_the_cash_drawer_without"),
             Kind::Primary,
             || t!("checkout.open_drawer"),
+            usual::NO_SALE,
             Cart::no_sale,
         )
         .into_element(),
@@ -66,6 +69,7 @@ fn reason(
     says: fn() -> String,
     kind: Kind,
     act: fn() -> String,
+    usual: usual::Texts,
     run: fn(Cart, String),
 ) -> impl IntoElement {
     let why = signal(String::new());
@@ -83,7 +87,7 @@ fn reason(
         view()
             .gap_4()
             .child(ui::body(says))
-            .child(why_field(why, submit).0)
+            .child(why_field(why, usual, submit).0)
             .child(ui::dialog_actions(
                 move || c.close(),
                 ui::button(kind, act, submit).disabled(move || why.with(|w| w.trim().is_empty())),
@@ -93,18 +97,25 @@ fn reason(
 
 struct WhyField(AnyElement);
 
-fn why_field(why: Signal<String>, submit: impl Fn() + 'static) -> WhyField {
+fn why_field(why: Signal<String>, usual: usual::Texts, submit: impl Fn() + 'static) -> WhyField {
     WhyField(
-        ui::field(
-            || t!("checkout.reason_kept_in_the_audit_log"),
-            ui::none,
-            ui::none,
-            ui::text_input(|| t!("checkout.reason_kept_in_the_audit_log"), why)
-                .max_length(200)
-                .auto_focus(true)
+        view()
+            .gap_2()
+            .child(ui::field(
+                || t!("checkout.reason_kept_in_the_audit_log"),
+                ui::none,
+                ui::none,
+                ui::text_input(
+                    || t!("checkout.reason_kept_in_the_audit_log"),
+                    Holds::Words(200),
+                    why,
+                )
+                // On a screen that is touched the keyboard would cover what is one press away.
+                .auto_focus(!ui::touch())
                 .on_submit(ui::entered(move |_| submit())),
-        )
-        .into_element(),
+            ))
+            .child(ui::usual(why, usual::texts(usual)))
+            .into_element(),
     )
 }
 
@@ -162,10 +173,13 @@ fn discount(c: Cart, line: Option<CartLineId>, ppm: Option<u32>) -> impl IntoEle
                 || t!("checkout.discount_percent_0_removes_it"),
                 ui::none,
                 move || problem.get(),
-                ui::number_text(|| t!("checkout.discount_percent_0_removes_it"), typed)
-                    .auto_focus(ppm.is_none())
-                    .select_text_on_focus(true)
-                    .on_submit(ui::entered(move |_| submit())),
+                ui::text_input(
+                    || t!("checkout.discount_percent_0_removes_it"),
+                    Holds::Percent,
+                    typed,
+                )
+                .auto_focus(ppm.is_none())
+                .on_submit(ui::entered(move |_| submit())),
             ))
             .child(
                 ui::row()
@@ -175,7 +189,7 @@ fn discount(c: Cart, line: Option<CartLineId>, ppm: Option<u32>) -> impl IntoEle
                     .child(quick("20"))
                     .child(quick("50")),
             )
-            .child(when(needs_why, move || why_field(why, submit).0))
+            .child(when(needs_why, move || why_field(why, usual::DISCOUNT, submit).0))
             .child(ui::dialog_actions(
                 move || c.close(),
                 ui::button(Kind::Primary, || t!("checkout.apply"), submit)
@@ -270,19 +284,22 @@ fn price(c: Cart, line: CartLineId) -> impl IntoElement {
                 label,
                 ui::none,
                 move || problem.get(),
-                ui::number_text(label, typed)
+                ui::text_input(label, store.amounts(), typed)
                     .auto_focus(true)
-                    .select_text_on_focus(true)
                     .on_submit(ui::entered(move |_| submit())),
             ))
             .child(ui::field(
                 || t!("checkout.reason_kept_in_the_audit_log"),
                 ui::none,
                 ui::none,
-                ui::text_input(|| t!("checkout.reason_kept_in_the_audit_log"), why)
-                    .max_length(200)
-                    .on_submit(ui::entered(move |_| submit())),
+                ui::text_input(
+                    || t!("checkout.reason_kept_in_the_audit_log"),
+                    Holds::Words(200),
+                    why,
+                )
+                .on_submit(ui::entered(move |_| submit())),
             ))
+            .child(ui::usual(why, usual::texts(usual::PRICE)))
             .child(ui::dialog_actions(
                 move || c.close(),
                 ui::button(Kind::Primary, || t!("checkout.change_price"), submit)
@@ -308,8 +325,7 @@ fn name_parked(c: Cart, parked: CartId) -> impl IntoElement {
                 || t!("checkout.name_to_find_it_by"),
                 || Some(t!("checkout.name_to_find_it_by_help")),
                 ui::none,
-                ui::text_input(|| t!("checkout.name_to_find_it_by"), name)
-                    .max_length(40)
+                ui::text_input(|| t!("checkout.name_to_find_it_by"), Holds::Name(40), name)
                     .auto_focus(true)
                     .on_submit(ui::entered(move |_| submit())),
             ))

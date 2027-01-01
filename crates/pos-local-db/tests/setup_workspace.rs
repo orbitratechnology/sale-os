@@ -48,6 +48,7 @@ fn input() -> CreateWorkspace {
     CreateWorkspace {
         business_name: " Corner Shop ".into(),
         shop_kind: None,
+        colour: None,
         legal_name: Some("".into()),
         address: serde_json::json!({ "line1": "1 High St", "city": "Leeds" }),
         phone: None,

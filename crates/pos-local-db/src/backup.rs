@@ -707,7 +707,10 @@ pub async fn carry_local(
         (
             "photos",
             "INSERT OR REPLACE INTO main.product_photos SELECT * FROM old.product_photos
-               WHERE taken_at >= $since AND product_id IN (SELECT product_id FROM main.products);",
+               WHERE taken_at >= $since AND product_id IN (SELECT product_id FROM main.products);
+             INSERT OR IGNORE INTO main.display_pictures SELECT * FROM old.display_pictures
+               WHERE added_at >= $since;
+             INSERT OR REPLACE INTO main.shop_logo SELECT * FROM old.shop_logo WHERE set_at >= $since;",
         ),
         (
             "mode",

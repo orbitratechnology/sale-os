@@ -187,7 +187,7 @@ async fn a_shop_from_its_first_day_to_its_deletion() {
     assert_eq!((status, &health["database"]), (200, &json!("ok")), "{health}");
 
     let started = Instant::now();
-    let email = format!("live-{}@example.com", Uuid::now_v7().simple());
+    let email = common::new_email("live");
     let password = Uuid::now_v7().to_string();
     let account = json!({"email": email, "password": password});
     let (status, body) = http

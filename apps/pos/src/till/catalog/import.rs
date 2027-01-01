@@ -7,7 +7,7 @@ use crate::ui::{self, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::ImportJobId;
-use pos_domain::catalog::import::Column;
+use pos_domain::catalog::import::{Column, ErrorKind, RowError};
 use pos_runtime::api::imports;
 use pos_runtime::dto::{
     ImportCommitDto, ImportPreviewDto, ImportProgressDto, ImportSummaryDto, MappingEntryDto, OnDuplicateDto,
@@ -60,6 +60,52 @@ fn column_name(c: Column) -> String {
         Column::Status => t!("common.status"),
         Column::OnHand => t!("catalog.quantity_in_stock"),
         Column::Shelf => t!("catalog.shelf"),
+    }
+}
+
+/// What is wrong with a row, and how to put it right.
+fn fault(of: &RowError) -> String {
+    use ErrorKind as E;
+    let says = match &of.kind {
+        E::UnterminatedQuote => t!("import.a_quote_is_left_open"),
+        E::ColumnCount { expected, found } => {
+            t!(
+                "import.other_number_of_columns",
+                found = found,
+                expected = expected
+            )
+        }
+        E::Required => t!("import.it_is_empty"),
+        E::InvalidNumber { value } => t!("import.not_a_number", value = value),
+        E::Negative => t!("import.below_zero"),
+        E::TooManyDecimals { max } => t!("import.too_many_decimals", max = max),
+        E::NotPositive => t!("import.more_than_zero"),
+        E::FractionNotAllowed { unit } => t!("import.only_whole", unit = unit),
+        E::UnknownUnit { value } => t!("import.no_such_unit", value = value),
+        E::UnknownTaxCategory { value } | E::UnknownCategory { value } => {
+            t!("import.none_called", value = value)
+        }
+        E::InvalidBoolean { value } => t!("import.yes_or_no", value = value),
+        E::InvalidStatus { value } => t!("import.active_or_archived", value = value),
+        E::TooLong { max } => t!("import.too_long", max = max),
+        E::InvalidBarcode { value, .. } => t!("import.no_barcode", value = value),
+        E::DuplicateBarcodeInFile { value, line } | E::DuplicateSkuInFile { value, line } => {
+            t!("import.also_on_row", value = value, line = line)
+        }
+        E::BarcodeTaken { value, product } | E::SkuTaken { value, product } => {
+            t!("import.belongs_to", value = value, product = product)
+        }
+        E::ProductExists { product } => t!("import.exists_already", product = product),
+        E::AmbiguousMatch { products } => t!("import.fits_several", products = products),
+        E::DiffersInGroup { line } => t!("import.differs_from_row", line = line),
+        E::VariantRequired => t!("import.name_each_variant"),
+        E::DuplicateVariant { value, line } => t!("import.also_on_row", value = value, line = line),
+        E::GroupHasErrors => t!("import.another_row_is_wrong"),
+        E::Product { .. } => t!("import.does_not_fit_together"),
+    };
+    match of.column {
+        Some(c) => format!("{}: {says}", column_name(c)),
+        None => says,
     }
 }
 
@@ -295,7 +341,7 @@ pub fn import() -> impl IntoElement {
                     .ask(move |s| async move { imports::import_products_cancel(&s, job).await })
                     .await
                 {
-                    tracing::warn!("an import was not closed: {:?}", e.code);
+                    tracing::warn!(code = e.code.as_str(), "an import was not closed");
                 }
             });
         }
@@ -351,6 +397,12 @@ fn choose(i: Import) -> impl IntoElement {
     ui::card()
         .p_5()
         .gap_4()
+        .child(
+            ui::row()
+                .gap_3()
+                .child(ui::logo(ui::Brand::Excel, 32.0))
+                .child(ui::logo(ui::Brand::GoogleSheets, 32.0)),
+        )
         .child(ui::body(|| t!("catalog.choose_a_spreadsheet_saved_as_a")))
         .child(ui::muted(|| t!("catalog.tip_export_your_products_first_reports")))
         .child(
@@ -626,7 +678,12 @@ fn check(i: Import, running: bool) -> impl IntoElement {
                         .border_t_1()
                         .border_color(move || theme().border)
                         .child(ui::figure(p.line.to_string()).w(px(48.0)))
-                        .child(ui::body(p.messages.join("; ")).flex_1())
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .children(p.errors.iter().map(|e| ui::body(fault(e)))),
+                        )
                 }))
                 .children((left_out as usize > shown).then(|| {
                     view().p_4().child(ui::muted(move || {

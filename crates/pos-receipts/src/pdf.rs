@@ -723,7 +723,7 @@ fn a4_invoice(doc: &ReceiptDocument, logo: Option<&crate::logo::Logo>) -> Layout
         info.push(("REPRINT".into(), FontId::SansBold, BODY));
     }
     if doc.sandbox {
-        info.push(("SANDBOX - PRACTICE SALE".into(), FontId::SansBold, BODY));
+        info.push(("PRACTICE SALE, NOT REAL".into(), FontId::SansBold, BODY));
     }
     // The logo above the shop's name, at most 50 × 20 mm.
     if let Some(l) = logo {
@@ -1012,7 +1012,7 @@ fn a4_z(doc: &ReceiptDocument, z: &ZSection) -> Layout {
         info.push(("REPRINT".into(), FontId::SansBold, BODY));
     }
     if doc.sandbox {
-        info.push(("SANDBOX - PRACTICE".into(), FontId::SansBold, BODY));
+        info.push(("PRACTICE, NOT REAL".into(), FontId::SansBold, BODY));
     }
     a4_header(&mut p, doc, &info);
 

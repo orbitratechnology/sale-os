@@ -293,6 +293,7 @@ pub async fn seed(dir: &Path, profile: Profile, seed: u64) -> Result<Summary> {
         .create_workspace(CreateWorkspace {
             business_name: "Kandy Corner Store (dev)".into(),
             shop_kind: None,
+            colour: None,
             legal_name: None,
             address: serde_json::json!({"line1": "12 Peradeniya Road", "city": "Kandy"}),
             phone: None,

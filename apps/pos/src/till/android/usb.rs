@@ -47,7 +47,7 @@ struct Found {
 fn failed(e: &Error) -> TransportError {
     TransportError::Io {
         sent: 0,
-        message: format!("Android's USB service: {e}"),
+        message: e.to_string(),
     }
 }
 
@@ -386,7 +386,7 @@ impl UsbBus for AndroidUsb {
             .find(|f| which.is(&f.about))
             .ok_or_else(|| TransportError::Unreachable(format!("{name} is not plugged in, or off")))?;
         if !self.may_use(&found, timeout).map_err(|e| failed(&e))? {
-            return Err(TransportError::Unreachable(format!(
+            return Err(TransportError::Denied(format!(
                 "Android was not told that Sale OS may use {name}"
             )));
         }
@@ -509,7 +509,7 @@ impl Drop for Cable {
             Ok(())
         });
         if let Err(e) = closed {
-            tracing::warn!("the USB printer was not closed: {e}");
+            tracing::warn!(error = %e, "the USB printer was not closed");
         }
     }
 }

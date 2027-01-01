@@ -2,8 +2,8 @@
 //! Thin adapters: parse, call the service, map. Authorization happens in the services.
 
 use crate::dto::{
-    BootstrapState, CreateWorkspaceInput, CreatedWorkspaceDto, NewStaffInput, SessionDto, SignInUser,
-    StaffDto, StaffUpdateInput, WorkspaceDto, rate_in,
+    BootstrapState, BrandDto, CreateWorkspaceInput, CreatedWorkspaceDto, NewStaffInput, SessionDto,
+    SignInUser, StaffDto, StaffUpdateInput, WorkspaceDto, rate_in,
 };
 use crate::services::Session;
 use crate::{ApiError, AppServices, card_guard};
@@ -52,8 +52,15 @@ pub async fn app_bootstrap_state(services: &AppServices) -> Result<BootstrapStat
             currency_code: w.currency_code,
             currency_exponent: w.currency_exponent,
             timezone: w.timezone,
+            country_code: w.country_code,
             mode: w.mode.as_str().into(),
             shop_kind: w.shop_kind,
+            brand: BrandDto {
+                colour: w.brand.colour,
+                greeting: w.brand.greeting,
+                idle: w.brand.idle,
+                has_logo: w.brand.has_logo,
+            },
         }),
         session: session.as_ref().map(session_dto),
     })
@@ -82,6 +89,7 @@ pub async fn setup_create_workspace(
         .create_workspace(CreateWorkspace {
             business_name: input.business_name,
             shop_kind: input.shop_kind,
+            colour: input.colour,
             legal_name: input.legal_name,
             address: serde_json::json!({ "lines": input.address_lines }),
             phone: input.phone,

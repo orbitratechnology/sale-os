@@ -78,6 +78,7 @@ async fn open_shop(prepare: &str, key: Option<DbKey>) -> Shop {
         .create_workspace(CreateWorkspace {
             business_name: "Shop".into(),
             shop_kind: None,
+            colour: None,
             legal_name: None,
             address: serde_json::json!({}),
             phone: None,

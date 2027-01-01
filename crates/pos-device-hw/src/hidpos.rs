@@ -26,7 +26,7 @@
 
 use crate::config::FieldError;
 use crate::scanner::Backoff;
-use pos_device_ports::{BarcodeInputPort, DeviceError, DeviceHealth, ScanEvent, ScanSource};
+use pos_device_ports::{BarcodeInputPort, DeviceError, DeviceHealth, ScanEvent, ScanSource, Trouble};
 use pos_domain::{Clock, IdGenerator, ScanEventId, SystemClock, UuidV7Generator};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -823,17 +823,10 @@ impl Reader {
         }
     }
 
-    fn connect(&self) -> Result<(HidPosDevice, Box<dyn HidLink>), String> {
-        let devices = self.backend.list()?;
-        let device = self
-            .config
-            .find(&devices)
-            .cloned()
-            .ok_or_else(|| format!("{} is not connected", self.config.describe()))?;
-        let link = self
-            .backend
-            .open(&device)
-            .map_err(|e| format!("{} could not be opened: {e}", self.config.describe()))?;
+    fn connect(&self) -> Result<(HidPosDevice, Box<dyn HidLink>), Trouble> {
+        let devices = self.backend.list().map_err(|_| Trouble::NotThere)?;
+        let device = self.config.find(&devices).cloned().ok_or(Trouble::NotThere)?;
+        let link = self.backend.open(&device).map_err(|_| Trouble::InUse)?;
         Ok((device, link))
     }
 
@@ -868,11 +861,8 @@ impl Reader {
                             tracing::debug!(target: "pos_device_hw", id = buf[0], len = n, "hid-pos report ignored");
                         }
                     },
-                    Err(e) => {
-                        self.set_health(DeviceHealth::Offline(format!(
-                            "{} disconnected (unplugged?): {e}",
-                            self.config.describe()
-                        )));
+                    Err(_) => {
+                        self.set_health(DeviceHealth::Offline(Trouble::NotThere));
                         break;
                     }
                 }

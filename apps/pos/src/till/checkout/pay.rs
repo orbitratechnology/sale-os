@@ -11,7 +11,7 @@ use crate::till::qr::qr;
 use crate::till::receipts::{self, Paper};
 use crate::till::state::Till;
 use crate::till::sync_text;
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Holds, Kind, Tone, Width, icons};
 use nsh_base::theme;
 use nsh_core::{LiveRegion, prelude::*};
 use pos_domain::catalog::Tint;
@@ -1034,18 +1034,22 @@ fn cash(p: Pay) -> impl IntoElement {
             ui::none,
             view()
                 .child(
-                    ui::told_box(label, true, move || p.cash.get(), move |next| p.cash.set(next))
-                        .keyboard_type(KeyboardType::Decimal)
-                        .element_ref(&p.cash_field)
-                        .auto_focus(TYPES_CASH)
-                        .on_submit(ui::entered(move |_| p.add_cash()))
-                        .disabled(move || p.busy.get())
-                        .min_h(|| px(56.0))
-                        .rounded(px(16.0))
-                        .text_right()
-                        .text_size(|| px(24.0))
-                        .font_weight(FontWeight::BOLD)
-                        .tabular_nums(),
+                    ui::told_box(
+                        label,
+                        p.till.amounts(),
+                        move || p.cash.get(),
+                        move |next| p.cash.set(next),
+                    )
+                    .element_ref(&p.cash_field)
+                    .auto_focus(TYPES_CASH)
+                    .on_submit(ui::entered(move |_| p.add_cash()))
+                    .disabled(move || p.busy.get())
+                    .min_h(|| px(56.0))
+                    .rounded(px(16.0))
+                    .text_right()
+                    .text_size(|| px(24.0))
+                    .font_weight(FontWeight::BOLD)
+                    .tabular_nums(),
                 )
                 // In the field, where nothing below has to move for it.
                 .child(
@@ -1179,7 +1183,7 @@ fn external_payment(p: Pay, kind: TenderKind) -> impl IntoElement {
             label,
             ui::none,
             move || problem.get(),
-            ui::number_text(label, amount)
+            ui::text_input(label, p.till.amounts(), amount)
                 .auto_focus(true)
                 .on_submit(ui::entered(move |_| submit())),
         ))
@@ -1187,8 +1191,7 @@ fn external_payment(p: Pay, kind: TenderKind) -> impl IntoElement {
             note,
             ui::none,
             ui::none,
-            ui::text_input(note, reference)
-                .max_length(64)
+            ui::text_input(note, Holds::Words(64), reference)
                 .auto_correct(false)
                 .on_submit(ui::entered(move |_| submit())),
         ))
@@ -1198,6 +1201,7 @@ fn external_payment(p: Pay, kind: TenderKind) -> impl IntoElement {
 /// The shop's code for the customer's bank app, with who is paid and how much.
 fn to_scan(p: Pay, made: Memo<Option<(String, Money)>>, name: &str) -> impl IntoElement {
     let name = name.to_owned();
+    let lanka = untracked(|| p.till.payment_code()).is_some_and(|(code, _)| code.is_lanka_qr());
     let amount = move || made.with(|m| m.as_ref().map(|m| p.till.money(m.1)).unwrap_or_default());
     ui::inset()
         .rounded(px(18.0))
@@ -1215,6 +1219,7 @@ fn to_scan(p: Pay, made: Memo<Option<(String, Money)>>, name: &str) -> impl Into
                 .flex_1()
                 .min_w(px(0.0))
                 .gap_1()
+                .children(lanka.then(|| ui::logo(ui::Brand::LankaQr, 44.0)))
                 .child(ui::strong(|| t!("checkout.the_customer_scans_this")))
                 .child(ui::sized(ui::figure(amount), 22.0).font_weight(FontWeight::BOLD))
                 .child(ui::caption(name)),
@@ -1307,15 +1312,11 @@ fn completed(p: Pay, d: &Done) -> AnyElement {
                                 (sale.drawer == "opened")
                                     .then(|| extra(Tone::Neutral, t!("checkout.cash_drawer_opened"))),
                             )
-                            .children(sale.drawer.strip_prefix("failed:").map(|why| {
-                                extra(
-                                    Tone::Danger,
-                                    t!(
-                                        "checkout.the_cash_drawer_did_not_open",
-                                        why = why.trim().to_owned()
-                                    ),
-                                )
-                            }))
+                            .children(
+                                (sale.drawer == "failed").then(|| {
+                                    extra(Tone::Danger, t!("checkout.the_cash_drawer_did_not_open"))
+                                }),
+                            )
                             .children((sale.negative_stock_items > 0).then(|| {
                                 let n = sale.negative_stock_items;
                                 extra(

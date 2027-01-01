@@ -106,7 +106,7 @@ pub(crate) fn map_open_error(name: &str, e: &serialport::Error) -> TransportErro
         ErrorKind::Io(io::ErrorKind::NotFound) => {
             TransportError::Unreachable(format!("{name} not found: unplugged or wrong port"))
         }
-        ErrorKind::Io(io::ErrorKind::PermissionDenied) => TransportError::Unreachable(format!(
+        ErrorKind::Io(io::ErrorKind::PermissionDenied) => TransportError::Denied(format!(
             "no permission to open {name} (on Linux, add the user to the dialout group)"
         )),
         ErrorKind::InvalidInput => TransportError::Invalid(format!("{name}: {}", e.description)),

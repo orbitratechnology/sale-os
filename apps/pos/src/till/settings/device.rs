@@ -13,6 +13,7 @@ pub(super) fn device() -> impl IntoElement {
             || t!("settings.look_and_language"),
             stack([ui::appearance(), ui::control_sizes(), ui::language()]),
         ))
+        .child(part(|| t!("native.the_screen"), stack([awake()])))
         .child(when(|| os().is_desktop(), window_and_start))
         .child(notifications())
 }
@@ -30,16 +31,19 @@ fn toggle(
         .into_element()
 }
 
+fn awake() -> AnyElement {
+    let native = native();
+    toggle(
+        || t!("native.keep_the_screen_on"),
+        || t!("native.keep_the_screen_on_help"),
+        move || native.stays_awake(),
+        move |on| native.set_awake(on),
+    )
+}
+
 /// What only a desktop has.
 fn window_and_start() -> impl IntoElement {
-    let native = native();
-    let customers = toggle(
-        || t!("native.customer_screen"),
-        || t!("native.customer_screen_help"),
-        move || native.customer_screen(),
-        move |on| native.show_customer_screen(on),
-    );
-    part(|| t!("native.window_and_start"), stays_on([customers]))
+    part(|| t!("native.window_and_start"), stays_on([]))
 }
 
 /// That it starts with the computer and goes on with its window closed: on the main till's page too,
@@ -61,7 +65,7 @@ pub(super) fn stays_on(more: impl IntoIterator<Item = AnyElement>) -> View {
                 spawn(async move {
                     let done = set_launch_at_login(on).await;
                     if let Err(e) = &done {
-                        tracing::warn!("starting at login was not changed: {e}");
+                        tracing::warn!(error = %e, "starting at login was not changed");
                     }
                     // As the system has it now: it may wait for the user's approval.
                     let now = launch_at_login().await;

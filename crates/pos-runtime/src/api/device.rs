@@ -7,11 +7,13 @@ use crate::api::app::err;
 use crate::{ApiError, AppServices, card_guard};
 use pos_application::devices::{DeviceConfigProblem, DeviceDriver, DeviceInput, PrinterHandle, PrinterView};
 use pos_application::records::{DeviceKind, DeviceRecord};
+pub use pos_device_hw::discovery::{LikelyDevice, SerialCandidate};
 use pos_device_hw::{
     DisplayConfig, HidBackend, HidPosScanner, HwCustomerDisplay, HwScale, NoUsb, PrinterConfig, ScaleConfig,
     ScannerSettings, SerialScanner, TransportError, UsbBus, UsbPipe, UsbPrinter, UsbSettings,
 };
-use pos_device_ports::{BarcodeInputPort, DeviceError, DeviceHealth, PaperLevel, PrintResult, PushedStatus};
+pub use pos_device_ports::Trouble;
+use pos_device_ports::{BarcodeInputPort, DeviceError, DeviceHealth, PaperLevel, PushedStatus};
 use pos_domain::{DeviceId, ErrorCode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -168,7 +170,7 @@ pub struct ScannerHealthDto {
     pub name: String,
     /// `ready`, `warning`, `offline` or `unknown`.
     pub state: String,
-    pub message: Option<String>,
+    pub trouble: Option<Trouble>,
 }
 
 /// A configured scanner and how it is doing (`scanner_status`).
@@ -183,7 +185,7 @@ pub struct ScannerStatusDto {
     pub target: String,
     /// `ready`, `warning`, `offline` or `unknown`.
     pub state: String,
-    pub message: Option<String>,
+    pub trouble: Option<Trouble>,
 }
 
 type RunningScanner = (Arc<dyn BarcodeInputPort>, tokio::task::JoinHandle<()>);
@@ -206,21 +208,21 @@ impl Default for ScannerHub {
     }
 }
 
-fn health_parts(h: &DeviceHealth) -> (&'static str, Option<String>) {
+fn health_parts(h: &DeviceHealth) -> (&'static str, Option<Trouble>) {
     match h {
         DeviceHealth::Ready => ("ready", None),
-        DeviceHealth::Warning(m) => ("warning", Some(m.clone())),
-        DeviceHealth::Offline(m) => ("offline", Some(m.clone())),
+        DeviceHealth::Warning(why) => ("warning", Some(*why)),
+        DeviceHealth::Offline(why) => ("offline", Some(*why)),
         DeviceHealth::Unknown => ("unknown", None),
     }
 }
 
 fn health_dto(name: &str, h: &DeviceHealth) -> ScannerHealthDto {
-    let (state, message) = health_parts(h);
+    let (state, trouble) = health_parts(h);
     ScannerHealthDto {
         name: name.to_owned(),
         state: state.into(),
-        message,
+        trouble,
     }
 }
 
@@ -287,7 +289,7 @@ impl ScannerHub {
                     connection: connection.into(),
                     target: target.clone(),
                     state: "unknown".into(),
-                    message: None,
+                    trouble: None,
                 });
             if let Err(e) = scanner.start().await {
                 tracing::warn!(device = %d.name, error = %e, "scanner did not start");
@@ -303,11 +305,11 @@ impl ScannerHub {
             let table = self.status.clone();
             let task = tokio::spawn(async move {
                 let record = |h: &DeviceHealth| {
-                    let (state, message) = health_parts(h);
+                    let (state, trouble) = health_parts(h);
                     let mut t = table.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     if let Some(row) = t.iter_mut().find(|r| r.device_id == id) {
                         row.state = state.into();
-                        row.message = message;
+                        row.trouble = trouble;
                     }
                 };
                 record(&health.borrow_and_update().clone());
@@ -433,21 +435,13 @@ pub struct PrinterStatusDto {
     pub target: Option<String>,
     /// `ready`, `warning`, `offline` or `unknown` (the link cannot report status).
     pub state: String,
-    /// What to tell the cashier, e.g. "Paper is running out".
-    pub message: Option<String>,
+    /// What is wrong with it, in `warning` and `offline`.
+    pub trouble: Option<Trouble>,
     pub drawer: bool,
     pub drawer_open: Option<bool>,
     /// The printer pushes its status: changes arrive as `printer://status` events, and
     /// polling is only a slow check.
     pub push: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TestPrintDto {
-    /// `printed`, `failed` or `uncertain`.
-    pub outcome: String,
-    pub message: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -472,7 +466,7 @@ pub struct PrinterProfileDto {
     pub notes: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveryDto {
     pub serial_ports: Vec<pos_device_hw::discovery::SerialCandidate>,
@@ -481,8 +475,6 @@ pub struct DiscoveryDto {
     /// USB printers this device drives itself (Android).
     pub usb_printers: Vec<pos_device_hw::discovery::UsbCandidate>,
     pub network: Vec<pos_device_hw::discovery::NetworkResponder>,
-    /// Why the network scan did not run, when it did not.
-    pub network_problem: Option<String>,
 }
 
 fn kind_of(s: &str) -> Result<DeviceKind, ApiError> {
@@ -547,24 +539,14 @@ pub async fn printer_status(services: &AppServices) -> Result<PrinterStatusDto, 
 
 /// What the status bar shows for a printer view.
 pub fn printer_status_dto(v: &PrinterView) -> PrinterStatusDto {
-    let (state, message) = match (&v.status, &v.problem) {
-        (_, Some(p)) => ("offline", Some(p.clone())),
-        (Some(s), None) => {
-            if let Some(f) = s.blocking_failure() {
-                let m = match f {
-                    pos_device_ports::PrintFailure::PaperOut => "Out of paper",
-                    pos_device_ports::PrintFailure::CoverOpen => "The cover is open",
-                    _ => "The printer is offline",
-                };
-                ("offline", Some(s.error.clone().unwrap_or_else(|| m.into())))
-            } else if s.paper == PaperLevel::NearEnd {
-                ("warning", Some("Paper is running out".into()))
-            } else if s.paper == PaperLevel::Unknown {
-                ("unknown", None)
-            } else {
-                ("ready", None)
-            }
-        }
+    let (state, trouble) = match (&v.status, v.problem) {
+        (_, Some(why)) => ("offline", Some(why)),
+        (Some(s), None) => match s.trouble() {
+            Some((why, true)) => ("offline", Some(why)),
+            Some((why, false)) => ("warning", Some(why)),
+            None if s.paper == PaperLevel::Unknown => ("unknown", None),
+            None => ("ready", None),
+        },
         (None, None) => ("unknown", None),
     };
     PrinterStatusDto {
@@ -572,7 +554,7 @@ pub fn printer_status_dto(v: &PrinterView) -> PrinterStatusDto {
         adapter: v.adapter.into(),
         target: v.target.clone(),
         state: state.into(),
-        message,
+        trouble,
         drawer: v.drawer,
         drawer_open: v.status.as_ref().and_then(|s| s.drawer_open),
         push: v.push,
@@ -646,7 +628,7 @@ impl PrinterStatusFeed {
 }
 
 /// Prints a test page on the current printer: ruler, character set, barcode, cut.
-pub async fn printer_test(services: &AppServices) -> Result<TestPrintDto, ApiError> {
+pub async fn printer_test(services: &AppServices) -> Result<PrintedDto, ApiError> {
     use pos_device_ports::ReceiptOutputPort;
     use pos_receipts::text::{Style, TextLine};
     let ctx = services.context().await?;
@@ -682,20 +664,7 @@ pub async fn printer_test(services: &AppServices) -> Result<TestPrintDto, ApiErr
             )
         })?
         .map_err(err)?;
-    Ok(match result {
-        PrintResult::Printed => TestPrintDto {
-            outcome: "printed".into(),
-            message: "Printed. Check the ruler fits one line and the accents look right.".into(),
-        },
-        PrintResult::Failed(f) => TestPrintDto {
-            outcome: "failed".into(),
-            message: format!("Not printed: {}", f.code().replace('_', " ")),
-        },
-        PrintResult::Uncertain(r) => TestPrintDto {
-            outcome: "uncertain".into(),
-            message: format!("Sent, but the printer did not confirm: {r}"),
-        },
-    })
+    Ok(result.into())
 }
 
 /// Printer models the till knows (Settings → Devices model picker).
@@ -739,21 +708,14 @@ pub async fn printer_look_for(
             "this till has no network printer",
         ));
     };
-    let mut nets: Vec<pos_device_hw::discovery::Subnet> = [host.parse().ok(), own_address()]
-        .into_iter()
-        .flatten()
-        .filter_map(|a: std::net::Ipv4Addr| pos_device_hw::discovery::Subnet::parse(&format!("{a}/24")).ok())
-        .collect();
-    nets.dedup();
+    let mut nets: Vec<std::net::Ipv4Addr> =
+        [host.parse().ok(), own_address()].into_iter().flatten().collect();
+    nets.dedup_by_key(|a| [a.octets()[0], a.octets()[1], a.octets()[2]]);
     let mut found = Vec::new();
     for net in nets {
-        let at = format!("{}/{}", net.network, net.prefix);
-        let look = |identify| {
-            pos_device_hw::discovery::scan_subnet(&at, port, 64, Duration::from_millis(400), identify)
-        };
-        let here = look(false).await.unwrap_or_default();
+        let here = around(net, port, false).await;
         found.extend(if here.len() > 1 {
-            look(true).await.unwrap_or(here)
+            around(net, port, true).await
         } else {
             here
         });
@@ -789,46 +751,66 @@ pub async fn printer_use_address(
 }
 
 /// Finds printers and scanners: serial/USB ports with vendor hints, device files, printer
-/// queues, and, when `subnet` is given (a /24 or smaller), network printers on `port`.
-pub async fn devices_discover(
-    services: &AppServices,
-    subnet: Option<String>,
-    port: Option<u16>,
-) -> Result<DiscoveryDto, ApiError> {
-    card_guard::check("devices_discover", &json!({"subnet": &subnet}))?;
+/// queues and, with `network`, what takes print jobs on the shop's network. Nothing is asked
+/// of a printer there: one in an office may print a few letters when it is.
+pub async fn devices_discover(services: &AppServices, network: bool) -> Result<DiscoveryDto, ApiError> {
     let ctx = services.context().await?;
     ctx.authorize(pos_domain::Permission::DeviceConfigure)
         .map_err(err)?;
     let t = Duration::from_secs(3);
-    let (serial_ports, device_files, queues, usb_printers) = tokio::join!(
+    let on_the_network = async {
+        match own_address().filter(|_| network) {
+            Some(here) => around(here, PRINT_PORT, false).await,
+            None => Vec::new(),
+        }
+    };
+    let (serial_ports, device_files, queues, usb_printers, network) = tokio::join!(
         pos_device_hw::discovery::serial_ports(t),
         pos_device_hw::discovery::device_files(t),
         pos_device_hw::discovery::spooler_queues(t),
         pos_device_hw::discovery::usb_printers(services.usb.clone(), t),
+        on_the_network,
     );
-    let (network, network_problem) = match subnet.filter(|s| !s.trim().is_empty()) {
-        None => (Vec::new(), None),
-        Some(s) => match pos_device_hw::discovery::scan_subnet(
-            s.trim(),
-            port.unwrap_or(9100),
-            64,
-            Duration::from_millis(400),
-            true,
-        )
-        .await
-        {
-            Ok(found) => (found, None),
-            Err(e) => (Vec::new(), Some(e.to_string())),
-        },
-    };
     Ok(DiscoveryDto {
         serial_ports,
         device_files,
         queues,
         usb_printers,
         network,
-        network_problem,
     })
+}
+
+/// Who makes the printer at `host`, and its model, where it says so.
+pub async fn printer_identify(
+    services: &AppServices,
+    host: String,
+) -> Result<Option<pos_device_hw::discovery::NetworkResponder>, ApiError> {
+    card_guard::check("printer_identify", &json!({"host": &host}))?;
+    let ctx = services.context().await?;
+    ctx.authorize(pos_domain::Permission::DeviceConfigure)
+        .map_err(err)?;
+    let Ok(at) = host.trim().parse::<std::net::Ipv4Addr>() else {
+        return Ok(None);
+    };
+    Ok(look_at(&format!("{at}/32"), PRINT_PORT, true).await.pop())
+}
+
+/// Where printers take jobs on a network.
+const PRINT_PORT: u16 = 9100;
+
+/// What answers on `port` in the part of the network that `host` is in.
+async fn around(
+    host: std::net::Ipv4Addr,
+    port: u16,
+    identify: bool,
+) -> Vec<pos_device_hw::discovery::NetworkResponder> {
+    look_at(&format!("{host}/24"), port, identify).await
+}
+
+async fn look_at(net: &str, port: u16, identify: bool) -> Vec<pos_device_hw::discovery::NetworkResponder> {
+    pos_device_hw::discovery::scan_subnet(net, port, 64, Duration::from_millis(400), identify)
+        .await
+        .unwrap_or_default()
 }
 
 /// The USB HID-POS scanners attached now (Settings → Devices picks one).
@@ -885,37 +867,29 @@ pub struct DisplayStatusDto {
     pub target: Option<String>,
     /// `ready`, `offline` or `unknown` (nothing shown yet).
     pub state: String,
-    pub message: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DisplayTestDto {
-    /// `shown` or `failed`.
-    pub outcome: String,
-    /// Which display it went to (`shown`), or why it did not take it (`failed`).
-    pub message: String,
+    pub trouble: Option<Trouble>,
 }
 
 /// How the customer display is doing (any signed-in user). Its problems never stop a sale.
 pub async fn display_status(services: &AppServices) -> Result<DisplayStatusDto, ApiError> {
     let ctx = services.context().await?;
     let v = services.app()?.devices.display_view(&ctx).map_err(err)?;
-    let (state, message) = match v.health {
+    let (state, trouble) = match v.health {
         DeviceHealth::Ready => ("ready", None),
-        DeviceHealth::Warning(m) | DeviceHealth::Offline(m) => ("offline", Some(m)),
+        DeviceHealth::Warning(why) | DeviceHealth::Offline(why) => ("offline", Some(why)),
         DeviceHealth::Unknown => ("unknown", None),
     };
     Ok(DisplayStatusDto {
         configured: v.configured,
         target: v.target,
         state: state.into(),
-        message,
+        trouble,
     })
 }
 
-/// Shows a test pattern on the customer display (Settings → Devices; audited).
-pub async fn display_test(services: &AppServices) -> Result<DisplayTestDto, ApiError> {
+/// Shows a test pattern on the customer display (Settings → Devices; audited). `None`: it is on
+/// the display.
+pub async fn display_test(services: &AppServices) -> Result<Option<Trouble>, ApiError> {
     let ctx = services.context().await?;
     let result = tokio::time::timeout(
         Duration::from_secs(10),
@@ -929,16 +903,7 @@ pub async fn display_test(services: &AppServices) -> Result<DisplayTestDto, ApiE
         )
     })?
     .map_err(err)?;
-    Ok(match result {
-        Ok(target) => DisplayTestDto {
-            outcome: "shown".into(),
-            message: target,
-        },
-        Err(why) => DisplayTestDto {
-            outcome: "failed".into(),
-            message: why,
-        },
-    })
+    Ok(result.err())
 }
 
 // ---------- scale ----------
@@ -952,7 +917,7 @@ pub struct ScaleStatusDto {
     pub target: Option<String>,
     /// `ready`, `offline` or `unknown` (not read yet).
     pub state: String,
-    pub message: Option<String>,
+    pub trouble: Option<Trouble>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -963,23 +928,23 @@ pub struct ScaleTestDto {
     /// The weight in grams, exact decimal text, when the scale gave one.
     pub weight_grams: Option<String>,
     /// Why it failed (`failed`).
-    pub message: Option<String>,
+    pub trouble: Option<Trouble>,
 }
 
 /// How the scale is doing (any signed-in user: the till weighs only when one is set up).
 pub async fn scale_status(services: &AppServices) -> Result<ScaleStatusDto, ApiError> {
     let ctx = services.context().await?;
     let v = services.app()?.devices.scale_view(&ctx).map_err(err)?;
-    let (state, message) = match v.health {
+    let (state, trouble) = match v.health {
         DeviceHealth::Ready => ("ready", None),
-        DeviceHealth::Warning(m) | DeviceHealth::Offline(m) => ("offline", Some(m)),
+        DeviceHealth::Warning(why) | DeviceHealth::Offline(why) => ("offline", Some(why)),
         DeviceHealth::Unknown => ("unknown", None),
     };
     Ok(ScaleStatusDto {
         configured: v.configured,
         target: v.target,
         state: state.into(),
-        message,
+        trouble,
     })
 }
 
@@ -1000,7 +965,7 @@ pub async fn scale_test(services: &AppServices) -> Result<ScaleTestDto, ApiError
     let dto = |outcome: &str, w: Option<pos_device_ports::Weight>| ScaleTestDto {
         outcome: outcome.into(),
         weight_grams: w.map(|w| w.grams_text()),
-        message: None,
+        trouble: None,
     };
     Ok(match result {
         ScaleTest::Read(ScaleReading::Stable(w)) => dto("stable", Some(w)),
@@ -1010,7 +975,7 @@ pub async fn scale_test(services: &AppServices) -> Result<ScaleTestDto, ApiError
         ScaleTest::Failed(why) => ScaleTestDto {
             outcome: "failed".into(),
             weight_grams: None,
-            message: Some(why),
+            trouble: Some(why),
         },
     })
 }
@@ -1045,10 +1010,7 @@ impl From<pos_device_ports::PrintResult> for PrintedDto {
             pos_device_ports::PrintResult::Failed(f) => Self::Failed {
                 why: f.code().to_owned(),
             },
-            pos_device_ports::PrintResult::Uncertain(why) => {
-                tracing::warn!("printing: {why}");
-                Self::Uncertain
-            }
+            pos_device_ports::PrintResult::Uncertain(_) => Self::Uncertain,
         }
     }
 }
@@ -1117,7 +1079,7 @@ mod tests {
 
         emu.unplug();
         let offline = wait_state("offline").await;
-        assert!(offline.message.unwrap().contains("Zebra DS2208"));
+        assert_eq!(offline.trouble, Some(Trouble::NotThere));
         hub.restart(&[]).await;
         assert!(hub.status().is_empty());
     }

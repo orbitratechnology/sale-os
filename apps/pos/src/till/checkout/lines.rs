@@ -6,7 +6,7 @@ use super::find::full_name;
 use super::order;
 use crate::till::money;
 use crate::till::shell::phone;
-use crate::ui::{self, Kind, Tone, icons};
+use crate::ui::{self, Holds, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::CartLineId;
@@ -429,6 +429,7 @@ fn quantity_input(c: Cart, line: Memo<CartLineDto>) -> impl IntoElement {
     cell_input(
         c,
         move || t!("checkout.quantity_for_name", name = line.with(|l| l.name.clone())),
+        Holds::Quantity,
         untracked(|| line.with(|l| money::quantity(l.quantity).replace(',', ""))),
     )
 }
@@ -442,6 +443,7 @@ fn discount_input(c: Cart, line: Memo<CartLineDto>) -> impl IntoElement {
                 name = line.with(|l| l.name.clone())
             )
         },
+        Holds::Percent,
         untracked(|| line.with(|l| percent(l.line_discount.as_ref()))),
     )
 }
@@ -546,12 +548,10 @@ fn quantity_cell(c: Cart, line: Memo<CartLineDto>, on: Memo<bool>, id: CartLineI
 }
 
 /// A number being changed in its place: Enter keeps it, Escape or going elsewhere does not.
-fn cell_input(c: Cart, label: impl Fn() -> String + 'static, now: String) -> impl IntoElement {
+fn cell_input(c: Cart, label: impl Fn() -> String + 'static, holds: Holds, now: String) -> impl IntoElement {
     c.begin_draft(now);
     let draft = c.draft();
-    ui::told_box(label, true, move || draft.get(), move |next| draft.set(next))
-        .keyboard_type(KeyboardType::Decimal)
-        .select_text_on_focus(true)
+    ui::told_box(label, holds, move || draft.get(), move |next| draft.set(next))
         .auto_focus(true)
         .on_submit(ui::entered(move |typed| {
             c.finish_editing(typed);
@@ -560,8 +560,6 @@ fn cell_input(c: Cart, label: impl Fn() -> String + 'static, now: String) -> imp
         .on_blur(move || c.stop_editing())
         .w(px(108.0))
         .min_h(ui::snug_height)
-        .text_right()
-        .tabular_nums()
 }
 
 type Words = fn() -> String;

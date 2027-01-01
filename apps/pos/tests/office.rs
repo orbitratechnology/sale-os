@@ -293,12 +293,12 @@ fn sales_are_shown_with_how_complete_they_are() {
     for text in [
         "1,500.17",
         "−500.50",
-        "1 register has unsynced data",
+        "1 till has not sent everything yet",
         "Net sales by day",
     ] {
         assert!(site.says(text), "{text} in {:#?}", site.app.screen().texts());
     }
-    site.press("text:By register");
+    site.press("text:By till");
     site.see("text:R01");
     site.press("text:By payment");
     site.see("text:Cash");
@@ -309,7 +309,7 @@ fn a_report_that_fails_shows_no_old_figures() {
     let mut site = Site::signed_in("/", Cloud::default(), 1280.0);
     site.see("text:4,000.00");
     site.cloud.lock().unwrap().down = true;
-    site.press("text:By register");
+    site.press("text:By till");
     site.see("text:/The cloud could not be reached/");
     assert!(!site.says("R01 ("));
     site.cloud.lock().unwrap().down = false;
@@ -369,7 +369,7 @@ fn a_register_is_disconnected_after_asking() {
     site.press("role:button[Disconnect Front (R01)]");
     site.press("role:button[Disconnect]");
     site.see("text:Front (R01) is disconnected.");
-    site.see("text:No register is linked");
+    site.see("text:No till is linked");
 }
 
 #[test]
@@ -397,7 +397,7 @@ fn a_business_is_deleted_by_its_name_and_can_be_kept() {
 fn after_fifteen_minutes_the_password_brings_back_the_same_page() {
     let mut site = Site::signed_in("/", Cloud::default(), 1280.0);
     site.cloud.lock().unwrap().expired = true;
-    site.press("text:Registers");
+    site.press("text:Tills");
     site.see("text:Sign in again");
     site.app.type_text("label:Password", PASSWORD).unwrap();
     site.app.press_key("enter").unwrap();
@@ -413,7 +413,7 @@ fn pages_have_addresses_and_the_browsers_back_works() {
     site.see("text:Item 001");
     assert_eq!(site.address(), "https://office.example.com/products");
     site.app.browser().back().unwrap();
-    site.see("text:By register");
+    site.see("text:By till");
     assert_eq!(site.address(), "https://office.example.com/");
 }
 
@@ -425,7 +425,7 @@ fn one_of_several_businesses_is_chosen() {
     site.see("text:4,000.00");
     site.press("role:combobox[Business]");
     site.press("text:Hill Bakery");
-    site.see("text:/No sales from any register/");
+    site.see("text:/No sales from any till/");
 }
 
 /// Nothing runs out of the window at a phone's, a tablet's and a computer's width, in any language.

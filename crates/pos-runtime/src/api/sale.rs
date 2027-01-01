@@ -409,7 +409,7 @@ fn weighed_dto(
         }
         Weighed::Refused(r) => WeighOutcomeDto::Refused {
             reason: r.code().into(),
-            message: r.message(),
+            trouble: r.trouble(),
         },
     })
 }
@@ -914,7 +914,7 @@ pub async fn checkout_complete(
         pos_application::devices::DrawerKick::NotNeeded | pos_application::devices::DrawerKick::NoDrawer => {
             "none".into()
         }
-        pos_application::devices::DrawerKick::Failed(why) => format!("failed: {why}"),
+        pos_application::devices::DrawerKick::Failed => "failed".into(),
     };
     Ok(dto)
 }
@@ -1460,6 +1460,12 @@ pub async fn stock_overview(
         .await
         .map_err(err)?;
     Ok(crate::dto::StockReportDto::from_rows(&rows, ctx.now()))
+}
+
+/// Who goods came from, the latest first: so that a name is typed once.
+pub async fn stock_suppliers(services: &AppServices) -> Result<Vec<String>, ApiError> {
+    let ctx = services.context().await?;
+    services.app()?.stock.suppliers(&ctx).await.map_err(err)
 }
 
 /// One posted stock document (goods received, adjustment, write-off, opening stock).

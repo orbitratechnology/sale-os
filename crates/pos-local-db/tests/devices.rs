@@ -15,7 +15,7 @@ use pos_application::records::DeviceKind;
 use pos_application::scale::Scale;
 use pos_device_ports::{
     CustomerDisplayPort, DeviceError, DeviceHealth, DisplayFrame, DisplayLine, DrawerPin, PrintResult,
-    ScalePort, ScaleReading, Weight,
+    ScalePort, ScaleReading, Trouble, Weight,
 };
 use pos_device_virtual::printer::VirtualPrinter;
 use pos_domain::{ErrorCode, HasErrorCode, Role};
@@ -47,7 +47,7 @@ impl ScalePort for FixedScale {
         let r = self.reading.lock().unwrap().clone();
         self.health.send_replace(match &r {
             Ok(_) => DeviceHealth::Ready,
-            Err(e) => DeviceHealth::Offline(e.to_string()),
+            Err(e) => DeviceHealth::Offline(e.trouble()),
         });
         r
     }
@@ -79,8 +79,7 @@ impl CustomerDisplayPort for RecordingDisplay {
     }
     async fn test(&self, frame: DisplayFrame) -> Result<(), DeviceError> {
         if self.unplugged.load(std::sync::atomic::Ordering::SeqCst) {
-            self.health
-                .send_replace(DeviceHealth::Offline("COM7 not found".into()));
+            self.health.send_replace(DeviceHealth::Offline(Trouble::NotThere));
             return Err(DeviceError::Disconnected("COM7 not found".into()));
         }
         self.show(frame);
@@ -403,7 +402,7 @@ async fn the_drawer_opens_after_cash_sales_only() {
     t.driver.printer("epson").fail_next_drawer(DeviceError::Timeout);
     assert!(matches!(
         t.service.after_sale(owner, sale, true, true).await,
-        DrawerKick::Failed(_)
+        DrawerKick::Failed
     ));
 }
 
@@ -501,10 +500,7 @@ async fn a_customer_display_is_saved_audited_and_tested_like_the_other_devices()
     assert_eq!(view.target.as_deref(), Some("COM7 @ 9600, ESC/POS"));
 
     // Test display: shown and audited; a cashier may not.
-    assert_eq!(
-        t.service.test_display(owner).await.unwrap(),
-        Ok("COM7 @ 9600, ESC/POS".to_owned())
-    );
+    assert_eq!(t.service.test_display(owner).await.unwrap(), Ok(()));
     assert_eq!(
         pole.last().unwrap().lower,
         DisplayLine::Text("12345678901234567890".into())
@@ -527,7 +523,7 @@ async fn a_customer_display_is_saved_audited_and_tested_like_the_other_devices()
     // Unplugged: the test says so (an answer, not an error) and the status shows it.
     pole.unplugged.store(true, std::sync::atomic::Ordering::SeqCst);
     let failed = t.service.test_display(owner).await.unwrap();
-    assert!(failed.unwrap_err().contains("COM7 not found"));
+    assert_eq!(failed, Err(Trouble::NotThere));
     assert!(matches!(
         t.service.display_view(owner).unwrap().health,
         DeviceHealth::Offline(_)
@@ -777,7 +773,7 @@ async fn a_scale_is_saved_audited_tested_and_activated_after_a_restart() {
     let ScaleTest::Failed(why) = t.service.test_scale(owner).await.unwrap() else {
         panic!("not failed");
     };
-    assert!(why.contains("COM4 not found"));
+    assert_eq!(why, Trouble::NotThere);
     assert!(matches!(
         t.service.scale_view(owner).unwrap().health,
         DeviceHealth::Offline(_)

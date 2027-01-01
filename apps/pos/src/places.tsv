@@ -1,0 +1,820 @@
+# What countries, currencies and time zones are called: kind, code, English, Sinhala, Tamil.
+# From the Unicode CLDR 49.1, under the Unicode License v3 (assets/LICENSE-unicode).
+country	AD	Andorra	ඇන්ඩෝරාව	அன்டோரா
+country	AE	United Arab Emirates	එක්සත් අරාබි එමිර් රාජ්‍යය	ஐக்கிய அரபு அமீரகம்
+country	AF	Afghanistan	ඇෆ්ගනිස්ථානය	ஆஃப்கானிஸ்தான்
+country	AG	Antigua & Barbuda	ඇන්ටිගුවා සහ බාබියුඩාව	ஆண்டிகுவா மற்றும் பார்புடா
+country	AI	Anguilla	ඇන්ගුයිලාව	அங்கியுலா
+country	AL	Albania	ඇල්බේනියාව	அல்பேனியா
+country	AM	Armenia	ආර්මේනියාව	அர்மேனியா
+country	AO	Angola	ඇන්ගෝලාව	அங்கோலா
+country	AQ	Antarctica	ඇන්ටාක්ටිකාව	அண்டார்டிகா
+country	AR	Argentina	ආර්ජෙන්ටිනාව	அர்ஜென்டினா
+country	AS	American Samoa	ඇමරිකානු සැමෝවා	அமெரிக்க சமோவா
+country	AT	Austria	ඔස්ට්‍රියාව	ஆஸ்திரியா
+country	AU	Australia	ඕස්ට්‍රේලියාව	ஆஸ்திரேலியா
+country	AW	Aruba	අරූබා	அரூபா
+country	AX	Åland Islands	ඕලන්ඩ් දූපත්	ஆலந்து தீவுகள்
+country	AZ	Azerbaijan	අසර්බයිජානය	அசர்பைஜான்
+country	BA	Bosnia & Herzegovina	බොස්නියාව සහ හර්සගොවීනාව	போஸ்னியா & ஹெர்ஸகோவினா
+country	BB	Barbados	බාබඩෝස්	பார்படாஸ்
+country	BD	Bangladesh	බංග්ලාදේශය	பங்களாதேஷ்
+country	BE	Belgium	බෙල්ජියම	பெல்ஜியம்
+country	BF	Burkina Faso	බර්කිනා ෆාසෝ	புர்கினா ஃபாஸோ
+country	BG	Bulgaria	බල්ගේරියාව	பல்கேரியா
+country	BH	Bahrain	බහරේන්	பஹ்ரைன்
+country	BI	Burundi	බුරුන්දි	புருண்டி
+country	BJ	Benin	බෙනින්	பெனின்
+country	BL	St. Barthélemy	ශාන්ත බර්තලෙමි	செயின்ட் பார்தேலெமி
+country	BM	Bermuda	බර්මියුඩා	பெர்முடா
+country	BN	Brunei	බෲනායි	புருனே
+country	BO	Bolivia	බොලීවියාව	பொலிவியா
+country	BQ	Caribbean Netherlands	කැරිබියානු නෙදර්ලන්තය	கரீபியன் நெதர்லாந்து
+country	BR	Brazil	බ්‍රසීලය	பிரேசில்
+country	BS	Bahamas	බහමාස්	பஹாமாஸ்
+country	BT	Bhutan	භූතානය	பூடான்
+country	BV	Bouvet Island	බුවට් දුපත්	பொவேட் தீவு
+country	BW	Botswana	බොට්ස්වානා	போட்ஸ்வானா
+country	BY	Belarus	බෙලරුස්	பெலாரஸ்
+country	BZ	Belize	බෙලීස්	பெலிஸ்
+country	CA	Canada	කැනඩාව	கனடா
+country	CC	Cocos (Keeling) Islands	කොකෝස් දූපත්	கோகோஸ் (கீலிங்) தீவுகள்
+country	CD	Congo - Kinshasa	කොංගෝව (ඩීආර්සී)	காங்கோ - கின்ஷாசா
+country	CF	Central African Republic	මධ්‍යම අප්‍රිකානු ජනරජය	மத்திய ஆப்ரிக்கக் குடியரசு
+country	CG	Congo - Brazzaville	කොංගො - බ්‍රසාවිල්	காங்கோ - ப்ராஸாவில்லே
+country	CH	Switzerland	ස්විස්ටර්ලන්තය	ஸ்விட்சர்லாந்து
+country	CI	Côte d’Ivoire	කෝට් දි අයිවරි	கோட் தி’வாயர்
+country	CK	Cook Islands	කුක් දූපත්	குக் தீவுகள்
+country	CL	Chile	චිලී	சிலி
+country	CM	Cameroon	කැමරූන්	கேமரூன்
+country	CN	China	චීනය	சீனா
+country	CO	Colombia	කොළොම්බියාව	கொலம்பியா
+country	CR	Costa Rica	කොස්ටරිකාව	கோஸ்டாரிகா
+country	CU	Cuba	කියුබාව	கியூபா
+country	CV	Cape Verde	කේප් වර්ඩ්	கேப் வெர்டே
+country	CW	Curaçao	කුරකාවෝ	குராகவ்
+country	CX	Christmas Island	ක්‍රිස්මස් දූපත	கிறிஸ்துமஸ் தீவு
+country	CY	Cyprus	සයිප්‍රසය	சைப்ரஸ்
+country	CZ	Czechia	චෙචියාව	செசியா
+country	DE	Germany	ජර්මනිය	ஜெர்மனி
+country	DJ	Djibouti	ජිබුටි	ஜிபௌட்டி
+country	DK	Denmark	ඩෙන්මාර්කය	டென்மார்க்
+country	DM	Dominica	ඩොමිනිකාව	டொமினிகா
+country	DO	Dominican Republic	ඩොමිනිකා ජනරජය	டொமினிகன் குடியரசு
+country	DZ	Algeria	ඇල්ජීරියාව	அல்ஜீரியா
+country	EC	Ecuador	ඉක්වදෝරය	ஈக்வடார்
+country	EE	Estonia	එස්තෝනියාව	எஸ்டோனியா
+country	EG	Egypt	ඊජිප්තුව	எகிப்து
+country	EH	Western Sahara	බටහිර සහරාව	மேற்கு சஹாரா
+country	ER	Eritrea	එරිත්‍රියාව	எரிட்ரியா
+country	ES	Spain	ස්පාඤ්ඤය	ஸ்பெயின்
+country	ET	Ethiopia	ඉතියෝපියාව	எத்தியோப்பியா
+country	FI	Finland	ෆින්ලන්තය	பின்லாந்து
+country	FJ	Fiji	ෆීජී	ஃபிஜி
+country	FK	Falkland Islands	ෆෝක්ලන්ත දූපත්	ஃபாக்லாந்து தீவுகள்
+country	FM	Micronesia	මයික්‍රොනීසියාව	மைக்ரோனேஷியா
+country	FO	Faroe Islands	ෆැරෝ දූපත්	ஃபாரோ தீவுகள்
+country	FR	France	ප්‍රංශය	பிரான்ஸ்
+country	GA	Gabon	ගැබොන්	கேபான்
+country	GB	United Kingdom	එක්සත් රාජධානිය	யுனைடெட் கிங்டம்
+country	GD	Grenada	ග්‍රැනඩාව	கிரனெடா
+country	GE	Georgia	ජෝර්ජියාව	ஜார்ஜியா
+country	GF	French Guiana	ප්‍රංශ ගයනාව	பிரெஞ்சு கயானா
+country	GG	Guernsey	ගර්න්සිය	கெர்ன்சி
+country	GH	Ghana	ඝානාව	கானா
+country	GI	Gibraltar	ජිබ්‍රෝල්ටාව	ஜிப்ரால்டர்
+country	GL	Greenland	ග්‍රීන්ලන්තය	கிரீன்லாந்து
+country	GM	Gambia	ගැම්බියාව	காம்பியா
+country	GN	Guinea	ගිණියාව	கினியா
+country	GP	Guadeloupe	ග්වෝඩලෝප්	க்வாதேலோப்
+country	GQ	Equatorial Guinea	සමක ගිනියාව	ஈக்வடோரியல் கினியா
+country	GR	Greece	ග්‍රීසිය	கிரீஸ்
+country	GS	South Georgia & South Sandwich Islands	දකුණු ජෝර්ජියාව සහ දකුණු සැන්ඩ්විච් දූපත්	தெற்கு ஜார்ஜியா மற்றும் தெற்கு சாண்ட்விச் தீவுகள்
+country	GT	Guatemala	ගෝතමාලාව	கவுதமாலா
+country	GU	Guam	ගුවාම්	குவாம்
+country	GW	Guinea-Bissau	ගිනි බිසව්	கினியா-பிஸ்ஸாவ்
+country	GY	Guyana	ගයනාව	கயானா
+country	HK	Hong Kong	හොංකොං	ஹாங்காங்
+country	HM	Heard Island & McDonald Islands	හර්ඩ් දූපත සහ මැක්ඩොනල්ඩ් දූපත්	ஹேர்ட் மற்றும் மெக்டொனால்டு தீவுகள்
+country	HN	Honduras	හොන්ඩුරාස්	ஹோண்டூராஸ்
+country	HR	Croatia	ක්‍රොඒෂියාව	குரோஷியா
+country	HT	Haiti	හයිටි	ஹைட்டி
+country	HU	Hungary	හන්ගේරියාව	ஹங்கேரி
+country	ID	Indonesia	ඉන්දුනීසියාව	இந்தோனேசியா
+country	IE	Ireland	අයර්ලන්තය	அயர்லாந்து
+country	IL	Israel	ඊශ්‍රායලය	இஸ்ரேல்
+country	IM	Isle of Man	අයිල් ඔෆ් මෑන්	ஐல் ஆஃப் மேன்
+country	IN	India	ඉන්දියාව	இந்தியா
+country	IO	British Indian Ocean Territory	බ්‍රිතාන්‍ය ඉන්දීය සාගර බල ප්‍රදේශය	பிரிட்டிஷ் இந்தியப் பெருங்கடல் பிரதேசம்
+country	IQ	Iraq	ඉරාකය	ஈராக்
+country	IR	Iran	ඉරානය	ஈரான்
+country	IS	Iceland	අයිස්ලන්තය	ஐஸ்லாந்து
+country	IT	Italy	ඉතාලිය	இத்தாலி
+country	JE	Jersey	ජර්සි	ஜெர்சி
+country	JM	Jamaica	ජැමෙයිකාව	ஜமைக்கா
+country	JO	Jordan	ජෝර්දානය	ஜோர்டான்
+country	JP	Japan	ජපානය	ஜப்பான்
+country	KE	Kenya	කෙන්යාව	கென்யா
+country	KG	Kyrgyzstan	කිර්ගිස්තානය	கிர்கிஸ்தான்
+country	KH	Cambodia	කාම්බෝජය	கம்போடியா
+country	KI	Kiribati	කිරිබති	கிரிபாட்டி
+country	KM	Comoros	කොමොරෝස්	கோமரோஸ்
+country	KN	St. Kitts & Nevis	ශාන්ත කිට්ස් සහ නේවිස්	செயின்ட் கிட்ஸ் & நெவிஸ்
+country	KP	North Korea	උතුරු කොරියාව	வட கொரியா
+country	KR	South Korea	දකුණු කොරියාව	தென் கொரியா
+country	KW	Kuwait	කුවේටය	குவைத்
+country	KY	Cayman Islands	කේමන් දූපත්	கெய்மென் தீவுகள்
+country	KZ	Kazakhstan	කසකස්තානය	கஸகஸ்தான்
+country	LA	Laos	ලාඕසය	லாவோஸ்
+country	LB	Lebanon	ලෙබනනය	லெபனான்
+country	LC	St. Lucia	ශාන්ත ලුසියා	செயின்ட் லூசியா
+country	LI	Liechtenstein	ලික්ටන්ස්ටයින්	லிச்செண்ஸ்டெய்ன்
+country	LK	Sri Lanka	ශ්‍රී ලංකාව	இலங்கை
+country	LR	Liberia	ලයිබීරියාව	லைபீரியா
+country	LS	Lesotho	ලෙසතෝ	லெசோதோ
+country	LT	Lithuania	ලිතුවේනියාව	லிதுவேனியா
+country	LU	Luxembourg	ලක්ශම්බර්ග්	லக்ஸ்சம்பர்க்
+country	LV	Latvia	ලැට්වියාව	லாட்வியா
+country	LY	Libya	ලිබියාව	லிபியா
+country	MA	Morocco	මොරොක්කෝව	மொராக்கோ
+country	MC	Monaco	මොනාකෝව	மொனாக்கோ
+country	MD	Moldova	මොල්ඩෝවාව	மால்டோவா
+country	ME	Montenegro	මොන්ටෙනීග්‍රෝ	மான்டேனெக்ரோ
+country	MF	St. Martin	ශාන්ත මාර්ටින්	செயின்ட் மார்ட்டீன்
+country	MG	Madagascar	මැඩගස්කරය	மடகாஸ்கர்
+country	MH	Marshall Islands	මාෂල් දූපත්	மார்ஷல் தீவுகள்
+country	MK	North Macedonia	උතුරු මැසිඩෝනියාව	வடக்கு மாசிடோனியா
+country	ML	Mali	මාලි	மாலி
+country	MM	Myanmar (Burma)	මියන්මාරය (බුරුමය)	மியான்மர் (பர்மா)
+country	MN	Mongolia	මොන්ගෝලියාව	மங்கோலியா
+country	MO	Macao	මකාවු	மகாவ்
+country	MP	Northern Mariana Islands	උතුරු මරියානා දූපත්	வடக்கு மரியானா தீவுகள்
+country	MQ	Martinique	මර්ටිනික්	மார்டினிக்
+country	MR	Mauritania	මොරිටේනියාව	மௌரிடானியா
+country	MS	Montserrat	මොන්සෙරාට්	மாண்ட்செராட்
+country	MT	Malta	මෝල්ටාව	மால்டா
+country	MU	Mauritius	මුරුසිය	மொரிசியஸ்
+country	MV	Maldives	මාල දිවයින	மாலத்தீவு
+country	MW	Malawi	මලාවි	மலாவி
+country	MX	Mexico	මෙක්සිකෝව	மெக்சிகோ
+country	MY	Malaysia	මැලේසියාව	மலேசியா
+country	MZ	Mozambique	මොසැම්බික්	மொசாம்பிக்
+country	NA	Namibia	නැමීබියාව	நமீபியா
+country	NC	New Caledonia	නව කැලිඩෝනියාව	நியூ கேலிடோனியா
+country	NE	Niger	නයිජර්	நைஜர்
+country	NF	Norfolk Island	නෝෆෝක් දූපත	நார்ஃபோக் தீவு
+country	NG	Nigeria	නයිජීරියාව	நைஜீரியா
+country	NI	Nicaragua	නිකරගුවාව	நிகரகுவா
+country	NL	Netherlands	නෙදර්ලන්තය	நெதர்லாந்து
+country	NO	Norway	නෝර්වේ	நார்வே
+country	NP	Nepal	නේපාලය	நேபாளம்
+country	NR	Nauru	නාවුරු	நௌரு
+country	NU	Niue	නියූ	நியுவே
+country	NZ	New Zealand	නවසීලන්තය	நியூசிலாந்து
+country	OM	Oman	ඕමානය	ஓமன்
+country	PA	Panama	පැනමාව	பனாமா
+country	PE	Peru	පේරු	பெரு
+country	PF	French Polynesia	ප්‍රංශ පොලිනීසියාව	பிரெஞ்சு பாலினேஷியா
+country	PG	Papua New Guinea	පැපුවා නිව් ගිනියාව	பப்புவா நியூ கினியா
+country	PH	Philippines	පිලිපීනය	பிலிப்பைன்ஸ்
+country	PK	Pakistan	පාකිස්තානය	பாகிஸ்தான்
+country	PL	Poland	පෝලන්තය	போலந்து
+country	PM	St. Pierre & Miquelon	ශාන්ත පියරේ සහ මැකෝලන්	செயின்ட் பியர் & மிக்வேலான்
+country	PN	Pitcairn Islands	පිට්කෙය්න් දූපත්	பிட்கெய்ர்ன் தீவுகள்
+country	PR	Puerto Rico	පුවර්ටෝ රිකෝ	பியூர்டோ ரிகோ
+country	PS	Palestinian Territories	පලස්තීන රාජ්‍යය	பாலஸ்தீனிய பிரதேசங்கள்
+country	PT	Portugal	පෘතුගාලය	போர்ச்சுக்கல்
+country	PW	Palau	පලාවු	பாலோ
+country	PY	Paraguay	පැරගුවේ	பராகுவே
+country	QA	Qatar	කටාර්	கத்தார்
+country	RE	Réunion	රීයුනියන්	ரீயூனியன்
+country	RO	Romania	රුමේනියාව	ருமேனியா
+country	RS	Serbia	සර්බියාව	செர்பியா
+country	RU	Russia	රුසියාව	ரஷ்யா
+country	RW	Rwanda	රුවන්ඩාව	ருவாண்டா
+country	SA	Saudi Arabia	සෞදි අරාබිය	சவுதி அரேபியா
+country	SB	Solomon Islands	සොලමන් දූපත්	சாலமன் தீவுகள்
+country	SC	Seychelles	සීශෙල්ස්	சீஷெல்ஸ்
+country	SD	Sudan	සූඩානය	சூடான்
+country	SE	Sweden	ස්වීඩනය	ஸ்வீடன்
+country	SG	Singapore	සිංගප්පූරුව	சிங்கப்பூர்
+country	SH	St. Helena, Ascension & Tristan da Cunha	ශාන්ත හෙලේනා	செயின்ட் ஹெலெனா
+country	SI	Slovenia	ස්ලෝවේනියාව	ஸ்லோவேனியா
+country	SJ	Svalbard & Jan Mayen	ස්වෙල්බර්ඩ් සහ ජේන් මයේන්	ஸ்வல்பார்டு & ஜான் மேயன்
+country	SK	Slovakia	ස්ලෝවැකියාව	ஸ்லோவாகியா
+country	SL	Sierra Leone	සියරාලියෝන්	சியாரா லியோன்
+country	SM	San Marino	සැන් මැරිනෝ	சான் மரினோ
+country	SN	Senegal	සෙනගාලය	செனெகல்
+country	SO	Somalia	සෝමාලියාව	சோமாலியா
+country	SR	Suriname	සුරිනාමය	சுரினாம்
+country	SS	South Sudan	දකුණු සුඩානය	தெற்கு சூடான்
+country	ST	São Tomé & Príncipe	සාඕ තෝම් සහ ප්‍රින්සිප්	சாவ் தோம் & ப்ரின்சிபி
+country	SV	El Salvador	එල් සැල්වදෝරය	எல் சால்வடார்
+country	SX	Sint Maarten	ශාන්ත මාර්ටෙන්	சின்ட் மார்டென்
+country	SY	Syria	සිරියාව	சிரியா
+country	SZ	Eswatini	එස්වාටිනි	எஸ்வாட்டீனி
+country	TC	Turks & Caicos Islands	ටර්ක්ස් සහ කයිකොස් දූපත්	டர்க்ஸ் & கைகோஸ் தீவுகள்
+country	TD	Chad	චැච්	சாட்
+country	TF	French Southern and Antarctic Lands	දකුණු ප්‍රංශ දූපත් සමූහය	பிரெஞ்சு தெற்கு பிரதேசங்கள்
+country	TG	Togo	ටොගෝ	டோகோ
+country	TH	Thailand	තායිලන්තය	தாய்லாந்து
+country	TJ	Tajikistan	ටජිකිස්තානය	தஜிகிஸ்தான்
+country	TK	Tokelau	ටොකලාවු	டோகேலோ
+country	TL	Timor-Leste	ටිමෝර් - ලෙස්ත්	திமோர்-லெஸ்தே
+country	TM	Turkmenistan	ටර්ක්මෙනිස්ථානය	துர்க்மெனிஸ்தான்
+country	TN	Tunisia	ටියුනීසියාව	டுனிசியா
+country	TO	Tonga	ටොංගා	டோங்கா
+country	TR	Türkiye	තුර්කිය	துருக்கியே
+country	TT	Trinidad & Tobago	ට්‍රිනිඩෑඩ් සහ ටොබැගෝ	டிரினிடாட் & டொபாகோ
+country	TV	Tuvalu	ටුවාලූ	துவாலு
+country	TW	Taiwan	තායිවානය	தைவான்
+country	TZ	Tanzania	ටැන්සානියාව	தான்சானியா
+country	UA	Ukraine	යුක්රේනය	உக்ரைன்
+country	UG	Uganda	උගන්ඩාව	உகாண்டா
+country	UM	U.S. Outlying Islands	එක්සත් ජනපද ඈත දූපත්	யூ.எஸ். வெளிப்புறத் தீவுகள்
+country	US	United States	එක්සත් ජනපදය	அமெரிக்கா
+country	UY	Uruguay	උරුගුවේ	உருகுவே
+country	UZ	Uzbekistan	උස්බෙකිස්ථානය	உஸ்பெகிஸ்தான்
+country	VA	Vatican City	වතිකානු නගරය	வாடிகன் நகரம்
+country	VC	St. Vincent & Grenadines	ශාන්ත වින්සන්ට් සහ ග්‍රෙනඩින්ස්	செயின்ட் வின்சென்ட் & கிரெனடைன்ஸ்
+country	VE	Venezuela	වෙනිසියුලාව	வெனிசுலா
+country	VG	British Virgin Islands	බ්‍රිතාන්‍ය වර්ජින් දූපත්	பிரிட்டீஷ் கன்னித் தீவுகள்
+country	VI	U.S. Virgin Islands	ඇමරිකානු වර්ජින් දූපත්	யூ.எஸ். கன்னித் தீவுகள்
+country	VN	Vietnam	වියට්නාමය	வியட்நாம்
+country	VU	Vanuatu	වනුවාටු	வனுவாட்டு
+country	WF	Wallis & Futuna	වැලිස් සහ ෆුටුනා	வாலிஸ் மற்றும் ஃபுடுனா
+country	WS	Samoa	සැමෝවා	சமோவா
+country	YE	Yemen	යේමනය	ஏமன்
+country	YT	Mayotte	මයෝට්	மயோட்
+country	ZA	South Africa	දකුණු අප්‍රිකාව	தென் ஆப்பிரிக்கா
+country	ZM	Zambia	සැම්බියාව	ஜாம்பியா
+country	ZW	Zimbabwe	සිම්බාබ්වේ	ஜிம்பாப்வே
+currency	AED	United Arab Emirates Dirham	එක්සත් අරාබි එමිරේට්ස් ඩිරාම්	ஐக்கிய அரபு எமிரேட்ஸ் திர்ஹாம்
+currency	AFN	Afghan Afghani	ඇෆ්ගනිථාන ඇෆ්ගනි	ஆஃப்கான் ஆஃப்கானி
+currency	ALL	Albanian Lek	ඇල්බේනියානු ලෙක්	அல்பேனியன் லெக்
+currency	AMD	Armenian Dram	ආර්මේනියානු ඩ්‍රෑම්	ஆர்மேனியன் ட்ராம்
+currency	AOA	Angolan Kwanza	ඇන්ගෝලානු ක්වන්සා	அங்கோலன் க்வான்ஸா
+currency	ARS	Argentine Peso	ආර්ජන්ටිනා පෙසෝ	அர்ஜென்டைன் பெசோ
+currency	AUD	Australian Dollar	ඔස්ට්‍රේලියානු ඩොලර්	ஆஸ்திரேலிய டாலர்
+currency	AWG	Aruban Florin	අරූබානු ෆ්ලෝරින්	அருபன் ஃப்ளோரின்
+currency	AZN	Azerbaijani Manat	අසර්බයිජානු මනාට්	அசர்பைஜானி மனத்
+currency	BAM	Bosnia-Herzegovina Convertible Mark	බොස්නියා හර්සගොවීනා පරිවර්ත්‍ය මාර්ක්	போஸ்னியா-ஹெர்ஸேகோவினா கன்வெர்டிபில் மார்க்
+currency	BBD	Barbadian Dollar	බාබේඩියානු ඩොලර්	பார்பேடியன் டாலர்
+currency	BDT	Bangladeshi Taka	බංග්ලාදේශ් ටකා	பங்களாதேஷி டாகா
+currency	BGN	Bulgarian Lev	බල්ගේරියානු ලිව්	பல்கேரியன் லேவ்
+currency	BHD	Bahraini Dinar	බහරේන් ඩිනාර්	பஹ்ரைனி தினார்
+currency	BIF	Burundian Franc	බුරුන්දි ෆ්‍රෑන්ක්	புருண்டியன் ஃப்ராங்க்
+currency	BMD	Bermudan Dollar	බර්මියුඩානු ඩොලර්	பெர்முடன் டாலர்
+currency	BND	Brunei Dollar	බෘනායි ඩොලර්	புரூனே டாலர்
+currency	BOB	Bolivian Boliviano	බොලිවියානු බොලිවියානෝ	பொலிவியன் பொலிவியானோ
+currency	BRL	Brazilian Real	බ්‍රසීල රියල්	பிரேசிலியன் ரியால்
+currency	BSD	Bahamian Dollar	බහමානු ඩොලර්	பஹாமியன் டாலர்
+currency	BWP	Botswanan Pula	බොට්ස්වානා පුලා	போட்ஸ்வானன் புலா
+currency	BYN	Belarusian Ruble	බෙලරූස් රූබල්	பெலருசியன் ரூபிள்
+currency	BZD	Belize Dollar	බෙලීස් ඩොලර්	பெலீஸ் டாலர்
+currency	CAD	Canadian Dollar	කැනේඩියානු ඩොලර්	கனடியன் டாலர்
+currency	CDF	Congolese Franc	කොංගෝ ෆ්‍රෑන්ක්	காங்கோலீஸ் ஃப்ராங்க்
+currency	CHF	Swiss Franc	ස්විස් ෆ්‍රෑන්ක්	சுவிஸ் ஃப்ராங்க்
+currency	CLP	Chilean Peso	චිලි පැසෝ	சிலியன் பெசோ
+currency	CNY	Chinese Yuan	චීන යුආන්	சீன யுவான்
+currency	COP	Colombian Peso	කොලොම්බියානු පෙසෝ	கொலம்பியன் பெசோ
+currency	CRC	Costa Rican Colón	කොස්ට රිකා කොලෝන්	கோஸ்டா ரிகன் கொலோன்
+currency	CUP	Cuban Peso	කියුබානු පැසෝ	கியூபன் பெசோ
+currency	CVE	Cape Verdean Escudo	කේප් වර්ඩ් එස්කියුඩෝ	கேப் வெர்டியன் எஸ்குடோ
+currency	CZK	Czech Koruna	චෙක් රිපබ්ලික් කොරූනා	செக் குடியரசு கொருனா
+currency	DJF	Djiboutian Franc	ජිබූති ෆ්‍රෑන්ක්	ஜிபவ்டியென் ஃப்ராங்க்
+currency	DKK	Danish Krone	ඩැනිෂ් ක්‍රෝන්	டேனிஷ் க்ரோன்
+currency	DOP	Dominican Peso	ඩොමිනිකානු පෙසෝ	டொமினிக்கன் பெசோ
+currency	DZD	Algerian Dinar	ඇල්ගේරියානු ඩිනාර්	அல்ஜீரியன் தினார்
+currency	EGP	Egyptian Pound	ඊජිප්තු පවුම්	எகிப்திய பவுண்டு
+currency	ERN	Eritrean Nakfa	එරිත්‍රියානු නැක්ෆා	எரித்ரியன் நக்ஃபா
+currency	ETB	Ethiopian Birr	ඉතියෝපියානු බීර්	எத்தியோப்பியன் பிர்
+currency	EUR	Euro	යුරෝ	யூரோ
+currency	FJD	Fijian Dollar	ෆිජියන් ඩොලර්	ஃபிஜியன் டாலர்
+currency	FKP	Falkland Islands Pound	ෆෝක්ලන්ඩ් දූපත් පවුම්	ஃபாக்லாந்து தீவுகள் பவுண்டு
+currency	GBP	British Pound	බ්‍රිතාන්‍ය ස්ටර්ලින් පවුම්	பிரிட்டிஷ் பவுண்டு
+currency	GEL	Georgian Lari	ජෝජියානු ලැරී	ஜார்ஜியன் லாரி
+currency	GHS	Ghanaian Cedi	ඝානා සෙඩි	கானயன் சேடி
+currency	GIP	Gibraltar Pound	ජිබ්‍රෝල්ටා පවුම්	ஜிப்ரால்டர் பவுண்டு
+currency	GMD	Gambian Dalasi	ගැම්බියානු දලාසි	கேம்பியன் தலாசி
+currency	GNF	Guinean Franc	ගිනියානු ෆ්රෑන්ක්	கினியன் ஃப்ராங்க்
+currency	GTQ	Guatemalan Quetzal	ගෝතමාලානු ක්වෙට්සල්	குவாதெமாலன் க்யுட்ஸல்
+currency	GYD	Guyanaese Dollar	ගයනා ඩොලර්	கயானீஸ் டாலர்
+currency	HKD	Hong Kong Dollar	හොංකොං ඩොලර්	ஹாங்காங் டாலர்
+currency	HNL	Honduran Lempira	හොන්ඩුරානු ලෙම්පිරා	ஹோன்டூரன் லெம்பீரா
+currency	HUF	Hungarian Forint	හංගේරියානු ෆරින්ට්	ஹங்கேரியன் ஃபோரின்ட்
+currency	IDR	Indonesian Rupiah	ඉන්දුනීසියානු රුපියා	இந்தோனேஷியன் ருபியா
+currency	ILS	Israeli New Shekel	ඊශ්‍රායල නව ශෙකල්	இஸ்ரேலி நியூ ஷிகேல்
+currency	INR	Indian Rupee	ඉන්දියානු රුපියල්	இந்திய ரூபாய்
+currency	IQD	Iraqi Dinar	ඉරාක ඩිනාර්	ஈராக்கி தினார்
+currency	IRR	Iranian Rial	ඉරාන රියාල්	ஈரானியன் ரியால்
+currency	ISK	Icelandic Króna	අයිස්ලන්තික ක්‍රෝනා	ஐஸ்லாண்டிக் க்ரோனா
+currency	JMD	Jamaican Dollar	ජැමෙයිකානු ඩොලර්	ஜமைக்கன் டாலர்
+currency	JOD	Jordanian Dinar	ජෝර්දාන් ඩිනාර්	ஜோர்டானிய தினார்
+currency	JPY	Japanese Yen	ජපන් යෙන්	ஜப்பானிய யென்
+currency	KES	Kenyan Shilling	කෙන්යානු ශිලිං	கென்யன் ஷில்லிங்
+currency	KGS	Kyrgyz Som	කිරිගිස්ථාන සම්	கிர்கிஸ்தானி சோம்
+currency	KHR	Cambodian Riel	කාම්බෝජ රියේල්	கம்போடியன் ரியெல்
+currency	KMF	Comorian Franc	කොමොරියානු ෆ්‍රෑන්ක්	கமோரியன் ஃப்ராங்க்
+currency	KPW	North Korean Won	උතුරු කොරියානු වොන්	வட கொரிய வான்
+currency	KRW	South Korean Won	දකුණු කොරියානු වොන්	தென் கொரிய வான்
+currency	KWD	Kuwaiti Dinar	කුවේට් ඩිනාර්	குவைத்தி தினார்
+currency	KYD	Cayman Islands Dollar	කේමන් දූපත් ඩොලර්	கேமன் தீவுகள் டாலர்
+currency	KZT	Kazakhstani Tenge	කසකස්ථාන ටෙන්ග	கஸகஸ்தானி டென்கே
+currency	LAK	Laotian Kip	ලාඕස් කිප්	லவோஷியன் கிப்
+currency	LBP	Lebanese Pound	ලෙබනන පවුම්	லெபனீஸ் பவுண்டு
+currency	LKR	Sri Lankan Rupee	ශ්‍රී ලංකා රුපියල	இலங்கை ரூபாய்
+currency	LRD	Liberian Dollar	ලයිබේරියානු ඩොලර්	லைபீரியன் டாலர்
+currency	LYD	Libyan Dinar	ලිබියානු ඩිනාර්	லிபியன் தினார்
+currency	MAD	Moroccan Dirham	මොරොක්කෝ ඩිර්හැම්	மொராக்கன் திர்ஹாம்
+currency	MDL	Moldovan Leu	මෝල්ඩෝවානු ලෙව්	மால்டோவன் லியூ
+currency	MGA	Malagasy Ariary	මලගාසි අරියාරි	மலகாசி ஏரியரி
+currency	MKD	Macedonian Denar	මැසඩෝනියානු ඩිනාර්	மாசிடோனியன் டேனார்
+currency	MMK	Myanmar Kyat	බුරුම ක්යාට්	மியான்மர் கியாத்
+currency	MNT	Mongolian Tugrik	මොන්ගෝලියානු ටග්‍රික්	மங்கோலியன் டுக்ரிக்
+currency	MOP	Macanese Pataca	මැකනීස් පටකා	மெகனீஸ் படாகா
+currency	MRU	Mauritanian Ouguiya	මුරුසි ඔයිගුයියා	மொரிஷானியன் ஒகுயா
+currency	MUR	Mauritian Rupee	මුරිසියානු රුපියල්	மொரீஷியன் ருபீ
+currency	MVR	Maldivian Rufiyaa	මාලදිවයින් රුෆියා	மாலத்தீவு ருஃபியா
+currency	MWK	Malawian Kwacha	මලාවි ක්වාචා	மலாவியன் குவாச்சா
+currency	MXN	Mexican Peso	මෙක්සිකානු ඩොලර්	மெக்ஸிகன் பெசோ
+currency	MYR	Malaysian Ringgit	මැලේසියානු රින්ගිට්	மலேஷியன் ரிங்கிட்
+currency	MZN	Mozambican Metical	මොසැම්බිකන් මෙටිකල්	மொசாம்பிகன் மெடிகல்
+currency	NAD	Namibian Dollar	නැමීබියානු ඩොලර්	நமீபியன் டாலர்
+currency	NGN	Nigerian Naira	නයිජීරියානු නයිරා	நைஜீரியன் நைரா
+currency	NIO	Nicaraguan Córdoba	නිකරගුවානු කොඩෝබා	நிகரகுவன் கோர்டோபா
+currency	NOK	Norwegian Krone	නොර්වීජියන් ක්‍රෝන්	நார்வேஜியன் க்ரோன்
+currency	NPR	Nepalese Rupee	නේපාල රුපියල්	நேபாளீஸ் ரூபாய்
+currency	NZD	New Zealand Dollar	නවසීලන්ත ඩොලර්	நியூசிலாந்து டாலர்
+currency	OMR	Omani Rial	ඕමාන් රියාල්	ஓமானி ரியால்
+currency	PAB	Panamanian Balboa	පැනමා බැල්බෝ	பனாமானியன் பால்போவா
+currency	PEN	Peruvian Sol	පේරු සොල්	பெரூவியன் சோல்
+currency	PGK	Papua New Guinean Kina	පැපුවා නිව් ගිනියානු කිනා	பபுவா நியூ கினியன் கினா
+currency	PHP	Philippine Peso	පිලිපීන පෙසෝ	பிலிப்பைன் பெசோ
+currency	PKR	Pakistani Rupee	පාකිස්ථාන රුපියල්	பாகிஸ்தானி ரூபாய்
+currency	PLN	Polish Zloty	පොලිෂ් ස්ලොටි	போலிஷ் ஸ்லாட்டி
+currency	PYG	Paraguayan Guarani	පැරගුවේ ගුවරානි	பராகுவன் குவாரானி
+currency	QAR	Qatari Riyal	කටාර් රියාල්	கத்தாரி ரியால்
+currency	RON	Romanian Leu	රොමේනියානු ලෙව්	ரோமானியன் லியூ
+currency	RSD	Serbian Dinar	සර්බියානු ඩිනාර්	செர்பியன் தினார்
+currency	RUB	Russian Ruble	රුසියන් රූබල්	ரஷியன் ரூபிள்
+currency	RWF	Rwandan Franc	රුවන්ඩා ෆ්‍රෑන්ක්	ருவாண்டன் ஃப்ராங்க்
+currency	SAR	Saudi Riyal	සවුදි රියාල්	சவுதி ரியால்
+currency	SBD	Solomon Islands Dollar	සොලමන් දූපත් ඩොලර්	சாலமன் தீவுகள் டாலர்
+currency	SCR	Seychellois Rupee	සීෂෙලියානු රුපියල	சிசீலோயிஸ் ருபீ
+currency	SDG	Sudanese Pound	සුඩාන පවුම්	சூடானீஸ் பவுண்டு
+currency	SEK	Swedish Krona	ස්වෙඩිෂ් ක්‍රෝනා	ஸ்வீடிஷ் க்ரோனா
+currency	SGD	Singapore Dollar	සිංගප්පූරු ඩොලර්	சிங்கப்பூர் டாலர்
+currency	SHP	St. Helena Pound	ශාන්ත හෙලේනා පවුම්	செயின்ட் ஹெலேனா பவுண்டு
+currency	SLE	Sierra Leonean Leone	සියරා ලියොන් ලියොන්	சியாரா லியோனியன் லியோன்
+currency	SOS	Somali Shilling	සෝමාලියානු ශිලිං	சோமாலி ஷில்லிங்
+currency	SRD	Surinamese Dollar	සුරිනාම් ඩොලර්	சுரினாமீஸ் டாலர்
+currency	SSP	South Sudanese Pound	දකුණු සුඩාන පවුම්	தெற்கு சூடானீஸ் பவுண்டு
+currency	STN	São Tomé & Príncipe Dobra	සාඕ තෝම් සහ ප්‍රින්සිප් දොබ්‍රා	சாவ் டோமி மற்றும் பிரின்ஸ்பி டோப்ரா
+currency	SYP	Syrian Pound	සිරියානු පවුම්	சிரியன் பவுண்டு
+currency	SZL	Swazi Lilangeni	ස්වාසි ලිලන්ජනි	சுவாஸி லிலாங்கனி
+currency	THB	Thai Baht	තායි බාත්	தாய் பாட்
+currency	TJS	Tajikistani Somoni	තජිකිස්ථාන සමොනි	தஜிகிஸ்தானி சோமோனி
+currency	TMT	Turkmenistani Manat	තක්මෙනිස්ථාන මනාට්	துர்க்மெனிஸ்தானி மனத்
+currency	TND	Tunisian Dinar	ටියුනීසියානු ඩිනාර්	துனிஷியன் தினார்
+currency	TOP	Tongan Paʻanga	ටොංගානු පාන්ගා	தொங்கான் பங்கா
+currency	TRY	Turkish Lira	තුර්කි ලිරා	துருக்கிஷ் லீரா
+currency	TTD	Trinidad & Tobago Dollar	ට්‍රිනිඩෑඩ් සහ ටොබෑගෝ ඩොලර්	டிரினிடாட் மற்றும் டோபாகோ டாலர்
+currency	TWD	New Taiwan Dollar	නව තායිවාන ඩොලර්	புதிய தைவான் டாலர்
+currency	TZS	Tanzanian Shilling	ටැන්සානියානු ශිලිං	தான்சானியன் ஷில்லிங்
+currency	UAH	Ukrainian Hryvnia	යුක්රේන හ්‍රිව්නියා	உக்ரைனியன் ஹிரைவ்னியா
+currency	UGX	Ugandan Shilling	උගන්ඩා ශිලිං	உகாண்டன் ஷில்லிங்
+currency	USD	US Dollar	ඇමරිකානු ඩොලර්	அமெரிக்க டாலர்
+currency	UYU	Uruguayan Peso	උරුගුවේ පෙසෝ	உருகுவேயன் பெசோ
+currency	UZS	Uzbekistani Som	උස්බෙකිස්ථාන සම්	உஸ்பெக்கிஸ்தானி சோம்
+currency	VES	Venezuelan Bolívar	වෙනිසියුලානු බොලිවර්	வெனிசுலன் போலிவர்
+currency	VND	Vietnamese Dong	වියට්නාම ඩොන්	வியட்நாமீஸ் டாங்
+currency	VUV	Vanuatu Vatu	වනුවාටු වාටු	வனுவாட்டு வாட்டு
+currency	WST	Samoan Tala	සැමෝවා ටාලා	சமோவான் தாலா
+currency	XAF	Central African CFA Franc	සිෆ්එ ෆ්රෑන්ක් බිඊඑසි	மத்திய ஆப்பிரிக்க CFA ஃப்ராங்க்
+currency	XCD	East Caribbean Dollar	නැගෙනහිර කැරිබියානු ඩොලර්	கிழக்கு கரீபியன் டாலர்
+currency	XCG	Caribbean guilder	කැරිබියානු ගිල්ඩර්	கரீபியன் கில்டர்
+currency	XOF	West African CFA Franc	සිෆ්එ ෆ්රෑන්ක් බිසීඊඑඔ	மேற்கு ஆப்பிரிக்க CFA ஃப்ராங்க்
+currency	XPF	CFP Franc	ප්‍රංශ පොලිනීසියානු ෆ්‍රෑන්ක්	ஃப்ராங்க் (CFP)
+currency	YER	Yemeni Rial	යේමන රියාල්	ஏமனி ரியால்
+currency	ZAR	South African Rand	දකුණු අප්‍රිකානු රැන්ඩ්	தென் ஆப்ரிக்க ராண்ட்
+currency	ZMW	Zambian Kwacha	සැම්බියානු ක්වාචා	ஸாம்பியன் குவாச்சா
+currency	ZWG	Zimbabwean Gold	සිම්බාබ්වේ රත්තරන්	ஜிம்பாப்வே தங்கம்
+zone	Europe/Andorra	Andorra	ඇන්ඩෝරාව	அண்டோரா
+zone	Asia/Dubai	Dubai	ඩුබායි	துபாய்
+zone	Asia/Kabul	Kabul	කාබුල්	காபூல்
+zone	America/Antigua	Antigua	ඇන්ටිගුවා	ஆன்டிகுவா
+zone	America/Anguilla	Anguilla	ඇන්ගුයිලාව	அங்குயுலா
+zone	Europe/Tirane	Tirana	ටිරානේ	திரானே
+zone	Asia/Yerevan	Yerevan	යෙරෙවන්	ஏரேவன்
+zone	Africa/Luanda	Luanda	ලුවන්ඩා	லுவான்டா
+zone	Antarctica/McMurdo	McMurdo Station	මැක්මුර්ඩෝ	மெக்மர்டோ
+zone	Antarctica/Casey	Casey Station	කැසේ	கேஸி
+zone	Antarctica/Davis	Davis	ඩේවිස්	டேவிஸ்
+zone	Antarctica/DumontDUrville	Dumont d’Urville Station	ඩුමොන්ට් ඩු‘ර්විල්	டுமோண்ட்-டி உர்வில்லே
+zone	Antarctica/Mawson	Mawson Station	මව්සන්	மாசன்
+zone	Antarctica/Palmer	Palmer Land	පැල්මර්	பால்மர்
+zone	Antarctica/Rothera	Rothera Station	රොතෙරා	ரோதேரா
+zone	Antarctica/Syowa	Showa Station	සියෝවා	ஸ்யோவா
+zone	Antarctica/Troll	Troll Station	ට්‍රෝල්	ட்ரோல்
+zone	Antarctica/Vostok	Vostok Station	වොස්ටොක්	வோஸ்டோக்
+zone	America/Argentina/Buenos_Aires	Buenos Aires	බුවනෝස් අයර්ස්	ப்யூனோஸ் ஏர்ஸ்
+zone	America/Argentina/Cordoba	Cordoba	කොර්දොබා	கார்டோபா
+zone	America/Argentina/Salta	Salta	සොල්ටා	சால்டா
+zone	America/Argentina/Jujuy	Jujuy	ජුජුයි	ஜூஜுய்
+zone	America/Argentina/Tucuman	Tucumán	ටුකුමන්	டுகுமன்
+zone	America/Argentina/Catamarca	Catamarca	කටමර්කා	கடமார்கா
+zone	America/Argentina/La_Rioja	La Rioja	ලා රිජෝලා	லா ரியோஜா
+zone	America/Argentina/San_Juan	San Juan	සැන් ජුවාන්	சான் ஜுவான்
+zone	America/Argentina/Mendoza	Mendoza	මෙන්ඩෝසා	மென்டோஸா
+zone	America/Argentina/San_Luis	San Luis	සැන් ලුවිස්	சான் லூயிஸ்
+zone	America/Argentina/Rio_Gallegos	Río Gallegos	රියෝ ගලෙගොස්	ரியோ கேலெகோஸ்
+zone	America/Argentina/Ushuaia	Ushuaia	උෂුඅයියා	உஷுவாயா
+zone	Pacific/Pago_Pago	Pago Pago	පගෝ පගෝ	பேகோ பேகோ
+zone	Europe/Vienna	Vienna	වියනා	வியன்னா
+zone	Australia/Lord_Howe	Lord Howe Island	ලෝර්ඩ් හෝව්	லார்ட் ஹோவே
+zone	Antarctica/Macquarie	Macquarie Island	මක්කුවරි	மாக்கியூரி
+zone	Australia/Hobart	Hobart	හෝබාර්ට්	ஹோபர்ட்
+zone	Australia/Melbourne	Melbourne	මෙල්බෝර්න්	மெல்போர்ன்
+zone	Australia/Sydney	Sydney	සිඩ්නි	சிட்னி
+zone	Australia/Broken_Hill	Broken Hill	බ්‍රෝකන් හිල්	புரோக்கன் ஹில்
+zone	Australia/Brisbane	Brisbane	බ්‍රිස්බේන්	பிரிஸ்பேன்
+zone	Australia/Lindeman	Lindeman	ලින්ඩේමන්	லின்டெமன்
+zone	Australia/Adelaide	Adelaide	ඇඩිලේඩ්	அடிலெய்ட்
+zone	Australia/Darwin	Darwin	ඩාවින්	டார்வின்
+zone	Australia/Perth	Perth	පර්ත්	பெர்த்
+zone	Australia/Eucla	Eucla	ඉයුක්ලා	யூக்லா
+zone	America/Aruba	Aruba	අරූබා	அரூபா
+zone	Europe/Mariehamn	Mariehamn	මරියෙහම්න්	மரிஹம்
+zone	Asia/Baku	Baku	බාකු	பாக்கூ
+zone	Europe/Sarajevo	Sarajevo	සරාජෙවෝ	சரயேவோ
+zone	America/Barbados	Barbados	බාබඩෝස්	பார்படாஸ்
+zone	Asia/Dhaka	Dhaka	ඩකා	டாக்கா
+zone	Europe/Brussels	Brussels	බ්‍රසල්ස්	புரூசல்ஸ்
+zone	Africa/Ouagadougou	Ouagadougou	ඔආගඩොගො	அவுகடவ்கு
+zone	Europe/Sofia	Sofia	සොෆියා	சோஃபியா
+zone	Asia/Bahrain	Bahrain	බහරේන්	பஹ்ரைன்
+zone	Africa/Bujumbura	Bujumbura	බුජුම්බුරා	புஜும்புரா
+zone	Africa/Porto-Novo	Porto-Novo	පොර්තෝ-නොවෝ	போர்ட்டோ-நோவோ
+zone	America/St_Barthelemy	St. Barthélemy	ශාන්ත බර්තලෙමි	செயின்ட் பார்தேலெமி
+zone	Atlantic/Bermuda	Bermuda	බර්මියුඩා	பெர்முடா
+zone	Asia/Brunei	Brunei	බෲනායි	புருனே
+zone	America/La_Paz	La Paz	ලා පස්	லா பாஸ்
+zone	America/Kralendijk	Kralendijk	ක්‍රලෙන්දිජ්ක්	கிரெலன்டிஜ்
+zone	America/Noronha	Fernando de Noronha	නොරොන්හා	நோரன்ஹா
+zone	America/Belem	Belém	බෙලෙම්	பெலெம்
+zone	America/Fortaleza	Fortaleza	ෆොර්ටලේසා	ஃபோர்டாலெசா
+zone	America/Recife	Recife	රෙසිෆ්	ரெஸிஃபி
+zone	America/Araguaina	Araguaína	ඇරගුඅයිනා	அரகுவாய்னா
+zone	America/Maceio	Maceió	මසේයියෝ	மேசியோ
+zone	America/Bahia	Bahia	බහියා	பாஹியா
+zone	America/Sao_Paulo	São Paulo	සාවෝ පෝලො	சாவோ பவுலோ
+zone	America/Campo_Grande	Campo Grande	කම්පෝ ග්‍රෑන්ඩ්	கேம்போ கிராண்டே
+zone	America/Cuiaba	Cuiabá	කුයිඅබා	குயாபே
+zone	America/Santarem	Santarém	සන්ටරේම්	சான்டரெம்
+zone	America/Porto_Velho	Porto Velho	පොර්තෝ වෙල්හෝ	போர்ட்டோ வெல்ஹோ
+zone	America/Boa_Vista	Boa Vista	බොආ විස්ටා	போவா விஸ்டா
+zone	America/Manaus	Manaus	මැනෝස්	மனாஸ்
+zone	America/Eirunepe	Eirunepé	එයිරුනේප්	ஈருனெபே
+zone	America/Rio_Branco	Rio Branco	රියෝ බ්‍රන්කෝ	ரியோ பிரான்கோ
+zone	America/Nassau	Nassau	නස්සෝ	நசவ்
+zone	Asia/Thimphu	Thimphu	තිම්පු	திம்பு
+zone	Africa/Gaborone	Gaborone	ගැබරෝන්	கபோரோன்
+zone	Europe/Minsk	Minsk	මින්ස්ක්	மின்ஸ்க்
+zone	America/Belize	Belize	බෙලීස්	பெலிஸ்
+zone	America/St_Johns	St. John’s	ශාන්ත ජෝන්ගේ	செயின்ட் ஜான்ஸ்
+zone	America/Halifax	Halifax	හලිෆැක්ස්	ஹலிஃபேக்ஸ்
+zone	America/Glace_Bay	Glace Bay	ග්ලේස් බොක්ක	கிலேஸ் வளைகுடா
+zone	America/Moncton	Moncton	මොන්ක්ටන්	மாங்டான்
+zone	America/Goose_Bay	Goose Bay	ගූස් බොක්ක	கூஸ் பே
+zone	America/Blanc-Sablon	Blanc-Sablon	බ්ලැන්ක්-සැබ්ලන්	ப்லாங்க்-சப்லான்
+zone	America/Toronto	Toronto	ටොරන්ටෝ	டொரொன்டோ
+zone	America/Iqaluit	Iqaluit	ඉකාලුයිට්	இகாலூயித்
+zone	America/Atikokan	Atikokan	ඇටිකොකන්	அடிகோகன்
+zone	America/Winnipeg	Winnipeg	විනිපෙග්	வின்னிபெக்
+zone	America/Resolute	Resolute	රෙසොලුට්	ரெசலூட்
+zone	America/Rankin_Inlet	Rankin Inlet	රැන්කින් පිවිසුම	ரான்கின் இன்லெட்
+zone	America/Regina	Regina	රෙජිනා	ரெஜினா
+zone	America/Swift_Current	Swift Current	ස්විෆ්ට් කරන්ට්	ஸ்விஃப்ட் கரண்ட்
+zone	America/Edmonton	Edmonton	එඩ්මන්ටන්	எட்மான்டான்
+zone	America/Cambridge_Bay	Cambridge Bay	කේම්බ්‍රිජ් බොක්ක	கேம்பிரிட்ஜ் வளைகுடா
+zone	America/Inuvik	Inuvik	ඉනුවික්	இனுவிக்
+zone	America/Vancouver	Vancouver	වැන්කුවර්	வான்கூவர்
+zone	America/Creston	Creston	ක්‍රෙස්ටන්	க்ரெஸ்டான்
+zone	America/Dawson_Creek	Dawson Creek	ඩෝසන් ක්‍රීක්	டாவ்சன் கிரீக்
+zone	America/Fort_Nelson	Fort Nelson	ෆෝට් නෙල්සන්	ஃபோர்ட் நெல்சன்
+zone	America/Whitehorse	Whitehorse	වයිට්හෝර්ස්	வொயிட்ஹார்ஸ்
+zone	America/Dawson	Dawson	ඩෝසන්	டாவ்சன்
+zone	Indian/Cocos	Cocos Islands	කොකොස්	கோகோஸ்
+zone	Africa/Kinshasa	Kinshasa	කින්ශාසා	கின்ஷசா
+zone	Africa/Lubumbashi	Lubumbashi	ලුබුම්බාශි	லுபும்பாஷி
+zone	Africa/Bangui	Bangui	බන්ගුයි	பாங்குயீ
+zone	Africa/Brazzaville	Brazzaville	බ්‍රසාවිල්	பிராஸாவில்லி
+zone	Europe/Zurich	Zurich	සූරිච්	ஜூரிச்
+zone	Africa/Abidjan	Abidjan	අබිජාන්	அபிட்ஜான்
+zone	Pacific/Rarotonga	Rarotonga	රරෝටෝන්ගා	ரரோடோங்கா
+zone	America/Santiago	Santiago	සන්තියාගෝ	சாண்டியாகோ
+zone	America/Coyhaique	Coyhaique	කොයිහයික්	கொயாய்கே
+zone	America/Punta_Arenas	Punta Arenas	පුන්ටා ඇරිනාස්	புன்டா அரீனாஸ்
+zone	Pacific/Easter	Easter Island	ඊස්ටර්	ஈஸ்டர்
+zone	Africa/Douala	Douala	දෞඅලා	தவுலா
+zone	Asia/Shanghai	Shanghai	ෂැන්හයි	ஷாங்காய்
+zone	Asia/Urumqi	Ürümqi	උරුම්කි	உருமுச்சி
+zone	America/Bogota	Bogotá	බොගොටා	போகோடா
+zone	America/Costa_Rica	Costa Rica	කොස්ටරිකා	கோஸ்டா ரிகா
+zone	America/Havana	Havana	හවානා	ஹவானா
+zone	Atlantic/Cape_Verde	Cape Verde	කේප් වර්ඩ්	கேப் வெர்டே
+zone	America/Curacao	Curaçao	කුරකාවෝ	க்யூராகோ
+zone	Indian/Christmas	Christmas Island	ක්‍රිස්මස්	கிறிஸ்துமஸ்
+zone	Asia/Nicosia	Nicosia	නිකෝසියා	நிகோசியா
+zone	Asia/Famagusta	Famagusta	ෆැමගුස්ටා	ஃபாமகுஸ்டா
+zone	Europe/Prague	Prague	ප්‍රෙග්	ப்ராக்
+zone	Europe/Berlin	Berlin	බර්ලින්	பெர்லின்
+zone	Europe/Busingen	Büsingen	බුසින්ජෙන්	பசிங்ஜென்
+zone	Africa/Djibouti	Djibouti	ජිබුටි	ஜிபௌட்டி
+zone	Europe/Copenhagen	Copenhagen	කෝපන්හේගන්	கோபன்ஹேகன்
+zone	America/Dominica	Dominica	ඩොමිනිකා	டொமினிகா
+zone	America/Santo_Domingo	Santo Domingo	සැන්ටෝ ඩොමින්ගෝ	சாண்டோ டோமிங்கோ
+zone	Africa/Algiers	Algiers	ඇල්ජියර්ස්	அல்ஜியர்ஸ்
+zone	America/Guayaquil	Guayaquil	ගුඅයාකුයිල්	குவாயகில்
+zone	Pacific/Galapagos	Galápagos Islands	ගලපගෝස්	கலபகோஸ்
+zone	Europe/Tallinn	Tallinn	ටලින්	டலின்
+zone	Africa/Cairo	Cairo	කයිරෝ	கெய்ரோ
+zone	Africa/El_Aaiun	El Aaiún	එල් ආයුන්	எல் ஆயுன்
+zone	Africa/Asmara	Asmara	අස්මාරා	அஸ்மாரா
+zone	Europe/Madrid	Madrid	මැඩ්රිඩ්	மேட்ரிட்
+zone	Africa/Ceuta	Ceuta	සෙයුටා	சியூட்டா
+zone	Atlantic/Canary	Canaries	කැනරි	கேனரி
+zone	Africa/Addis_Ababa	Addis Ababa	අඩිස් අබාබා	அடிஸ் அபாபா
+zone	Europe/Helsinki	Helsinki	හෙල්සින්කි	ஹெல்சிங்கி
+zone	Pacific/Fiji	Fiji	ෆීජි	ஃபிஜி
+zone	Atlantic/Stanley	Stanley	ස්ටැන්ලි	ஸ்டேன்லி
+zone	Pacific/Chuuk	Chuuk	චූක්	சுக்
+zone	Pacific/Pohnpei	Pohnpei	පොන්පෙයි	ஃபோன்பெய்
+zone	Pacific/Kosrae	Kosrae	කොස්රේ	கோஸ்ரே
+zone	Atlantic/Faroe	Faroe	ෆාරෝ	ஃபரோ
+zone	Europe/Paris	Paris	පැරිස්	பாரீஸ்
+zone	Africa/Libreville	Libreville	ලිබ්රවිල්	லிப்ரேவில்லே
+zone	Europe/London	London	ලන්ඩන්	லண்டன்
+zone	America/Grenada	Grenada	ග්‍රැනඩා	கிரனடா
+zone	Asia/Tbilisi	Tbilisi	ට්බිලිසි	த்பிலிசி
+zone	America/Cayenne	Cayenne	කේයෙන්	கெய்ன்
+zone	Europe/Guernsey	Guernsey	ගුවන්සේ	கர்னஸே
+zone	Africa/Accra	Accra	අක්රා	அக்ரா
+zone	Europe/Gibraltar	Gibraltar	ජිබ්රෝල්ටා	ஜிப்ரால்டர்
+zone	America/Nuuk	Nuuk	නූක්	நூக்
+zone	America/Danmarkshavn	Danmarkshavn	ඩෙන්මාර්ක්ශව්න්	டென்மார்க்ஷாவ்ன்
+zone	America/Scoresbysund	Ittoqqortoormiit	ඉටොකොර්ටෝමිට්	இடோகோர்டோர்மிட்
+zone	America/Thule	Thule	තුලේ	துலே
+zone	Africa/Banjul	Banjul	බන්ජුල්	பஞ்சுல்
+zone	Africa/Conakry	Conakry	කොනක්‍රි	கோனக்ரே
+zone	America/Guadeloupe	Guadeloupe	ග්වාඩ්ලෝප්	கவுடேலூப்
+zone	Africa/Malabo	Malabo	මලබෝ	மாலபோ
+zone	Europe/Athens	Athens	ඇතැන්ස්	ஏதன்ஸ்
+zone	Atlantic/South_Georgia	South Georgia	දකුණු ජෝර්ජියාව	தெற்கு ஜார்ஜியா
+zone	America/Guatemala	Guatemala	ගෝතමාලාව	கவுதமாலா
+zone	Pacific/Guam	Guam	ගුවාම්	குவாம்
+zone	Africa/Bissau	Bissau	බිසෝ	பிஸாவ்
+zone	America/Guyana	Guyana	ගයනාව	கயானா
+zone	Asia/Hong_Kong	Hong Kong	හොංකොං	ஹாங்காங்
+zone	America/Tegucigalpa	Tegucigalpa	ටෙගුසිගල්පා	தெகுசிகல்பா
+zone	Europe/Zagreb	Zagreb	සග්රෙබ්	ஸக்ரெப்
+zone	America/Port-au-Prince	Port-au-Prince	පොර්ට්-ඕ-ප්‍රින්ස්	போர்ட்-அவ்-பிரின்ஸ்
+zone	Europe/Budapest	Budapest	බුඩාපෙස්ට්	புடாபெஸ்ட்
+zone	Asia/Jakarta	Jakarta	ජකර්තා	ஜகார்த்தா
+zone	Asia/Pontianak	Pontianak	පොන්ටියනක්	போன்டியானாக்
+zone	Asia/Makassar	Makassar	මක්ස්සාර්	மக்கஸர்
+zone	Asia/Jayapura	Jayapura	ජයපුර	ஜெயபூரா
+zone	Europe/Dublin	Dublin	ඩබ්ලින්	டப்ளின்
+zone	Asia/Jerusalem	Jerusalem	ජෙරුසලම	ஜெருசலேம்
+zone	Europe/Isle_of_Man	Isle of Man	අයිල් ඔෆ් මෑන්	ஐல் ஆஃப் மேன்
+zone	Asia/Kolkata	Kolkata	කල්කටා	கொல்கத்தா
+zone	Indian/Chagos	Chagos Archipelago	චාගොස්	சாகோஸ்
+zone	Asia/Baghdad	Baghdad	බැග්ඩෑඩ්	பாக்தாத்
+zone	Asia/Tehran	Tehran	ටෙහෙරාන්	டெஹ்ரான்
+zone	Atlantic/Reykjavik	Reykjavik	රෙයික්ජාවික්	ரேக்ஜாவிக்
+zone	Europe/Rome	Rome	රෝමය	ரோம்
+zone	Europe/Jersey	Jersey	ජර්සි	ஜெர்சி
+zone	America/Jamaica	Jamaica	ජැමෙයිකා	ஜமைக்கா
+zone	Asia/Amman	Amman	අම්මාන්	அம்மான்
+zone	Asia/Tokyo	Tokyo	ටෝකියෝ	டோக்கியோ
+zone	Africa/Nairobi	Nairobi	නයිරෝබි	நைரோபி
+zone	Asia/Bishkek	Bishkek	බිශ්කෙක්	பிஷ்கெக்
+zone	Asia/Phnom_Penh	Phnom Penh	නොම් පෙන්	ஃப்னோம் பென்
+zone	Pacific/Tarawa	Tarawa	ටරාවා	தராவா
+zone	Pacific/Kanton	Kanton	කැන්ටන්	கேன்டன் தீவு
+zone	Pacific/Kiritimati	Kiritimati	කිරිමටි	கிரிடிமாட்டி
+zone	Indian/Comoro	Comoros	කොමොරෝ	கொமரோ
+zone	America/St_Kitts	St. Kitts	ශාන්ත කිට්ස්	செயின்ட் கீட்ஸ்
+zone	Asia/Pyongyang	Pyongyang	ප්යෝන්ග්යැන්ග්	பியாங்யாங்
+zone	Asia/Seoul	Seoul	සෝල්	சியோல்
+zone	Asia/Kuwait	Kuwait	කුවේට්	குவைத்
+zone	America/Cayman	Cayman	කේමන්	கேமன்
+zone	Asia/Almaty	Almaty	අල්මටි	அல்மாதி
+zone	Asia/Qyzylorda	Kyzylorda	ක්යිසිලෝර්ඩා	கிஸிலோர்டா
+zone	Asia/Qostanay	Kostanay	කොස්තානේ	கோஸ்டானே
+zone	Asia/Aqtobe	Aqtobe	අක්ටෝබ්	அக்டோப்
+zone	Asia/Aqtau	Aktau	අක්ටෝ	அக்தவ்
+zone	Asia/Atyrau	Atyrau	ඇටිරවු	அடிரா
+zone	Asia/Oral	Oral	ඔරාල්	ஓரல்
+zone	Asia/Vientiane	Vientiane	වියැන්ටියන්	வியன்டியன்
+zone	Asia/Beirut	Beirut	බීරුට්	பெய்ரூட்
+zone	America/St_Lucia	St. Lucia	ශාන්ත ලුසියා	செயின்ட் லூசியா
+zone	Europe/Vaduz	Vaduz	වඩුස්	வதுஸ்
+zone	Asia/Colombo	Colombo	කොළඹ	கொழும்பு
+zone	Africa/Monrovia	Monrovia	මොන්රොවියා	மான்ரோவியா
+zone	Africa/Maseru	Maseru	මසේරු	மசேரு
+zone	Europe/Vilnius	Vilnius	විල්නියුස්	வில்னியஸ்
+zone	Europe/Luxembourg	Luxembourg	ලක්සැම්බර්ග්	லக்சம்பர்க்
+zone	Europe/Riga	Riga	රිගා	ரிகா
+zone	Africa/Tripoli	Tripoli	ට්‍රිපොලි	த்ரிபோலி
+zone	Africa/Casablanca	Casablanca	කැසබ්ලන්කා	காஸாபிளான்கா
+zone	Europe/Monaco	Monaco	මොනැකෝ	மொனாக்கோ
+zone	Europe/Chisinau	Chișinău	චිසිනෝ	சிசினவ்
+zone	Europe/Podgorica	Podgorica	පොඩ්ගොරිකා	போட்கோரிகா
+zone	America/Marigot	Marigot	මැරිගොට්	மாரிகாட்
+zone	Indian/Antananarivo	Antananarivo	ඇන්ටනානරිවෝ	ஆண்டனநரிவோ
+zone	Pacific/Majuro	Majuro	මජුරෝ	மஜுரோ
+zone	Pacific/Kwajalein	Kwajalein Atoll	ක්වාජලෙයින්	க்வாஜாலீயன்
+zone	Europe/Skopje	Skopje	ස්කොප්ජේ	ஸ்கோப்ஜே
+zone	Africa/Bamako	Bamako	බමකො	பமாகோ
+zone	Asia/Yangon	Yangon	රැංගුන්	ரங்கூன்
+zone	Asia/Ulaanbaatar	Ulaanbaatar	උලාන්බාටර්	உலான்பாட்டர்
+zone	Asia/Hovd	Khovd	හොව්ඩ්	ஹோவ்த்
+zone	Asia/Macau	Macao	මැකාවු	மகாவு
+zone	Pacific/Saipan	Saipan	සයිපාන්	சைபன்
+zone	America/Martinique	Martinique	මාටිනික්	மார்ட்டினிக்
+zone	Africa/Nouakchott	Nouakchott	නුආක්චොට්	நோவாக்சோட்
+zone	America/Montserrat	Montserrat	මොන්ට්සේරාට්	மான்செரேட்
+zone	Europe/Malta	Malta	මෝල්ටා	மால்டா
+zone	Indian/Mauritius	Mauritius	මුරුසිය	மொரிஷியஸ்
+zone	Indian/Maldives	Maldives	මාල දිවයින	மாலத்தீவுகள்
+zone	Africa/Blantyre	Blantyre	බ්ලන්ටයර්	பிளான்டையர்
+zone	America/Mexico_City	Mexico City	මෙක්සිකෝ නගරය	மெக்ஸிகோ நகரம்
+zone	America/Cancun	Cancún	කැන්කුන්	கன்குன்
+zone	America/Merida	Mérida	මෙරිඩා	மெரிடா
+zone	America/Monterrey	Monterrey	මොන්ටෙරේ	மான்டெர்ரே
+zone	America/Matamoros	Matamoros	මටමොරොස්	மடமோராஸ்
+zone	America/Chihuahua	Chihuahua	චිහුආහුආ	சுவாவா
+zone	America/Ciudad_Juarez	Ciudad Juárez	සියුඩාඩ් ජුවාරෙස්	சியுடாட் வாரஸ்
+zone	America/Ojinaga	Ojinaga	ඔජිනගා	ஒஜினகா
+zone	America/Mazatlan	Mazatlán	මසට්ලාන්	மஸட்லன்
+zone	America/Bahia_Banderas	Bahía de Banderas	බහියා බන්දෙරාස්	பஹியா பந்தேராஸ்
+zone	America/Hermosillo	Hermosillo	හෙමොසිලෝ	ஹெர்மோசிலோ
+zone	America/Tijuana	Tijuana	ටිජුආනා	டிஜுவானா
+zone	Asia/Kuala_Lumpur	Kuala Lumpur	ක්වාලාලම්පූර්	கோலாலம்பூர்
+zone	Asia/Kuching	Kuching	කුචිං	குசிங்
+zone	Africa/Maputo	Maputo	මපුටෝ	மபுடோ
+zone	Africa/Windhoek	Windhoek	වින්ඩ්හොඑක්	வைண்ட்ஹோக்
+zone	Pacific/Noumea	Nouméa	නෝමියා	நோவுமியா
+zone	Africa/Niamey	Niamey	නියාමේ	நியாமே
+zone	Pacific/Norfolk	Norfolk Island	නෝෆෝක්	நார்ஃபோக்
+zone	Africa/Lagos	Lagos	ලාගෝස්	லாகோஸ்
+zone	America/Managua	Managua	මනගුආ	மானாகுவா
+zone	Europe/Amsterdam	Amsterdam	ඇම්ස්ටර්ඩෑම්	ஆம்ஸ்ட்ரடாம்
+zone	Europe/Oslo	Oslo	ඔස්ලෝ	ஓஸ்லோ
+zone	Asia/Kathmandu	Kathmandu	කත්මන්ඩු	காத்மாண்டு
+zone	Pacific/Nauru	Nauru	නවුරු	நவ்ரூ
+zone	Pacific/Niue	Niue	නියු	நியு
+zone	Pacific/Auckland	Auckland	ඕක්ලන්ඩ්	ஆக்லாந்து
+zone	Pacific/Chatham	Chatham Islands	චැතම්	சத்தாம்
+zone	Asia/Muscat	Muscat	මස්කට්	மஸ்கட்
+zone	America/Panama	Panama	පැනමා	பனாமா
+zone	America/Lima	Lima	ලීමා	லிமா
+zone	Pacific/Tahiti	Tahiti	ටහිති	தஹிதி
+zone	Pacific/Marquesas	Marquesas Islands	මාකුවෙසාස්	மார்கியூசாஸ்
+zone	Pacific/Gambier	Gambier	ගම්බියෙර්	கேம்பியர்
+zone	Pacific/Port_Moresby	Port Moresby	පොර්ට් මොරෙස්බි	போர்ட் மோர்ஸ்பை
+zone	Pacific/Bougainville	Bougainville	බෝගන්විලා	போகெய்ன்வில்லே
+zone	Asia/Manila	Manila	මැනිලා	மணிலா
+zone	Asia/Karachi	Karachi	කරච්චිචි	கராச்சி
+zone	Europe/Warsaw	Warsaw	වර්සෝ	வார்ஸா
+zone	America/Miquelon	Saint-Pierre	මිකියුලන්	செயின்ட் பியரி
+zone	Pacific/Pitcairn	Pitcairn Islands	පිට්කෙයාන්	பிட்கெய்ர்ன்
+zone	America/Puerto_Rico	Puerto Rico	පුවටොරිකෝව	பியூர்டோ ரிகோ
+zone	Asia/Gaza	Gaza	ගාසා	காஸா
+zone	Asia/Hebron	Hebron	හෙබ්රෝන්	ஹெப்ரான்
+zone	Europe/Lisbon	Lisbon	ලිස්බන්	லிஸ்பன்
+zone	Atlantic/Madeira	Madeira	මඩෙයිරා	மடிரா
+zone	Atlantic/Azores	Azores	ඇසොරේ	அசோரஸ்
+zone	Pacific/Palau	Palau	පලාවු	பாலவ்
+zone	America/Asuncion	Asunción	අසුන්සියොන්	அஸன்சியன்
+zone	Asia/Qatar	Qatar	කටාර්	கத்தார்
+zone	Indian/Reunion	Réunion	රියුනියන්	ரீயூனியன்
+zone	Europe/Bucharest	Bucharest	බුකාරෙස්ට්	புசாரெஸ்ட்
+zone	Europe/Belgrade	Belgrade	බෙල්ග්‍රේඩ්ඩ්	பெல்கிரேட்
+zone	Europe/Kaliningrad	Kaliningrad	කලිනින්ග්‍රෑඩ්	கலினின்கிராட்
+zone	Europe/Moscow	Moscow	මොස්කව්	மாஸ்கோ
+zone	Europe/Kirov	Kirov	කිරොව්	கிரோவ்
+zone	Europe/Volgograd	Volgograd	වොල්ගොග්‍රෑඩ්	வோல்கோகிராட்
+zone	Europe/Astrakhan	Astrakhan	අස්ට්‍රඛාන්	அஸ்ட்ராகான்
+zone	Europe/Saratov	Saratov	සරටොව්	சரடோவ்
+zone	Europe/Ulyanovsk	Ulyanovsk	උල්යනොව්ස්ක්	உல்யானோஸ்க்
+zone	Europe/Samara	Samara	සමරා	சமாரா
+zone	Asia/Yekaterinburg	Yekaterinburg	යෙකටරින්බර්ග්	யெகாடிரின்பர்க்
+zone	Asia/Omsk	Omsk	ඔම්ස්ක්	ஓம்ஸ்க்
+zone	Asia/Novosibirsk	Novosibirsk	නොවොසිබර්ස්ක්	நோவோசீபிர்ஸ்க்
+zone	Asia/Barnaul	Barnaul	බර්නෞල්	பார்னால்
+zone	Asia/Tomsk	Tomsk	ටොම්ස්ක්	டாம்ஸ்க்
+zone	Asia/Novokuznetsk	Novokuznetsk	නොවොකුස්නේට්ස්ක්	நோவோகுஸ்நெட்ஸ்க்
+zone	Asia/Krasnoyarsk	Krasnoyarsk	ක්‍රස්නෝයාර්ස්ක්	கிராஸ்னோயார்க்ஸ்
+zone	Asia/Irkutsk	Irkutsk	ඉරකුට්ස්ක්	இர்குட்ஸ்க்
+zone	Asia/Chita	Chita	චිටා	சிடா
+zone	Asia/Yakutsk	Yakutsk	යකුට්ස්ක්	யகுட்ஸ்க்
+zone	Asia/Khandyga	Khandyga	ඛන්ඩිගා	கான்டிகா
+zone	Asia/Vladivostok	Vladivostok	ව්ලඩිවොස්ටොක්	விளாடிவொஸ்தோக்
+zone	Asia/Ust-Nera	Ust-Nera	උස්ට්-නෙරා	உஸ்ட்-நேரா
+zone	Asia/Magadan	Magadan	මගඩන්	மகதன்
+zone	Asia/Sakhalin	Sakhalin	සක්හලින්	சகலின்
+zone	Asia/Srednekolymsk	Srednekolymsk	ශ්‍රෙඩ්නෙකෝලිම්සක්	ஸ்ரெட்நிகோலிம்ஸ்க்
+zone	Asia/Kamchatka	Kamchatka	කම්චට්කා	காம்சட்கா
+zone	Asia/Anadyr	Anadyr	ඇනාදිය්ර්	அனடீர்
+zone	Africa/Kigali	Kigali	කිගාලි	கிகலி
+zone	Asia/Riyadh	Riyadh	රියාද්	ரியாத்
+zone	Pacific/Guadalcanal	Guadalcanal	ගුවාඩල්කැනල්	க்வாடால்கேனல்
+zone	Indian/Mahe	Mahé	මාහේ	மாஹே
+zone	Africa/Khartoum	Khartoum	කාර්ටොම්	கார்டோம்
+zone	Europe/Stockholm	Stockholm	ස්ටොක්හෝම්	ஸ்டாக்ஹோம்
+zone	Asia/Singapore	Singapore	සිංගප්පූරුව	சிங்கப்பூர்
+zone	Atlantic/St_Helena	St. Helena	ශා. හෙලේනා	செயின்ட் ஹெலெனா
+zone	Europe/Ljubljana	Ljubljana	ල්ජුබුල්ජනා	ஜுப்லானா
+zone	Arctic/Longyearbyen	Longyearbyen	ලෝන්ග්ඉයර්බියෙන්	லாங்இயர்பியன்
+zone	Europe/Bratislava	Bratislava	බ්‍රටිස්ලවා	பிரடிஸ்லாவா
+zone	Africa/Freetown	Freetown	ෆ්‍රීටවුන්	ஃப்ரீடவுன்
+zone	Europe/San_Marino	San Marino	සැන් මැරිනෝ	சான் மரினோ
+zone	Africa/Dakar	Dakar	ඩකර්	டாகர்
+zone	Africa/Mogadishu	Mogadishu	මොගඩිෂු	மொகாதிஷு
+zone	America/Paramaribo	Paramaribo	පැරාමරිබෝ	பரமரிபோ
+zone	Africa/Juba	Juba	ජුබා	ஜுபா
+zone	Africa/Sao_Tome	São Tomé	සාඕ තෝම්	சாவோ டோமே
+zone	America/El_Salvador	El Salvador	එල්සැල්වදෝර්	எல் சால்வடோர்
+zone	America/Lower_Princes	Lower Prince’s Quarter	ලෝවර් ප්‍රින්සස් ක්වාටර්	லோயர் பிரின்ஸஸ் குவார்ட்டர்
+zone	Asia/Damascus	Damascus	ඩැමස්කස්	டமாஸ்கஸ்
+zone	Africa/Mbabane	Mbabane	ම්බබානේ	பபான்
+zone	America/Grand_Turk	Grand Turk	ග්රෑන්ඩ් ටර්ක්	கிராண்ட் டர்க்
+zone	Africa/Ndjamena	N’Djamena	ද්ජමෙනා	ஜமேனா
+zone	Indian/Kerguelen	Kerguelen Islands	කෙර්ගුඑලෙන්	கெர்யூலென்
+zone	Africa/Lome	Lomé	ලෝම්	லோம்
+zone	Asia/Bangkok	Bangkok	බැංකොක්	பாங்காக்
+zone	Asia/Dushanbe	Dushanbe	ඩුශන්බේ	துஷன்பே
+zone	Pacific/Fakaofo	Fakaofo	ෆාකාඕෆෝ	ஃபகாஃபோ
+zone	Asia/Dili	Dili	ඩිලි	டிலி
+zone	Asia/Ashgabat	Ashgabat	අශ්ගබැට්	அஷ்காபாத்
+zone	Africa/Tunis	Tunis	ටියුනිස්	டுனிஸ்
+zone	Pacific/Tongatapu	Tongatapu	ටොන්ගටාපු	டோன்கடப்பு
+zone	Europe/Istanbul	Istanbul	ඉස්තාන්බුල්	இஸ்தான்புல்
+zone	America/Port_of_Spain	Port of Spain	පොර්ට් ඔෆ් ස්පෙයින්	போர்ட் ஆஃப் ஸ்பெயின்
+zone	Pacific/Funafuti	Funafuti	ෆුනෆුටි	ஃபுனாஃபுடி
+zone	Asia/Taipei	Taipei	තායිපෙ	தாய்பே
+zone	Africa/Dar_es_Salaam	Dar es Salaam	දාර් එස් සලාම්	தார் எஸ் சலாம்
+zone	Europe/Simferopol	Simferopol	සිම්ෆෙරෝපොල්	சிம்ஃபெரோபோல்
+zone	Europe/Kyiv	Kyiv	කිව්	கீவ்
+zone	Africa/Kampala	Kampala	කම්පාලා	கம்பாலா
+zone	Pacific/Midway	Midway Atoll	මිඩ්වේ	மிட்வே
+zone	Pacific/Wake	Wake Island	වේක්	வேக்
+zone	America/New_York	New York	නිව්යෝක්	நியூயார்க்
+zone	America/Detroit	Detroit	ඩෙත්රුවා	டெட்ராய்ட்
+zone	America/Kentucky/Louisville	Louisville	ලුවිස්විල්	லூயிஸ்வில்லே
+zone	America/Kentucky/Monticello	Monticello, Kentucky	මොන්ටිසෙලෝ, කෙන්ටකි	மான்டிசெல்லோ, கென்டகி
+zone	America/Indiana/Indianapolis	Indianapolis	ඉන්ඩියානපොලිස්	இண்டியானாபொலிஸ்
+zone	America/Indiana/Vincennes	Vincennes, Indiana	වින්සනස්, ඉන්දියානා	வின்செனேஸ், இண்டியானா
+zone	America/Indiana/Winamac	Winamac, Indiana	විනමැක්, ඉන්දියානා	வினாமேக், இண்டியானா
+zone	America/Indiana/Marengo	Marengo, Indiana	මරෙන්ගෝ, ඉන්දියානා	மரென்கோ, இண்டியானா
+zone	America/Indiana/Petersburg	Petersburg, Indiana	පීටර්ස්බර්ග්, ඉන්දියානා	பீட்டர்ஸ்பெர்க், இண்டியானா
+zone	America/Indiana/Vevay	Vevay, Indiana	වෙවේ, ඉන්දියානා	வேவே, இண்டியானா
+zone	America/Chicago	Chicago	චිකාගෝ	சிகாகோ
+zone	America/Indiana/Tell_City	Tell City, Indiana	ටෙල් නගරය, ඉන්දියානා	டெல் சிட்டி, இண்டியானா
+zone	America/Indiana/Knox	Knox, Indiana	නොක්ස්, ඉන්දියානා	நாக்ஸ், இண்டியானா
+zone	America/Menominee	Menominee	මෙනොමිනී	மெனோமினி
+zone	America/North_Dakota/Center	Center, North Dakota	මධ්‍යම, උතුරු ඩකෝටා	சென்டர், வடக்கு டகோடா
+zone	America/North_Dakota/New_Salem	New Salem, North Dakota	නව සලෙම්ම, උතුරු ඩකෝටා	நியூ சலேம், வடக்கு டகோடா
+zone	America/North_Dakota/Beulah	Beulah, North Dakota	බියුලා, උතුරු ඩකෝටා	பெவுலா, வடக்கு டகோட்டா
+zone	America/Denver	Denver	ඩෙන්වර්	டென்வர்
+zone	America/Boise	Boise	බොයිසි	போய்ஸ்
+zone	America/Phoenix	Phoenix	ෆීනික්ස්	ஃபீனிக்ஸ்
+zone	America/Los_Angeles	Los Angeles	ලොස් ඇන්ජලීස්	லாஸ் ஏஞ்சல்ஸ்
+zone	America/Anchorage	Anchorage	ඇනකොරාජ්	அங்கோரேஜ்
+zone	America/Juneau	Juneau	ජූනෝ	ஜுனியூ
+zone	America/Sitka	Sitka	සිට්කා	சிட்கா
+zone	America/Metlakatla	Metlakatla	මෙට්ලකට්ලා	மெட்லகட்லா
+zone	America/Yakutat	Yakutat	යකුටට්	யகுடட்
+zone	America/Nome	Nome	නෝම්	நோம்
+zone	America/Adak	Adak	ඇඩක්	அடக்
+zone	Pacific/Honolulu	Honolulu	හොනොලුලු	ஹோனோலூலூ
+zone	America/Montevideo	Montevideo	මොන්ටෙවිඩියෝ	மான்டேவீடியோ
+zone	Asia/Samarkand	Samarkand	සාමාර්කන්ඩ්	சமார்கண்ட்
+zone	Asia/Tashkent	Tashkent	ටෂ්කෙන්ට්	தாஷ்கண்ட்
+zone	Europe/Vatican	Vatican	වතිකානුව	வாடிகன்
+zone	America/St_Vincent	St. Vincent	ශාන්ත වින්ට්සන්	செயின்ட் வின்சென்ட்
+zone	America/Caracas	Caracas	කරකස්	கரகாஸ்
+zone	America/Tortola	Tortola	ටොර්ටෝලා	டோர்டோலா
+zone	America/St_Thomas	St. Thomas	ශාන්ත තෝමස්	செயின்ட் தாமஸ்
+zone	Asia/Ho_Chi_Minh	Ho Chi Minh	හෝචි මිං නගරය	ஹோ சி மின் சிட்டி
+zone	Pacific/Efate	Efate	එෆාත්	ஈஃபேட்
+zone	Pacific/Wallis	Wallis & Futuna	වැලිස්	வாலிஸ்
+zone	Pacific/Apia	Apia	ඇපියා	அபியா
+zone	Asia/Aden	Aden	ඒඩ්න්	ஏடன்
+zone	Indian/Mayotte	Mayotte	මයෝටි	மயோட்டி
+zone	Africa/Johannesburg	Johannesburg	ජොහන්නස්බර්ග්	ஜோஹன்னஸ்பெர்க்
+zone	Africa/Lusaka	Lusaka	ලුසාකා	லுசாகா
+zone	Africa/Harare	Harare	හරාරේ	ஹராரே

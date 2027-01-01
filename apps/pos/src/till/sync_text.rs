@@ -64,7 +64,7 @@ pub fn refusal(code: Option<&str>) -> String {
 pub fn sale(state: Option<&str>) -> String {
     match state {
         None => t!("common.saved_on_this_device"),
-        Some("synced") => t!("sync.synced"),
+        Some("synced") => t!("sync.sent"),
         Some("pending") => t!("sync.saved_on_this_device_sync_pending"),
         Some("attention") => t!("sync.saved_on_this_device_the_cloud"),
         Some(_) => t!("sync.saved_on_this_device_not_linked"),

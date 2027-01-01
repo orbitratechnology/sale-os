@@ -2,7 +2,7 @@
 
 use super::state::Till;
 use super::{camera, records, words};
-use crate::ui::{self, Slot, icons};
+use crate::ui::{self, Holds, Slot, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_runtime::api;
@@ -81,7 +81,7 @@ pub fn finder(
     view()
         .gap_1()
         .child(camera::beside(
-            ui::text_input(name, typed)
+            ui::text_input(name, Holds::Search, typed)
                 .placeholder(label)
                 .auto_focus(at_once)
                 .element_ref(&field)

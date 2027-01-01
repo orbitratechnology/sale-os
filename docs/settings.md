@@ -11,7 +11,20 @@ outbox event, and is refused with `CONFLICT_VERSION` if someone changed it meanw
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `business.kind` | one of "other", "cafe", "restaurant", "grocery", "fashion", "beauty", "hardware", "services" | `"other"` | **What the shop sells.** How the checkout is laid out on every till that did not choose a layout of its own. |
+| `business.kind` | one of "other", "cafe", "restaurant", "bakery", "grocery", "supermarket", "fashion", "beauty", "pharmacy", "electronics", "hardware", "books", "services" | `"other"` | **What the shop sells.** How the checkout is laid out on every till that did not choose a layout of its own. |
+
+## Branding
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `brand.colour` | a colour's name, or `#rrggbb` | `"blue"` | **The shop's colour.** What is pressed and what is chosen has it, on every till and on the customer's screen. |
+| `display.greeting` | up to 2 lines × 60 chars | `[]` | **Greeting on the customer's screen.** Shown while nobody is served, over the shop's name. Empty: a welcome in the till's language. |
+| `display.idle` | one of "products", "pictures", "nothing" | `"products"` | **Beside the greeting.** Products with their prices pass by, or the shop's own pictures, or only the logo and the greeting. |
+
+## Checkout
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
 | `cart.ask_above_quantity` | whole number 0–1000000 | `100` | **Ask when more than this many are typed.** The till asks whether a typed quantity above this is right, so that one zero too many is noticed. 0 never asks. |
 
 ## Inventory

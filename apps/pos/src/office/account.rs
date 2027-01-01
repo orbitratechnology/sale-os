@@ -2,7 +2,7 @@
 
 use super::state::{Page, office};
 use crate::clock;
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Holds, Kind, Tone, Width, icons};
 use nsh_core::prelude::*;
 use pos_cloud_client::{self as cloud, Business, Status};
 
@@ -137,7 +137,7 @@ fn deleting(b: Business, ending: Signal<Option<Business>>) -> impl IntoElement {
                 ask,
                 ui::none,
                 move || problem.get(),
-                ui::text_input(|| t!("common.business_name"), typed)
+                ui::text_input(|| t!("common.business_name"), Holds::Name(80), typed)
                     .auto_focus(true)
                     .on_submit(move |_: &str| send()),
             ))

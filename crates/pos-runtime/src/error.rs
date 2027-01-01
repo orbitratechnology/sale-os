@@ -151,9 +151,9 @@ impl ApiError {
     fn new(code: ErrorCode, message: String) -> Self {
         let correlation_id = uuid::Uuid::now_v7().to_string();
         if code == ErrorCode::Internal {
-            tracing::error!(%correlation_id, code = code.as_str(), %message, "operation failed");
+            tracing::error!(%correlation_id, code = code.as_str(), why = %message, "something was not done");
         } else {
-            tracing::warn!(%correlation_id, code = code.as_str(), %message, "operation failed");
+            tracing::warn!(%correlation_id, code = code.as_str(), why = %message, "something was not done");
         }
         Self {
             code,

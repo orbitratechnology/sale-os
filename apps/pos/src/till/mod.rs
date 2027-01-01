@@ -29,10 +29,12 @@ mod sales;
 pub mod screens;
 mod settings;
 pub mod shell;
+pub mod shop;
 pub mod start;
 pub mod state;
 mod stock;
 pub mod sync_text;
+mod usual;
 mod words;
 
 use crate::{money, notices};
@@ -49,8 +51,10 @@ use std::sync::Arc;
 #[component]
 pub fn TillWindow() -> impl IntoElement {
     let services = signal(None::<Services>);
+    hush();
     crate::text::restore();
     crate::look::restore();
+    crate::brand::restore();
 
     let (bridge, requests) = Bridge::new();
     let dir = data_dir().unwrap_or_else(|| PathBuf::from("."));
@@ -61,7 +65,7 @@ pub fn TillWindow() -> impl IntoElement {
         spawn(async move {
             match background(start(dir, bridge, desktop)).await {
                 Ok(s) => services.set(Some(Services(Arc::new(s)))),
-                Err(e) => tracing::error!("Sale OS could not start: {e}"),
+                Err(e) => tracing::error!(error = %e, "Sale OS could not start"),
             }
         });
     };
@@ -98,7 +102,33 @@ pub fn TillWindow() -> impl IntoElement {
     }
 }
 
+/// What the toolkit, the system and the compiler say of a fault is for developers: a shop's
+/// computer keeps none of it. That something stopped is noted, in our own words.
+fn hush() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    log::set_max_level(log::LevelFilter::Off);
+    std::panic::set_hook(Box::new(|_| {
+        tracing::error!("something in Sale OS stopped; the rest goes on");
+    }));
+}
+
+/// The toolkit has a log of its own beside ours, from before [`hush`] and from older versions.
+fn clear_away(logs: &Path) {
+    for file in std::fs::read_dir(logs).into_iter().flatten().flatten() {
+        let name = file.file_name();
+        let name = name.to_string_lossy();
+        if name == "app.log" || name.starts_with("app.") && name.ends_with(".log") {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
+}
+
 async fn start(dir: PathBuf, bridge: Bridge, desktop: bool) -> AppServices {
+    if !cfg!(debug_assertions) {
+        clear_away(&dir.join("logs"));
+    }
     let log = if desktop { logs(&dir) } else { None };
     if !desktop {
         // The till can start again inside the app there, and the log opens once.
@@ -123,14 +153,15 @@ async fn start(dir: PathBuf, bridge: Bridge, desktop: bool) -> AppServices {
 }
 
 fn logs(dir: &Path) -> Option<LogGuard> {
-    // JSON lines without secrets, 7 daily files in <app data>/logs (E01-T04).
+    // What happened in plain words, 7 daily files in <app data>/logs (E01-T04).
     pos_observability::init(&LogConfig {
         dir: Some(dir.join("logs")),
         file_prefix: "sale-os".into(),
         retention_days: 7,
+        plain: true,
         stderr: cfg!(debug_assertions),
         default_filter: "info".into(),
     })
-    .map_err(|e| tracing::error!("no log file: {e}"))
+    .map_err(|e| tracing::error!(error = %e, "no log file"))
     .ok()
 }

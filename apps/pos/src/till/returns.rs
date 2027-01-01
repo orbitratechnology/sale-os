@@ -11,7 +11,7 @@ use super::state::{Screen, Till, till};
 use super::{marks, money, words};
 use crate::till::camera;
 use crate::till::shell::Command;
-use crate::ui::{self, Brief, Kind, Tone, icons};
+use crate::ui::{self, Brief, Holds, Kind, Tone, icons};
 use nsh_core::LiveRegion;
 use nsh_core::prelude::*;
 use pos_domain::pricing::in_cash;
@@ -411,7 +411,7 @@ fn find(r: Returning) -> impl IntoElement {
                         ui::row()
                             .gap_2()
                             .child(
-                                ui::text_input(|| t!("common.receipt_number"), r.receipt)
+                                ui::text_input(|| t!("common.receipt_number"), Holds::Code(40), r.receipt)
                                     .placeholder(hint)
                                     .auto_focus(!ui::touch())
                                     .flex_1()
@@ -583,7 +583,7 @@ fn line(r: Returning, l: &ReturnableLineDto, exponent: u8, first: Option<SaleLin
                 .child(
                     ui::told_box(
                         move || t!("returns.quantity_to_return_name", name = asks),
-                        true,
+                        Holds::Quantity,
                         move || {
                             r.picks
                                 .with(|p| p.get(&id).map(|p| p.quantity.clone()).unwrap_or_default())
@@ -591,7 +591,6 @@ fn line(r: Returning, l: &ReturnableLineDto, exponent: u8, first: Option<SaleLin
                         move |next| r.pick(id, |p| p.quantity.clone_from(&next)),
                     )
                     .placeholder(move || t!("returns.up_to_qty", qty = left))
-                    .keyboard_type(KeyboardType::Decimal)
                     .auto_focus(first == Some(id))
                     .text_center()
                     .tabular_nums()
@@ -678,7 +677,7 @@ fn refund(r: Returning, exponent: u8) -> View {
             || t!("common.note_optional"),
             ui::none,
             ui::none,
-            ui::text_input(|| t!("common.note_optional"), r.note).max_length(200),
+            ui::text_input(|| t!("common.note_optional"), Holds::Words(200), r.note),
         ))
         .child(ui::field(
             || t!("returns.refund_by"),
@@ -705,7 +704,7 @@ fn refund(r: Returning, exponent: u8) -> View {
                 || t!("common.reference_optional"),
                 || Some(t!("returns.terminal_approval_code_never_the_card")),
                 ui::none,
-                ui::text_input(|| t!("common.reference_optional"), r.reference),
+                ui::text_input(|| t!("common.reference_optional"), Holds::Words(64), r.reference),
             )
         }))
         .child(ui::rule())

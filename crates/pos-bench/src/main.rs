@@ -209,6 +209,7 @@ async fn build(scale: Scale, plain: bool) -> Result<Bench> {
     .create_workspace(CreateWorkspace {
         business_name: "Bench Shop".into(),
         shop_kind: None,
+        colour: None,
         legal_name: None,
         address: json!({}),
         phone: None,

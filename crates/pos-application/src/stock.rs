@@ -107,6 +107,12 @@ pub(crate) fn document_writes(
 
 impl StockService {
     /// E11-T05: one item's movements, newest first (at most `limit`, up to 500).
+    /// Who goods came from, the latest first.
+    pub async fn suppliers(&self, ctx: &CommandContext) -> Result<Vec<String>, AppError> {
+        ctx.authorize(Permission::InventoryView)?;
+        Ok(self.stock.suppliers(12).await?)
+    }
+
     pub async fn history(
         &self,
         ctx: &CommandContext,

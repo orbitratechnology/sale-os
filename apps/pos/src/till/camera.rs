@@ -199,7 +199,7 @@ fn live(reads: Reads, close: impl Fn() + Copy + 'static) -> impl IntoElement {
         })
         .on_error(move |event: &ScannerViewEvent| {
             if let ScannerViewEvent::Error { code, message, .. } = event {
-                tracing::warn!("the camera stopped: {code}: {message}");
+                tracing::warn!(why = %code, error = %message, "the camera stopped");
                 trouble.set(Some(code.clone()));
             }
         })

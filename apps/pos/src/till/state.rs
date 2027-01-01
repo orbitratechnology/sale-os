@@ -3,14 +3,16 @@
 
 use super::errors::describe;
 use super::notices::Notices;
+use super::shop::{Profile, profile};
 use crate::clock;
 use nsh_core::prelude::*;
 use pos_domain::access::Role;
+use pos_domain::catalog::Unit;
 use pos_domain::payment_qr::ShopCode;
 use pos_domain::staff::StaffCard;
 use pos_domain::{ApprovalId, ApprovalScope, ErrorCode, Money, ProductId, VariantId};
 use pos_domain::{Currency, CurrencyCode};
-use pos_runtime::dto::{BootstrapState, PreferencesDto, SessionDto, WorkspaceDto};
+use pos_runtime::dto::{BootstrapState, BrandDto, PreferencesDto, SessionDto, WorkspaceDto};
 use pos_runtime::{ApiError, AppServices, BackupNotice, api};
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
@@ -166,6 +168,9 @@ pub struct Till {
     /// Days without a copy of the data outside the till, once they are worth a word.
     without_a_copy: Signal<Option<u32>>,
     workspace: Signal<Option<WorkspaceDto>>,
+    leads: Signal<bool>,
+    logo: Signal<Option<String>>,
+    pictures: Signal<Vec<uuid::Uuid>>,
     session: Signal<Option<SessionDto>>,
     preferences: Signal<PreferencesDto>,
     screen: Signal<Screen>,
@@ -221,6 +226,9 @@ impl Till {
             damaged: signal(false),
             without_a_copy: signal(None),
             workspace: signal(None),
+            leads: signal(false),
+            logo: signal(None),
+            pictures: signal(Vec::new()),
             session: signal(None),
             preferences: signal(PreferencesDto {
                 shop_kind: "other".into(),
@@ -373,6 +381,13 @@ impl Till {
             currency_code: String::new(),
             currency_exponent: 2,
             timezone: String::new(),
+            country_code: String::new(),
+            brand: BrandDto {
+                colour: "blue".into(),
+                greeting: Vec::new(),
+                idle: "products".into(),
+                has_logo: false,
+            },
             mode: "sandbox".into(),
             shop_kind: "other".into(),
         })
@@ -447,12 +462,20 @@ impl Till {
         })
     }
 
+    /// How many decimals the shop's currency has. It never changes.
+    pub fn exponent(self) -> u8 {
+        self.workspace
+            .with_untracked(|w| w.as_ref().map_or(2, |w| w.currency_exponent))
+    }
+
+    /// What a field for an amount of it holds.
+    pub fn amounts(self) -> crate::ui::Holds {
+        crate::ui::Holds::Amount(self.exponent())
+    }
+
     /// A typed amount.
     pub fn typed_money(self, input: &str) -> Option<Money> {
-        let exponent = self
-            .workspace
-            .with_untracked(|w| w.as_ref().map_or(2, |w| w.currency_exponent));
-        super::money::typed_amount(input, exponent)
+        super::money::typed_amount(input, self.exponent())
     }
 
     // ---- actions ----
@@ -576,7 +599,7 @@ impl Till {
     {
         let services = self.services.with(|s| s.0.clone());
         let done = background(work(services)).await.unwrap_or_else(|e| {
-            tracing::error!("an operation stopped: {e}");
+            tracing::error!(error = %e, "an operation stopped");
             Err(ApiError {
                 code: ErrorCode::Internal,
                 message: "the operation stopped".into(),
@@ -720,8 +743,11 @@ impl Till {
             self.fault.set(None);
             if let Some(w) = &state.workspace {
                 clock::keep_to(&w.timezone);
+                crate::ui::phones_of(&w.country_code);
+                crate::brand::show(&w.brand.colour);
             }
             self.workspace.set(state.workspace);
+            self.leads.set(self.with_services(AppServices::leads));
             if !ready {
                 self.stage.set(Stage::Setup);
                 return;
@@ -730,6 +756,7 @@ impl Till {
                 Some(session) => self.signed_in(session),
                 None => self.signed_out(),
             }
+            self.read_pictures();
         });
     }
 
@@ -772,6 +799,63 @@ impl Till {
         let currency = Currency::new(CurrencyCode::new(&w.currency_code).ok()?, w.currency_exponent).ok()?;
         let text = self.preferences.with(|p| p.payment_qr.clone())?;
         Some((ShopCode::parse(&text, currency).ok()?, currency))
+    }
+
+    /// The shop's logo, as a picture's address.
+    pub fn logo(self) -> Option<String> {
+        self.logo.get()
+    }
+
+    /// The shop's own pictures for its customer's screen.
+    pub fn pictures(self) -> Vec<uuid::Uuid> {
+        self.pictures.get()
+    }
+
+    /// How the shop presents itself was changed.
+    pub fn read_brand(self) {
+        self.start(async move {
+            let state = self
+                .ask(|s| async move { api::app::app_bootstrap_state(&s).await })
+                .await;
+            if let Ok(w) = state.map(|s| s.workspace)
+                && let Some(w) = w
+            {
+                crate::brand::show(&w.brand.colour);
+                self.workspace.set(Some(w));
+            }
+            self.read_pictures();
+        });
+    }
+
+    fn read_pictures(self) {
+        self.start(async move {
+            let logo = self
+                .ask(|s| async move { api::config::business_logo_get(&s).await })
+                .await;
+            self.logo.set(logo.unwrap_or_default());
+            let pictures = self
+                .ask(|s| async move { api::display_pictures_list(&s).await })
+                .await;
+            self.pictures.set(pictures.unwrap_or_default());
+        });
+    }
+
+    /// "450.00 / kg": what is weighed or measured has no price of its own.
+    pub fn price_of(self, price: Money, unit: Unit) -> String {
+        match unit {
+            Unit::Ea | Unit::Box | Unit::Pack => self.money(price),
+            _ => format!("{} / {}", self.money(price), unit.code()),
+        }
+    }
+
+    /// What suits this kind of shop.
+    pub fn shop(self) -> Profile {
+        self.reads(|p| profile(&p.shop_kind))
+    }
+
+    /// The other tills of the shop send their sales to this one.
+    pub fn leads(self) -> bool {
+        self.leads.get()
     }
 
     pub fn load_preferences(self) {

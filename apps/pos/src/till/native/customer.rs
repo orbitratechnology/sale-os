@@ -1,9 +1,10 @@
 //! The customer's screen: what is being bought, what it comes to and the change, on a second
-//! display. It shows only what the receipt will.
+//! display. It shows only what the receipt will, in the shop's colour and under its logo.
 
 use super::Native;
 use crate::till::checkout::cart::{Cart, Paid};
 use crate::till::checkout::{amount, charge_rows};
+use crate::till::photos;
 use crate::till::qr::qr;
 use crate::till::state::Till;
 use crate::till::words;
@@ -126,7 +127,10 @@ pub(super) fn window(native: Native) -> View {
             attributes.activate = Some(false);
             let window = declare()
                 .id("customer")
-                .title(move || format!("{} · Sale OS", t!("native.customer_screen")))
+                .title(move || {
+                    let shop = native.till.workspace().business_name;
+                    format!("{} · {shop}", t!("native.customer_screen"))
+                })
                 .default_size(size(px(WIDE), px(HIGH)))
                 .attributes(attributes)
                 .on_open_change(move |e| {
@@ -164,18 +168,24 @@ fn content(native: Native, beside: bool) -> impl IntoElement {
     });
     let at = signal(size(px(WIDE), px(HIGH)));
     let d = Display(at);
-    let faces = dynamic(move || {
-        Some(match shows.get() {
-            1 => cart(d, native, face),
-            2 => paid(d, untracked(|| face.get())),
-            _ => welcome(d, native, offers),
+    let faces = move || {
+        dynamic(move || {
+            Some(match shows.get() {
+                1 => cart(d, native, face),
+                2 => paid(d, native, untracked(|| face.get())),
+                _ => welcome(d, native, offers),
+            })
         })
-    });
+    };
     view()
         .flex_1()
         .bg(ui::card_colour)
         .on_layout(move |now: &Bounds<Points>| at.set(now.size))
-        .child(faces)
+        // A customer sees no fault of ours: the face is drawn anew.
+        .child(catch_error(faces, |_, again| {
+            set_timeout(Duration::from_secs(1), move || again.reset());
+            view()
+        }))
 }
 
 /// The display it stands on, measured: what is asked about "the window" from inside a value that
@@ -195,9 +205,7 @@ impl Display {
     /// How much larger than on a screen of 1280 × 720 everything is: it is read from the other
     /// side of the counter, on whatever display there is.
     fn scale(self) -> f32 {
-        (self.width() / 1280.0)
-            .min(self.height() / 720.0)
-            .clamp(0.55, 3.0)
+        (self.width() / 1280.0).min(self.height() / 720.0).clamp(0.3, 3.0)
     }
 
     /// `length` on this display.
@@ -273,14 +281,24 @@ fn halves(
         .child(right)
 }
 
-/// The shop's name and the time, on every face.
+/// The shop's logo on this display.
+fn logo(d: Display, native: Native, high: f32, on_colour: bool) -> View {
+    ui::shop_mark(
+        move || native.till.logo(),
+        move || native.till.workspace().business_name,
+        move || high * d.scale(),
+        on_colour,
+    )
+}
+
+/// The shop and the time, on every face.
 fn top(d: Display, native: Native) -> impl IntoElement {
     ui::row()
         .flex_shrink(0.0)
-        .gap_3()
-        .child(ui::monogram(move || native.till.workspace().business_name))
+        .gap(d.at(14.0))
+        .child(logo(d, native, 56.0, false))
         .child(
-            d.words(ui::strong(move || native.till.workspace().business_name), 20.0)
+            d.words(ui::strong(move || native.till.workspace().business_name), 22.0)
                 .flex_1()
                 .number_of_lines(1),
         )
@@ -327,11 +345,11 @@ fn read_offers(till: Till, offers: Signal<Vec<Offer>>) {
                 .products
                 .into_iter()
                 .filter_map(|p| {
-                    let price = p.variants.iter().map(|v| v.price).min()?;
+                    let least = p.variants.iter().min_by_key(|v| v.price)?;
                     Some(Offer {
                         look: p.look,
+                        price: till.price_of(least.price, least.unit),
                         name: p.name,
-                        price: till.money(price),
                     })
                 })
                 .collect();
@@ -343,27 +361,102 @@ fn read_offers(till: Till, offers: Signal<Vec<Offer>>) {
     });
 }
 
-/// How long one product stays.
+/// How long one product stays, and one of the shop's own pictures: there may be words on it.
 const EACH: Duration = Duration::from_secs(6);
+const EACH_PICTURE: Duration = Duration::from_secs(10);
+
+/// One of the shop's own pictures, as it fills the room it has.
+pub(in crate::till) fn picture(till: Till, id: uuid::Uuid, fit: ResizeMode) -> View {
+    let read = signal(None);
+    spawn(async move {
+        let jpeg = till
+            .ask(move |s| async move { api::display_picture_get(&s, id).await })
+            .await;
+        if let Ok(Some(jpeg)) = jpeg {
+            read.try_set(Some(photos::shown(&jpeg)));
+        }
+    });
+    view().absolute().inset_0().child(dynamic(move || {
+        let picture = read.get()?;
+        Some(
+            image(picture)
+                .size_full()
+                .object_fit(fit)
+                .fade_duration(350.0)
+                .into_element(),
+        )
+    }))
+}
+
+/// The waiting screen as it will be, small, for who is changing it.
+pub(in crate::till) fn preview(native: Native) -> impl IntoElement {
+    let at = signal(size(px(480.0), px(270.0)));
+    let offers = signal(Vec::<Offer>::new());
+    read_offers(native.till, offers);
+    view()
+        .w_full()
+        .max_w(px(640.0))
+        .aspect_ratio(16.0 / 9.0)
+        .rounded(px(20.0))
+        .overflow_hidden()
+        .border_1()
+        .border_color(move || nsh_base::theme().border)
+        .role(AccessibilityRole::Image)
+        .label(|| SharedString::from(t!("branding.as_your_customers_see_it")))
+        .on_layout(move |now: &Bounds<Points>| at.set(now.size))
+        .child(view().flex_1().accessibility_elements_hidden(true).child(welcome(
+            Display(at),
+            native,
+            offers,
+        )))
+}
+
+/// What is beside the greeting.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Beside {
+    Products,
+    Pictures,
+    Nothing,
+}
 
 fn welcome(d: Display, native: Native, offers: Signal<Vec<Offer>>) -> AnyElement {
-    let turn = signal(0_usize);
-    set_interval(EACH, move || turn.update(|t| *t = t.wrapping_add(1)));
-    let shown = computed(move || {
-        let turn = turn.get();
-        offers.with(|all| all.get(turn % all.len().max(1)).cloned())
+    let till = native.till;
+    let beside = computed(move || match till.workspace().brand.idle.as_str() {
+        "pictures" if !till.pictures().is_empty() => Beside::Pictures,
+        // Nothing to sell yet, or nobody has signed in since the till was started.
+        "nothing" => Beside::Nothing,
+        _ if offers.with(Vec::is_empty) => Beside::Nothing,
+        _ => Beside::Products,
     });
+    let said = move || {
+        let lines = till.workspace().brand.greeting;
+        if lines.is_empty() {
+            vec![t!("native.welcome")]
+        } else {
+            lines
+        }
+    };
+    let alone = move || beside.get() == Beside::Nothing;
     let greeting = view()
         .flex_1()
         .justify_center()
-        .gap(d.at(14.0))
+        .gap(d.at(20.0))
+        .style_when(alone, |s| s.items_center())
+        .child(logo(d, native, 132.0, true))
+        .child(each(
+            move || said().into_iter().enumerate().collect::<Vec<_>>(),
+            |(at, _)| *at,
+            move |line, _| {
+                // The first line is the greeting; what is under it says more.
+                let first = untracked(|| line.get().0) == 0;
+                d.words(ui::title(move || line.get().1), if first { 68.0 } else { 34.0 })
+                    .font_weight(FontWeight::BOLD)
+                    .style_when(alone, |s| s.text_center())
+                    .text_color(ui::on_primary)
+            },
+        ))
         .child(
-            d.words(ui::title(|| t!("native.welcome")), 76.0)
-                .font_weight(FontWeight::BOLD)
-                .text_color(ui::on_primary),
-        )
-        .child(
-            d.words(ui::strong(move || native.till.workspace().business_name), 30.0)
+            d.words(ui::strong(move || till.workspace().business_name), 30.0)
                 .number_of_lines(2)
                 .text_color(ui::on_primary),
         );
@@ -374,39 +467,72 @@ fn welcome(d: Display, native: Native, offers: Signal<Vec<Offer>>) -> AnyElement
             .flex_1()
             .child(clock(d).text_color(ui::on_primary))
             .child(greeting),
-        view()
-            .flex_1()
-            .min_w(px(0.0))
-            .min_h(px(0.0))
-            .child(dynamic(move || {
-                shown.get().map(|offer| {
-                    let look = offer.look;
-                    let colour = look.colour;
-                    view()
-                        .flex_1()
-                        .bg(move || ui::tint_soft(colour))
-                        .p(d.at(36.0))
-                        .items_center()
-                        .justify_center()
-                        .gap(d.at(20.0))
-                        .child(
-                            view()
-                                .bind_motion(&motion().entering(ui::arrives()))
-                                .items_center()
-                                .gap(d.at(20.0))
-                                .child(large_picture(d, move || look))
-                                .child(
-                                    d.words(ui::heading(offer.name), 38.0)
-                                        .text_center()
-                                        .number_of_lines(2),
-                                )
-                                .child(d.amount(move || offer.price.clone(), 30.0)),
-                        )
-                        .into_element()
-                })
-            })),
+        dynamic(move || {
+            Some(match beside.get() {
+                Beside::Products => products(d, offers),
+                Beside::Pictures => own_pictures(till),
+                Beside::Nothing => return None,
+            })
+        }),
     )
     .into_element()
+}
+
+fn half() -> View {
+    view().flex_1().min_w(px(0.0)).min_h(px(0.0))
+}
+
+/// The shop's pictures, one after another, each whole.
+fn own_pictures(till: Till) -> AnyElement {
+    let turn = signal(0_usize);
+    set_interval(EACH_PICTURE, move || turn.update(|t| *t = t.wrapping_add(1)));
+    half()
+        .bg(ui::card_colour)
+        .child(dynamic(move || {
+            let all = till.pictures();
+            let id = *all.get(turn.get() % all.len().max(1))?;
+            Some(picture(till, id, ResizeMode::Contain).into_element())
+        }))
+        .into_element()
+}
+
+/// What the shop sells, one after another, with its price.
+fn products(d: Display, offers: Signal<Vec<Offer>>) -> AnyElement {
+    let turn = signal(0_usize);
+    set_interval(EACH, move || turn.update(|t| *t = t.wrapping_add(1)));
+    let shown = computed(move || {
+        let turn = turn.get();
+        offers.with(|all| all.get(turn % all.len().max(1)).cloned())
+    });
+    half()
+        .child(dynamic(move || {
+            shown.get().map(|offer| {
+                let look = offer.look;
+                let colour = look.colour;
+                view()
+                    .flex_1()
+                    .bg(move || ui::tint_soft(colour))
+                    .p(d.at(36.0))
+                    .items_center()
+                    .justify_center()
+                    .gap(d.at(20.0))
+                    .child(
+                        view()
+                            .bind_motion(&motion().entering(ui::arrives()))
+                            .items_center()
+                            .gap(d.at(20.0))
+                            .child(large_picture(d, move || look))
+                            .child(
+                                d.words(ui::heading(offer.name), 38.0)
+                                    .text_center()
+                                    .number_of_lines(2),
+                            )
+                            .child(d.amount(move || offer.price.clone(), 30.0)),
+                    )
+                    .into_element()
+            })
+        }))
+        .into_element()
 }
 
 /// As large as the half it stands in lets it be.
@@ -441,7 +567,11 @@ fn cart(d: Display, native: Native, face: Memo<Face>) -> AnyElement {
     let rounded = computed(move || bill.with(|b| b.as_ref().and_then(|b| b.in_cash.clone())));
     let code = computed(move || bill.with(|b| b.as_ref().and_then(|b| b.code.clone())));
     let left = view().flex_1().child(top(d, native)).child(
-        when(move || code.with(Option::is_some), move || scan_to_pay(d, code)).otherwise(move || {
+        when(
+            move || code.with(Option::is_some),
+            move || scan_to_pay(d, native.till, code),
+        )
+        .otherwise(move || {
             when(paying, move || {
                 view()
                     .flex_1()
@@ -487,7 +617,7 @@ fn cart(d: Display, native: Native, face: Memo<Face>) -> AnyElement {
 }
 
 /// The shop's payment code, as large as it goes: a phone reads it from across the counter.
-fn scan_to_pay(d: Display, code: Memo<Option<(String, String)>>) -> impl IntoElement {
+fn scan_to_pay(d: Display, till: Till, code: Memo<Option<(String, String)>>) -> impl IntoElement {
     let amount = move || code.with(|c| c.as_ref().map(|c| c.1.clone()).unwrap_or_default());
     let side = move || {
         if d.upright() {
@@ -502,7 +632,16 @@ fn scan_to_pay(d: Display, code: Memo<Option<(String, String)>>) -> impl IntoEle
         .justify_center()
         .gap(d.at(16.0))
         .bind_motion(&motion().entering(ui::arrives()))
-        .child(d.words(ui::heading(|| t!("native.scan_to_pay")), 34.0))
+        .child(
+            ui::row()
+                .gap(d.at(16.0))
+                .children(
+                    untracked(|| till.payment_code())
+                        .is_some_and(|(code, _)| code.is_lanka_qr())
+                        .then(|| ui::logo(ui::Brand::LankaQr, 76.0 * untracked(|| d.scale()))),
+                )
+                .child(d.words(ui::heading(|| t!("native.scan_to_pay")), 34.0)),
+        )
         .child(qr(
             move || t!("checkout.payment_code_for_amount", amount = amount()),
             move || code.with(|c| c.as_ref().map(|c| c.0.clone())),
@@ -646,17 +785,16 @@ fn row(d: Display, line: ReadSignal<Line>) -> impl IntoElement {
         .child(d.amount(move || line.with(|l| l.total.clone()), 22.0))
 }
 
-fn paid(d: Display, face: Face) -> AnyElement {
+fn paid(d: Display, native: Native, face: Face) -> AnyElement {
     let Face::Paid { total, change, order } = face else {
         return view().into_element();
     };
     let says = total.clone();
-    view()
+    let thanks = view()
         .flex_1()
         .items_center()
         .justify_center()
         .gap(d.at(18.0))
-        .bg(|| Tone::Good.soft())
         .child(
             view()
                 .bind_motion(&motion().entering(ui::arrives()))
@@ -695,6 +833,12 @@ fn paid(d: Display, face: Face) -> AnyElement {
                     )
                     .tabular_nums(),
                 ),
-        )
+        );
+    view()
+        .flex_1()
+        .p(d.at(36.0))
+        .bg(|| Tone::Good.soft())
+        .child(top(d, native))
+        .child(thanks)
         .into_element()
 }

@@ -259,7 +259,7 @@ fn a_product_has_a_second_name_and_a_wholesale_price() {
     till.see("Loose rice");
     // It is found by either name.
     till.app
-        .type_text("label:Filter by name, SKU or barcode", "කෝප්පය")
+        .type_text("label:Filter by name or code", "කෝප්පය")
         .unwrap();
     till.see("1 product");
     till.see("Mug");

@@ -85,7 +85,7 @@ fn map_open_error(path: &Path, e: &io::Error) -> TransportError {
             TransportError::Unreachable(format!("{p} not found: printer unplugged or off?"))
         }
         io::ErrorKind::ResourceBusy => TransportError::Busy(format!("{p} is open in another program")),
-        io::ErrorKind::PermissionDenied => TransportError::Unreachable(format!(
+        io::ErrorKind::PermissionDenied => TransportError::Denied(format!(
             "no permission to open {p} (on Linux, add the user to the lp group)"
         )),
         _ if e.raw_os_error() == Some(16) && cfg!(unix) => {

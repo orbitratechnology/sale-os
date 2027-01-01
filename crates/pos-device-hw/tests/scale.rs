@@ -6,7 +6,7 @@ use pos_device_hw::config::SerialSettings;
 use pos_device_hw::scale::ScaleTimeouts;
 use pos_device_hw::transport::SerialTransport;
 use pos_device_hw::{HwScale, ScaleProtocol, ScaleUnit};
-use pos_device_ports::{DeviceError, DeviceHealth, ScalePort, ScaleReading, Weight};
+use pos_device_ports::{DeviceError, DeviceHealth, ScalePort, ScaleReading, Trouble, Weight};
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -133,14 +133,11 @@ async fn a_silent_or_garbled_scale_is_an_error_and_its_health_says_why() {
     let started = std::time::Instant::now();
     assert_eq!(s.read().await, Err(DeviceError::Timeout));
     assert!(started.elapsed() < Duration::from_secs(2), "bounded");
-    assert!(
-        matches!(&*s.health().borrow(), DeviceHealth::Offline(m) if m.contains("did not answer")),
-        "{:?}",
-        s.health().borrow()
-    );
+    assert_eq!(*s.health().borrow(), DeviceHealth::Offline(Trouble::NoAnswer));
     // Wrong speed: bytes that are not a frame.
     pty.set(Behaviour::Toledo(b"\x02\xff\xfe\x81\r".to_vec()));
-    assert!(matches!(s.read().await, Err(DeviceError::Io(m)) if m.contains("unreadable")));
+    assert!(matches!(s.read().await, Err(DeviceError::Garbled(_))));
+    assert_eq!(*s.health().borrow(), DeviceHealth::Offline(Trouble::Garbled));
     // Fixed: it works again (the port is reopened).
     pty.set(Behaviour::Toledo(b"\x0200.250\r".to_vec()));
     assert_eq!(s.read().await, Ok(ScaleReading::Stable(kg(250_000))));
@@ -171,11 +168,7 @@ async fn a_continuous_scale_gives_its_latest_whole_line() {
     pty.set(Behaviour::Continuous(b"ST,GS,+  2.500lb".to_vec()));
     tokio::time::sleep(Duration::from_millis(60)).await;
     assert!(s.read().await.is_err());
-    assert!(
-        matches!(&*s.health().borrow(), DeviceHealth::Offline(m) if m.contains("set it to kilograms")),
-        "{:?}",
-        s.health().borrow()
-    );
+    assert_eq!(*s.health().borrow(), DeviceHealth::Offline(Trouble::WrongUnit));
 }
 
 #[tokio::test]

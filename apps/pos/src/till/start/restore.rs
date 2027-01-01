@@ -7,7 +7,7 @@ use crate::clock;
 use crate::till::errors::describe;
 use crate::till::state::{Till, till};
 use crate::till::words::{file_size, restored, sales};
-use crate::ui::{self, Kind, Tone, icons, part, setting, stack};
+use crate::ui::{self, Holds, Kind, Tone, icons, part, setting, stack};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_domain::catalog::Tint;
@@ -187,8 +187,7 @@ pub(super) fn account(
             || t!("settings.cloud_account_email"),
             ui::none,
             ui::none,
-            ui::text_input(|| t!("settings.cloud_account_email"), email)
-                .keyboard_type(KeyboardType::Email)
+            ui::text_input(|| t!("settings.cloud_account_email"), Holds::Email, email)
                 .auto_focus(true)
                 .on_submit(ui::entered(move |_| first())),
         ))
@@ -196,9 +195,12 @@ pub(super) fn account(
             || t!("settings.password"),
             ui::none,
             ui::none,
-            ui::text_input(|| t!("settings.password"), password)
-                .masked(true)
-                .on_submit(ui::entered(move |_| second())),
+            ui::password(
+                || t!("settings.password"),
+                false,
+                password,
+                move |input| input.on_submit(ui::entered(move |_| second())),
+            ),
         ))
         .child(
             ui::row()

@@ -5,7 +5,7 @@ use super::cart::{cart, new_scan};
 use crate::till::errors::describe;
 use crate::till::finder::finder;
 use crate::till::{money, words};
-use crate::ui::{self, Kind, Slot, Tone, Width};
+use crate::ui::{self, Holds, Kind, Slot, Tone, Width};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::access::Permission;
@@ -145,8 +145,7 @@ pub fn dialog(code: String) -> impl IntoElement {
                             || t!("checkout.how_many_are_in_it"),
                             || Some(t!("checkout.more_than_one_for_a_pack")),
                             ui::none,
-                            ui::number_text(|| t!("checkout.how_many_are_in_it"), many)
-                                .select_text_on_focus(true)
+                            ui::text_input(|| t!("checkout.how_many_are_in_it"), Holds::Count(100_000), many)
                                 .auto_focus(true)
                                 .w(px(140.0)),
                         ))

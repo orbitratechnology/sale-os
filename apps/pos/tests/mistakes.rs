@@ -163,9 +163,9 @@ fn cash_pressed_for_a_card_is_put_right_from_the_sale() {
     till.see("Scan the first item");
     let number = sales(&till)[0].receipt_number.clone();
     till.keys(&["f8"]);
-    till.see(&format!("{number} · sandbox"));
+    till.see(&format!("{number} · practice"));
     till.settle();
-    till.press(&format!("{number} · sandbox"));
+    till.press(&format!("{number} · practice"));
     till.see("Change how it was paid");
     till.settle();
     till.press("Change how it was paid");

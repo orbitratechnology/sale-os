@@ -8,7 +8,8 @@ mod support;
 use pos_device_hw::transport::TcpTransport;
 use pos_device_hw::{AsbTimings, HwPrinter, PrinterTimeouts, StatusSource};
 use pos_device_ports::{
-    DeviceHealth, PaperLevel, PrintFailure, PrintResult, PrinterCapabilities, PushedStatus, ReceiptOutputPort,
+    DeviceHealth, PaperLevel, PrintFailure, PrintResult, PrinterCapabilities, PushedStatus,
+    ReceiptOutputPort, Trouble,
 };
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -121,7 +122,7 @@ async fn paper_out_pushed_while_idle_shows_at_once() {
     emu.push(Status::PAPER_OUT);
     let took = wait_pushed(&mut rx, |s| paper(s) == Some(PaperLevel::Out)).await;
     assert!(took < Duration::from_millis(500), "took {took:?}");
-    assert_eq!(p.health().await, DeviceHealth::Offline("out of paper".into()));
+    assert_eq!(p.health().await, DeviceHealth::Offline(Trouble::PaperOut));
     assert_eq!(
         p.status().await.unwrap().blocking_failure(),
         Some(PrintFailure::PaperOut)
@@ -156,10 +157,7 @@ async fn a_printer_that_ignores_asb_falls_back_to_polling() {
 
     // Polling still works: the state comes from DLE EOT.
     emu.push(Status::NEAR_END_DRAWER_HIGH);
-    assert_eq!(
-        p.health().await,
-        DeviceHealth::Warning("paper running low".into())
-    );
+    assert_eq!(p.health().await, DeviceHealth::Warning(Trouble::PaperLow));
     emu.wait_connections(3).await;
     let conns = emu.connections.lock().unwrap().clone();
     assert_eq!(conns.last().unwrap().queries, [1, 2, 4]);
@@ -322,7 +320,7 @@ mod serial {
         emu.push(Status::PAPER_OUT);
         let took = wait_pushed(&mut rx, |s| paper(s) == Some(PaperLevel::Out)).await;
         assert!(took < Duration::from_millis(500), "took {took:?}");
-        assert_eq!(p.health().await, DeviceHealth::Offline("out of paper".into()));
+        assert_eq!(p.health().await, DeviceHealth::Offline(Trouble::PaperOut));
 
         emu.push(Status::READY);
         wait_pushed(&mut rx, |s| paper(s) == Some(PaperLevel::Ok)).await;
@@ -352,6 +350,6 @@ mod serial {
         p.start_status_watch();
         wait_source(&p, StatusSource::Polled).await;
         emu.push(Status::PAPER_OUT);
-        assert_eq!(p.health().await, DeviceHealth::Offline("out of paper".into()));
+        assert_eq!(p.health().await, DeviceHealth::Offline(Trouble::PaperOut));
     }
 }

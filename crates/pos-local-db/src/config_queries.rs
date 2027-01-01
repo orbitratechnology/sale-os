@@ -306,6 +306,30 @@ impl ConfigQueries for SqliteStore {
             )
             .collect()
     }
+
+    async fn logo(&self) -> Result<Option<Vec<u8>>, QueryError> {
+        sqlx::query_scalar("SELECT png FROM shop_logo WHERE id = 1")
+            .fetch_optional(self.db().readers())
+            .await
+            .map_err(q)
+    }
+
+    async fn display_pictures(&self) -> Result<Vec<uuid::Uuid>, QueryError> {
+        let ids: Vec<String> =
+            sqlx::query_scalar("SELECT picture_id FROM display_pictures ORDER BY added_at, picture_id")
+                .fetch_all(self.db().readers())
+                .await
+                .map_err(q)?;
+        ids.iter().map(|id| id.parse().map_err(q)).collect()
+    }
+
+    async fn display_picture(&self, id: uuid::Uuid) -> Result<Option<Vec<u8>>, QueryError> {
+        sqlx::query_scalar("SELECT jpeg FROM display_pictures WHERE picture_id = ?")
+            .bind(id.to_string())
+            .fetch_optional(self.db().readers())
+            .await
+            .map_err(q)
+    }
 }
 
 /// The deals, those switched on first and then by name; `active`: only those.

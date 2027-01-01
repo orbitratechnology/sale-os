@@ -41,7 +41,15 @@ pub trait ConfigQueries: Send + Sync {
     /// The business this installation belongs to, `None` before setup.
     async fn business(&self) -> Result<Option<BusinessRecord>, QueryError>;
     async fn register(&self, id: pos_domain::RegisterId) -> Result<Option<RegisterRecord>, QueryError>;
+    /// The shop's logo, a PNG.
+    async fn logo(&self) -> Result<Option<Vec<u8>>, QueryError>;
+    /// The pictures for the customer's screen, in the order they were added.
+    async fn display_pictures(&self) -> Result<Vec<uuid::Uuid>, QueryError>;
+    async fn display_picture(&self, id: uuid::Uuid) -> Result<Option<Vec<u8>>, QueryError>;
 }
+
+/// More pictures than anybody waits to see.
+pub const MAX_DISPLAY_PICTURES: usize = 10;
 
 /// The business profile as stored, and this till.
 #[derive(Clone, Debug)]
@@ -203,13 +211,47 @@ impl ConfigService {
         self.profile(ctx).await
     }
 
-    /// Records the business logo (SET-001): `Some("logo.png")` after the file was stored in
-    /// app data, `None` to remove it. Audited `business.updated` (`changed: ["logo"]`) and
+    /// The pictures for this till's customer's screen: also before anyone has signed in.
+    pub async fn display_pictures(&self) -> Result<Vec<uuid::Uuid>, AppError> {
+        Ok(self.config.display_pictures().await?)
+    }
+
+    pub async fn display_picture(&self, id: uuid::Uuid) -> Result<Option<Vec<u8>>, AppError> {
+        Ok(self.config.display_picture(id).await?)
+    }
+
+    /// Adds a picture, or takes one away (`jpeg` is `None`). They stay on this till.
+    pub async fn set_display_picture(
+        &self,
+        ctx: &CommandContext,
+        id: Option<uuid::Uuid>,
+        jpeg: Option<Vec<u8>>,
+    ) -> Result<(), AppError> {
+        ctx.authorize(Permission::SettingsEdit)?;
+        if jpeg.is_some() && self.config.display_pictures().await?.len() >= MAX_DISPLAY_PICTURES {
+            return Err(AppError::Validation(
+                "there are ten pictures already".into(),
+                pos_domain::ErrorCode::ValidationFailed,
+            ));
+        }
+        let id = id.unwrap_or_else(|| ctx.ids.new_uuid_v7());
+        let entry = AuditEntry::new(ctx.ids.as_ref(), audit::DISPLAY_PICTURES, "display_picture", id)
+            .with_metadata(serde_json::json!({ "added": jpeg.is_some() }));
+        let set = WriteSet::builder(ctx.write_context())
+            .put_display_picture(id, jpeg)
+            .audit(entry)
+            .build()?;
+        self.store.apply(set).await?;
+        Ok(())
+    }
+
+    /// Keeps the business logo (SET-001), its name in the business's record and its PNG on this
+    /// till; `None` removes it. Audited `business.updated` (`changed: ["logo"]`) and
     /// sent as `business.updated`, like any other profile change.
     pub async fn set_logo(
         &self,
         ctx: &CommandContext,
-        logo_path: Option<String>,
+        logo: Option<(String, Vec<u8>)>,
         business_version: u64,
     ) -> Result<ProfileView, AppError> {
         ctx.authorize(Permission::SettingsEdit)?;
@@ -217,6 +259,7 @@ impl ConfigService {
         stale(business_version, cur.business.version)?;
         let old = &cur.business;
         let ids = ctx.ids.as_ref();
+        let (logo_path, png) = logo.unzip();
         let record = BusinessRecord {
             logo_path,
             version: old.version + 1,
@@ -228,6 +271,7 @@ impl ConfigService {
         let set = WriteSet::builder(ctx.write_context())
             .outbox(OutboxDraft::business_updated(ids, &record)?)
             .put_business(record, Some(old.version))
+            .put_logo(png)
             .audit(entry);
         self.store.apply(set.build()?).await?;
         self.profile(ctx).await

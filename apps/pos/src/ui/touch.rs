@@ -71,8 +71,8 @@ pub fn pressed_with(pointer: PointerType) {
 }
 
 fn keep(name: &str, value: &str) {
-    if let Err(e) = Storage::set_item(name, value) {
-        log::warn!("{name} was not kept: {e}");
+    if Storage::set_item(name, value).is_err() {
+        log::warn!("the size of the controls was not kept");
     }
 }
 

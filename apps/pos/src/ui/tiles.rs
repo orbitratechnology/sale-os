@@ -4,6 +4,7 @@
 
 use super::button::{PRESSED, Round, round_button, round_sign};
 use super::picture::{Slot, mark, picture, poster};
+use super::roam::{Roam, Spot};
 use super::table::{Mark, Rows};
 use super::tokens::{self, Lift, Pace, eased, lifted, snug_height};
 use super::touch::touch;
@@ -466,7 +467,7 @@ fn tally(of: Memo<Tile>, faces: Faces, act: Option<(Act, Act)>) -> View {
     }
 }
 
-fn tile(of: Memo<Tile>, made: Made, press: Press) -> AnyElement {
+fn tile(of: Memo<Tile>, made: Made, press: Press, spot: Spot) -> AnyElement {
     let Made { faces, tall, .. } = made;
     let on = computed(move || of.with(|t| t.count.is_some()));
     let round = match faces {
@@ -477,16 +478,21 @@ fn tile(of: Memo<Tile>, made: Made, press: Press) -> AnyElement {
         Press::Act { more, fewer } => {
             let add = more.clone();
             (
-                pressable!(nsh_base::button().on_press(move || add()), on, round)
-                    .child(face(of, made, false))
-                    .into_element(),
+                spot.stop(pressable!(
+                    nsh_base::button().on_press(super::button::by_hand(move || add())),
+                    on,
+                    round
+                ))
+                .child(face(of, made, false))
+                .into_element(),
                 Some((more, fewer)),
             )
         }
         Press::Choose(choices) => (
             menu::from_tile(
                 move || of.with(|t| t.name.clone()),
-                pressable!(view(), on, round).child(face(of, made, true)),
+                spot.stop(pressable!(view(), on, round))
+                    .child(face(of, made, true)),
             )
             .children(choices.into_iter().map(|c| {
                 let Choice {
@@ -515,8 +521,7 @@ fn tile(of: Memo<Tile>, made: Made, press: Press) -> AnyElement {
         Faces::Compact => v.right(px(9.0)).top_0().bottom_0().justify_center(),
     };
     let plus = matches!(faces, Faces::Gallery | Faces::List);
-    view()
-        .flex_1()
+    spot.around(view().flex_1())
         .child(body)
         .child(
             when(on, move || {
@@ -555,6 +560,7 @@ pub fn tiles<T: Clone + PartialEq + 'static>(
     });
     let made = Made { faces, size, tall };
     let (show, press) = (Rc::new(show), Rc::new(press));
+    let roam = Roam::new();
     let line = move |at: usize| {
         let (show, press) = (show.clone(), press.clone());
         view()
@@ -571,12 +577,12 @@ pub fn tiles<T: Clone + PartialEq + 'static>(
                     let show = show.clone();
                     Some(untracked(|| {
                         let act = press(&item);
-                        tile(computed(move || show(&item)), made, act)
+                        tile(computed(move || show(&item)), made, act, roam.inside(|| false))
                     }))
                 }))
             }))
     };
-    view()
+    roam.area(view())
         .flex_1()
         .min_h(px(0.0))
         .mx(px(-EDGE))

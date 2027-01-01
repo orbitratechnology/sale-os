@@ -3,6 +3,7 @@
 
 use super::{Choice, Native};
 use crate::till::checkout::cart::Cart;
+use crate::till::errors;
 use crate::till::state::{Screen, Stage, Till};
 use crate::till::words::without_a_copy;
 use nsh_core::notifications::Notification;
@@ -96,7 +97,7 @@ impl Topic {
         }
         spawn(async move {
             if !show_notification(Notification::new(self.id(), title, body)).await {
-                tracing::info!("the system did not take the {} notification", self.id());
+                tracing::info!(kind = self.id(), "the system did not take a notification");
             }
         });
     }
@@ -115,16 +116,12 @@ fn printer(native: Native) {
         native.printer.with(|p| {
             p.as_ref()
                 .filter(|p| p.configured && matches!(p.state.as_str(), "warning" | "offline"))
-                .map(|p| p.message.clone().unwrap_or_default())
+                .map(|p| p.trouble)
         })
     });
     effect(move || match trouble.get() {
-        Some(message) => untracked(|| {
-            let body = if message.is_empty() {
-                t!("native.printer_does_not_answer")
-            } else {
-                message
-            };
+        Some(why) => untracked(|| {
+            let body = why.map_or_else(|| t!("native.printer_does_not_answer"), errors::trouble);
             Topic::Printer.tell(native.till, t!("native.printer_needs_attention"), body);
         }),
         // Fixed: what was said about it no longer holds.

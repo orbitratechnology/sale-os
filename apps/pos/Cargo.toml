@@ -43,7 +43,14 @@ url = "2"
 # this version, and pinned to it (ADR-027).
 nsh-scanner = { version = "=0.3.0", features = ["linear"] }
 
+# Asks Windows and macOS to keep the screen on (`src/till/native/awake.rs`): both calls are `unsafe`.
+# Read in full at this version, and pinned to it.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+keepawake = "=0.6.1"
+
 [target.'cfg(target_os = "linux")'.dependencies]
+# The same on Linux. The version the toolkit links.
+gtk4 = "0.11"
 nsh-platform-linux = { version = "0.11.1", default-features = false, features = ["svg", "net", "webp"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -61,6 +68,9 @@ nsh-extra = { workspace = true, features = ["share"] }
 # bookmark, which are `unsafe` to call. Reviewed at this version, so pinned.
 [target.'cfg(target_os = "ios")'.dependencies]
 frust-file-dialogs = "=0.6.10"
+# The screen that stays on. The versions the toolkit links.
+objc2 = "0.6"
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["UIApplication", "UIResponder"] }
 
 # Android's own API, for USB printers and folders (`src/till/android`). The version `nsh build` links.
 [target.'cfg(target_os = "android")'.dependencies]

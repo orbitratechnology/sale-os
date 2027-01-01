@@ -238,7 +238,21 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             Perm(SettingsEdit),
             json!({"businessVersion": 1}),
         ),
-        ("business_logo_get", Perm(SettingsEdit), json!({})),
+        // The sign-in and the customer's screen show them while nobody is signed in.
+        ("business_logo_get", Public, json!({})),
+        ("business_logo_colour", Public, json!({})),
+        ("display_pictures_list", Public, json!({})),
+        ("display_picture_get", Public, json!({"id": UNKNOWN_ID})),
+        (
+            "display_picture_add",
+            Perm(SettingsEdit),
+            json!({"image": [1, 2, 3]}),
+        ),
+        (
+            "display_picture_remove",
+            Perm(SettingsEdit),
+            json!({"id": UNKNOWN_ID}),
+        ),
         (
             "product_list",
             Perm(CatalogView),
@@ -561,6 +575,7 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             json!({"filter": {"action": null, "userId": null, "from": null, "to": null}, "before": null, "limit": 10}),
         ),
         ("stock_overview", Perm(InventoryView), json!({"lowOnly": true})),
+        ("stock_suppliers", Perm(InventoryView), json!({})),
         (
             "stock_history",
             Perm(InventoryView),
@@ -786,7 +801,12 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
         (
             "devices_discover",
             Perm(DeviceConfigure),
-            json!({"subnet": null, "port": null}),
+            json!({"network": false}),
+        ),
+        (
+            "printer_identify",
+            Perm(DeviceConfigure),
+            json!({"host": "printer"}),
         ),
         // A cashier gets APPROVAL_REQUIRED (no sale needs a manager).
         (
@@ -2276,6 +2296,7 @@ fn a_card_number_typed_anywhere_is_refused_and_stored_nowhere() {
         dir: Some(logs.path().to_path_buf()),
         file_prefix: "sweep".into(),
         retention_days: 1,
+        plain: false,
         stderr: false,
         default_filter: "debug".into(),
     })
@@ -2664,10 +2685,12 @@ fn the_owner_sets_and_removes_the_business_logo() {
     )
     .unwrap();
     assert_eq!(set["hasLogo"], true);
-    let stored = std::fs::read(dir.path().join("logo.png")).unwrap();
-    assert!(stored.starts_with(b"\x89PNG"));
     let url = invoke(&w, "business_logo_get", json!({})).unwrap();
     assert!(url.as_str().unwrap().starts_with("data:image/png;base64,"));
+    // It is with the shop's data, so that every backup has it, and not a file beside it.
+    assert!(!dir.path().join("logo.png").exists());
+    let state = invoke(&w, "app_bootstrap_state", json!({})).unwrap();
+    assert_eq!(state["workspace"]["brand"]["hasLogo"], true);
 
     let refused = invoke(
         &w,
@@ -2679,8 +2702,8 @@ fn the_owner_sets_and_removes_the_business_logo() {
     assert_eq!(refused["details"]["field"], "logo");
     assert_eq!(refused["details"]["value"], "notAnImage");
     assert_eq!(
-        std::fs::read(dir.path().join("logo.png")).unwrap(),
-        stored,
+        invoke(&w, "business_logo_get", json!({})).unwrap(),
+        url,
         "unchanged"
     );
 
@@ -2691,8 +2714,43 @@ fn the_owner_sets_and_removes_the_business_logo() {
     )
     .unwrap();
     assert_eq!(cleared["hasLogo"], false);
-    assert!(!dir.path().join("logo.png").exists());
     assert_eq!(invoke(&w, "business_logo_get", json!({})).unwrap(), Value::Null);
+}
+
+#[test]
+fn the_shops_own_pictures_are_kept_for_its_customers_screen() {
+    let (_dir, w) = start();
+    let created = invoke(
+        &w,
+        "setup_create_workspace",
+        json!({"input": workspace_input("Shop", "1234")}),
+    )
+    .unwrap();
+    invoke(
+        &w,
+        "auth_login",
+        json!({"userId": created["ownerUserId"], "pin": "1234"}),
+    )
+    .unwrap();
+    let wide = image::RgbImage::from_pixel(2400, 1200, image::Rgb([30, 120, 60]));
+    let mut png = std::io::Cursor::new(Vec::new());
+    wide.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let png = png.into_inner();
+    for _ in 0..10 {
+        invoke(&w, "display_picture_add", json!({"image": &png})).unwrap();
+    }
+    let all = invoke(&w, "display_pictures_list", json!({})).unwrap();
+    assert_eq!(all.as_array().unwrap().len(), 10, "{all}");
+    let eleventh = invoke(&w, "display_picture_add", json!({"image": &png})).unwrap_err();
+    assert_eq!(eleventh["code"], "VALIDATION_FAILED");
+    // Kept whole, as large as a screen shows it.
+    let kept = invoke(&w, "display_picture_get", json!({"id": all[0]})).unwrap();
+    let bytes: Vec<u8> = serde_json::from_value(kept).unwrap();
+    let back = image::load_from_memory(&bytes).unwrap();
+    assert_eq!((back.width(), back.height()), (1920, 960));
+    invoke(&w, "display_picture_remove", json!({"id": all[0]})).unwrap();
+    let left = invoke(&w, "display_pictures_list", json!({})).unwrap();
+    assert_eq!(left.as_array().unwrap()[..], all.as_array().unwrap()[1..]);
 }
 
 #[test]
@@ -2943,7 +3001,7 @@ fn a_printer_that_pushes_its_status_shows_paper_out_without_being_asked() {
 
     paper_out.store(true, Ordering::SeqCst);
     let out = wait("paper out", &|s| s["state"] == "offline");
-    assert_eq!(out["message"], "Out of paper");
+    assert_eq!(out["trouble"], "paper_out");
     assert_eq!(out["push"], true);
     assert_eq!(
         accepted.load(Ordering::SeqCst),
@@ -3129,7 +3187,7 @@ fn a_customer_display_on_a_serial_port_follows_a_sale_end_to_end() {
     );
 
     let tested = invoke(&w, "display_test", json!({})).unwrap();
-    assert_eq!(tested["outcome"], "shown", "{tested}");
+    assert_eq!(tested, Value::Null, "it worked");
     pty.wait_for(
         at,
         &esc(DisplayFrame::new(
@@ -3233,10 +3291,7 @@ fn a_hid_pos_scanner_is_saved_and_its_scans_go_through_the_scan_pipeline() {
     assert_eq!(status[0]["connection"], "hidPos", "{status}");
     assert_eq!(status[0]["target"], "Zebra DS2208 (05e0:1300)");
     assert_eq!(status[0]["state"], "offline", "{status}");
-    assert!(
-        status[0]["message"].as_str().unwrap().contains("Zebra DS2208"),
-        "{status}"
-    );
+    assert_eq!(status[0]["trouble"], "not_there", "{status}");
 
     // The scan, as the HID-POS scanner hands it to the window.
     let tax = invoke(&w, "tax_list", json!({})).unwrap()[0]["taxCategoryId"].clone();
@@ -3352,7 +3407,7 @@ fn a_scale_on_a_serial_port_weighs_items_sold_by_weight_end_to_end() {
     let tested = invoke(&w, "scale_test", json!({})).unwrap();
     assert_eq!(
         tested,
-        json!({"outcome": "stable", "weightGrams": "1234", "message": null})
+        json!({"outcome": "stable", "weightGrams": "1234", "trouble": null})
     );
     let status = invoke(&w, "scale_status", json!({})).unwrap();
     assert_eq!(status["state"], "ready", "{status}");

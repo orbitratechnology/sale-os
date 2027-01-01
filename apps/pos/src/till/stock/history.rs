@@ -6,7 +6,7 @@ use crate::till::record::{Record, Trail};
 use crate::till::records::load;
 use crate::till::state::Till;
 use crate::till::{marks, money, words};
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Holds, Kind, Tone, Width, icons};
 use nsh_core::prelude::*;
 use pos_domain::stock_docs::{AdjustReason, DocumentType};
 use pos_domain::{Quantity, VariantId};
@@ -122,7 +122,7 @@ fn count(
                 || t!("stock.how_many_are_there_now"),
                 || Some(t!("stock.count_what_is_on_the_shelf")),
                 move || problem.get(),
-                ui::number_text(|| t!("stock.how_many_are_there_now"), typed)
+                ui::text_input(|| t!("stock.how_many_are_there_now"), Holds::Quantity, typed)
                     .auto_focus(true)
                     .on_submit(ui::entered(move |_| submit())),
             ))

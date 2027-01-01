@@ -63,10 +63,26 @@ pub struct WorkspaceDto {
     pub currency_exponent: u8,
     /// IANA name of the shop's time zone: days and times are the shop's, not the computer's.
     pub timezone: String,
+    /// ISO 3166-1 alpha-2: what a phone number looks like there.
+    pub country_code: String,
     /// `"sandbox"` until the owner goes live (PRD §7.1).
     pub mode: String,
     /// What the shop sells, as in [`PreferencesDto`]: the sign-in shows it.
     pub shop_kind: String,
+    pub brand: BrandDto,
+}
+
+/// How the shop presents itself: the sign-in and its customer's screen show it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrandDto {
+    /// A colour's name, or `#rrggbb`.
+    pub colour: String,
+    /// What the customer's screen says while nobody is served; empty: a welcome.
+    pub greeting: Vec<String>,
+    /// What it shows beside that: `products`, `pictures` or `nothing`.
+    pub idle: String,
+    pub has_logo: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
@@ -76,6 +92,9 @@ pub struct CreateWorkspaceInput {
     /// What the shop sells, which lays out its checkout; `None`: not said.
     #[serde(default)]
     pub shop_kind: Option<String>,
+    /// The shop's colour; `None`: not said.
+    #[serde(default)]
+    pub colour: Option<String>,
     pub legal_name: Option<String>,
     /// Printed on receipts, one line each.
     pub address_lines: Vec<String>,
@@ -944,8 +963,11 @@ pub enum WeighOutcomeDto {
         weight_grams: String,
     },
     /// Nothing changed. `reason`: `no_scale`, `unstable`, `zero`, `negative`, `overload`,
-    /// `underload` or `failed` (then `message` says why).
-    Refused { reason: String, message: String },
+    /// `underload` or `failed` (then `trouble` says why).
+    Refused {
+        reason: String,
+        trouble: Option<pos_device_ports::Trouble>,
+    },
 }
 
 /// The scan hint as the UI receives it.
@@ -997,7 +1019,7 @@ pub struct CompletedSaleDto {
     /// Print the receipt right away (`receipt.auto_print`).
     pub auto_print: bool,
     /// The cash drawer after the sale: `opened`, `none` (not needed or no drawer) or
-    /// `failed: <why>` (the sale is complete either way).
+    /// `failed` (the sale is complete either way).
     pub drawer: String,
     /// Its table or its number, in a restaurant or a cafe.
     pub order: Option<pos_domain::sale::SaleOrder>,
@@ -2495,6 +2517,8 @@ pub enum SettingKindDto {
     Products,
     /// A category's id, or `null`.
     Category,
+    /// A colour's name, or `#rrggbb`.
+    Colour,
     /// Another rate from a day on: `{"ppm": 25000, "from": "2027-01-01"}`, or `null`.
     RateChange,
 }
@@ -2526,6 +2550,7 @@ impl SettingDto {
                 K::Products { .. } => SettingKindDto::Products,
                 K::Category => SettingKindDto::Category,
                 K::RateChange => SettingKindDto::RateChange,
+                K::Colour => SettingKindDto::Colour,
                 K::Bool => SettingKindDto::Bool,
                 K::Int { min, max } => SettingKindDto::Int {
                     min: i32::try_from(min).map_err(ApiError::internal)?,
@@ -2826,7 +2851,7 @@ impl OnDuplicateDto {
     }
 }
 
-/// A row that will not be imported, and why (one message per problem).
+/// A row that will not be imported, and why.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportProblemDto {
@@ -2834,7 +2859,7 @@ pub struct ImportProblemDto {
     pub line: u32,
     /// `error`, `duplicate_in_file` or `duplicate_existing`.
     pub status: String,
-    pub messages: Vec<String>,
+    pub errors: Vec<pos_domain::catalog::import::RowError>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -2876,7 +2901,7 @@ impl ImportSummaryDto {
                 .map(|p| ImportProblemDto {
                     line: p.line,
                     status: p.status.code().to_owned(),
-                    messages: p.errors.iter().map(|e| e.message()).collect(),
+                    errors: p.errors,
                 })
                 .collect(),
         }

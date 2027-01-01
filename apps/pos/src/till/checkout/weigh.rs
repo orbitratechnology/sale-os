@@ -2,14 +2,15 @@
 //! is said plainly, with the way out: weigh again, or type the weight.
 
 use super::cart::{Weigh, cart};
-use crate::till::errors::describe;
+use crate::till::errors::{describe, trouble};
 use crate::till::money;
-use crate::ui::{self, Kind, Tone, Width};
+use crate::ui::{self, Holds, Kind, Tone, Width};
 use nsh_core::prelude::*;
 use pos_domain::Quantity;
 use pos_domain::catalog::Unit;
+use pos_runtime::api::device::Trouble;
 
-fn refusal(reason: &str, message: &str) -> String {
+fn refusal(reason: &str, why: Option<Trouble>) -> String {
     match reason {
         "unstable" => t!("checkout.the_weight_did_not_settle_hold"),
         "zero" => t!("checkout.nothing_is_on_the_scale_put"),
@@ -17,7 +18,7 @@ fn refusal(reason: &str, message: &str) -> String {
         "overload" => t!("checkout.too_heavy_for_the_scale_weigh"),
         "underload" => t!("checkout.the_scale_reads_below_its_range"),
         "no_scale" => t!("checkout.no_scale_is_set_up_on"),
-        _ => t!("checkout.the_scale_could_not_be_read", reason = message),
+        _ => trouble(why.unwrap_or(Trouble::NoAnswer)),
     }
 }
 
@@ -46,7 +47,7 @@ pub fn weigh(what: Weigh) -> impl IntoElement {
                     c.close();
                     c.rest();
                 }
-                Ok(Some((reason, message))) => problem.set(Some(refusal(&reason, &message))),
+                Ok(Some((reason, why))) => problem.set(Some(refusal(&reason, why))),
                 Err(e) => problem.set(Some(describe(&e))),
             }
         });
@@ -88,7 +89,7 @@ pub fn weigh(what: Weigh) -> impl IntoElement {
                         label,
                         ui::none,
                         ui::none,
-                        ui::number_text(label, typed)
+                        ui::text_input(label, Holds::Quantity, typed)
                             .auto_focus(true)
                             .on_submit(ui::entered(move |_| submit())),
                     )

@@ -45,6 +45,7 @@ async fn env() -> Env {
         .create_workspace(CreateWorkspace {
             business_name: "Shop".into(),
             shop_kind: None,
+            colour: None,
             legal_name: None,
             address: serde_json::json!({}),
             phone: None,

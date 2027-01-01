@@ -3,7 +3,8 @@
 //! without; nothing here is the only way to do something.
 
 mod apart;
-mod customer;
+mod awake;
+pub(super) mod customer;
 mod menu;
 pub mod notify;
 mod tray;
@@ -44,6 +45,8 @@ pub enum Choice {
     KeepRunning,
     /// The cart on a second screen.
     CustomerScreen,
+    /// The screen stays on while someone is signed in, or customers look at theirs.
+    StayAwake,
     Tell(notify::Topic),
 }
 
@@ -52,6 +55,7 @@ impl Choice {
         match self {
             Choice::KeepRunning => "keep-running",
             Choice::CustomerScreen => "customer-screen",
+            Choice::StayAwake => "stay-awake",
             Choice::Tell(topic) => topic.kept_as(),
         }
     }
@@ -64,6 +68,7 @@ impl Choice {
                 // As apps do on each system.
                 Choice::KeepRunning => os() == Os::MacOs,
                 Choice::CustomerScreen => false,
+                Choice::StayAwake => true,
                 Choice::Tell(_) => true,
             },
         }
@@ -71,7 +76,7 @@ impl Choice {
 
     pub fn set(self, on: bool) {
         if let Err(e) = Storage::set_item(self.kept_as(), if on { "on" } else { "off" }) {
-            tracing::warn!("a choice was not kept: {e}");
+            tracing::warn!(error = %e, "a choice was not kept");
         }
     }
 }
@@ -96,6 +101,8 @@ pub struct Native {
     camera: Signal<bool>,
     /// The customer's screen is open, and what it shows.
     customer: Signal<bool>,
+    /// The screen may be kept on.
+    awake: Signal<bool>,
     face: Memo<customer::Face>,
     /// The cart, while someone is signed in.
     cart: Signal<Option<Cart>>,
@@ -132,6 +139,7 @@ impl Native {
             scanner_down: signal(None),
             camera: signal(false),
             customer: signal(Choice::CustomerScreen.on()),
+            awake: signal(Choice::StayAwake.on()),
             face: computed(move || customer::face(till, cart.get())),
             cart,
             reports: signal(false),
@@ -146,6 +154,7 @@ impl Native {
             tray::follow(native);
             updates::look();
         }
+        native.stay_awake();
         notify::open_pressed(native);
         spawn(async move { native.camera.set(nsh_scanner::Scanner::available().await) });
         native
@@ -443,6 +452,36 @@ impl Native {
         self.customer.get()
     }
 
+    pub fn stays_awake(self) -> bool {
+        self.awake.get()
+    }
+
+    pub fn set_awake(self, on: bool) {
+        self.awake.set(on);
+        Choice::StayAwake.set(on);
+    }
+
+    /// Asks the system for what is needed now, each time that changes.
+    fn stay_awake(self) {
+        let needed = computed(move || {
+            let watched = self.till.session().is_some() || (os().is_desktop() && self.customer.get());
+            if self.awake.get() && watched {
+                awake::Awake::Screen
+            } else if os().is_desktop() && self.till.leads() {
+                awake::Awake::Computer
+            } else {
+                awake::Awake::Nothing
+            }
+        });
+        let asked = stored(awake::Awake::Nothing);
+        effect(move || {
+            let now = needed.get();
+            if asked.with(|a| std::mem::replace(a, now)) != now {
+                awake::keep(now);
+            }
+        });
+    }
+
     pub fn show_customer_screen(self, on: bool) {
         self.customer.set(on);
         Choice::CustomerScreen.set(on);
@@ -477,7 +516,7 @@ impl Native {
             match background(backup).await {
                 Ok(Ok(())) => {}
                 Ok(Err(_)) => tracing::warn!("closed before the backup was written"),
-                Err(e) => tracing::error!("the backup on closing stopped: {e}"),
+                Err(e) => tracing::error!(error = %e, "the backup on closing stopped"),
             }
             system::quit();
         });

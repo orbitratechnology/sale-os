@@ -6,7 +6,7 @@ Everything here serves three questions they ask without reading: *what is on the
 come to, what do I press?*
 
 In one line: **big product pictures on soft colours, white cards on a light grey page, one bold
-blue action, and a bill that reads from an arm's length.**
+action in the shop's own colour, and a bill that reads from an arm's length.**
 
 The values live in code, so this file says what they are for:
 
@@ -16,6 +16,10 @@ The values live in code, so this file says what they are for:
 | Tones, tints, shadows, pace, sizes of controls | `apps/pos/src/ui/tokens.rs` |
 | Movements | `apps/pos/src/ui/motion.rs` |
 | Components | `apps/pos/src/ui/`; look at them with `cargo run -p pos-app -- --gallery` |
+| The shop's own colour | `apps/pos/src/brand.rs` |
+| What suits each kind of shop | `apps/pos/src/till/shop.rs` |
+| What each field may hold | `apps/pos/src/ui/holds.rs` |
+| Logos of other companies | `apps/pos/src/ui/brands.rs`, `apps/pos/assets/brands/README.md` |
 | Checkout layouts | `apps/pos/src/till/checkout/layout.rs` |
 
 Screens never write a colour or a bare text; `apps/pos/tests/style.rs` checks it.
@@ -45,7 +49,7 @@ Colour is spent on four jobs, and each keeps its colours to itself.
 
 | Job | Colour | Never for |
 |---|---|---|
-| "Press this", "this one is chosen" | Blue (`primary`, `selected`, `ring`) | Decoration |
+| "Press this", "this one is chosen" | The shop's colour, blue until it picks one (`primary`, `selected`, `ring`) | Decoration |
 | Money is in: paid, the change due, "ready", savings | Green (`positive`) | Buttons |
 | Something needs a look, or went wrong | Amber (`warning`), red (`destructive`) | Decoration |
 | "This kind of thing" | Eight tints: slate, blue, teal, green, amber, clay, rose, violet | Any state |
@@ -53,6 +57,9 @@ Colour is spent on four jobs, and each keeps its colours to itself.
 - One filled button per view: the thing most people came to do. At the till that is *Pay*.
 - A state is always a sign, a word and a colour together (`ui::state`, `ui::badge`), so it reads
   without colour.
+- The shop's colour comes from its owner: one of ten, its logo's, or one they mix. `brand.rs` makes the
+  rest from it and moves it only as far as white words on it, and it on the page, can be read (4.5 and
+  3 to 1). Green, amber, red and the tints never follow it: what they say must not depend on the shop.
 - A tint has a soft background and an ink. Pictures stand on the soft background; the ink is for
   icons and letters on it.
 
@@ -131,11 +138,26 @@ all three:
 - The cash buttons offer the exact amount and what people hand over for it.
 - A notice covers neither *Pay* nor the search field.
 
+### Kinds of shop
+
+A kitchen, a pharmacy and a boutique are not served the same screen. The kind of shop, asked at first
+setup, brings a profile (`till/shop.rs`):
+
+| Part | Example |
+|---|---|
+| The layout of the checkout | A restaurant has its categories always in sight; a supermarket has none, and the bill has the room |
+| What an item says | A dish its price; a shirt its sizes, "S · M · L"; a screw its number and how many there are |
+| What is at hand over the bill | Returns in a clothes shop, splitting in a restaurant, wholesale prices for hardware |
+| The quick items over the bill, where everything else is scanned | Bananas and bread have no barcode |
+| First categories and usual sizes | Offered at setup and in the product editor, never forced |
+| The colour it starts with, and a few settings | A meal is not counted in stock |
+
+Everything in it can be changed afterwards, and nothing else in the app asks what kind of shop it is.
+
 ### Layouts
 
-Shops sell differently, so the items have five layouts. The kind of shop, asked at first setup, chooses
-one; every device can choose its own in *Settings → Checkout*, or from the button beside the search
-field.
+The items have five layouts. The kind of shop chooses one; every device can choose its own in
+*Settings → Checkout*, or from the button beside the search field.
 
 | Layout | For | An item shows |
 |---|---|---|
@@ -143,7 +165,7 @@ field.
 | Tiles | Bakeries, cafés, fruit: many small things | A smaller picture, name and price in the middle |
 | Compact | Pharmacies, beauty: names matter more | A small picture beside name and price |
 | List | Hardware, electronics: codes and stock matter | A row: picture, name, code, stock, price |
-| Scan | Groceries: nobody picks by sight | No items; what was just added is shown large |
+| Scan | Supermarkets: nobody picks by sight | The quick items in one row over the bill; what was just added is shown large |
 
 Also adjustable: the size of the items (small, medium, large), categories on top or at the side, and
 the bill on the right or on the left. `Shift+F2` hides and shows the items in every layout.
@@ -155,10 +177,13 @@ large. It uses the whole screen in every state:
 
 | State | What it shows |
 |---|---|
-| Nobody is served | The shop's name, a greeting, the time, and items passing by with their prices |
+| Nobody is served | The shop's logo, its greeting, the time, and items passing by with their prices, or the shop's own pictures |
 | Being served | Left: the newest item, as large as fits. Right: every line with its picture, savings, the total |
 | Paying | The total, and what it is in cash where that differs. By QR: the code, as large as fits, with its amount |
 | Paid | Thank you, and the change in green |
+
+The logo stands on white, which is what logos are drawn for, and the waiting screen is in the shop's
+colour. The owner sees it small in *Settings → Branding* while changing it.
 
 It never shows anything that is only for the shop: no cost, no stock, no names of staff.
 
@@ -184,6 +209,41 @@ sliding.
 | The items pass by | Customer's screen, nobody is served: every 5 s | 360 ms |
 
 Do not add one without a row here, and a reason why the eye should go there.
+
+## Words
+
+Written for someone who has a queue in front of them.
+
+- A message says what happened and what to do now, in that order, in words a new cashier knows. No code,
+  no number of ours, nothing a system or a library said. What support needs is in a report the owner
+  saves (*Settings → About*).
+- If something inside stops, its part of the screen says so and offers to open again; the rest goes on
+  (`ui::guarded`).
+- Things have one name everywhere: till, product, customer, main till, backup. Not register, item
+  master, sync, encrypted.
+
+## Fields
+
+Typing is the slowest thing one can ask for.
+
+- What can be picked is picked: countries, currencies, time zones, devices, ports, suppliers, reasons
+  (`ui::usual`). A list of more than twelve can be searched.
+- A field says what it holds (`Holds`). From that follow the keyboard of a phone, what gets in, how it
+  reads once it was left, how long it may be, the example in it and what is said when it is wrong. No
+  screen sets any of these itself (`tests/style.rs`).
+- `Enter` goes to the next field, and in the last one does what the form is for.
+
+## Moving with the keyboard
+
+- `Tab` goes from group to group, the arrows move inside one: tiles, categories, cards, rows, pages
+  (`ui::Roam`). They go to the neighbour one sees.
+- What has the keyboard has an outline. After a click the arrows still belong to the bill.
+
+## Logos of others
+
+Where a service is named and its owner allows it, its own logo stands beside the name: unchanged,
+see-through, smaller than the shop's. Where it is not allowed (Apple, makers of printers) there is only
+the name.
 
 ## Before a screen is done
 

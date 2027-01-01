@@ -5,7 +5,7 @@ use crate::clock;
 use crate::till::errors::describe;
 use crate::till::records::settled;
 use crate::till::state::{Screen, Till, till};
-use crate::ui::{self, Kind, Slot, Tone, Width, icons};
+use crate::ui::{self, Holds, Kind, Slot, Tone, Width, icons};
 use chrono::NaiveDate;
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -471,9 +471,8 @@ fn edit(d: Deals, which: Option<DealDto>) -> impl IntoElement {
                 || t!("deals.name_on_the_receipt"),
                 ui::none,
                 ui::none,
-                ui::text_input(|| t!("deals.name_on_the_receipt"), form.name)
+                ui::text_input(|| t!("deals.name_on_the_receipt"), Holds::Name(60), form.name)
                     .placeholder(move || form.suggested().unwrap_or_default())
-                    .max_length(60)
                     .on_submit(ui::entered(move |_| save())),
             ))
             .child(
@@ -579,7 +578,7 @@ fn terms(form: Form) -> impl IntoElement {
             name,
             ui::none,
             ui::none,
-            ui::number_text(name, text).select_text_on_focus(true),
+            ui::text_input(name, Holds::Count(10_000), text),
         )
         .flex_1()
         .min_w(px(120.0))
@@ -590,12 +589,12 @@ fn terms(form: Form) -> impl IntoElement {
             move || t!("deals.for_currency", currency = label.clone()),
             ui::none,
             ui::none,
-            ui::number_text(
+            ui::text_input(
                 move || t!("deals.for_currency", currency = spoken.clone()),
+                till().amounts(),
                 form.price,
             )
-            .auto_focus(true)
-            .select_text_on_focus(true),
+            .auto_focus(true),
         )
         .flex_1()
         .min_w(px(120.0))
@@ -711,7 +710,7 @@ fn products(form: Form) -> impl IntoElement {
             title,
             ui::none,
             ui::none,
-            ui::text_input(title, typed)
+            ui::text_input(title, Holds::Search, typed)
                 .placeholder(|| t!("deals.scan_or_type_a_name"))
                 .element_ref(&field)
                 .on_submit(move |text: &str| look_up(text.to_owned())),

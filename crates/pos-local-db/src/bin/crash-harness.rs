@@ -132,6 +132,7 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
                 .create_workspace(CreateWorkspace {
                     business_name: "Crash Harness Shop".into(),
                     shop_kind: (!old).then(|| "restaurant".into()),
+                    colour: None,
                     legal_name: None,
                     address: serde_json::json!({}),
                     phone: None,

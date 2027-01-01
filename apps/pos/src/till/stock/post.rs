@@ -7,7 +7,7 @@ use crate::till::errors::describe;
 use crate::till::shell::Command;
 use crate::till::state::{Return, Screen, Till};
 use crate::till::{money, words};
-use crate::ui::{self, Kind, Tone, icons};
+use crate::ui::{self, Holds, Kind, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::Quantity;
@@ -35,6 +35,8 @@ struct Post {
     /// Items that match what was typed, when it is no code.
     found: Signal<Vec<CatalogHitDto>>,
     supplier: Signal<String>,
+    /// Who goods came from before.
+    suppliers: Signal<Vec<String>>,
     reference: Signal<String>,
     note: Signal<String>,
     problem: Signal<Option<String>>,
@@ -283,6 +285,7 @@ pub fn post(store: Till, tabs: impl IntoElement) -> impl IntoElement {
         code: signal(String::new()),
         found: signal(Vec::new()),
         supplier: signal(String::new()),
+        suppliers: signal(Vec::new()),
         reference: signal(String::new()),
         note: signal(String::new()),
         problem: signal(None),
@@ -291,6 +294,12 @@ pub fn post(store: Till, tabs: impl IntoElement) -> impl IntoElement {
         busy: signal(false),
         field: element_ref(),
     };
+    spawn(async move {
+        let known = store
+            .ask(|s| async move { api::sale::stock_suppliers(&s).await })
+            .await;
+        p.suppliers.try_set(known.unwrap_or_default());
+    });
     store.take_scans(move |code| p.look_up(&code));
     store.guard(move || p.lines.with(|l| !l.is_empty()));
     ui::page(
@@ -363,7 +372,7 @@ fn finder(p: Post) -> impl IntoElement {
     view()
         .gap_2()
         .child(camera::beside(
-            ui::text_input(|| t!("common.scan_or_type_a_code"), p.code)
+            ui::text_input(|| t!("common.scan_or_type_a_code"), Holds::Search, p.code)
                 .placeholder(|| t!("stock.scan_or_type_a_code_sku_or"))
                 .auto_focus(!ui::touch())
                 .element_ref(&p.field)
@@ -430,6 +439,7 @@ fn line(p: Post, id: VariantId) -> impl IntoElement {
         });
     };
     let name = untracked(|| read(|l| &l.name));
+    let signed = computed(move || p.signed());
     let (asks, costs, gone) = (name.clone(), name.clone(), name.clone());
     ui::row()
         .flex_wrap()
@@ -438,32 +448,33 @@ fn line(p: Post, id: VariantId) -> impl IntoElement {
         .border_b_1()
         .border_color(move || theme().border)
         .child(ui::strong(name).flex_1().min_w(px(160.0)))
-        .child(
-            ui::told_box(
+        .child(dynamic(move || {
+            // Only a correction takes away.
+            let holds = if signed.get() {
+                Holds::Change
+            } else {
+                Holds::Quantity
+            };
+            let asks = asks.clone();
+            let field = ui::told_box(
                 move || t!("stock.quantity_name", name = asks),
-                true,
+                holds,
                 move || read(|l| &l.quantity),
                 move |next| write(&|l| l.quantity.clone_from(&next)),
-            )
-            .keyboard_type(KeyboardType::Decimal)
-            .text_right()
-            .tabular_nums()
-            .w(px(100.0)),
-        )
+            );
+            Some(field.w(px(100.0)).into_element())
+        }))
         .child(when(
             move || p.costs(),
             move || {
                 let costs = costs.clone();
                 ui::told_box(
                     move || t!("stock.unit_cost_name", name = costs),
-                    true,
+                    p.till.amounts(),
                     move || read(|l| &l.cost),
                     move |next| write(&|l| l.cost.clone_from(&next)),
                 )
                 .placeholder(|| t!("stock.unit_cost_optional"))
-                .keyboard_type(KeyboardType::Decimal)
-                .text_right()
-                .tabular_nums()
                 .w(px(150.0))
             },
         ))
@@ -531,19 +542,22 @@ fn about(p: Post) -> impl IntoElement {
             move || {
                 view()
                     .gap_4()
+                    .child(dynamic(move || {
+                        let all = p.suppliers.get();
+                        (!all.is_empty()).then(|| ui::usual(p.supplier, all).into_element())
+                    }))
                     .child(ui::field(
                         || t!("stock.supplier_optional"),
                         ui::none,
                         ui::none,
-                        ui::text_input(|| t!("stock.supplier_optional"), p.supplier).max_length(200),
+                        ui::text_input(|| t!("stock.supplier_optional"), Holds::Name(200), p.supplier),
                     ))
                     .child(ui::field(
                         || t!("common.reference_optional"),
                         ui::none,
                         ui::none,
-                        ui::text_input(|| t!("common.reference_optional"), p.reference)
-                            .placeholder(|| t!("stock.delivery_note_or_invoice"))
-                            .max_length(200),
+                        ui::text_input(|| t!("common.reference_optional"), Holds::Words(200), p.reference)
+                            .placeholder(|| t!("stock.delivery_note_or_invoice")),
                     ))
             },
         ))
@@ -551,7 +565,7 @@ fn about(p: Post) -> impl IntoElement {
             note_name,
             ui::none,
             ui::none,
-            ui::text_input(note_name, p.note).max_length(200),
+            ui::text_input(note_name, Holds::Words(200), p.note),
         ))
         .child(dynamic(move || {
             p.problem

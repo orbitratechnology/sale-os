@@ -373,12 +373,8 @@ fn panels(safe: Safe, now: &BackupStatusDto) -> View {
     };
     let mut warnings = Vec::new();
     if !now.encrypted {
-        let why = now.encryption_problem.clone();
         warnings.push(ui::banner(Tone::Warning, move || {
-            let says = match &why {
-                Some(why) => t!("settings.this_till_s_data_is_not_encrypted_why", why = why),
-                None => t!("settings.this_tills_data_is_not_encrypted"),
-            };
+            let says = t!("settings.this_tills_data_is_not_encrypted");
             if os() == Os::Windows {
                 format!("{says}\n{}", t!("settings.use_bitlocker_on_this_computer_and"))
             } else {
@@ -525,11 +521,11 @@ fn places(safe: Safe, now: &BackupStatusDto) -> View {
     let here = now.backups.iter().find(|b| b.only_in.is_none() && !b.cloud_only);
     let last = here.map(|b| b.created_at.clone());
     let device = place_row(
-        if os().is_desktop() {
+        view().child(ui::quiet_icon(if os().is_desktop() {
             icons::MONITOR
         } else {
             icons::SMARTPHONE
-        },
+        })),
         || t!("recover.this_device"),
         move || match &last {
             Some(at) => t!("backups.last_copy", when = clock::moment(at)),
@@ -545,6 +541,7 @@ fn places(safe: Safe, now: &BackupStatusDto) -> View {
     let add = room.then(|| {
         let others = folders.into_iter().map(move |d| {
             let (id, name) = (d.id, d.name);
+            let brand = ui::Brand::of_folder(&name).map(|b| ui::logo(b, 20.0));
             ui::button(Kind::Secondary, name, move || {
                 let id = id.clone();
                 safe.change(
@@ -552,15 +549,18 @@ fn places(safe: Safe, now: &BackupStatusDto) -> View {
                     || Some(t!("backups.copies_go_there_now")),
                 );
             })
+            .flex_row_reverse()
+            .children(brand)
             .disabled(move || safe.desk.busy.get())
         });
         let sign_in = companies.into_iter().map(move |of| {
-            ui::icon_button(
+            ui::button(
                 Kind::Secondary,
-                icons::CLOUD,
                 move || t!("drives.sign_in_to_button", drive = of.drive()),
                 move || safe.sign_in(of, None),
             )
+            .flex_row_reverse()
+            .children(ui::Brand::of_folder(of.drive()).map(|b| ui::logo(b, 20.0)))
             .disabled(move || safe.desk.busy.get())
         });
         setting(
@@ -597,7 +597,7 @@ fn places(safe: Safe, now: &BackupStatusDto) -> View {
 }
 
 fn place_row(
-    mark: ImageAsset,
+    mark: View,
     name: impl IntoReactive<SharedString>,
     detail: impl IntoReactive<SharedString>,
     state: Option<(Tone, fn() -> String)>,
@@ -609,7 +609,7 @@ fn place_row(
         .px_5()
         .py_3()
         .min_h(px(60.0))
-        .child(ui::quiet_icon(mark))
+        .child(mark)
         .child(
             view()
                 .flex_1()
@@ -716,7 +716,7 @@ fn place(safe: Safe, p: BackupPlaceDto) -> View {
                 );
             },
         ));
-    let mark = if p.online { icons::CLOUD } else { icons::HARD_DRIVE };
+    let mark = ui::place_mark(&p.name, p.online);
     place_row(mark, p.name, detail, state, again, menu)
 }
 

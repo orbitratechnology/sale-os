@@ -50,7 +50,7 @@ pub struct ReceiptDocument {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_receipt: Option<String>,
     pub copy: CopyKind,
-    /// Practice sale: printed with a SANDBOX marker.
+    /// Practice sale: printed with a mark that says so.
     pub sandbox: bool,
     pub header: Header,
     pub meta: Meta,

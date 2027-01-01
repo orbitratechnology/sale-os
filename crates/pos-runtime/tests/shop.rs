@@ -265,6 +265,7 @@ async fn shop(s: &AppServices, name: &str) {
             location_name: "Main".into(),
             register_name: "Counter".into(),
             shop_kind: None,
+            colour: None,
             owner_name: "Nuwan".into(),
             owner_pin: PIN.into(),
             tax_rates: vec![TaxRateInput {

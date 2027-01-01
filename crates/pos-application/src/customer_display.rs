@@ -231,11 +231,11 @@ impl CustomerDisplay {
 
     /// Writes the test pattern now and says whether it reached the display; the welcome
     /// line returns after the idle time.
-    pub async fn test(self: &Arc<Self>) -> Result<String, DeviceError> {
+    pub async fn test(self: &Arc<Self>) -> Result<(), DeviceError> {
         let port = self.port().ok_or(DeviceError::NotConfigured)?;
         let shown = self.shown.fetch_add(1, Ordering::SeqCst) + 1;
         port.test(test_frame()).await?;
         self.welcome_later(shown);
-        Ok(port.describe())
+        Ok(())
     }
 }

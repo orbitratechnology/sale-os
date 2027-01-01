@@ -4,6 +4,7 @@
 // integer minor units in `pos-domain`, which keeps the workspace's ban).
 #![allow(clippy::disallowed_types)]
 
+pub mod brand;
 mod chart;
 pub mod clock;
 pub mod look;
@@ -11,6 +12,9 @@ mod marks;
 pub mod money;
 pub mod notices;
 pub mod office;
+// The web has nobody to ask for a country.
+#[cfg(not(target_arch = "wasm32"))]
+mod places;
 pub mod scan;
 pub mod text;
 #[cfg(not(target_arch = "wasm32"))]
@@ -52,7 +56,8 @@ pub fn dress(root: nsh_core::element::Root) -> nsh_core::element::Root {
     match nsh_base::tokens_of(Some(include_str!("../theme.json"))) {
         Ok(tokens) => root.tokens(tokens),
         Err(e) => {
-            log::error!("theme.json: {e}");
+            let _ = e;
+            log::error!("the colours could not be read");
             root
         }
     }

@@ -4,6 +4,7 @@
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_runtime::ApiError;
+use pos_runtime::api::device::Trouble;
 
 /// The text for `e`; reading it follows the language.
 pub fn describe(e: &ApiError) -> String {
@@ -20,6 +21,34 @@ pub fn describe(e: &ApiError) -> String {
 /// The text for a failure of which only the code was kept.
 pub fn describe_code(code: ErrorCode) -> String {
     t!(key(code))
+}
+
+/// What is wrong with a device, and what to do about it.
+pub fn trouble(why: Trouble) -> String {
+    match why {
+        Trouble::NotThere => t!("devices.not_there"),
+        Trouble::InUse => t!("devices.in_use"),
+        Trouble::NotAllowed => t!("devices.not_allowed"),
+        Trouble::NoAnswer => t!("devices.no_answer"),
+        Trouble::Garbled => t!("devices.garbled"),
+        Trouble::WrongUnit => t!("devices.wrong_unit"),
+        Trouble::Unsuitable => t!("devices.unsuitable"),
+        Trouble::PaperOut => t!("devices.paper_out"),
+        Trouble::PaperLow => t!("devices.paper_low"),
+        Trouble::CoverOpen => t!("devices.cover_open"),
+        Trouble::Faulty => t!("devices.faulty"),
+    }
+}
+
+/// The same in a word or two, beside the device's name.
+pub fn trouble_in_short(why: Trouble) -> String {
+    match why {
+        Trouble::PaperOut => t!("devices.short_no_paper"),
+        Trouble::PaperLow => t!("devices.short_paper_low"),
+        Trouble::CoverOpen => t!("devices.short_cover_open"),
+        Trouble::NotThere | Trouble::NoAnswer => t!("devices.short_not_connected"),
+        _ => t!("checkout.check_it"),
+    }
 }
 
 fn key(code: ErrorCode) -> &'static str {

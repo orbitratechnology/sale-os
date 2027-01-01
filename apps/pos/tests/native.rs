@@ -290,12 +290,11 @@ fn the_customer_sees_the_cart_the_total_and_the_change() {
             .unwrap();
     });
     till.keys(&["ctrl+,"]);
-    till.press("Business");
-    till.press("This device");
-    till.press("role:switch[Customer screen]");
+    till.press("Branding");
+    till.press("role:switch[Show it on a second screen]");
     till.settle();
     assert_eq!(till.app.window_ids().unwrap(), ["main", "customer"]);
-    till.see("Welcome");
+    till.see("As your customers see it while they wait");
 
     till.keys(&["escape", "escape"]);
     till.scan("4791234567891");

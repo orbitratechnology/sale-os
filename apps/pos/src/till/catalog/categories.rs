@@ -4,7 +4,7 @@ use super::look::{inherited, picker};
 use super::{choices, tree};
 use crate::till::errors::describe;
 use crate::till::state::{Screen, Till, till};
-use crate::ui::{self, Kind, Slot, Tone, Width, icons};
+use crate::ui::{self, Holds, Kind, Slot, Tone, Width, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
@@ -286,9 +286,8 @@ fn edit(shelf: Shelf, which: Option<CategoryDto>) -> impl IntoElement {
                             || t!("common.name"),
                             ui::none,
                             move || problem.get(),
-                            ui::text_input(|| t!("common.name"), name)
+                            ui::text_input(|| t!("common.name"), Holds::Name(LONGEST), name)
                                 .auto_focus(true)
-                                .max_length(LONGEST)
                                 .on_submit(ui::entered(move |_| save())),
                         )
                         .flex_1(),

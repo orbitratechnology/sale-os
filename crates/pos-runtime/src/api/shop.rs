@@ -653,6 +653,7 @@ async fn for_now(services: &AppServices, db: &LocalDb) -> Result<CommandContext,
     .create_workspace(CreateWorkspace {
         business_name: "-".into(),
         shop_kind: None,
+        colour: None,
         legal_name: None,
         address: json!({ "lines": [] }),
         phone: None,

@@ -49,6 +49,7 @@ actions! {
     CATALOG_PRODUCT_ARCHIVED = "catalog.product_archived",
     CATALOG_IMPORT_COMMITTED = "catalog.import_committed",
     CATALOG_PRODUCT_PHOTO = "catalog.product_photo",
+    DISPLAY_PICTURES = "settings.display_pictures",
     CATALOG_CATEGORY_SAVED = "catalog.category_saved",
     CATALOG_DEAL_SAVED = "catalog.deal_saved",
     TAX_CONFIG_UPDATED = "tax.config_updated",

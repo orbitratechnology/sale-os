@@ -3,6 +3,8 @@
 use super::cart::{Ask, Cart, cart};
 use super::{lines, order, tables};
 use crate::till::money;
+use crate::till::shop::Hand;
+use crate::till::state::Screen;
 use crate::ui::{self, Tone, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -20,6 +22,10 @@ pub fn summary(lines: bool) -> impl IntoElement {
         .role(AccessibilityRole::Region)
         .label(|| SharedString::from(t!("checkout.totals_and_actions")))
         .child(head(c))
+        .children(lines.then(|| {
+            // In a low window the lines need the room, and the menu has the same.
+            when(move || window().height.0 >= 720.0, move || at_hand(c, empty))
+        }))
         .child(if lines {
             view()
                 .flex_1()
@@ -97,68 +103,147 @@ fn wholesale(c: Cart) -> impl IntoElement {
     )
 }
 
+/// One thing that is done with the whole sale: what it looks like, and what it does.
+struct Act {
+    icon: ImageAsset,
+    name: fn(Cart) -> String,
+    key: Option<&'static str>,
+    /// Only with something on the bill.
+    needs_lines: bool,
+    run: fn(Cart),
+}
+
+impl Act {
+    fn of(hand: Hand, c: Cart) -> Self {
+        let act = |icon, name: fn(Cart) -> String, key, needs_lines, run: fn(Cart)| Self {
+            icon,
+            name,
+            key,
+            needs_lines,
+            run,
+        };
+        match hand {
+            Hand::Discount => act(
+                icons::BADGE_PERCENT,
+                |_| t!("common.order_discount"),
+                Some("shift+f4"),
+                true,
+                |c| {
+                    c.ask(Ask::Discount {
+                        line: None,
+                        ppm: None,
+                    });
+                },
+            ),
+            Hand::Park => act(
+                icons::CIRCLE_PAUSE,
+                |_| t!("checkout.park"),
+                Some("f5"),
+                true,
+                Cart::park,
+            ),
+            Hand::Waiting if order::has_tables(c) => act(
+                icons::UTENSILS,
+                |_| t!("orders.tables"),
+                Some("shift+f5"),
+                false,
+                tables::or_parked,
+            ),
+            Hand::Waiting => act(
+                icons::HISTORY,
+                |_| t!("checkout.parked_carts"),
+                Some("shift+f5"),
+                false,
+                tables::or_parked,
+            ),
+            Hand::Split => act(
+                icons::SPLIT,
+                |_| t!("orders.split_the_bill"),
+                None,
+                true,
+                |c| {
+                    c.ask(Ask::Split);
+                },
+            ),
+            Hand::Return => act(
+                icons::ARROW_RIGHT_LEFT,
+                |_| t!("shops.return_or_exchange"),
+                Some("f7"),
+                false,
+                |c| c.till.go(Screen::Returns { receipt: None }),
+            ),
+            Hand::Wholesale => act(
+                icons::WAREHOUSE,
+                |c| {
+                    if c.read(|c| c.wholesale).unwrap_or(false) {
+                        t!("checkout.back_to_retail_prices")
+                    } else {
+                        t!("checkout.wholesale_prices")
+                    }
+                },
+                Some("shift+f7"),
+                false,
+                Cart::toggle_wholesale,
+            ),
+            Hand::Drawer => act(
+                icons::LOCK_OPEN,
+                |_| t!("checkout.open_drawer_no_sale"),
+                None,
+                false,
+                |c| c.ask(Ask::NoSale),
+            ),
+        }
+    }
+}
+
+/// What this kind of shop does most with a sale, small, over its lines. Parking stands beside Pay.
+fn at_hand(c: Cart, empty: Memo<bool>) -> impl IntoElement {
+    dynamic(move || {
+        let hand = c.till.shop().hand;
+        Some(
+            ui::row()
+                .flex_wrap()
+                .gap(px(6.0))
+                .px_4()
+                .pb_2()
+                .role(AccessibilityRole::Toolbar)
+                .label(|| SharedString::from(t!("shops.at_hand")))
+                // What waits is beside the search field already.
+                .children(
+                    hand.into_iter()
+                        .filter(|h| !matches!(h, Hand::Park | Hand::Waiting))
+                        .map(|h| {
+                            let act = Act::of(h, c);
+                            let (name, run, needs) = (act.name, act.run, act.needs_lines);
+                            ui::chip_button(act.icon, move || name(c), act.key, move || run(c))
+                                .disabled(move || needs && empty.get())
+                        }),
+                )
+                .into_element(),
+        )
+    })
+}
+
 /// What can be done with the whole sale, large, where the lines are not in the way.
 fn actions(c: Cart, empty: Memo<bool>) -> impl IntoElement {
-    let one =
-        move |src: ImageAsset, name: fn() -> String, key: Option<&'static str>, off: bool, run: fn(Cart)| {
-            ui::stacked_button(src, name, move || run(c))
-                .disabled(move || off && empty.get())
-                .min_h(|| px(80.0))
-                .children(key.and_then(ui::hint))
-        };
-    view()
-        .grid()
-        .grid_template_columns("repeat(2, minmax(0, 1fr))")
-        .gap(px(10.0))
-        .child(one(
-            icons::BADGE_PERCENT,
-            || t!("common.order_discount"),
-            Some("shift+f4"),
-            true,
-            |c| {
-                c.ask(Ask::Discount {
-                    line: None,
-                    ppm: None,
-                });
-            },
-        ))
-        .child(one(
-            icons::CIRCLE_PAUSE,
-            || t!("checkout.park"),
-            Some("f5"),
-            true,
-            Cart::park,
-        ))
-        .child(
-            when(
-                move || order::has_tables(c),
-                move || {
-                    one(
-                        icons::UTENSILS,
-                        || t!("orders.tables"),
-                        Some("shift+f5"),
-                        false,
-                        tables::or_parked,
-                    )
-                },
-            )
-            .otherwise(move || {
-                one(
-                    icons::HISTORY,
-                    || t!("checkout.parked_carts"),
-                    Some("shift+f5"),
-                    false,
-                    tables::or_parked,
-                )
-            }),
+    dynamic(move || {
+        let hand = c.till.shop().hand;
+        Some(
+            view()
+                .grid()
+                .grid_template_columns("repeat(2, minmax(0, 1fr))")
+                .gap(px(10.0))
+                .children(hand.map(|h| {
+                    let act = Act::of(h, c);
+                    let (name, run, needs) = (act.name, act.run, act.needs_lines);
+                    ui::stacked_button(act.icon, move || name(c), move || run(c))
+                        .disabled(move || needs && empty.get())
+                        .min_h(|| px(80.0))
+                        .children(act.key.and_then(ui::hint))
+                }))
+                .into_element(),
         )
-        .child(one(
-            icons::LOCK_OPEN,
-            || t!("checkout.open_drawer_no_sale"),
-            None,
-            false,
-            |c| c.ask(Ask::NoSale),
-        ))
+    })
 }
 
 fn park(c: Cart, empty: Memo<bool>) -> impl IntoElement {

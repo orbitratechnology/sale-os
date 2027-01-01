@@ -15,6 +15,7 @@ use pos_domain::{
     ApprovalId, CartId, CartLineId, ErrorCode, IdGenerator, Money, Quantity, SaleId, ScanEventId,
     UuidV7Generator, VariantId,
 };
+use pos_runtime::api::device::Trouble;
 use pos_runtime::api::sale::RecoveredCartDto;
 use pos_runtime::dto::{
     AddViaDto, CartLineDto, CartViewDto, CashStateDto, DiscountDto, ReturnLineInputDto, ScanOutcomeDto,
@@ -1063,7 +1064,7 @@ impl Cart {
         self,
         what: &Weigh,
         typed: Option<Quantity>,
-    ) -> Result<Option<(String, String)>, ApiError> {
+    ) -> Result<Option<(String, Option<Trouble>)>, ApiError> {
         let turn = self.next_turn();
         let Weigh {
             variant,
@@ -1094,7 +1095,7 @@ impl Cart {
                 self.hush();
                 None
             }
-            WeighOutcomeDto::Refused { reason, message } => Some((reason, message)),
+            WeighOutcomeDto::Refused { reason, trouble } => Some((reason, trouble)),
         })
     }
 

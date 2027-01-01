@@ -5,10 +5,11 @@ use crate::till::camera;
 use crate::till::errors::describe;
 use crate::till::qr::qr;
 use crate::till::records;
-use crate::ui::{self, Kind, Tone, icons};
+use crate::ui::{self, Holds, Kind, Tone, icons};
 use nsh_core::prelude::*;
 use pos_domain::Money;
 use pos_domain::payment_qr::QrError;
+use pos_runtime::ApiError;
 use pos_runtime::api::app;
 use pos_runtime::dto::SettingDto;
 use serde_json::Value;
@@ -38,7 +39,7 @@ pub(super) fn code() -> impl IntoElement {
                         desk.till.load_preferences();
                         all.again();
                     }
-                    Err(e) => problem.set(Some(why(&e.message).unwrap_or_else(|| describe(&e)))),
+                    Err(e) => problem.set(Some(why(&e).unwrap_or_else(|| describe(&e)))),
                 },
             );
         };
@@ -58,16 +59,24 @@ pub(super) fn code() -> impl IntoElement {
             } else {
                 view()
                     .gap_3()
+                    .children(
+                        (untracked(|| desk.till.workspace().country_code) == "LK")
+                            .then(|| ui::logo(ui::Brand::LankaQr, 64.0)),
+                    )
                     .child(ui::body(|| t!("payments.the_code_your_bank_gave_you")))
                     .child(
                         ui::row()
                             .gap_2()
                             .child(
-                                ui::text_input(|| t!("payments.scan_or_paste_the_code"), typed)
-                                    .placeholder(|| t!("payments.scan_or_paste_the_code"))
-                                    .auto_correct(false)
-                                    .flex_1()
-                                    .on_submit(move |text: &str| read(text)),
+                                ui::text_input(
+                                    || t!("payments.scan_or_paste_the_code"),
+                                    Holds::Words(512),
+                                    typed,
+                                )
+                                .placeholder(|| t!("payments.scan_or_paste_the_code"))
+                                .auto_correct(false)
+                                .flex_1()
+                                .on_submit(move |text: &str| read(text)),
                             )
                             .child(camera::button())
                             .child(ui::button(
@@ -96,6 +105,7 @@ fn kept(desk: Desk, keep: impl Fn(Value) + Copy + 'static) -> impl IntoElement {
             code.for_payment(one, currency, "TEST").ok()
         })
     };
+    let lanka = move || code().is_some_and(|c| c.0.is_lanka_qr());
     let try_it = signal(false);
     view()
         .gap_4()
@@ -104,6 +114,7 @@ fn kept(desk: Desk, keep: impl Fn(Value) + Copy + 'static) -> impl IntoElement {
                 .flex_wrap()
                 .gap_3()
                 .child(ui::icon(icons::CIRCLE_CHECK, move || Tone::Good.ink()))
+                .child(when(lanka, || ui::logo(ui::Brand::LankaQr, 44.0)))
                 .child(
                     view()
                         .flex_1()
@@ -136,8 +147,8 @@ fn kept(desk: Desk, keep: impl Fn(Value) + Copy + 'static) -> impl IntoElement {
 }
 
 /// What was wrong with a code, in the person's language.
-fn why(message: &str) -> Option<String> {
-    let is = |e: QrError| message == e.to_string();
+fn why(answer: &ApiError) -> Option<String> {
+    let is = |e: QrError| answer.message == e.to_string();
     Some(if is(QrError::NotAPaymentCode) {
         t!("payments.that_is_not_a_shops_payment")
     } else if is(QrError::Damaged) {

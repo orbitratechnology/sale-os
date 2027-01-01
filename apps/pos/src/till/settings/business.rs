@@ -1,8 +1,9 @@
 //! The shop's details on receipts, its logo and this till's name.
 
 use super::{Desk, fault};
+use crate::places;
 use crate::till::errors::describe;
-use crate::ui::{self, Kind, Tone, part};
+use crate::ui::{self, Holds, Kind, Tone, part};
 use nsh_core::prelude::*;
 use pos_domain::ErrorCode;
 use pos_runtime::ApiError;
@@ -92,7 +93,7 @@ impl Business {
                 .await
             {
                 Ok(picture) => self.logo.set(picture),
-                Err(e) => tracing::warn!("the logo could not be read: {}", e.message),
+                Err(e) => tracing::warn!(code = e.code.as_str(), "the logo could not be read"),
             }
         });
     }
@@ -174,7 +175,11 @@ impl Business {
 
     fn picture(self, answer: Result<Option<BusinessProfileDto>, ApiError>) {
         match answer {
-            Ok(Some(p)) => self.stored(p),
+            Ok(Some(p)) => {
+                self.stored(p);
+                // The sidebar, the sign-in and the customer's screen show it.
+                self.desk.till.read_brand();
+            }
             Ok(None) => {}
             Err(e) => {
                 let why = match (e.code, fault(&e)) {
@@ -254,17 +259,14 @@ pub(super) fn form(b: Business) -> impl IntoElement {
 
 fn details(b: Business) -> impl IntoElement {
     let save = move || b.save();
-    let line = move |field: &'static str, value: Signal<String>, help: Option<&'static str>| {
+    let line = move |field: &'static str, holds: Holds, value: Signal<String>, help: Option<&'static str>| {
         let label = FIELDS
             .into_iter()
             .find(|(f, _)| *f == field)
             .map_or("common.name", |(_, l)| l);
-        ui::field(
-            move || t!(label),
-            move || help.map(|h| t!(h)),
-            b.says(field),
-            ui::text_input(move || t!(label), value).on_submit(ui::entered(move |_| save())),
-        )
+        ui::entry(move || t!(label), holds, value)
+            .note(move || help.map(|h| t!(h)))
+            .error(b.says(field))
     };
     on_key("mod+s", move |_| save());
     view()
@@ -273,14 +275,21 @@ fn details(b: Business) -> impl IntoElement {
             ui::card()
                 .p_5()
                 .gap_4()
-                .child(line("name", b.name, Some("settings.printed_at_the_top_of_every")))
+                .child(line(
+                    "name",
+                    Holds::Name(80),
+                    b.name,
+                    Some("settings.printed_at_the_top_of_every"),
+                ))
                 .child(line(
                     "legalName",
+                    Holds::Name(80),
                     b.legal,
                     Some("settings.the_registered_company_name_if_it"),
                 ))
                 .child(line(
                     "taxRegistrationNo",
+                    Holds::Code(40),
                     b.tax_no,
                     Some("settings.printed_on_receipts_e_g_a"),
                 ))
@@ -288,19 +297,29 @@ fn details(b: Business) -> impl IntoElement {
                     || t!("settings.address"),
                     || Some(t!("settings.up_to_4_lines_printed_under")),
                     b.says("addressLines"),
-                    ui::text_input(|| t!("settings.address"), b.address)
-                        .multiline(true)
+                    ui::text_input(|| t!("settings.address"), Holds::Lines(MOST_LINES, 80), b.address)
                         .min_h(|| px(84.0)),
                 ))
                 .child(
                     view()
                         .gap_4()
                         .style_when(|| !ui::phone(), |s| s.flex_row())
-                        .child(line("phone", b.phone, None).flex_grow(1.0).basis(px(0.0)))
-                        .child(line("email", b.email, None).flex_grow(1.0).basis(px(0.0))),
+                        .child(
+                            line("phone", Holds::Phone, b.phone, None)
+                                .show()
+                                .flex_grow(1.0)
+                                .basis(px(0.0)),
+                        )
+                        .child(
+                            line("email", Holds::Email, b.email, None)
+                                .show()
+                                .flex_grow(1.0)
+                                .basis(px(0.0)),
+                        ),
                 )
                 .child(line(
                     "registerName",
+                    Holds::Name(40),
                     b.register,
                     Some("settings.shown_on_receipts_and_reports_e"),
                 )),
@@ -311,27 +330,25 @@ fn details(b: Business) -> impl IntoElement {
                     .disabled(move || b.desk.busy.get() || !b.changed()),
             ),
         )
-        .child(part(|| t!("settings.logo"), logo(b)))
         .child(part(|| t!("settings.fixed_at_setup"), fixed(b)))
 }
 
-fn logo(b: Business) -> impl IntoElement {
+/// The logo, as it is and to change.
+pub(super) fn logo(b: Business) -> impl IntoElement {
     let has = move || b.kept.with(|k| k.as_ref().is_some_and(|k| k.has_logo));
     ui::card()
         .p_4()
         .gap_3()
         .child(dynamic(move || {
             b.logo.get().map(|picture| {
-                view()
-                    .role(AccessibilityRole::Image)
-                    .label(|| SharedString::from(t!("settings.the_business_logo")))
-                    .child(
-                        image(picture)
-                            .h(px(72.0))
-                            .w_full()
-                            .object_fit(ResizeMode::Contain),
-                    )
-                    .into_element()
+                // As it is everywhere else: on white, in the dark look too.
+                ui::shop_mark(
+                    move || Some(picture.clone()),
+                    || t!("settings.the_business_logo"),
+                    || 84.0,
+                    false,
+                )
+                .into_element()
             })
         }))
         .child(ui::caption(|| t!("settings.a_png_or_jpeg_picture_shown")))
@@ -369,12 +386,15 @@ fn fixed(b: Business) -> impl IntoElement {
             view()
                 .child(ui::fact(
                     || t!("settings.country"),
-                    say(|k| k.country_code.clone()),
+                    say(|k| places::country(&k.country_code)),
                 ))
-                .child(ui::fact(|| t!("common.time_zone"), say(|k| k.timezone.clone())))
+                .child(ui::fact(
+                    || t!("common.time_zone"),
+                    say(|k| places::zone(&k.timezone)),
+                ))
                 .child(ui::fact(
                     || t!("common.currency"),
-                    say(|k| k.currency_code.clone()),
+                    say(|k| places::currency(&k.currency_code)),
                 ))
                 .child(ui::fact(
                     || t!("settings.prices"),

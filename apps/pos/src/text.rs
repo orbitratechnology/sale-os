@@ -62,8 +62,8 @@ fn known(tag: &str) -> &'static str {
 /// Shows `tag` from now on, on this device.
 pub fn choose(tag: &'static str) {
     set_locale(Locale::parse(tag));
-    if let Err(e) = Storage::set_item(KEPT, tag) {
-        log::warn!("the language was not kept: {e}");
+    if Storage::set_item(KEPT, tag).is_err() {
+        log::warn!("the language was not kept");
     }
 }
 

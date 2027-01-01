@@ -3,6 +3,7 @@
 
 mod about;
 mod backups;
+mod branding;
 mod business;
 mod categories;
 mod cloud;
@@ -32,6 +33,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Place {
     Business,
+    Branding,
     Staff,
     Taxes,
     Checkout,
@@ -50,7 +52,7 @@ pub enum Place {
 }
 
 /// The pages as they are listed: the shop, how it sells, this till.
-const SHOP: [Place; 3] = [Place::Business, Place::Staff, Place::Taxes];
+const SHOP: [Place; 4] = [Place::Business, Place::Branding, Place::Staff, Place::Taxes];
 const SELLING: [Place; 5] = [
     Place::Checkout,
     Place::Products,
@@ -74,6 +76,7 @@ impl Place {
     pub fn tag(self) -> &'static str {
         match self {
             Place::Business => "business",
+            Place::Branding => "branding",
             Place::Staff => "staff",
             Place::Taxes => "taxes",
             Place::Checkout => "checkout",
@@ -103,6 +106,7 @@ impl Place {
     pub fn name(self) -> String {
         match self {
             Place::Business => t!("common.business"),
+            Place::Branding => t!("branding.branding"),
             Place::Staff => t!("common.staff"),
             Place::Taxes => t!("settings.taxes"),
             Place::Checkout => t!("settings.checkout"),
@@ -124,6 +128,7 @@ impl Place {
     fn help(self) -> String {
         match self {
             Place::Business => t!("settings.your_shops_details_printed_on_receipts"),
+            Place::Branding => t!("branding.help"),
             Place::Staff => t!("settings.who_can_sign_in_to_this"),
             Place::Taxes => t!("settings.tax_rates_and_the_tax_categories"),
             Place::Checkout => t!("settings.how_the_checkout_is_laid_out"),
@@ -156,6 +161,7 @@ impl Place {
     pub fn icon(self) -> ImageAsset {
         match self {
             Place::Business => icons::STORE,
+            Place::Branding => icons::PALETTE,
             Place::Staff => icons::USERS,
             Place::Taxes => icons::PERCENT,
             Place::Checkout => icons::SHOPPING_CART,
@@ -350,6 +356,7 @@ pub fn settings(at: Option<&str>) -> impl IntoElement {
 
 fn list(chosen: Signal<Option<Place>>, open: Memo<Option<Place>>) -> impl IntoElement {
     let store = till();
+    let roam = ui::Roam::new();
     let group = move |name: fn() -> String, places: &'static [Place]| {
         when(
             move || places.iter().any(|p| p.offered(store)),
@@ -362,12 +369,16 @@ fn list(chosen: Signal<Option<Place>>, open: Memo<Option<Place>>) -> impl IntoEl
                         when(
                             move || p.offered(store),
                             move || {
-                                ui::nav_item(
-                                    p.icon(),
-                                    move || p.name(),
-                                    computed(move || open.get() == Some(p)),
-                                    None,
-                                    move || chosen.set(Some(p)),
+                                let on = computed(move || open.get() == Some(p));
+                                roam.item(
+                                    ui::nav_item(
+                                        p.icon(),
+                                        move || p.name(),
+                                        on,
+                                        None,
+                                        move || chosen.set(Some(p)),
+                                    ),
+                                    move || on.get(),
                                 )
                             },
                         )
@@ -375,7 +386,7 @@ fn list(chosen: Signal<Option<Place>>, open: Memo<Option<Place>>) -> impl IntoEl
             },
         )
     };
-    view()
+    roam.area(view())
         .role(AccessibilityRole::Navigation)
         .label(|| SharedString::from(t!("settings.settings_pages")))
         .pl(ui::edge)
@@ -396,7 +407,8 @@ fn list(chosen: Signal<Option<Place>>, open: Memo<Option<Place>>) -> impl IntoEl
 fn sheet(place: Place, business: Option<business::Business>) -> View {
     let what = match (place, business) {
         (Place::Business, Some(b)) => business::form(b).into_element(),
-        (Place::Business, None) => view().into_element(),
+        (Place::Branding, Some(b)) => branding::branding(b).into_element(),
+        (Place::Business | Place::Branding, None) => view().into_element(),
         (Place::Staff, _) => staff::staff().into_element(),
         (Place::Taxes, _) => taxes::taxes().into_element(),
         (Place::Checkout, _) => selling::selling().into_element(),

@@ -185,7 +185,7 @@ async fn a_till_comes_back_from_a_running_cloud() {
     let till = old.start().await;
     let http = reqwest::Client::new();
     let account = json!({
-        "email": format!("live-{}@example.com", uuid::Uuid::now_v7().simple()),
+        "email": common::new_email("live"),
         "password": uuid::Uuid::now_v7().to_string(),
     });
     let sign_up = http.post(format!("{url}/v1/auth/signup")).json(&account);

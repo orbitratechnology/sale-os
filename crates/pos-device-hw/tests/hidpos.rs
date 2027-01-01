@@ -5,7 +5,7 @@
 use pos_device_hw::hidpos::{EmulatedHid, default_reports, example_descriptor};
 use pos_device_hw::scanner::Backoff;
 use pos_device_hw::{HidPosConfig, HidPosDevice, HidPosScanner};
-use pos_device_ports::{BarcodeInputPort, DeviceHealth, ScanEvent, ScanSource};
+use pos_device_ports::{BarcodeInputPort, DeviceHealth, ScanEvent, ScanSource, Trouble};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{broadcast, watch};
@@ -137,10 +137,7 @@ async fn a_disconnect_drops_the_half_scan_and_the_scanner_comes_back_under_a_new
     assert!(emu.drained());
     emu.unplug();
     let h = wait_health(&mut health, |h| matches!(h, DeviceHealth::Offline(_))).await;
-    let DeviceHealth::Offline(why) = h else {
-        unreachable!()
-    };
-    assert!(why.contains("Honeywell Xenon 1900"), "{why}");
+    assert_eq!(h, DeviceHealth::Offline(Trouble::NotThere));
 
     // Plugged into another port: a new hidraw node, found again by its serial number.
     emu.plug(Some("/dev/hidraw7"));
@@ -165,10 +162,7 @@ async fn a_scanner_that_is_not_plugged_in_is_offline_until_it_is() {
     let mut health = s.health();
     s.start().await.unwrap();
     let h = wait_health(&mut health, |h| matches!(h, DeviceHealth::Offline(_))).await;
-    assert_eq!(
-        h,
-        DeviceHealth::Offline("Honeywell Xenon 1900 (0c2e:0b61) is not connected".into())
-    );
+    assert_eq!(h, DeviceHealth::Offline(Trouble::NotThere));
     emu.plug(None);
     wait_health(&mut health, |h| *h == DeviceHealth::Ready).await;
     emu.send(default_reports(b"]E0", b"12345670"));

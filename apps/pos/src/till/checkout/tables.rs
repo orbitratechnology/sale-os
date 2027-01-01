@@ -5,7 +5,7 @@ use super::cart::{Ask, Cart, cart};
 use super::order;
 use crate::clock;
 use crate::till::errors::describe;
-use crate::ui::{self, Kind, Tone, Width, icons};
+use crate::ui::{self, Holds, Kind, Tone, Width, icons};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use pos_runtime::api;
@@ -141,14 +141,18 @@ pub fn tables() -> impl IntoElement {
                 when(
                     move || parked.with(Option::is_some) || problem.with(Option::is_some),
                     move || {
-                        view()
+                        let roam = ui::Roam::new();
+                        roam.area(view())
                             .grid()
                             .grid_template_columns("repeat(auto-fill, minmax(132px, 1fr))")
                             .gap(px(10.0))
                             .child(each(
                                 move || all.get(),
                                 |s| (s.name.clone(), s.nth),
-                                move |spot, _| tile(c, computed(move || spot.get()), moving, press),
+                                move |spot, _| {
+                                    let spot = computed(move || spot.get());
+                                    roam.item(tile(c, spot, moving, press), move || spot.with(|s| s.here))
+                                },
                             ))
                     },
                 )
@@ -159,9 +163,8 @@ pub fn tables() -> impl IntoElement {
                     .flex_wrap()
                     .gap_2()
                     .child(
-                        ui::text_input(|| t!("orders.number_or_name"), typed)
+                        ui::text_input(|| t!("orders.number_or_name"), Holds::Name(24), typed)
                             .placeholder(|| t!("orders.number_or_name"))
-                            .max_length(24)
                             // A table's number and Enter are the fastest way there.
                             .auto_focus(!ui::touch())
                             .on_submit(ui::entered(move |_| by_name()))
@@ -243,7 +246,7 @@ fn tile(
     spot: Memo<Spot>,
     moving: Signal<bool>,
     press: impl Fn(&Spot) + Copy + 'static,
-) -> impl IntoElement {
+) -> nsh_base::ButtonElement {
     let taken = computed(move || spot.with(|s| s.here || s.bill.is_some()));
     let here = computed(move || spot.with(|s| s.here));
     let owes = move || spot.with(|s| s.bill.as_ref().map(|b| c.till.money(b.total)));

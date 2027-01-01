@@ -149,7 +149,7 @@ fn the_palette_finds_a_screen_a_setting_and_an_action() {
     till.keys(&["enter"]);
     till.settle();
     assert!(!till.app.shows("Products and stock"), "the palette closed");
-    till.see("role:header[Audit log]");
+    till.see("role:header[Activity log]");
 
     // From another screen, an action of the sale goes to the till first.
     till.keys(&["ctrl+k"]);

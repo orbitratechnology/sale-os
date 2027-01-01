@@ -38,11 +38,8 @@ pub(in crate::till) fn key_field(
                 .or_else(problem.clone())
         },
         camera::beside_text(
-            ui::text_input(|| t!("shell.recovery_key"), key)
-                .font_family("monospace")
-                .multiline(true)
+            ui::text_input(|| t!("shell.recovery_key"), ui::Holds::Key, key)
                 .auto_focus(true)
-                .auto_correct(false)
                 .min_h(|| px(64.0)),
             key,
         ),

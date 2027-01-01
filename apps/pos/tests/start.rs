@@ -15,13 +15,20 @@ fn a_new_shop_is_set_up_with_the_keyboard_alone() {
     till.see("Set up Sale OS");
     till.fill("label:Business name", "Nuwan Stores");
     till.keys(&["enter"]);
-    till.see("Country code");
-    till.fill("label:Country code", "LK");
-    till.fill("label:Time zone", "Asia/Colombo");
-    till.fill("label:Currency", "LKR");
+    // The currency and the time zone come with the country.
+    till.see("Country");
+    till.settle();
+    till.press("label:Country");
+    till.settle();
+    till.typed("sri");
     till.keys(&["enter"]);
+    till.see("Sri Lanka");
+    till.see("text:/Sri Lankan Rupee.*/");
+    till.settle();
+    till.press("Next");
     till.see("Prices include tax");
-    till.fill("label:Rate 1 (%)", "18");
+    // What is usual there is one press.
+    till.press("text:/VAT.*18.*/");
     till.keys(&["enter"]);
     till.fill("label:Owner's name", "Nuwan");
     till.fill("label:PIN (4 to 8 digits)", OWNER_PIN);
@@ -34,7 +41,7 @@ fn a_new_shop_is_set_up_with_the_keyboard_alone() {
     till.see("Create and sign in");
     till.settle();
     till.keys(&["enter"]);
-    till.see("Audit log");
+    till.see("Activity log");
     // The rail says who sells.
     till.see("Nuwan");
     let shop = till
@@ -129,12 +136,12 @@ fn a_card_signs_in_from_the_list_and_from_anyones_pin_pad() {
 #[test]
 fn a_pin_typed_in_a_rush_is_still_a_pin() {
     let mut till = TestTill::start(At::Till);
-    till.see("Audit log");
+    till.see("Activity log");
     till.keys(&["f12"]);
     till.see("role:group[PIN for Nuwan]");
     till.settle();
     till.scan(OWNER_PIN);
-    till.see("Audit log");
+    till.see("Activity log");
     // A wrong one is a wrong PIN, not a card that nobody has.
     till.settle();
     till.keys(&["f12"]);
@@ -143,19 +150,23 @@ fn a_pin_typed_in_a_rush_is_still_a_pin() {
     till.scan("99999");
     till.see("text:/PIN/");
     till.settle();
-    assert!(!till.app.shows("That value is not valid. Check it and try again."));
+    assert!(
+        !till
+            .app
+            .shows("Something typed there does not fit. Check it and try again.")
+    );
     till.scan(OWNER_PIN);
-    till.see("Audit log");
+    till.see("Activity log");
 }
 
 #[test]
 fn locking_goes_back_to_sign_in() {
     let mut till = TestTill::start(At::Till);
-    till.see("Audit log");
+    till.see("Activity log");
     till.keys(&["f12"]);
     till.see("role:group[PIN for Nuwan]");
     till.pin(OWNER_PIN);
-    till.see("Audit log");
+    till.see("Activity log");
 }
 
 #[test]
@@ -163,7 +174,7 @@ fn a_lost_till_comes_back_from_the_cloud_on_a_new_device() {
     let (mut old, cloud) = TestTill::linked();
     old.press("Settings");
     old.press("Backups");
-    old.see("One backup a day goes to the cloud, encrypted. None has been sent yet.");
+    old.see("One locked backup a day goes to the cloud. None has been sent yet.");
     old.press("Send now");
     old.see("Backed up and sent to the cloud.");
     old.see("text:/The newest there was made /");
@@ -240,7 +251,7 @@ fn a_lost_till_comes_back_from_a_stick() {
     new.files.choose(stick.path().into());
     new.press("USB stick or folder");
     new.press("label:/Choose the backup of .*/");
-    new.see("text:/It is encrypted. Type the recovery key/");
+    new.see("text:/It is locked. Type the recovery key/");
     // It says where the slip is while it is typed, and goes no further with it.
     new.fill("label:Recovery key", &key[..20]);
     new.see("1 of 8 groups are right.");
