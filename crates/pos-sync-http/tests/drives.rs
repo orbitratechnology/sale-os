@@ -175,26 +175,41 @@ async fn an_upload_goes_on_after_the_app_was_closed() {
     let dir = tempfile::tempdir().unwrap();
     let (from, bytes) = file(dir.path(), "backup", ALL);
     for of in BOTH {
-        let me = Person::new(of).await;
-        let kept = Kept::default();
-        let account = me.account();
-        let half_way = async {
-            while me.drive.heard_bytes() < 5_000_000 {
-                tokio::time::sleep(Duration::from_millis(5)).await;
+        // Half way, and as the last piece has arrived.
+        for after in [5_000_000, ALL as u64] {
+            let me = Person::new(of).await;
+            let kept = Kept::default();
+            let account = me.account();
+            me.drive.offline_after(after);
+            let closed = async {
+                while !me.drive.is_offline() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            };
+            let first = tokio::select! {
+                done = account.put("backup", &from, &kept) => Some(done),
+                () = closed => None,
+            };
+            let all_there = after == ALL as u64;
+            match &first {
+                None => {}
+                Some(Ok(()) | Err(DriveError::Offline)) if all_there => {}
+                Some(done) => panic!("{of:?} offline after {after}: {done:?}"),
             }
-            me.drive.offline(true);
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        };
-        tokio::select! {
-            done = account.put("backup", &from, &kept) => panic!("{done:?}"),
-            () = half_way => {}
+            me.drive.offline(false);
+            me.drive.an_hour_later();
+            if first != Some(Ok(())) {
+                me.account().put("backup", &from, &kept).await.unwrap();
+            }
+            let files = me.drive.files();
+            assert!(
+                files.len() == 1 && files[0].1 == bytes,
+                "{of:?} offline after {after}"
+            );
+            went_on(&me);
+            assert!(kept.0.lock().unwrap().is_empty(), "nothing is left to do");
         }
-        me.drive.offline(false);
-        me.drive.an_hour_later();
-        me.account().put("backup", &from, &kept).await.unwrap();
-        assert!(me.drive.files()[0].1 == bytes);
-        went_on(&me);
-        assert!(kept.0.lock().unwrap().is_empty(), "nothing is left to do");
 
         // The company forgets an upload after a week: from the start then.
         let me = Person::new(of).await;

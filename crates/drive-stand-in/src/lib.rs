@@ -56,6 +56,7 @@ struct World {
     uploads: HashMap<String, Upload>,
     room: Option<usize>,
     cut_after: Option<u64>,
+    offline_after: Option<u64>,
     offline: bool,
     busy: u32,
     asked: Vec<String>,
@@ -101,6 +102,7 @@ impl StandIn {
             uploads: HashMap::new(),
             room: None,
             cut_after: None,
+            offline_after: None,
             offline: false,
             busy: 0,
             asked: Vec::new(),
@@ -164,6 +166,16 @@ impl StandIn {
 
     pub fn offline(&self, off: bool) {
         held(&self.world).offline = off;
+    }
+
+    /// Nobody can reach it any more once so many bytes of files have arrived; it still answers to the
+    /// last of them.
+    pub fn offline_after(&self, bytes: u64) {
+        held(&self.world).offline_after = Some(bytes);
+    }
+
+    pub fn is_offline(&self) -> bool {
+        held(&self.world).offline
     }
 
     /// It holds no more than this.
@@ -651,6 +663,10 @@ impl World {
             } else {
                 self.cut_after = Some(left - arrives);
             }
+        }
+        if let Some(left) = self.offline_after {
+            self.offline_after = left.checked_sub(arrives).filter(|left| *left > 0);
+            self.offline = self.offline_after.is_none();
         }
         let up = self.uploads.get_mut(id)?;
         up.all = Some(all);

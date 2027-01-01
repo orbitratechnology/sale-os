@@ -620,11 +620,13 @@ impl DriveAccount {
     }
 
     async fn arrived(&self, name: &str, which: &str, unfinished: &dyn Unfinished) -> Result<(), DriveError> {
-        unfinished.keep(which, None);
         // Google keeps several files of one name.
         if self.app.company == Company::Google {
             self.google_only_newest(name).await.map_err(|e| e.error())?;
         }
+        // Forgotten last: when the line goes down just before, the next try finds that all is there and
+        // does not send it again.
+        unfinished.keep(which, None);
         Ok(())
     }
 }
