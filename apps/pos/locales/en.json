@@ -1894,6 +1894,7 @@
     "restore_the_backup_made_when_n_sales_the": "Restore the backup made %{when} (%{n} sales)? The till goes back to that moment and Sale OS restarts. What it holds now is kept as a backup, so this can be undone.",
     "restored_open_again": "Restored. Close Sale OS and open it again.",
     "restored_sale_os_is_restarting": "Restored. Sale OS is restarting…",
+    "restoring": "Bringing the backup back… This can take half a minute. Do not switch the device off.",
     "role": "Role",
     "sale_os_asks_before_it_installs": "Sale OS asks before it updates. An open sale is kept.",
     "sale_os_backs_up_this_till": "Sale OS backs up this till by itself: once a day, every hour something changed, and when it closes.",

@@ -79,7 +79,9 @@ pub(crate) fn open_port(
             FlowControl::XonXoff => serialport::FlowControl::Software,
         })
         .timeout(timeout);
-    let mut port = builder.open().map_err(|e| map_open_error(&s.port, &e))?;
+    let mut port = builder
+        .open()
+        .map_err(|e| map_open_error(&s.port, &e, is_missing(&s.port)))?;
     // Line levels are best effort: virtual ports (and some adapters) do not support them.
     if let Some(dtr) = s.dtr
         && let Err(e) = port.write_data_terminal_ready(dtr)
@@ -96,9 +98,26 @@ pub(crate) fn open_port(
     Ok(port)
 }
 
+/// Whether Windows has no such port. `serialport` gives one kind of error there for a port that is not
+/// there and for one that another program has; asked once more, Windows says which.
+fn is_missing(name: &str) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    let path = if name.starts_with('\\') {
+        name.to_owned()
+    } else {
+        format!(r"\\.\{name}")
+    };
+    std::fs::File::open(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+}
+
 /// "Port busy" and "port missing" are different problems with different fixes.
-pub(crate) fn map_open_error(name: &str, e: &serialport::Error) -> TransportError {
+pub(crate) fn map_open_error(name: &str, e: &serialport::Error, missing: bool) -> TransportError {
     match e.kind() {
+        ErrorKind::NoDevice if missing => {
+            TransportError::Unreachable(format!("{name} not found: unplugged or wrong port"))
+        }
         ErrorKind::NoDevice => TransportError::Busy(format!(
             "{name} is in use by another program or not ready ({})",
             e.description
@@ -348,7 +367,21 @@ fn write_blocking(
 
 #[cfg(test)]
 mod tests {
-    use super::is_macos_pty;
+    use super::{is_macos_pty, map_open_error};
+    use crate::transport::TransportError;
+
+    #[test]
+    fn an_unplugged_port_is_told_from_one_in_use() {
+        let e = serialport::Error::new(serialport::ErrorKind::NoDevice, "");
+        assert!(matches!(
+            map_open_error("COM3", &e, true),
+            TransportError::Unreachable(_)
+        ));
+        assert!(matches!(
+            map_open_error("COM3", &e, false),
+            TransportError::Busy(_)
+        ));
+    }
 
     #[test]
     fn a_macos_pseudo_terminal_is_told_from_a_real_port() {

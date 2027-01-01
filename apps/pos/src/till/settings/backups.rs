@@ -865,6 +865,7 @@ fn restore_dialog(safe: Safe, b: &BackupDto) -> impl IntoElement + use<> {
                     .child(ui::body(|| t!("keys.made_with_the_old_key")))
                     .child(key_field(key, ui::none))
             }))
+            .child(when(safe.desk.busy, || ui::muted(|| t!("settings.restoring"))))
             .child(ui::dialog_actions(
                 move || safe.open.set(None),
                 ui::button(

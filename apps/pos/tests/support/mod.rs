@@ -665,6 +665,16 @@ impl TestTill {
         }
     }
 
+    /// What comes once the shop's data was replaced. On Windows the till waits up to half a minute for a
+    /// virus scanner that holds a file (`pos-local-db`), and the person sees that it goes on.
+    #[track_caller]
+    pub fn see_restored(&mut self, what: &str) {
+        let until = std::time::Duration::from_secs(if cfg!(windows) { 40 } else { 10 });
+        if let Err(e) = self.app.wait_for_within(what, until) {
+            panic!("{e}\non screen: {:#?}", self.app.screen().texts());
+        }
+    }
+
     /// Presses `what` as soon as it is there and can be pressed, as a person does.
     #[track_caller]
     pub fn press(&mut self, what: &str) {

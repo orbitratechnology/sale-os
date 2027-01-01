@@ -554,7 +554,7 @@ fn an_older_copy_comes_back_with_the_old_key() {
     till.see("text:/That recovery key does not open this backup.*/");
     till.fill("label:Recovery key", &old.text);
     till.press("Restore and restart");
-    till.see("Restored. Sale OS is restarting…");
+    till.see_restored("Restored. Sale OS is restarting…");
 }
 
 /// The owner signs in on their phone; the till shows the code, waits, and sends the first copy.

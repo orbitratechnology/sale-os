@@ -201,7 +201,7 @@ fn a_lost_till_comes_back_from_the_cloud_on_a_new_device() {
     new.see("text:/That recovery key does not open this backup/");
     new.fill("label:Recovery key", &key);
     new.press("Restore on this device");
-    new.see("Restored. Sale OS is restarting…");
+    new.see_restored("Restored. Sale OS is restarting…");
 }
 
 #[test]
@@ -271,7 +271,7 @@ fn a_lost_till_comes_back_from_a_stick() {
     new.see("Nuwan Stores");
     new.see("Till 1 (R01)");
     new.press("Bring it back here");
-    new.see("Restored. Sale OS is restarting…");
+    new.see_restored("Restored. Sale OS is restarting…");
 }
 
 #[test]
@@ -295,7 +295,7 @@ fn a_damaged_till_is_repaired_with_the_owners_pin() {
     till.see("text:/PIN/");
     till.fill("label:Owner's PIN", OWNER_PIN);
     till.press("Repair and restart");
-    till.see("Restored. Sale OS is restarting…");
+    till.see_restored("Restored. Sale OS is restarting…");
     let mut till = TestTill::keyed(till.gone(), keys);
     till.see("role:group[PIN for Nuwan]");
 }
@@ -360,5 +360,5 @@ fn a_lost_till_comes_back_from_the_owners_drive() {
     new.press("Next");
     new.see("Is this the till?");
     new.press("Bring it back here");
-    new.see("Restored. Sale OS is restarting…");
+    new.see_restored("Restored. Sale OS is restarting…");
 }
