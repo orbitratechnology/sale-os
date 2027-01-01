@@ -1172,6 +1172,8 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
 /// and 0022 rebuild tables that hold rows). Kept next to
 /// those files' contents; if a later edit breaks it, building the template fails loudly.
 const DOWN_TO_0013: &str = "
+DROP TABLE display_pictures;
+DROP TABLE shop_logo;
 DROP TABLE main_till;
 DROP INDEX ix_movements_day;
 DROP INDEX ix_products_name;
@@ -1374,7 +1376,7 @@ fn migrate_campaign(args: &[String]) -> Result<(), String> {
         sqlx::raw_sql(DOWN_TO_0013)
             .execute(&mut c)
             .await
-            .map_err(|e| format!("undoing 0014-0026: {e}"))?;
+            .map_err(|e| format!("undoing 0014-0033: {e}"))?;
         sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
             .execute(&mut c)
             .await
