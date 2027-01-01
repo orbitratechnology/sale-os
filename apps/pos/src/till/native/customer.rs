@@ -393,9 +393,8 @@ pub(in crate::till) fn preview(native: Native) -> impl IntoElement {
     let at = signal(size(px(480.0), px(270.0)));
     let offers = signal(Vec::<Offer>::new());
     read_offers(native.till, offers);
-    view()
+    let screen = view()
         .w_full()
-        .max_w(px(640.0))
         .aspect_ratio(16.0 / 9.0)
         .rounded(px(20.0))
         .overflow_hidden()
@@ -408,7 +407,9 @@ pub(in crate::till) fn preview(native: Native) -> impl IntoElement {
             Display(at),
             native,
             offers,
-        )))
+        )));
+    // The limit is on a frame of its own: on the same view, the page keeps the height of the full width free.
+    view().w_full().max_w(px(640.0)).child(screen)
 }
 
 /// What is beside the greeting.
