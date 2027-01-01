@@ -30,6 +30,8 @@ pub(super) fn group(names: &'static [&'static str]) -> impl IntoElement {
             names
                 .iter()
                 .flat_map(|name| settings.iter().filter(move |s| s.group == **name))
+                // It is picked from swatches, on a page of its own.
+                .filter(|s| !matches!(s.kind, SettingKindDto::Colour))
                 .map(|s| row(desk, all, s.clone())),
         )
     })

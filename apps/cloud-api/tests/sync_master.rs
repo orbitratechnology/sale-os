@@ -245,8 +245,8 @@ async fn the_end_of_day_master_data_lands_on_the_rows_the_link_created() {
     );
     assert_eq!(
         q("SELECT count(*) FROM master WHERE kind = 'setting'"),
-        36,
-        "every registered setting (36 since rates that change on a day)"
+        39,
+        "every registered setting (39 since the shop has its own colour)"
     );
     assert_eq!(q("SELECT count(*) FROM master WHERE kind = 'staff_user'"), 1);
     assert_eq!(q("SELECT count(*) FROM master WHERE kind = 'tax_rate'"), 1);

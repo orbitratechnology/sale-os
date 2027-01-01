@@ -22,7 +22,11 @@ pub(super) fn branding(b: business::Business) -> impl IntoElement {
             general::one_of("brand.colour", colours),
         ))
         .child(part(|| t!("settings.logo"), business::logo(b)))
-        .child(part(|| t!("branding.customers_screen"), screen()))
+        // A phone or a tablet has no second screen, and the pictures stay on the till that has one.
+        .child(when(
+            || os().is_desktop(),
+            || part(|| t!("branding.customers_screen"), screen()),
+        ))
 }
 
 /// A round of each colour that is offered, the logo's, and one that the owner mixes.
@@ -131,22 +135,19 @@ fn mixer(
 /// The screen that the customer sees, small, over what can be changed about it.
 fn screen() -> impl IntoElement {
     let native = native();
-    let desktop = os().is_desktop();
     view()
         .gap_4()
         .child(customer::preview(native))
-        .child(stack(desktop.then(|| {
-            view()
-                .px_5()
-                .py_2()
-                .child(ui::toggle_row(
-                    || t!("branding.show_it_on_a_second_screen"),
-                    || t!("branding.show_it_help"),
-                    move || native.customer_screen(),
-                    move |on| native.show_customer_screen(on),
-                ))
-                .into_element()
-        })))
+        .child(stack([view()
+            .px_5()
+            .py_2()
+            .child(ui::toggle_row(
+                || t!("branding.show_it_on_a_second_screen"),
+                || t!("branding.show_it_help"),
+                move || native.customer_screen(),
+                move |on| native.show_customer_screen(on),
+            ))
+            .into_element()]))
         .child(general::group(&["Branding"]))
         .child(pictures())
 }
