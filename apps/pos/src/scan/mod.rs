@@ -6,15 +6,22 @@ pub mod field;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod wedge;
 
-use nsh_core::element::ElementRef;
+use nsh_core::NodeId;
+use nsh_core::prelude::*;
 use nsh_core::time::{self, Instant};
 use std::cell::Cell;
 use std::time::Duration;
 
 thread_local! {
     static TYPES: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// When the till asked for the keyboard.
     static ASKED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// The field that got the keyboard since.
     static CROSSED: Cell<Option<ElementRef>> = const { Cell::new(None) };
+    /// The field that had it then, when it is to be taken from that one.
+    static BEFORE: Cell<Option<NodeId>> = const { Cell::new(None) };
+    /// The field that got it last, until the till has it.
+    static LAST: Cell<Option<ElementRef>> = const { Cell::new(None) };
 }
 
 /// Longer than any system takes to hand the keyboard over, a busy one too.
@@ -26,20 +33,44 @@ fn asked() -> bool {
         .is_some_and(|at| time::now().saturating_duration_since(at) < HAND_OVER)
 }
 
+fn ask(before: Option<NodeId>) {
+    ASKED.set(Some(time::now()));
+    CROSSED.set(None);
+    BEFORE.set(before);
+}
+
 /// Gives the keyboard to `home`, which hears scans.
 ///
 /// The system does it a moment later. Somebody who goes into a field in that moment would lose it again,
 /// and what they type: on a slow computer that happens. [`field_has_it`] and [`home_has_it`] tell, and
 /// the field gets it back.
 pub fn take_keyboard(home: ElementRef) {
-    ASKED.set(Some(time::now()));
-    CROSSED.set(None);
+    ask(None);
     home.focus();
+}
+
+/// As [`take_keyboard`], once what has just changed is on screen. The keyboard is taken from the field
+/// that has it now; one that gets it meanwhile, such as in a dialog that opened, keeps it.
+pub fn take_keyboard_soon(home: ElementRef) {
+    ask(LAST.get().and_then(|field| field.node()));
+    spawn(async move {
+        next_frame().await;
+        if CROSSED.take().is_some() {
+            ASKED.set(None);
+        } else {
+            home.focus();
+        }
+    });
 }
 
 /// A field has got the keyboard.
 pub fn field_has_it(field: ElementRef) {
-    if asked() {
+    let node = field.node();
+    if node.is_none() {
+        return;
+    }
+    LAST.set(Some(field));
+    if asked() && node != BEFORE.get() {
         CROSSED.set(Some(field));
     }
 }
@@ -48,6 +79,7 @@ pub fn field_has_it(field: ElementRef) {
 pub fn home_has_it() {
     let crossed = CROSSED.take().filter(|_| asked());
     ASKED.set(None);
+    LAST.set(None);
     if let Some(field) = crossed {
         field.focus();
     }

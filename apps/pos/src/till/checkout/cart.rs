@@ -7,7 +7,7 @@ use crate::scan::detector::Diagnostic;
 use crate::till::money;
 use crate::till::native::native;
 use crate::till::state::{Till, till};
-use crate::ui::{self, Tone};
+use crate::ui::Tone;
 use nsh_core::prelude::*;
 use pos_domain::cart::MOST_ON_A_LINE;
 use pos_domain::catalog::Unit;
@@ -572,7 +572,7 @@ impl Cart {
 
     /// Gives the keyboard back to the till, so the next scan is heard.
     pub fn rest(self) {
-        ui::focus_as_it_appears(self.home);
+        crate::scan::take_keyboard_soon(self.home);
     }
 
     /// Escape: one step back, whatever is open.
