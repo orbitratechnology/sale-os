@@ -68,7 +68,7 @@ fn a_new_till_joins_from_its_first_page() {
     assert!(!there.rows.is_empty());
     page(&mut second, "Several tills");
     second.see("text:/This till belongs to .*/");
-    second.see("text:/Linked as R02 · Synced.*/");
+    second.see("text:/Linked as R02 · All sent.*/");
     page(&mut second, "Your data");
     second.see("The shop's data is on your own tills only");
     second.see("The shop's main till");

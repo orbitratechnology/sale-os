@@ -78,7 +78,7 @@ Only when the shop uses the cloud (several tills, or reports away from the shop)
   - the owner signs in with the cloud account;
   - this till's business, products and staff become the cloud business, and nothing on the
     till changes;
-  - then its sales are sent (the status bar shows "Sync pending (n)", then "Synced").
+  - then its sales are sent (the status bar shows "Waiting to be sent (n)", then "All sent").
 - **Another till** (Link this till → Join a business): it downloads the business, then numbers
   its own receipts with its own till code.
 - **"Linking was interrupted":** sign in again; it resumes where it stopped.
@@ -114,8 +114,8 @@ For one shop on one network ([ADR-041](../adr/0041-one-till-is-the-main-till.md)
 2. If the variance is not zero, count again before closing. The Z summary is kept: "Last Z
    summary" shows it again.
 3. Check the status bar.
-   - "Synced" is good.
-   - "Offline (n pending)" is fine overnight: it sends when the internet is back.
+   - "All sent" is good.
+   - "Offline (n waiting)" is fine overnight: it sends when the internet is back.
    - "Attention needed": see §7.
 4. Backups happen on their own: daily, hourly when something changed, and when the app closes.
    A linked till also sends one a day to the cloud. When no copy has left the till for a week, it says so to
@@ -148,12 +148,12 @@ The status bar says "Device revoked · saved on this computer".
      business). The owner signs in.
   3. Anything it sold while revoked is sent after linking.
 
-## 7. "Sync attention needed"
+## 7. "Attention needed"
 
-The status bar says "Attention needed (n conflicts, m refused)".
+The status bar says "Attention needed (n changed in two places, m not taken)".
 
-1. **Conflicts.** The same thing was changed here and in the cloud at the same time.
-   - A manager opens "Resolve conflicts" (status bar) or Settings → Cloud → Conflicts.
+1. **Changed in two places.** The same thing was changed here and in the cloud at the same time.
+   - A manager opens "Choose what to keep" (status bar) or Settings → Cloud → Changed in two places.
    - For each field they choose what to keep. Nothing is overwritten until they do.
 2. **Refused by the cloud** (Settings → Cloud).
    - An event the cloud would not accept, for example a duplicate barcode or SKU. "View what
