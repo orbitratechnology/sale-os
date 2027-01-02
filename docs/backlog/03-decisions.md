@@ -296,7 +296,8 @@ accountant confirm them before anything is built.
 - An ordinary till receipt stays as it is. The circular separates a tax invoice from
   "quotations, proforma invoices, or receipts".
 - A **"TAX INVOICE"** is issued when a VAT-registered shop sells to a VAT-registered buyer, or
-  when one is asked for. It must have, in force since 1 July 2026:
+  when one is asked for. It must have, in force since 1 October 2026 (Gazette Extraordinary No.
+  2500/106 of 6 August 2026 moved it from 1 July; nothing else changed):
   - the title "TAX INVOICE", prominent;
   - **supplier:** TIN (9 digits), registered name and address, as on the VAT certificate;
     telephone optional;
@@ -331,13 +332,27 @@ accountant confirm them before anything is built.
 
 **E-invoicing**
 
-- IRD is rolling out e-invoicing through a RAMIS Web API *(secondary)*:
-  - a pilot is under way;
-  - all VAT-registered persons are targeted from late 2026;
-  - retail B2C comes last, when POS systems are linked for real-time reporting.
-- Out of scope for the pilot. Watch the IRD notices.
-- Firms integrating through the API before the end of 2026 may leave out the `YYMMM_QQQQ_`
-  part of the serial number.
+- **The system** (IRD notice SEC/PN/VAT/2026-03, "VAT Invoice data integration", May 2026):
+  - the business's own program sends each invoice to RAMIS through a Web API, in real time;
+  - phase 1 is exporters, phase 2 "all VAT-registered persons". "The full integration … is expected to be completed by
+    the end of 2026." Whether it was, we found no word of;
+  - it covers VAT schedules 01 (output tax), 04 (credit and debit notes) and 07 (zero-rated). Who does not send them so
+    uploads them as CSV or types them in;
+  - what was sent "cannot be amended or deleted": a mistake is put right with a tax credit or debit note.
+- **How** (IRD, "How to submit Invoice via WEB API"): an SSID and a password give a JWT, which goes with each invoice. The
+  form of the data is not published. Questions go to the address in the notice.
+- **Approved tills** (VAT (Amendment) Act No. 14 of 2026, section 64B): "Every registered person shall use secured point of
+  sale machines for all the transactions, issuance of invoices and to manage and maintain records", "within three months
+  from the date so prescribed". Such a machine is an "electronic device or system, approved by the Commissioner-General in
+  the manner prescribed", that captures "transaction data in real time". We found no such date or manner.
+- Out of scope while no shop of ours is registered for VAT (owner, 2027-01-02). **Before the first one: tax credit notes,
+  the Web API's specification, and the approval of Sale OS.**
+- Read on 2027-01-02: [the notice](https://www.ird.gov.lk/en/Lists/Latest%20News%20%20Notices/Attachments/781/PN_VAT_2026-03_E.pdf),
+  [the guide](https://www.ird.gov.lk/en/eServices/Lists/FilingReturns/Attachments/17/VAT_WEB_API_Quick_Guide_v0_1.pdf),
+  [the Act](https://www.ird.gov.lk/en/publications/Value%20Added%20Tax_Acts/VAT_Act_No_14-2026_E.PDF),
+  [Gazette 2500/106](https://www.ird.gov.lk/en/publications/Gazette_Documents/2026_2500_106_E.pdf).
+- The part `YYMMM_QQQQ_` of the serial number could be left out only by who was approved before 1 July 2026 and connected by
+  the end of that year (Circular SEC/2026/E/03).
 
 **Work this implies**
 
@@ -365,6 +380,6 @@ accountant confirm them before anything is built.
    mean for a till and for the cloud. Nothing is deleted on the till.
 5. **Not built:**
    - an SSCL estimate line in the reports (optional);
-   - credit and debit notes for a return against an invoiced sale;
+   - credit and debit notes for a return against an invoiced sale (needed for e-invoicing);
    - e-invoicing (RAMIS).
 

@@ -36,14 +36,8 @@ async fn link_and_ack_everything(store: &SqliteStore) {
 
 /// The latest outbox payload written for an aggregate: the wire snapshot of it.
 async fn snapshot_of(store: &SqliteStore, aggregate_type: &str, id: &str) -> Value {
-    let p: String = sqlx::query_scalar(
-        "SELECT payload_json FROM outbox_events WHERE aggregate_type = ? AND aggregate_id = ? ORDER BY local_sequence DESC LIMIT 1",
-    )
-    .bind(aggregate_type)
-    .bind(id)
-    .fetch_one(store.db().readers())
-    .await
-    .unwrap();
+    let which = format!("aggregate_type = '{aggregate_type}' AND aggregate_id = '{id}'");
+    let p = common::events(store, &which).await.pop().unwrap();
     serde_json::from_str(&p).unwrap()
 }
 

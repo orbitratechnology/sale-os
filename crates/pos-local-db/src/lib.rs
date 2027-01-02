@@ -27,6 +27,8 @@ pub mod locked_zip;
 mod look;
 pub mod main_till;
 mod migrate;
+pub mod packed;
+mod packing;
 mod payment_queries;
 mod pragmas;
 mod queries;

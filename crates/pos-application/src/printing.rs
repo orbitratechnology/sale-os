@@ -394,8 +394,7 @@ impl PrintService {
             .receipt_document(job.receipt_id)
             .await?
             .ok_or_else(|| invalid("receipt not found"))?;
-        let mut doc: ReceiptDocument =
-            serde_json::from_str(&json).map_err(|e| AppError::Internal(format!("stored receipt: {e}")))?;
+        let mut doc = crate::receipts::stored_document(&json)?;
         if job.reprint {
             doc = doc.as_reprint();
         }

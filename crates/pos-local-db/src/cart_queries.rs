@@ -101,8 +101,8 @@ impl CartQueries for SqliteStore {
         &self,
         cart: pos_domain::CartId,
     ) -> Result<Option<(serde_json::Value, String, u64)>, QueryError> {
-        let row: Option<(String, String, i64)> = sqlx::query_as(
-            "SELECT o.payload_json, s.receipt_number, o.local_sequence
+        let row: Option<(String, Option<Vec<u8>>, String, i64)> = sqlx::query_as(
+            "SELECT o.payload_json, o.packed, s.receipt_number, o.local_sequence
              FROM carts c JOIN sales s ON s.sale_id = c.sale_id
              JOIN outbox_events o ON o.aggregate_type = 'sale' AND o.aggregate_id = s.sale_id
                AND o.event_type = 'sale.completed'
@@ -112,7 +112,8 @@ impl CartQueries for SqliteStore {
         .fetch_optional(self.db().readers())
         .await
         .map_err(q)?;
-        row.map(|(payload, number, sequence)| {
+        row.map(|(text, packed, number, sequence)| {
+            let payload = crate::packed::text(text, packed).map_err(q)?;
             Ok((
                 serde_json::from_str(&payload).map_err(q)?,
                 number,

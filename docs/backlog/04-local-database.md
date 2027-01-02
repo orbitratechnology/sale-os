@@ -322,6 +322,9 @@ CREATE INDEX ix_products_category ON products(category_id) WHERE status = 'activ
 -- 0031: indexes only, for what sold since a day (`stock_movements(business_date)`), what there is of an
 -- item (`stock_balances(variant_id, bucket)`), a page of the product list (`products(name)`) and a
 -- sale by its number (`sales(receipt_seq)`).
+-- 0034 (ADR-045): outbox_events and receipts gain `packed` (BLOB): the text of `payload_json` and
+-- `document_json`, which then say null. `packing` (table_name, done, last) says how far the older rows
+-- are. Read them through `pos_local_db::packed`, never with SQL.
 
 CREATE TABLE product_variants (
   variant_id                 TEXT PRIMARY KEY,

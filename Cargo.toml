@@ -79,7 +79,8 @@ hidapi = { version = "2.6.7", default-features = false, features = ["linux-nativ
 rusqlite = { version = "0.32", default-features = false }
 # SQLCipher in place of SQLite (ADR-023): the same crate sqlx uses, built with encryption.
 libsqlite3-sys = { version = "0.30", features = ["bundled-sqlcipher-vendored-openssl"] }
-flate2 = "1.1"
+# zlib-rs (all Rust) packs against a sample (ADR-045).
+flate2 = { version = "1.1", features = ["zlib-rs"] }
 schemars = { version = "1.2", features = ["uuid1"] }
 serialport = { version = "4.10", default-features = false }
 sha2 = "0.10"

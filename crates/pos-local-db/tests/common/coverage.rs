@@ -52,6 +52,7 @@ pub const LOCAL_ONLY: &[(&str, &str)] = &[
         "the local log; standalone entries travel as audit.recorded",
     ),
     ("outbox_events", "the outbox itself"),
+    ("packing", "how far the older rows are packed"),
     ("sync_state", "sync bookkeeping"),
     ("main_till", "what this till is in a shop with several"),
     ("staff_login_throttle", "device-local throttle"),

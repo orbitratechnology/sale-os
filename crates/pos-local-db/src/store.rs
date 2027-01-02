@@ -1,6 +1,6 @@
 //! `LocalStore` for SQLite: the one place business writes happen (ADR-008).
 
-use crate::LocalDb;
+use crate::{LocalDb, packed};
 use pos_application::records::AggregateRef;
 use pos_application::{
     AppliedWriteSet, ChangeNotice, LocalStore, WriteContext, WriteError, WriteOp, WriteSet,
@@ -1734,16 +1734,18 @@ pub(crate) async fn run_ops(
                     }
                 }
                 st.step()?;
+                let (text, packed) = packed::columns(doc.to_string());
                 sqlx::query(
-                    "INSERT INTO receipts (receipt_id, business_id, source_type, source_id, content_version, document_json, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO receipts (receipt_id, business_id, source_type, source_id, content_version, document_json, packed, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 )
                 .bind(receipt_id.to_string())
                 .bind(ctx.business_id.to_string())
                 .bind(*source_type)
                 .bind(source_id)
                 .bind(i64::from(*content_version))
-                .bind(doc.to_string())
+                .bind(text)
+                .bind(packed)
                 .bind(ctx.occurred_at.as_millis())
                 .execute(&mut *tx)
                 .await
@@ -2082,10 +2084,11 @@ pub(crate) async fn write_outbox(
         st.step()?;
         let seq = allocate(tx, ctx, "outbox_seq").await?;
         st.step()?;
+        let (text, packed) = packed::columns(payload_with_numbers(e, applied)?.to_string());
         sqlx::query(
             "INSERT INTO outbox_events (event_id, business_id, location_id, register_id, local_sequence, event_type,
-               schema_version, aggregate_type, aggregate_id, base_version, occurred_at, payload_json, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?11)",
+               schema_version, aggregate_type, aggregate_id, base_version, occurred_at, payload_json, packed, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?11)",
         )
         .bind(e.event_id.to_string())
         .bind(ctx.business_id.to_string())
@@ -2098,7 +2101,8 @@ pub(crate) async fn write_outbox(
         .bind(&e.aggregate.aggregate_id)
         .bind(e.base_version.map(as_i64).transpose()?)
         .bind(ctx.occurred_at.as_millis())
-        .bind(payload_with_numbers(e, applied)?.to_string())
+        .bind(text)
+        .bind(packed)
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?;
@@ -2152,11 +2156,12 @@ async fn write_replayed(
         )));
     }
     set_counter(tx, ctx, "outbox_seq", r.local_sequence).await?;
+    let (text, packed) = packed::columns(r.payload.to_string());
     sqlx::query(
         "INSERT INTO outbox_events (event_id, business_id, location_id, register_id, local_sequence, event_type,
-           schema_version, aggregate_type, aggregate_id, base_version, occurred_at, payload_json, status,
+           schema_version, aggregate_type, aggregate_id, base_version, occurred_at, payload_json, packed, status,
            handled_at, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?11, ?11)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?11, ?11)",
     )
     .bind(r.event_id.to_string())
     .bind(ctx.business_id.to_string())
@@ -2169,7 +2174,8 @@ async fn write_replayed(
     .bind(&draft.aggregate.aggregate_id)
     .bind(draft.base_version.map(as_i64).transpose()?)
     .bind(ctx.occurred_at.as_millis())
-    .bind(r.payload.to_string())
+    .bind(text)
+    .bind(packed)
     .bind(r.status)
     .execute(&mut *tx)
     .await

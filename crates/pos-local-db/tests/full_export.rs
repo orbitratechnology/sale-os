@@ -157,6 +157,15 @@ async fn every_table_every_row_and_no_pin_hashes() {
         }
         assert!(!text.contains("$argon2"), "{name} holds a PHC string");
     }
+    // Events and receipts are packed in the database, and written as the text they are.
+    for (table, says) in [("outbox_events", "sale.completed"), ("receipts", "receiptNumber")] {
+        let t = manifest.tables.iter().find(|t| t.name == table).unwrap();
+        assert!(t.columns.iter().all(|c| c.name != "packed"));
+        let text = String::from_utf8(files[&format!("tables/{table}.csv")].clone()).unwrap();
+        let said = text.matches(says).count();
+        assert!(said >= 3, "{table}: {said}");
+        assert!(text.contains("\"\"lines\"\":[{"), "{table} holds its texts");
+    }
     let products = String::from_utf8(files["tables/products.csv"].clone()).unwrap();
     assert!(
         products.contains("\"'=Tea, \"\"English\"\"\""),

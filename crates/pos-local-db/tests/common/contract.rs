@@ -31,10 +31,11 @@ pub async fn check_outbox(store: &SqliteStore) -> BTreeSet<String> {
         Option<i64>,
         i64,
         String,
+        Option<Vec<u8>>,
     );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT event_id, business_id, location_id, register_id, local_sequence, event_type, schema_version,
-                aggregate_type, aggregate_id, base_version, occurred_at, payload_json
+                aggregate_type, aggregate_id, base_version, occurred_at, payload_json, packed
            FROM outbox_events ORDER BY local_sequence",
     )
     .fetch_all(store.db().readers())
@@ -44,12 +45,26 @@ pub async fn check_outbox(store: &SqliteStore) -> BTreeSet<String> {
     let envelope_schema = jsonschema::validator_for(&schema_file("envelope.json")).unwrap();
     let mut seen = BTreeSet::new();
     let mut previous = 0;
-    for (id, business, location, register, seq, event_type, version, agg_type, agg_id, base, at, payload) in
-        rows
+    for (
+        id,
+        business,
+        location,
+        register,
+        seq,
+        event_type,
+        version,
+        agg_type,
+        agg_id,
+        base,
+        at,
+        text,
+        packed,
+    ) in rows
     {
         assert_eq!(seq, previous + 1, "local sequences are gapless");
         previous = seq;
-        let payload: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        let text = pos_local_db::packed::text(text, packed).unwrap();
+        let payload: serde_json::Value = serde_json::from_str(&text).unwrap();
         let envelope = serde_json::json!({
             "eventId": id, "businessId": business, "locationId": location, "registerId": register,
             "localSequence": seq, "eventType": event_type, "schemaVersion": version,

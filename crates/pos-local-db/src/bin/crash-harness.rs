@@ -60,7 +60,7 @@ use pos_domain::{
     UuidV7Generator,
 };
 use pos_domain::{ImportJobId, Quantity};
-use pos_local_db::{DbOptions, LocalDb, SqliteStore};
+use pos_local_db::{DbOptions, LocalDb, SqliteStore, packed};
 use pos_sync::{EventResult, PushRequest, PushResponse, ResultStatus};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -88,9 +88,11 @@ fn main() {
         Some("run") => run(&args[2..]),
         Some("migrate-child") => migrate_child(Path::new(&args[2])),
         Some("migrate") => migrate_campaign(&args[2..]),
+        Some("setup-child") => setup_child(Path::new(&args[2])),
+        Some("setup") => setup_campaign(&args[2..]),
         Some("disk-full") => disk_full(&args[2..]),
         _ => Err(
-            "usage: crash-harness run|migrate --kills N [--dir DIR] [--report FILE] | disk-full --dir DIR_ON_A_SMALL_DISK"
+            "usage: crash-harness run|migrate|setup --kills N [--dir DIR] [--report FILE] | disk-full --dir DIR_ON_A_SMALL_DISK"
                 .into(),
         ),
     };
@@ -357,6 +359,10 @@ fn child(db_dir: &Path, ack_path: &Path) -> Result<(), String> {
         let mut n: usize = std::process::id() as usize;
         loop {
             n += 1;
+            // What was there before is packed between the sales.
+            if !old {
+                store.pack_older(7).await.map_err(|e| s(&e))?;
+            }
             // A payment said to have been another way, while its drawer is open.
             if n % 10 == 4 && !old {
                 let paid: Option<(String, String)> = sqlx::query_as(
@@ -799,8 +805,8 @@ const MUST_BE_ZERO: &[(&str, &str)] = &[
     ),
     (
         "sale without its sale.completed event (or a wrong receipt number in it)",
-        "SELECT count(*) FROM sales s WHERE NOT EXISTS (SELECT 1 FROM outbox_events o WHERE o.aggregate_type = 'sale' AND o.event_type = 'sale.completed'
-           AND o.aggregate_id = s.sale_id AND json_extract(o.payload_json, '$.receiptNumber') = s.receipt_number)",
+        "SELECT count(*) FROM sales s WHERE NOT EXISTS (SELECT 1 FROM outbox_events o JOIN said USING (event_id) WHERE o.aggregate_type = 'sale' AND o.event_type = 'sale.completed'
+           AND o.aggregate_id = s.sale_id AND said.number = s.receipt_number)",
     ),
     (
         "sale.completed event without its sale",
@@ -862,13 +868,11 @@ const MUST_BE_ZERO: &[(&str, &str)] = &[
     // The drawer: every movement with its event, and closed with what the records come to.
     (
         "cash movement without its event",
-        "SELECT count(*) FROM cash_movements m WHERE NOT EXISTS (SELECT 1 FROM outbox_events o WHERE o.event_type = 'cash_session.movement'
-           AND json_extract(o.payload_json, '$.movement.id') = m.movement_id)",
+        "SELECT count(*) FROM cash_movements m WHERE NOT EXISTS (SELECT 1 FROM said WHERE said.about = m.movement_id)",
     ),
     (
         "corrected payment without its event",
-        "SELECT count(*) FROM payment_corrections c WHERE NOT EXISTS (SELECT 1 FROM outbox_events o WHERE o.event_type = 'sale.payment_corrected'
-           AND json_extract(o.payload_json, '$.correction.id') = c.correction_id)",
+        "SELECT count(*) FROM payment_corrections c WHERE NOT EXISTS (SELECT 1 FROM said WHERE said.about = c.correction_id)",
     ),
     (
         "corrected payment without its audit row",
@@ -893,8 +897,8 @@ const MUST_BE_ZERO: &[(&str, &str)] = &[
     ),
     (
         "return without its return.completed event (or a wrong number in it)",
-        "SELECT count(*) FROM returns r WHERE NOT EXISTS (SELECT 1 FROM outbox_events o WHERE o.aggregate_type = 'return' AND o.event_type = 'return.completed'
-           AND o.aggregate_id = r.return_id AND json_extract(o.payload_json, '$.receiptNumber') = r.return_number)",
+        "SELECT count(*) FROM returns r WHERE NOT EXISTS (SELECT 1 FROM outbox_events o JOIN said USING (event_id) WHERE o.aggregate_type = 'return' AND o.event_type = 'return.completed'
+           AND o.aggregate_id = r.return_id AND said.number = r.return_number)",
     ),
     (
         "return.completed event without its return",
@@ -1002,9 +1006,46 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
         return Err(format!("quick_check: {check:?}"));
     }
 
+    // What the events say, and every receipt: packed or not, each can be read.
+    let mut c = db.writer().acquire().await.map_err(e)?;
+    sqlx::query("CREATE TEMP TABLE said (event_id TEXT PRIMARY KEY, number TEXT, about TEXT)")
+        .execute(&mut *c)
+        .await
+        .map_err(e)?;
+    let texts: Vec<(String, String, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT event_id, payload_json, packed FROM outbox_events
+         UNION ALL SELECT '', document_json, packed FROM receipts",
+    )
+    .fetch_all(r)
+    .await
+    .map_err(e)?;
+    for (id, text, packed) in texts {
+        let text = packed::text(text, packed).map_err(|e| format!("event {id:?} or a receipt: {e}"))?;
+        let says: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| format!("event {id:?}: {e}"))?;
+        if id.is_empty() {
+            if says["lines"].as_array().is_none() {
+                return Err(format!("a receipt without lines: {text}"));
+            }
+            continue;
+        }
+        let word = |at: &str| says.pointer(at).and_then(|v| v.as_str()).map(str::to_owned);
+        sqlx::query("INSERT INTO said VALUES (?, ?, ?)")
+            .bind(&id)
+            .bind(word("/receiptNumber"))
+            .bind(word("/movement/id").or_else(|| word("/correction/id")))
+            .execute(&mut *c)
+            .await
+            .map_err(e)?;
+    }
+    sqlx::query("CREATE INDEX temp.said_about ON said(about)")
+        .execute(&mut *c)
+        .await
+        .map_err(e)?;
+
     // 2 and 5. All-or-nothing per sale; projections agree.
     for (what, sql) in MUST_BE_ZERO {
-        let n: i64 = sqlx::query_scalar(sql).fetch_one(r).await.map_err(e)?;
+        let n: i64 = sqlx::query_scalar(sql).fetch_one(&mut *c).await.map_err(e)?;
         if n != 0 {
             return Err(format!("{what}: {n}"));
         }
@@ -1091,8 +1132,7 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
             ),
             "D" => ("SELECT count(*) FROM inventory_documents WHERE document_no = ?", "stock document"),
             "M" => (
-                "SELECT count(*) FROM cash_movements m JOIN outbox_events o ON o.event_type = 'cash_session.movement'
-                   AND json_extract(o.payload_json, '$.movement.id') = m.movement_id WHERE m.movement_id = ?",
+                "SELECT count(*) FROM cash_movements m JOIN said ON said.about = m.movement_id WHERE m.movement_id = ?",
                 "cash movement",
             ),
             "P" => (
@@ -1112,7 +1152,11 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
             }
             other => return Err(format!("unknown acknowledgement kind {other}")),
         };
-        let found: i64 = sqlx::query_scalar(sql).bind(what).fetch_one(r).await.map_err(e)?;
+        let found: i64 = sqlx::query_scalar(sql)
+            .bind(what)
+            .fetch_one(&mut *c)
+            .await
+            .map_err(e)?;
         if found != 1 {
             return Err(format!(
                 "acknowledged {label} {what} is missing after the crash (or its event is)"
@@ -1156,6 +1200,7 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
         .fetch_one(r)
         .await
         .map_err(e)?;
+    drop(c);
     db.close().await;
     Ok(Verdict {
         sales: seqs.len() as i64,
@@ -1165,13 +1210,209 @@ async fn verify(dir: &Path, ack: &Path) -> Result<Verdict, String> {
     })
 }
 
+// ------------------------------------------------------------ setup file ---
+
+const SETUP_PRODUCTS: u32 = 800;
+
+/// A shop started from a setup file (ADR-044), and then waits to be killed.
+fn setup_child(dir: &Path) -> Result<(), String> {
+    use pos_application::shop_setup::{SetupFile, ShopSetup};
+    let products: Vec<_> = (0..SETUP_PRODUCTS)
+        .map(|n| {
+            serde_json::json!({
+                "name": format!("Item {n}"), "category": n % 4, "productType": "stock", "unit": "ea",
+                "taxCategory": 0, "quick": n < 20,
+                "variants": [{ "sku": format!("S{n}"), "price": 100 + n, "trackStock": true, "scanQty": 1000 }],
+            })
+        })
+        .collect();
+    let setup = serde_json::json!({
+        "format": "sale-os-setup", "formatVersion": 1, "appVersion": "0", "countryCode": "LK",
+        "timezone": "Asia/Colombo", "currencyCode": "LKR", "pricesIncludeTax": true,
+        "settings": { "business.kind": "grocery" },
+        "taxRates": [], "taxCategories": [{ "name": "Standard", "isDefault": true, "rates": [] }],
+        "categories": (0..4).map(|n| serde_json::json!({ "name": format!("Kind {n}"), "parent": null, "sortOrder": n }))
+            .collect::<Vec<_>>(),
+        "products": products, "deals": [],
+    });
+    let file = SetupFile {
+        setup: ShopSetup::from_json(setup.to_string().as_bytes()).map_err(|e| e.to_string())?,
+        photos: (0..SETUP_PRODUCTS).map(|n| (n, vec![n as u8; 4_000])).collect(),
+    };
+    let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+    rt.block_on(async {
+        let db = LocalDb::open(&harness_opts(dir))
+            .await
+            .map_err(|e| e.to_string())?;
+        let a = Arc::new(SqliteStore::new(db));
+        println!("open");
+        SetupService {
+            store: a.clone(),
+            setup: a,
+            hasher: Arc::new(Argon2PinHasher::with_params(256, 1, 1)),
+            clock: Arc::new(SystemClock),
+            ids: Arc::new(UuidV7Generator),
+        }
+        .create_from_file(
+            CreateWorkspace {
+                business_name: "Second".into(),
+                shop_kind: None,
+                colour: None,
+                legal_name: None,
+                address: serde_json::json!({}),
+                phone: None,
+                email: None,
+                country_code: "LK".into(),
+                timezone: "Asia/Colombo".into(),
+                currency_code: "LKR".into(),
+                prices_include_tax: true,
+                location_name: "Main".into(),
+                register_name: "Till 1".into(),
+                owner_name: "Owner".into(),
+                owner_pin: Pin::parse("1234").map_err(|e| e.to_string())?,
+                tax_rates: Vec::new(),
+            },
+            &file,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        println!("made");
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
+    })
+}
+
+/// Kills the making of a shop from a setup file: there is all of it or nothing.
+fn setup_campaign(args: &[String]) -> Result<(), String> {
+    let kills = match args {
+        [flag, n, ..] if flag == "--kills" => n.parse::<usize>().map_err(|e| e.to_string())?,
+        _ => 20,
+    };
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+    let root = std::env::temp_dir().join(format!("crash-setup-{}", std::process::id()));
+    let (mut window, mut rng, mut made) = (Duration::ZERO, Rng(0x9E37_79B9 | 1), 0);
+    for k in 0..=kills {
+        let dir = root.join(k.to_string());
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let mut child = Command::new(&exe)
+            .arg("setup-child")
+            .arg(&dir)
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let mut says = BufReader::new(child.stdout.take().ok_or("no stdout")?);
+        let mut line = String::new();
+        let _ = says.read_line(&mut line);
+        let opened = Instant::now();
+        if k == 0 {
+            // The first one is not killed before its end: how long one takes.
+            line.clear();
+            let _ = says.read_line(&mut line);
+            if line.trim() != "made" {
+                return Err(format!("no shop was made: {line:?}"));
+            }
+            window = opened.elapsed();
+        } else {
+            let most = window.as_micros() as u64;
+            std::thread::sleep(Duration::from_micros(rng.below(most + most / 5)));
+        }
+        child.kill().map_err(|e| e.to_string())?;
+        let _ = child.wait();
+        let there = rt.block_on(async {
+            let db = LocalDb::open(&harness_opts(&dir))
+                .await
+                .map_err(|e| e.to_string())?;
+            let counts: (i64, i64, i64, i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM businesses), (SELECT count(*) FROM products),
+                        (SELECT count(*) FROM product_photos), (SELECT count(*) FROM categories),
+                        (SELECT count(*) FROM device_identity)",
+            )
+            .fetch_one(db.readers())
+            .await
+            .map_err(|e| e.to_string())?;
+            db.close().await;
+            Ok::<_, String>(counts)
+        })?;
+        let n = i64::from(SETUP_PRODUCTS);
+        match there {
+            (0, 0, 0, 0, 0) if k > 0 => {}
+            (1, products, photos, 4, 1) if products == n && photos == n => made += 1,
+            other => return Err(format!("kill {k}: half a shop: {other:?}")),
+        }
+    }
+    std::fs::remove_dir_all(&root).map_err(|e| e.to_string())?;
+    println!(
+        "crash-harness setup: PASS: {kills} kills while a shop of {SETUP_PRODUCTS} products was made ({window:?} each), \
+         0 violations; it was there whole {} times, and not at all {} times",
+        made - 1,
+        kills + 1 - made
+    );
+    Ok(())
+}
+
 // ------------------------------------------------------------ migration ---
 
-/// Undoes migrations 0029 down to 0014 on a database at head, so the real runner has a
+/// Every event and receipt as text again, as they were before 0034.
+async fn unpack_all(c: &mut sqlx::SqliteConnection) -> Result<(), String> {
+    let e = |e: sqlx::Error| e.to_string();
+    sqlx::raw_sql("DROP TRIGGER outbox_payload_immutable; DROP TRIGGER receipts_no_update")
+        .execute(&mut *c)
+        .await
+        .map_err(e)?;
+    for (table, column) in TEXTS {
+        let rows: Vec<(i64, Vec<u8>)> = sqlx::query_as(&format!(
+            "SELECT rowid, packed FROM {table} WHERE packed IS NOT NULL"
+        ))
+        .fetch_all(&mut *c)
+        .await
+        .map_err(e)?;
+        for (at, bytes) in rows {
+            let text = packed::unpack(&bytes).map_err(|e| e.to_string())?;
+            sqlx::query(&format!(
+                "UPDATE {table} SET {column} = ?, packed = NULL WHERE rowid = ?"
+            ))
+            .bind(text)
+            .bind(at)
+            .execute(&mut *c)
+            .await
+            .map_err(e)?;
+        }
+    }
+    Ok(())
+}
+
+const TEXTS: [(&str, &str); 2] = [("outbox_events", "payload_json"), ("receipts", "document_json")];
+
+/// Every event and receipt, as they read, in a word. `packed`: the column is there.
+async fn all_texts(c: &mut sqlx::SqliteConnection, has_packed: bool) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    for (table, column) in TEXTS {
+        let packed = if has_packed { "packed" } else { "NULL" };
+        let rows: Vec<(String, Option<Vec<u8>>)> =
+            sqlx::query_as(&format!("SELECT {column}, {packed} FROM {table} ORDER BY rowid"))
+                .fetch_all(&mut *c)
+                .await
+                .map_err(|e| e.to_string())?;
+        for (text, packed) in rows {
+            out.push(packed::text(text, packed).map_err(|e| format!("{table}: {e}"))?);
+        }
+    }
+    Ok(out)
+}
+
+/// Undoes migrations 0034 down to 0014 on a database at head, so the real runner has a
 /// populated database to upgrade (0014 includes a data migration: the search index rows; 0020
 /// and 0022 rebuild tables that hold rows). Kept next to
 /// those files' contents; if a later edit breaks it, building the template fails loudly.
 const DOWN_TO_0013: &str = "
+DROP TABLE packing;
+CREATE TRIGGER outbox_payload_immutable BEFORE UPDATE OF event_id, local_sequence, event_type, schema_version, payload_json, base_version ON outbox_events
+BEGIN SELECT RAISE(ABORT, 'outbox payload is immutable'); END;
+ALTER TABLE outbox_events DROP COLUMN packed;
+CREATE TRIGGER receipts_no_update BEFORE UPDATE ON receipts BEGIN SELECT RAISE(ABORT, 'receipts are immutable'); END;
+ALTER TABLE receipts DROP COLUMN packed;
 DROP TABLE display_pictures;
 DROP TABLE shop_logo;
 DROP TABLE main_till;
@@ -1249,9 +1490,13 @@ fn migrate_child(dir: &Path) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     rt.block_on(async {
-        LocalDb::open(&harness_opts(dir))
+        let db = LocalDb::open(&harness_opts(dir))
             .await
             .map_err(|e| e.to_string())?;
+        println!("upgraded");
+        // As the app does it afterwards, without its pauses.
+        let store = SqliteStore::new(db);
+        while store.pack_older(20).await.map_err(|e| e.to_string())? {}
         println!("migrated");
         let _ = std::io::stdout().flush();
         loop {
@@ -1373,10 +1618,11 @@ fn migrate_campaign(args: &[String]) -> Result<(), String> {
         .connect()
         .await
         .map_err(|e| e.to_string())?;
+        unpack_all(&mut c).await?;
         sqlx::raw_sql(DOWN_TO_0013)
             .execute(&mut c)
             .await
-            .map_err(|e| format!("undoing 0014-0033: {e}"))?;
+            .map_err(|e| format!("undoing 0014-0034: {e}"))?;
         sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
             .execute(&mut c)
             .await
@@ -1390,8 +1636,9 @@ fn migrate_campaign(args: &[String]) -> Result<(), String> {
                     .map_err(|e| e.to_string())?,
             );
         }
-        Ok::<_, String>(counts)
+        Ok::<_, String>((counts, all_texts(&mut c, false).await?))
     })?;
+    let (before, texts) = before;
     let from = rt.block_on(version_on_disk(&template.join("pos.db")))?;
     let head = pos_local_db::MIGRATOR
         .iter()
@@ -1413,15 +1660,18 @@ fn migrate_campaign(args: &[String]) -> Result<(), String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
+    let mut says = BufReader::new(child.stdout.take().ok_or("no stdout")?);
     let mut line = String::new();
-    let _ = BufReader::new(child.stdout.take().ok_or("no stdout")?).read_line(&mut line);
+    let _ = says.read_line(&mut line);
+    let upgrade = t.elapsed();
+    let _ = says.read_line(&mut line);
     let window = t.elapsed();
     child.kill().map_err(|e| e.to_string())?;
     let _ = child.wait();
-    if line.trim() != "migrated" {
+    if line != "upgraded\nmigrated\n" {
         return Err(format!("calibration upgrade did not finish: {line:?}"));
     }
-    println!("  one upgrade takes {window:?} from spawn");
+    println!("  one upgrade takes {upgrade:?} from spawn, and packing what is there until {window:?}");
 
     // 4. Kill upgrades at random points, then check each database.
     let seed = std::time::SystemTime::now()
@@ -1433,6 +1683,7 @@ fn migrate_campaign(args: &[String]) -> Result<(), String> {
     let mut landed = std::collections::BTreeMap::<i64, usize>::new();
     let started = Instant::now();
     let window_us = window.as_micros() as u64;
+    let upgrade_us = upgrade.as_micros() as u64;
     for k in 1..=kills {
         copy_dir(&template, &work)?;
         let mut child = Command::new(&exe)
@@ -1442,7 +1693,13 @@ fn migrate_campaign(args: &[String]) -> Result<(), String> {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
-        std::thread::sleep(Duration::from_micros(rng.below(window_us + window_us / 5)));
+        // Every other one in the upgrade itself, which is the shorter part.
+        let within = if k % 2 == 0 {
+            upgrade_us
+        } else {
+            window_us + window_us / 5
+        };
+        std::thread::sleep(Duration::from_micros(rng.below(within)));
         child.kill().map_err(|e| e.to_string())?;
         let _ = child.wait();
         let at_kill = rt.block_on(version_on_disk(&work.join("pos.db")))?;
@@ -1462,6 +1719,23 @@ fn migrate_campaign(args: &[String]) -> Result<(), String> {
                     "kill {k} (at v{at_kill}): counts {before:?} became {after:?}"
                 ));
             }
+            let mut c = db.readers().acquire().await.map_err(|e| e.to_string())?;
+            if all_texts(&mut c, true).await? != texts {
+                return Err(format!(
+                    "kill {k} (at v{at_kill}): an event or a receipt reads otherwise"
+                ));
+            }
+            drop(c);
+            // The rest is packed, and reads the same still.
+            let store = SqliteStore::new(db.clone());
+            while store.pack_older(500).await.map_err(|e| e.to_string())? {}
+            let mut c = db.readers().acquire().await.map_err(|e| e.to_string())?;
+            if all_texts(&mut c, true).await? != texts {
+                return Err(format!(
+                    "kill {k} (at v{at_kill}): it reads otherwise once all is packed"
+                ));
+            }
+            drop(c);
             let unmapped: i64 = sqlx::query_scalar(
                 "SELECT (SELECT count(*) FROM product_search) - (SELECT count(*) FROM search_index_rows i
                    JOIN product_search s ON s.rowid = i.search_rowid AND s.variant_id = i.variant_id)",

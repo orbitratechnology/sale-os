@@ -28,6 +28,11 @@ pub const SECRET_JSON_KEYS: &[&str] = &["pinHash", "pin_hash", "cardHash", "card
 /// The export format's version (`manifest.json` `formatVersion`).
 pub const FORMAT_VERSION: u32 = 1;
 
+/// The column a packed text is in, and the column it belongs in: there it is written as what it says
+/// ([`crate::packed`]).
+const PACKED: &str = "packed";
+const TEXTS: [&str; 2] = ["payload_json", "document_json"];
+
 /// Rows read per query.
 const PAGE: i64 = 2_000;
 
@@ -204,9 +209,10 @@ async fn export_table<W: Write + Seek>(
             .fetch_all(&mut *conn)
             .await
             .map_err(StoreError::from_sqlx)?;
+    let has_packed = cols.iter().any(|(c, _, _)| c == PACKED);
     let columns: Vec<ColumnInfo> = cols
         .into_iter()
-        .filter(|(c, _, _)| !SECRET_COLUMNS.contains(&(table, c.as_str())))
+        .filter(|(c, _, _)| c != PACKED && !SECRET_COLUMNS.contains(&(table, c.as_str())))
         .map(|(name, declared_type, notnull)| ColumnInfo {
             name,
             declared_type,
@@ -230,12 +236,13 @@ async fn export_table<W: Write + Seek>(
         })
         .collect();
     let sql = format!(
-        "SELECT rowid, {} FROM {} WHERE rowid > ? ORDER BY rowid LIMIT {PAGE}",
+        "SELECT rowid, {}{} FROM {} WHERE rowid > ? ORDER BY rowid LIMIT {PAGE}",
         if select.is_empty() {
             "NULL".to_owned()
         } else {
             select.join(", ")
         },
+        if has_packed { ", packed" } else { "" },
         ident(table)
     );
     let mut after = i64::MIN;
@@ -250,9 +257,19 @@ async fn export_table<W: Write + Seek>(
         for row in &page {
             after = row.try_get(0).map_err(StoreError::from_sqlx)?;
             let mut line = Vec::with_capacity(columns.len());
-            for i in 0..columns.len() {
+            let packed: Option<Vec<u8>> = match has_packed {
+                true => row.try_get(PACKED).map_err(StoreError::from_sqlx)?,
+                false => None,
+            };
+            for (i, column) in columns.iter().enumerate() {
                 let kind: String = row.try_get(1 + 2 * i).map_err(StoreError::from_sqlx)?;
                 let value: Option<String> = row.try_get(2 + 2 * i).map_err(StoreError::from_sqlx)?;
+                let value = match (&packed, value) {
+                    (Some(packed), Some(_)) if TEXTS.contains(&column.name.as_str()) => {
+                        Some(crate::packed::unpack(packed).map_err(|e| StoreError::Corrupt(e.to_string()))?)
+                    }
+                    (_, value) => value,
+                };
                 let value = value.map(redact);
                 line.push(csv_field(value.as_deref(), &kind));
             }

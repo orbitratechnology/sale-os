@@ -144,11 +144,8 @@ impl Till {
     }
 
     async fn receipt(&self, sale: &CompletedSale) -> String {
-        let json: String = sqlx::query_scalar("SELECT document_json FROM receipts WHERE source_id = ?")
-            .bind(sale.sale.id.to_string())
-            .fetch_one(self.shop.store.db().readers())
-            .await
-            .unwrap();
+        let which = format!("source_id = '{}'", sale.sale.id);
+        let json = common::documents(&self.shop.store, &which).await.remove(0);
         let doc: pos_receipts::ReceiptDocument = serde_json::from_str(&json).unwrap();
         let lines = pos_receipts::text::render(&doc, 48);
         lines.iter().map(|l| format!("{}\n", l.text)).collect()
@@ -383,11 +380,9 @@ async fn charges_and_whole_amounts_from_the_bill_to_the_report() {
         address: vec!["1 Road".into()],
     };
     invoices.issue(owner, done.sale.id, buyer).await.unwrap();
-    let json: String =
-        sqlx::query_scalar("SELECT document_json FROM receipts WHERE source_type = 'tax_invoice'")
-            .fetch_one(t.shop.store.db().readers())
-            .await
-            .unwrap();
+    let json = common::documents(&t.shop.store, "source_type = 'tax_invoice'")
+        .await
+        .remove(0);
     let doc: pos_receipts::ReceiptDocument = serde_json::from_str(&json).unwrap();
     let section = doc.tax_invoice.unwrap();
     let lines: Vec<_> = section

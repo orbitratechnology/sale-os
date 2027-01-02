@@ -129,10 +129,7 @@ async fn prints_the_stored_receipt_and_marks_later_copies_as_reprints() {
     );
     assert_eq!(events(&t, job.job_id).await, ["queued", "submitted", "completed"]);
     // AT-09: the captured bytes are exactly the stored receipt's rendering.
-    let doc: String = sqlx::query_scalar("SELECT document_json FROM receipts")
-        .fetch_one(t.shop.store.db().readers())
-        .await
-        .unwrap();
+    let doc = common::documents(&t.shop.store, "true").await.remove(0);
     let doc: pos_receipts::ReceiptDocument = serde_json::from_str(&doc).unwrap();
     let expected = pos_receipts::text::to_escpos(&pos_receipts::text::render(&doc, 48));
     assert_eq!(

@@ -324,6 +324,28 @@ async fn core_schema_enforces_append_only_rules() {
             .await
             .is_err()
     );
+    // Its text may give way to the same text packed, once, and nothing else may change with it.
+    for (sql, allowed) in [
+        ("UPDATE outbox_events SET packed = x'01'", false),
+        (
+            "UPDATE outbox_events SET packed = x'01', payload_json = 'null', event_type = 'x'",
+            false,
+        ),
+        (
+            "UPDATE outbox_events SET packed = x'01', payload_json = 'null'",
+            true,
+        ),
+        (
+            "UPDATE outbox_events SET packed = x'02', payload_json = 'null'",
+            false,
+        ),
+        (
+            "UPDATE outbox_events SET packed = NULL, payload_json = '{}'",
+            false,
+        ),
+    ] {
+        assert_eq!(sqlx::query(sql).execute(w).await.is_ok(), allowed, "{sql}");
+    }
     assert!(
         sqlx::query("DELETE FROM outbox_events").execute(w).await.is_err(),
         "unhandled events cannot be deleted"

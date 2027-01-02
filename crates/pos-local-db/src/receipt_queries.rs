@@ -1,6 +1,6 @@
 //! Receipt reads (E13-T02/T03).
 
-use crate::SqliteStore;
+use crate::{SqliteStore, packed};
 use pos_application::queries::{QueryError, ReceiptInfo, ReceiptQueries};
 use pos_domain::{ReceiptId, RegisterId, SaleId, UserId};
 
@@ -12,6 +12,13 @@ fn q(e: impl std::fmt::Display) -> QueryError {
 fn lines(v: Option<String>) -> Vec<String> {
     v.and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
         .unwrap_or_default()
+}
+
+/// A receipt's id, and the two columns its document is in.
+pub(crate) type Document = (String, String, Option<Vec<u8>>);
+
+pub(crate) fn document((id, text, packed): Document) -> Result<(ReceiptId, String), QueryError> {
+    Ok((id.parse().map_err(q)?, packed::text(text, packed).map_err(q)?))
 }
 
 #[async_trait::async_trait]
@@ -79,42 +86,42 @@ impl ReceiptQueries for SqliteStore {
     }
 
     async fn sale_receipt(&self, sale: SaleId) -> Result<Option<(ReceiptId, String)>, QueryError> {
-        let row: Option<(String, String)> = sqlx::query_as(
-            "SELECT receipt_id, document_json FROM receipts WHERE source_type = 'sale' AND source_id = ?
+        let row: Option<Document> = sqlx::query_as(
+            "SELECT receipt_id, document_json, packed FROM receipts WHERE source_type = 'sale' AND source_id = ?
              ORDER BY content_version DESC LIMIT 1",
         )
         .bind(sale.to_string())
         .fetch_optional(self.db().readers())
         .await
         .map_err(q)?;
-        row.map(|(id, doc)| Ok((id.parse().map_err(q)?, doc))).transpose()
+        row.map(document).transpose()
     }
 
     async fn tax_invoice_receipt(&self, sale: SaleId) -> Result<Option<(ReceiptId, String)>, QueryError> {
-        let row: Option<(String, String)> = sqlx::query_as(
-            "SELECT receipt_id, document_json FROM receipts WHERE source_type = 'tax_invoice' AND source_id = ?
+        let row: Option<Document> = sqlx::query_as(
+            "SELECT receipt_id, document_json, packed FROM receipts WHERE source_type = 'tax_invoice' AND source_id = ?
              ORDER BY content_version DESC LIMIT 1",
         )
         .bind(sale.to_string())
         .fetch_optional(self.db().readers())
         .await
         .map_err(q)?;
-        row.map(|(id, doc)| Ok((id.parse().map_err(q)?, doc))).transpose()
+        row.map(document).transpose()
     }
 
     async fn return_receipt(
         &self,
         ret: pos_domain::ReturnId,
     ) -> Result<Option<(ReceiptId, String)>, QueryError> {
-        let row: Option<(String, String)> = sqlx::query_as(
-            "SELECT receipt_id, document_json FROM receipts WHERE source_type = 'return' AND source_id = ?
+        let row: Option<Document> = sqlx::query_as(
+            "SELECT receipt_id, document_json, packed FROM receipts WHERE source_type = 'return' AND source_id = ?
              ORDER BY content_version DESC LIMIT 1",
         )
         .bind(ret.to_string())
         .fetch_optional(self.db().readers())
         .await
         .map_err(q)?;
-        row.map(|(id, doc)| Ok((id.parse().map_err(q)?, doc))).transpose()
+        row.map(document).transpose()
     }
 
     async fn last_sale(&self, register: RegisterId) -> Result<Option<SaleId>, QueryError> {
@@ -220,14 +227,11 @@ impl pos_application::queries::PrintQueries for SqliteStore {
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             let job = job(row)?;
-            let number: Option<String> = sqlx::query_scalar(
-                "SELECT json_extract(document_json, '$.meta.receiptNumber') FROM receipts WHERE receipt_id = ?",
-            )
-            .bind(job.receipt_id.to_string())
-            .fetch_optional(self.db().readers())
-            .await
-            .map_err(q)?
-            .flatten();
+            let document =
+                pos_application::queries::PrintQueries::receipt_document(self, job.receipt_id).await?;
+            let number = document
+                .and_then(|d| serde_json::from_str::<serde_json::Value>(&d).ok())
+                .and_then(|d| Some(d.pointer("/meta/receiptNumber")?.as_str()?.to_owned()));
             out.push(pos_application::printing::WaitingReceipt {
                 job,
                 number: number.unwrap_or_default(),
@@ -237,11 +241,13 @@ impl pos_application::queries::PrintQueries for SqliteStore {
     }
 
     async fn receipt_document(&self, receipt: ReceiptId) -> Result<Option<String>, QueryError> {
-        sqlx::query_scalar("SELECT document_json FROM receipts WHERE receipt_id = ?")
-            .bind(receipt.to_string())
-            .fetch_optional(self.db().readers())
-            .await
-            .map_err(q)
+        let row: Option<Document> =
+            sqlx::query_as("SELECT receipt_id, document_json, packed FROM receipts WHERE receipt_id = ?")
+                .bind(receipt.to_string())
+                .fetch_optional(self.db().readers())
+                .await
+                .map_err(q)?;
+        Ok(row.map(document).transpose()?.map(|(_, text)| text))
     }
 }
 

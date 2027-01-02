@@ -163,11 +163,7 @@ async fn a_cash_sale_commits_everything_in_one_transaction() {
         1
     );
     // The event is self-contained and carries the receipt number allocated in the transaction.
-    let payload: String =
-        sqlx::query_scalar("SELECT payload_json FROM outbox_events WHERE event_type = 'sale.completed'")
-            .fetch_one(t.shop.store.db().readers())
-            .await
-            .unwrap();
+    let payload = common::event(&t.shop.store, "sale.completed").await;
     let p: serde_json::Value = serde_json::from_str(&payload).unwrap();
     assert_eq!(
         (p["receiptNumber"].as_str(), p["receiptSeq"].as_u64()),
@@ -184,10 +180,9 @@ async fn a_cash_sale_commits_everything_in_one_transaction() {
     let next = t.carts.current(&t.shop.owner).await.unwrap().cart;
     assert!(next.lines.is_empty());
     // The receipt was written in the same transaction, with the allocated number.
-    let doc: String = sqlx::query_scalar("SELECT document_json FROM receipts WHERE source_type = 'sale'")
-        .fetch_one(t.shop.store.db().readers())
+    let doc = common::documents(&t.shop.store, "source_type = 'sale'")
         .await
-        .unwrap();
+        .remove(0);
     let doc: serde_json::Value = serde_json::from_str(&doc).unwrap();
     assert_eq!(
         (doc["meta"]["receiptNumber"].as_str(), doc["barcode"].as_str()),

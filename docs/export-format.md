@@ -58,7 +58,8 @@ export runs.
 - Integers are written as they are stored. Money is in minor units (`*_minor`, for example
   pence), quantities in thousandths (`*_milli`), tax rates in parts per million (`*_ppm`), times
   in milliseconds since 1970-01-01 UTC (`*_at`), business dates as `YYYY-MM-DD`. JSON columns
-  (`*_json`) hold JSON text.
+  (`*_json`) hold JSON text. Events and receipts are packed in the database (ADR-045) and are
+  written here as the text they are; the column `packed` is left out.
 - **Formula guard:** text starting with `=`, `+`, `-`, `@`, a tab, a CR or `'` gets a leading
   `'`, so a spreadsheet shows it rather than running it. A reader removes one leading `'` from
   any field that has one (only text can start with `'`).

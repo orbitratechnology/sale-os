@@ -26,6 +26,8 @@ jobs:
           POS_APPLY_STRESS: "1250"
       - name: Kills during a database upgrade (E19-T02)
         run: cargo run --quiet --release -p pos-local-db --bin crash-harness -- migrate --kills 50 --report migrate-report.txt
+      - name: Kills while a shop is made from a setup file (ADR-044)
+        run: cargo run --quiet --release -p pos-local-db --bin crash-harness -- setup --kills 50
       - name: Kills while the recovery key changes (ADR-039)
         run: cargo test -p pos-runtime --release --test keys a_till_that_is_killed -- --nocapture
         env:

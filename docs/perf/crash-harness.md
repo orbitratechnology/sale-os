@@ -84,6 +84,14 @@ the app must open again, finish the upgrade and keep every count (sales, lines, 
 documents, products, variants, outbox, audit, search rows, stock), with every search row
 mapped, and pass all the checks above.
 
+Since 2027-01-02 the upgrade is followed by the packing of what was there (ADR-045), as the app does it
+afterwards. Every other kill lands in the upgrade, the others across both. Each time every event and
+every receipt must read as it did before, then once more when all of them are packed. 24 kills: 13
+before the first migration was in, 1 between two, 10 while packing; nothing read otherwise.
+
+**A shop from a setup file** (`crash-harness setup --kills N`, ADR-044). A shop of 800 products with photos
+is made and killed meanwhile: 30 kills, 4 times all of it was there and 26 times nothing.
+
 **A full disk** (`crash-harness disk-full --dir D`, D on a small file system). The till trades
 for a moment; the disk is then filled except 4 MB, and the till trades until it stops. It
 must stop with "the disk is full" (`STORE_DISK_FULL`), not anything else. With space

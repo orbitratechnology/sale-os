@@ -237,6 +237,26 @@ impl Drop for AppServices {
     }
 }
 
+/// Packs the events and receipts from before they were kept packed (ADR-045): a few at a time, so that
+/// nobody waits for it, and none while the till starts. Once they are all packed it ends at once.
+async fn pack_older(store: SqliteStore) {
+    /// About 10 ms of work; a year of a busy shop takes an hour.
+    const ROWS: u32 = 100;
+    const BETWEEN: std::time::Duration = std::time::Duration::from_secs(1);
+    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+    loop {
+        match store.pack_older(ROWS).await {
+            Ok(true) => tokio::time::sleep(BETWEEN).await,
+            Ok(false) => break,
+            Err(e) => {
+                // A full disk, mostly. They can be read as they are: the next start goes on.
+                tracing::warn!(error = %e, "older records are not packed");
+                break;
+            }
+        }
+    }
+}
+
 impl AppServices {
     /// Opens the database under `data_dir` and wires the production ports.
     pub async fn start(data_dir: &Path, log: Option<LogGuard>) -> Self {
@@ -409,6 +429,9 @@ impl AppServices {
                     Err(e) => tracing::warn!(error = %e, "stock verify failed"),
                 }
             });
+        }
+        if let Some(s) = &store {
+            tokio::spawn(pack_older(s.clone()));
         }
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7Generator);

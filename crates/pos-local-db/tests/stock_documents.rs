@@ -185,12 +185,7 @@ async fn a_receipt_of_three_lines_is_one_atomic_document() {
         .await,
         1
     );
-    let payload: String = sqlx::query_scalar(
-        "SELECT payload_json FROM outbox_events WHERE event_type = 'inventory.document_posted'",
-    )
-    .fetch_one(t.shop.store.db().readers())
-    .await
-    .unwrap();
+    let payload = common::event(&t.shop.store, "inventory.document_posted").await;
     let p: serde_json::Value = serde_json::from_str(&payload).unwrap();
     assert_eq!(
         (p["documentNo"].as_str(), p["documentSeq"].as_u64()),

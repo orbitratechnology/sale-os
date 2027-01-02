@@ -2473,7 +2473,23 @@ fn a_card_number_typed_anywhere_is_refused_and_stored_nowhere() {
 
     drop(w);
     drop(log); // flushes the log file
-    let files = everything_in(&[dir.path(), logs.path()]);
+    let mut files = everything_in(&[dir.path(), logs.path()]);
+    // Events and receipts are packed in the database, so that nobody sees their text in the file.
+    let texts = runtime().block_on(async {
+        use pos_local_db::{DbOptions, LocalDb, packed};
+        let db = LocalDb::open(&DbOptions::in_dir(dir.path())).await.unwrap();
+        let rows: Vec<(String, Option<Vec<u8>>)> = sqlx::query_as(
+            "SELECT payload_json, packed FROM outbox_events UNION ALL SELECT document_json, packed FROM receipts",
+        )
+        .fetch_all(db.readers())
+        .await
+        .unwrap();
+        db.close().await;
+        let text = |(text, packed)| packed::text(text, packed).unwrap();
+        rows.into_iter().map(text).collect::<Vec<_>>().join("\n")
+    });
+    assert!(texts.contains("business"));
+    files.push(("the events and receipts".into(), texts.into_bytes()));
     assert!(
         files
             .iter()

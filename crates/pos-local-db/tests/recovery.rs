@@ -104,7 +104,7 @@ async fn facts(db: &LocalDb) -> Vec<Vec<String>> {
            FROM products p JOIN product_variants v USING (product_id) ORDER BY 1",
         "SELECT c.cart_id || ' ' || c.status || ' ' || l.variant_id || ' ' || l.quantity_milli
            FROM carts c JOIN cart_lines l USING (cart_id) WHERE c.status IN ('open', 'parked') ORDER BY 1",
-        "SELECT event_id || ' ' || local_sequence || ' ' || status || ' ' || payload_json FROM outbox_events ORDER BY 1",
+        "SELECT event_id || ' ' || local_sequence || ' ' || status || ' ' || payload_json || coalesce(hex(packed), '') FROM outbox_events ORDER BY 1",
         "SELECT name || ' ' || value FROM register_counters ORDER BY 1",
         "SELECT product_id || ' ' || hex(jpeg) FROM product_photos ORDER BY 1",
         "SELECT mode FROM device_identity",

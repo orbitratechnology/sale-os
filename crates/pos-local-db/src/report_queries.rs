@@ -29,14 +29,23 @@ async fn tax_invoices(
     (from, to): (BusinessDate, BusinessDate),
     timezone: &str,
 ) -> Result<Vec<TaxInvoiceRow>, QueryError> {
-    type Row = (String, String, i64, String, String, String, i64, i64, i64);
+    type Row = (
+        String,
+        String,
+        i64,
+        String,
+        String,
+        String,
+        String,
+        Option<Vec<u8>>,
+        i64,
+    );
     let zone = pos_domain::time::parse_time_zone(timezone).map_err(q)?;
     // The day of an instant differs between zones by less than one: a day on either side is enough.
     const DAY: i64 = 24 * 60 * 60 * 1000;
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT i.sale_id, i.invoice_number, i.issued_at, i.purchaser_tin, i.purchaser_name, s.receipt_number,
-                json_extract(d.document_json, '$.taxInvoice.valueOfSupply'),
-                json_extract(d.document_json, '$.taxInvoice.total'),
+                d.document_json, d.packed,
                 coalesce((SELECT sum(r.tax_minor) FROM returns r WHERE r.original_sale_id = i.sale_id), 0)
            FROM tax_invoices i JOIN sales s ON s.sale_id = i.sale_id
            JOIN receipts d ON d.source_type = 'tax_invoice' AND d.source_id = i.sale_id
@@ -48,11 +57,19 @@ async fn tax_invoices(
     .await
     .map_err(q)?;
     let mut all = Vec::new();
-    for (sale, number, issued, tin, name, receipt, value, total, refunded) in rows {
+    for (sale, number, issued, tin, name, receipt, text, packed, refunded) in rows {
         let issued_on = pos_domain::time::business_date(Timestamp::from_millis(issued), zone).map_err(q)?;
         if issued_on < from || issued_on > to {
             continue;
         }
+        let text = crate::packed::text(text, packed).map_err(q)?;
+        let document: serde_json::Value = serde_json::from_str(&text).map_err(q)?;
+        let amount = |name: &str| {
+            document["taxInvoice"][name]
+                .as_i64()
+                .ok_or_else(|| q(format!("tax invoice {number} has no {name}")))
+        };
+        let (value, total) = (amount("valueOfSupply")?, amount("total")?);
         all.push(TaxInvoiceRow {
             sale_id: sale.parse().map_err(q)?,
             number,

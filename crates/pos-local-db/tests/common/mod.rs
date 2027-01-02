@@ -40,6 +40,35 @@ impl Shop {
     }
 }
 
+/// The events' texts where `which` holds (SQL), as they were before they were packed.
+pub async fn events(store: &SqliteStore, which: &str) -> Vec<String> {
+    texts(store, "payload_json", "outbox_events", which).await
+}
+
+/// The same of the receipts' documents.
+pub async fn documents(store: &SqliteStore, which: &str) -> Vec<String> {
+    texts(store, "document_json", "receipts", which).await
+}
+
+async fn texts(store: &SqliteStore, column: &str, table: &str, which: &str) -> Vec<String> {
+    let rows: Vec<(String, Option<Vec<u8>>)> = sqlx::query_as(&format!(
+        "SELECT {column}, packed FROM {table} WHERE {which} ORDER BY rowid"
+    ))
+    .fetch_all(store.db().readers())
+    .await
+    .unwrap();
+    rows.into_iter()
+        .map(|(text, packed)| pos_local_db::packed::text(text, packed).unwrap())
+        .collect()
+}
+
+/// The one event of a kind.
+pub async fn event(store: &SqliteStore, event_type: &str) -> String {
+    let mut all = events(store, &format!("event_type = '{event_type}'")).await;
+    assert_eq!(all.len(), 1, "{event_type}");
+    all.remove(0)
+}
+
 /// GBP, prices include tax, one 20% VAT rate in the default category.
 pub async fn shop() -> Shop {
     shop_with("").await

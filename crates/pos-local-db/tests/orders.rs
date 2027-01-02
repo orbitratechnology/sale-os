@@ -438,10 +438,7 @@ async fn a_cafe_takes_the_money_first() {
     c.kitchen.print_waiting(&c.shop.owner, false).await.unwrap();
     let bar = c.bar();
     assert!(bar[0].contains("TAKEAWAY") && bar[0].contains("Order 1") && bar[0].contains("2 Tea"));
-    let receipt: String = sqlx::query_scalar("SELECT document_json FROM receipts")
-        .fetch_one(c.shop.store.db().readers())
-        .await
-        .unwrap();
+    let receipt = common::documents(&c.shop.store, "true").await.remove(0);
     let receipt = serde_json::from_str::<pos_receipts::ReceiptDocument>(&receipt).unwrap();
     let text = pos_receipts::text::to_plain_text(&pos_receipts::text::render(&receipt, 48));
     assert!(text.contains("Order 1") && text.contains("Takeaway"), "{text}");
@@ -488,11 +485,7 @@ async fn a_shop_over_the_counter_has_none_of_it() {
     c.add(c.tea, 1).await;
     let sale = c.pay().await.sale;
     assert_eq!(sale.order, None);
-    let payload: String =
-        sqlx::query_scalar("SELECT payload_json FROM outbox_events WHERE event_type = 'sale.completed'")
-            .fetch_one(c.shop.store.db().readers())
-            .await
-            .unwrap();
+    let payload = common::event(&c.shop.store, "sale.completed").await;
     for word in ["\"order\"", "\"note\"", "extraOf"] {
         assert!(!payload.contains(word), "{payload}");
     }

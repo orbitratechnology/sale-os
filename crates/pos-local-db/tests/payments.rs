@@ -340,11 +340,8 @@ async fn approve_gives_a_provider_confirmed_tender_on_the_completed_sale() {
 
     // The sync payload carries the provider confirmation (sale.completed v1, unchanged), and
     // every event still matches its contract.
-    let payload: serde_json::Value = serde_json::from_str(
-        &t.text("SELECT payload_json FROM outbox_events WHERE event_type = 'sale.completed'")
-            .await,
-    )
-    .unwrap();
+    let payload: serde_json::Value =
+        serde_json::from_str(&common::event(&t.shop.store, "sale.completed").await).unwrap();
     assert_eq!(
         payload["tenders"][0]["confirmation"],
         serde_json::json!({ "provider": { "reference": card.provider_ref() } })
@@ -1212,10 +1209,11 @@ async fn a_connector_that_sends_card_numbers_cannot_make_the_till_keep_them() {
         "SELECT coalesce(group_concat(detail_json, ';'), '') FROM payment_attempt_events",
         "SELECT coalesce(group_concat(metadata_json, ';'), '') FROM audit_events",
         "SELECT coalesce(group_concat(coalesce(external_reference, ''), ';'), '') FROM tenders",
-        "SELECT coalesce(group_concat(payload_json, ';'), '') FROM outbox_events",
     ] {
         written.push_str(&t.text(sql).await);
     }
+    written.push_str(&common::events(&t.shop.store, "true").await.concat());
+    written.push_str(&common::documents(&t.shop.store, "true").await.concat());
     assert!(
         written.contains("ch_leaky_1") && written.contains("****1111"),
         "{written}"

@@ -5,15 +5,35 @@ use pos_devtools::{Profile, seed};
 use pos_local_db::{DbOptions, LocalDb, full_export};
 use sqlx::{ConnectOptions, Connection, Row, SqliteConnection};
 
-/// Every row as SQL literals, so that NULL, a number and text cannot be taken for each other.
+/// Every row as SQL literals, so that NULL, a number and text cannot be taken for each other. A text that
+/// is packed in the till's database (ADR-045) is the text it says.
 async fn literals(db: &mut SqliteConnection, table: &str, columns: &[String]) -> Vec<String> {
-    let all: Vec<_> = columns.iter().map(|c| format!("quote(\"{c}\")")).collect();
-    let mut rows: Vec<String> = sqlx::query(&format!("SELECT {} FROM \"{table}\"", all.join(" || ',' || ")))
+    let packs: i64 = sqlx::query_scalar("SELECT count(*) FROM pragma_table_info(?) WHERE name = 'packed'")
+        .bind(table)
+        .fetch_one(&mut *db)
+        .await
+        .unwrap();
+    let mut all: Vec<_> = columns.iter().map(|c| format!("quote(\"{c}\")")).collect();
+    all.push(if packs > 0 { "packed" } else { "NULL" }.into());
+    let mut rows: Vec<String> = sqlx::query(&format!("SELECT {} FROM \"{table}\"", all.join(", ")))
         .fetch_all(db)
         .await
         .unwrap()
         .iter()
-        .map(|r| r.get(0))
+        .map(|r| {
+            let text = |packed: Vec<u8>| pos_local_db::packed::unpack(&packed).unwrap();
+            let text = r.get::<Option<Vec<u8>>, _>(columns.len()).map(text);
+            let value = |(i, name): (usize, &String)| match (&text, name.as_str()) {
+                (Some(text), "payload_json" | "document_json") => format!("'{}'", text.replace('\'', "''")),
+                _ => r.get(i),
+            };
+            columns
+                .iter()
+                .enumerate()
+                .map(value)
+                .collect::<Vec<String>>()
+                .join(",")
+        })
         .collect();
     rows.sort();
     rows

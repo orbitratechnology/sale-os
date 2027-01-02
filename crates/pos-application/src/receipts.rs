@@ -11,6 +11,24 @@ use pos_receipts::pdf::{PdfFormat, render_pdf_with_logo};
 use pos_receipts::text::{COLUMNS_58MM, COLUMNS_80MM, TextLine, render};
 use std::sync::Arc;
 
+/// A stored document as it reads today. One of a newer version is refused: what it says differently could
+/// be an amount.
+pub(crate) fn stored_document(json: &str) -> Result<ReceiptDocument, AppError> {
+    #[derive(serde::Deserialize)]
+    struct Version {
+        version: u32,
+    }
+    let wrong = |e: serde_json::Error| AppError::Internal(format!("stored receipt: {e}"));
+    let Version { version } = serde_json::from_str(json).map_err(wrong)?;
+    if version > pos_receipts::CONTENT_VERSION {
+        return Err(AppError::Validation(
+            format!("a receipt of version {version}"),
+            pos_domain::ErrorCode::StoreSchemaTooNew,
+        ));
+    }
+    serde_json::from_str(json).map_err(wrong)
+}
+
 pub struct ReceiptService {
     pub receipts: Arc<dyn ReceiptQueries>,
     /// The till's printer: when it states its characters per line (a 42-column Epson, say),
@@ -73,8 +91,7 @@ impl ReceiptService {
         width_mm: Option<u32>,
     ) -> Result<RenderedReceipt, AppError> {
         let actor = ctx.actor()?;
-        let document: ReceiptDocument =
-            serde_json::from_str(json).map_err(|e| AppError::Internal(format!("stored receipt: {e}")))?;
+        let document = stored_document(json)?;
         let printer_columns = self
             .printer
             .as_ref()
@@ -170,8 +187,7 @@ impl ReceiptPdfService {
         let (receipt_id, json) = stored.ok_or_else(|| {
             AppError::Validation("there is no receipt to save".into(), ErrorCode::ValidationFailed)
         })?;
-        let document: ReceiptDocument =
-            serde_json::from_str(&json).map_err(|e| AppError::Internal(format!("stored receipt: {e}")))?;
+        let document = stored_document(&json)?;
         let format = match paper {
             PdfPaper::A4 => PdfFormat::A4,
             PdfPaper::Receipt => {
@@ -234,5 +250,22 @@ impl ReceiptPdfService {
             .build()?;
         self.store.apply(set).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod stored_documents {
+    use super::*;
+    use pos_domain::HasErrorCode;
+
+    #[test]
+    fn one_of_a_newer_version_is_not_guessed_at() {
+        let newer = r#"{"version": 2, "totals": "in another way"}"#;
+        let refused = stored_document(newer).unwrap_err().error_code();
+        assert_eq!(refused, pos_domain::ErrorCode::StoreSchemaTooNew);
+        assert_eq!(
+            stored_document("{}").unwrap_err().error_code(),
+            pos_domain::ErrorCode::Internal
+        );
     }
 }

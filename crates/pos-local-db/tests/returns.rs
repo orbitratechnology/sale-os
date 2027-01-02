@@ -226,10 +226,9 @@ async fn a_return_moves_stock_by_disposition_and_commits_everything_together() {
         1000
     );
     // The refund receipt, the audit row and the event, all in the same transaction.
-    let doc: String = sqlx::query_scalar("SELECT document_json FROM receipts WHERE source_type = 'return'")
-        .fetch_one(t.shop.store.db().readers())
+    let doc = common::documents(&t.shop.store, "source_type = 'return'")
         .await
-        .unwrap();
+        .remove(0);
     let doc: pos_receipts::ReceiptDocument = serde_json::from_str(&doc).unwrap();
     assert_eq!(doc.meta.receipt_number, "R01-R-000001");
     assert_eq!(doc.original_receipt.as_deref(), Some("R01-000001"));
@@ -243,11 +242,7 @@ async fn a_return_moves_stock_by_disposition_and_commits_everything_together() {
         .await,
         1
     );
-    let payload: String =
-        sqlx::query_scalar("SELECT payload_json FROM outbox_events WHERE event_type = 'return.completed'")
-            .fetch_one(t.shop.store.db().readers())
-            .await
-            .unwrap();
+    let payload = common::event(&t.shop.store, "return.completed").await;
     let p: serde_json::Value = serde_json::from_str(&payload).unwrap();
     assert_eq!(p["receiptNumber"], "R01-R-000001");
     assert_eq!(p["originalReceiptNumber"], "R01-000001");

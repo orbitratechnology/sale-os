@@ -134,14 +134,14 @@ impl CashQueries for SqliteStore {
         &self,
         id: CashSessionId,
     ) -> Result<Option<(ReceiptId, String)>, QueryError> {
-        let row: Option<(String, String)> = sqlx::query_as(
-            "SELECT receipt_id, document_json FROM receipts WHERE source_type = 'cash_session' AND source_id = ?
+        let row: Option<crate::receipt_queries::Document> = sqlx::query_as(
+            "SELECT receipt_id, document_json, packed FROM receipts WHERE source_type = 'cash_session' AND source_id = ?
              ORDER BY content_version DESC LIMIT 1",
         )
         .bind(id.to_string())
         .fetch_optional(self.db().readers())
         .await
         .map_err(q)?;
-        row.map(|(r, d)| Ok((r.parse().map_err(q)?, d))).transpose()
+        row.map(crate::receipt_queries::document).transpose()
     }
 }

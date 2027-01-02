@@ -48,5 +48,6 @@ Template: [0000-template.md](0000-template.md)
 | ADR-042 | [The shop picks its colour and its kind, and both are data](0042-the-shop-picks-its-colour-and-its-kind.md) | Accepted |
 | ADR-043 | [Nothing technical reaches a person or a shop's log](0043-nothing-technical-reaches-a-person.md) | Accepted |
 | ADR-044 | [The next shop starts from this one's setup file](0044-the-next-shop-starts-from-this-one.md) | Accepted |
+| ADR-045 | [Events and receipts are kept packed](0045-events-and-receipts-are-kept-packed.md) | Accepted |
 
 The numbers 012, 018 and 021 are retired: ADR-025 replaced what they decided.

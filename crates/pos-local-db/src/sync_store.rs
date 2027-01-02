@@ -2,8 +2,8 @@
 //! only local-only tables (`outbox_events` status columns, `sync_conflicts`, `sync_state`), in
 //! one short transaction, so it never waits behind or holds up a sale for long.
 
-use crate::SqliteStore;
 use crate::main_till::OVER;
+use crate::{SqliteStore, packed};
 use pos_application::queries::{CatalogQueries, QueryError};
 use pos_application::sync::{
     InboundOutcome, InboundReport, PullState, PushRecord, PushState, SyncStore, inbound_master,
@@ -67,7 +67,7 @@ impl SyncStore for SqliteStore {
     ) -> Result<Vec<EventEnvelope>, QueryError> {
         let rows = sqlx::query(
             "SELECT event_id, business_id, location_id, register_id, local_sequence, event_type, schema_version,
-                    aggregate_type, aggregate_id, base_version, occurred_at, payload_json
+                    aggregate_type, aggregate_id, base_version, occurred_at, payload_json, packed
                FROM outbox_events WHERE local_sequence > ? ORDER BY local_sequence LIMIT ?",
         )
         .bind(seq(after))
@@ -78,7 +78,7 @@ impl SyncStore for SqliteStore {
         let mut out = Vec::with_capacity(rows.len());
         let mut bytes = 0;
         for r in rows {
-            let payload: String = r.try_get(11).map_err(q)?;
+            let payload = packed::text(r.try_get(11).map_err(q)?, r.try_get(12).map_err(q)?).map_err(q)?;
             bytes += payload.len() + ENVELOPE_OVERHEAD;
             if bytes > max_bytes && !out.is_empty() {
                 break;
@@ -421,10 +421,19 @@ async fn record_conflict(
     let id = r.event_id.to_string();
     let server =
         serde_json::to_string(r.server_snapshot.as_ref().unwrap_or(&serde_json::Value::Null)).map_err(q)?;
+    let ours: Option<(String, Option<Vec<u8>>)> =
+        sqlx::query_as("SELECT payload_json, packed FROM outbox_events WHERE event_id = ?")
+            .bind(&id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(q)?;
+    let Some((text, packed)) = ours else {
+        return Ok(());
+    };
     sqlx::query(
         "INSERT INTO sync_conflicts (conflict_id, aggregate_type, aggregate_id, outbox_event_id, local_payload_json,
                                      server_payload_json, local_base_version, server_version, created_at)
-         SELECT ?1, o.aggregate_type, o.aggregate_id, o.event_id, o.payload_json, ?2, coalesce(o.base_version, 0), ?3, ?4
+         SELECT ?1, o.aggregate_type, o.aggregate_id, o.event_id, ?6, ?2, coalesce(o.base_version, 0), ?3, ?4
            FROM outbox_events o
           WHERE o.event_id = ?5
             AND NOT EXISTS (SELECT 1 FROM sync_conflicts c WHERE c.outbox_event_id = o.event_id)",
@@ -434,6 +443,7 @@ async fn record_conflict(
     .bind(r.server_version.map_or(0, |v| i64::try_from(v).unwrap_or(i64::MAX)))
     .bind(at)
     .bind(&id)
+    .bind(packed::text(text, packed).map_err(q)?)
     .execute(&mut **tx)
     .await
     .map_err(q)?;
@@ -801,7 +811,7 @@ impl SqliteStore {
     pub async fn outbox_event(&self, event_id: &str) -> Result<Option<serde_json::Value>, QueryError> {
         let row = sqlx::query(
             "SELECT event_id, local_sequence, event_type, schema_version, aggregate_type, aggregate_id, base_version,
-                    occurred_at, payload_json, status, server_result_json
+                    occurred_at, payload_json, status, server_result_json, packed
                FROM outbox_events WHERE event_id = ?",
         )
         .bind(event_id)
@@ -809,6 +819,8 @@ impl SqliteStore {
         .await
         .map_err(q)?;
         let Some(row) = row else { return Ok(None) };
+        let text = packed::text(row.try_get(8).map_err(q)?, row.try_get(11).map_err(q)?).map_err(q)?;
+        let payload: serde_json::Value = serde_json::from_str(&text).map_err(q)?;
         let json = |i: usize| -> Result<serde_json::Value, QueryError> {
             let t: Option<String> = row.try_get(i).map_err(q)?;
             t.map(|t| serde_json::from_str(&t))
@@ -825,7 +837,7 @@ impl SqliteStore {
             "aggregateId": row.try_get::<String, _>(5).map_err(q)?,
             "baseVersion": row.try_get::<Option<i64>, _>(6).map_err(q)?,
             "occurredAt": Timestamp::from_millis(row.try_get(7).map_err(q)?).to_rfc3339(),
-            "payload": json(8)?,
+            "payload": payload,
             "status": row.try_get::<String, _>(9).map_err(q)?,
             "serverResult": json(10)?,
         })))

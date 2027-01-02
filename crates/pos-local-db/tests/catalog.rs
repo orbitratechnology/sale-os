@@ -1,5 +1,7 @@
 //! E06-T02 / E06-T04 acceptance: product commands and lookups against a real database.
 
+mod common;
+
 use pos_application::LocalStore;
 use pos_application::auth::{Argon2PinHasher, PinHasher};
 use pos_application::catalog::CatalogService;
@@ -158,11 +160,7 @@ async fn create_then_find_by_barcode_sku_and_name() {
     );
 
     // Synced as one aggregate event and audited.
-    let payload: String =
-        sqlx::query_scalar("SELECT payload_json FROM outbox_events WHERE event_type = 'product.upserted'")
-            .fetch_one(e.store.db().readers())
-            .await
-            .unwrap();
+    let payload = common::event(&e.store, "product.upserted").await;
     let v: serde_json::Value = serde_json::from_str(&payload).unwrap();
     assert_eq!(v["variants"][0]["barcodes"][0]["value"], "0012345678905");
     let audits: i64 =
@@ -391,12 +389,11 @@ async fn quick_items_stay_where_they_are() {
     assert_eq!(quick(&e).await, ["Banana", "Apple", "Kiwi", "Avocado", "Mango"]);
 
     // Each change of the order is sent to the other tills; the pages keep it.
-    let sent: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM outbox_events WHERE event_type = 'setting.updated' AND payload_json LIKE '%catalog.quick_order%'",
-    )
-    .fetch_one(e.store.db().readers())
-    .await
-    .unwrap();
+    let settings = common::events(&e.store, "event_type = 'setting.updated'").await;
+    let sent = settings
+        .iter()
+        .filter(|s| s.contains("catalog.quick_order"))
+        .count();
     // The first is the empty order a new shop starts with.
     assert_eq!(sent, 1 + 4);
     use pos_application::queries::Shelf;

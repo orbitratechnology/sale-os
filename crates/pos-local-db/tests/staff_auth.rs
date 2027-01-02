@@ -1,5 +1,7 @@
 //! E05-T01 / E05-T02 acceptance: staff management and PIN sign-in against a real database.
 
+mod common;
+
 use pos_application::LocalStore;
 use pos_application::audit::{self, AuditEntry};
 use pos_application::auth::{Argon2PinHasher, AuthService, PinHasher};
@@ -222,10 +224,11 @@ async fn owner_manages_staff_and_others_cannot() {
         .count("SELECT count(*) FROM outbox_events WHERE event_type = 'staff.upserted'")
         .await;
     assert_eq!(events, 3);
-    let leaked = w
-        .count("SELECT count(*) FROM outbox_events WHERE payload_json LIKE '%5678%'")
-        .await;
-    assert_eq!(leaked, 0, "the PIN itself must never be stored or synced");
+    let events = common::events(&w.store, "true").await;
+    assert!(
+        events.iter().all(|e| !e.contains("5678")) && events.iter().any(|e| e.contains("argon2")),
+        "the PIN itself must never be stored or synced"
+    );
     assert_eq!(
         w.count("SELECT count(*) FROM audit_events WHERE action = 'staff.created'")
             .await,
@@ -541,15 +544,13 @@ async fn a_deactivated_person_is_reactivated_by_an_owner_and_signs_in_again() {
             .await,
         1
     );
-    let linked: (String, String) = sqlx::query_as(
-        "SELECT o.event_type, o.payload_json FROM audit_events a JOIN outbox_events o ON o.event_id = a.outbox_event_id
-          WHERE a.action = 'staff.reactivated'",
+    let linked = common::events(
+        &w.store,
+        "event_type = 'staff.upserted' AND event_id =
+           (SELECT outbox_event_id FROM audit_events WHERE action = 'staff.reactivated')",
     )
-    .fetch_one(w.store.db().readers())
-    .await
-    .unwrap();
-    assert_eq!(linked.0, "staff.upserted");
-    let payload: serde_json::Value = serde_json::from_str(&linked.1).unwrap();
+    .await;
+    let payload: serde_json::Value = serde_json::from_str(&linked[0]).unwrap();
     assert_eq!(payload["active"], true, "{payload}");
     assert_eq!(payload["version"], 3, "{payload}");
 }

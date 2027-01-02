@@ -589,6 +589,13 @@ pub async fn later_than(
         opened => opened?,
     };
     let mut rows = std::collections::BTreeMap::new();
+    // One that broke before this version opened it has no packed events yet.
+    let packed: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM pragma_table_info('outbox_events') WHERE name = 'packed'")
+            .fetch_one(&mut c)
+            .await
+            .unwrap_or(1);
+    let packed = if packed == 0 { "NULL" } else { "packed" };
     // By the index first; where that is damaged, by reading the table through.
     for from in [
         "outbox_events WHERE local_sequence > ? ORDER BY local_sequence",
@@ -597,7 +604,7 @@ pub async fn later_than(
         use futures_util::TryStreamExt;
         let sql = format!(
             "SELECT local_sequence, event_id, event_type, schema_version, occurred_at, aggregate_type,
-                    aggregate_id, base_version, payload_json, status FROM {from}"
+                    aggregate_id, base_version, payload_json, status, {packed} FROM {from}"
         );
         let mut found = sqlx::query(&sql).bind(after).fetch(&mut c);
         let read = loop {
@@ -761,7 +768,8 @@ fn event_in(r: &sqlx::sqlite::SqliteRow) -> Option<ReplayedEvent> {
             .try_get::<Option<i64>, _>(7)
             .ok()?
             .and_then(|v| u64::try_from(v).ok()),
-        payload: serde_json::from_str(&r.try_get::<String, _>(8).ok()?).ok()?,
+        payload: serde_json::from_str(&crate::packed::text(r.try_get(8).ok()?, r.try_get(10).ok()?).ok()?)
+            .ok()?,
         status: r.try_get(9).ok()?,
     })
 }
