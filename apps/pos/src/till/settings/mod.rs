@@ -14,6 +14,7 @@ mod general;
 mod owners_key;
 mod payments;
 mod selling;
+mod setup_file;
 mod staff;
 mod taxes;
 mod tills;

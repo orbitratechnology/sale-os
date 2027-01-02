@@ -76,6 +76,7 @@ async fn sign_in(s: &AppServices) {
 
 async fn shop(s: &AppServices, name: &str) {
     let input = CreateWorkspaceInput {
+        from_setup_file: false,
         business_name: name.into(),
         legal_name: None,
         address_lines: vec!["12 Temple Road".into()],

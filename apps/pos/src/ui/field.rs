@@ -321,6 +321,7 @@ pub struct Entry {
     error: Rc<dyn Fn() -> Option<String>>,
     example: Option<Rc<dyn Fn() -> String>>,
     first: bool,
+    me: Option<ElementRef>,
     go: Option<Rc<dyn Fn()>>,
 }
 
@@ -333,6 +334,7 @@ pub fn entry(name: impl Fn() -> String + 'static, holds: Holds, value: Signal<St
         error: Rc::new(none),
         example: None,
         first: false,
+        me: None,
         go: None,
     }
 }
@@ -362,6 +364,12 @@ impl Entry {
         self
     }
 
+    /// Who holds it can give it the keyboard.
+    pub fn held(mut self, me: &ElementRef) -> Self {
+        self.me = Some(*me);
+        self
+    }
+
     /// What Enter does here; otherwise it goes to the next field.
     pub fn go(mut self, go: impl Fn() + 'static) -> Self {
         self.go = Some(Rc::new(go));
@@ -377,11 +385,12 @@ impl Entry {
             error,
             example,
             first,
+            me,
             go,
         } = self;
         let here = signal(false);
         let (label, spoken) = (name.clone(), name);
-        let me = element_ref();
+        let me = me.unwrap_or_else(element_ref);
         let last = go.is_some();
         let input = text_input(move || spoken(), holds, value)
             .known_as(&me)

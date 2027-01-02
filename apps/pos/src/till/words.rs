@@ -202,6 +202,8 @@ pub fn action(stored: &str) -> String {
         "settings.updated" => t!("audit.settings_changed"),
         "tax.config_updated" => t!("audit.taxes_changed"),
         "register.updated" => t!("audit.till_details_changed"),
+        "data.exported" => t!("audit.all_data_exported"),
+        "data.setup_saved" => t!("audit.setup_saved"),
         "backup.created" => t!("audit.backup_made"),
         "backup.copied" => t!("audit.backup_copied"),
         "backup.restored" => t!("audit.backup_restored"),

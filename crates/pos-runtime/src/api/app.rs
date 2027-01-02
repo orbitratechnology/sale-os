@@ -73,7 +73,6 @@ pub async fn setup_create_workspace(
     input: CreateWorkspaceInput,
 ) -> Result<CreatedWorkspaceDto, ApiError> {
     card_guard::check("setup_create_workspace", &json!({"input": &input}))?;
-    let app = services.app()?;
     let tax_rates = input
         .tax_rates
         .into_iter()
@@ -84,9 +83,9 @@ pub async fn setup_create_workspace(
             })
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
-    let ws = app
-        .setup
-        .create_workspace(CreateWorkspace {
+    let ws = super::setup_file::create(
+        services,
+        CreateWorkspace {
             business_name: input.business_name,
             shop_kind: input.shop_kind,
             colour: input.colour,
@@ -103,9 +102,10 @@ pub async fn setup_create_workspace(
             owner_name: input.owner_name,
             owner_pin: pin(&input.owner_pin)?,
             tax_rates,
-        })
-        .await
-        .map_err(err)?;
+        },
+        input.from_setup_file,
+    )
+    .await?;
     pos_observability::set_context("register_id", ws.register.register_id.to_string());
     Ok(CreatedWorkspaceDto {
         owner_user_id: ws.owner_user_id,

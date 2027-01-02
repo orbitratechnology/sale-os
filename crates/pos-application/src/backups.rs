@@ -89,6 +89,26 @@ impl BackupAudit {
         self.record(ctx, audit::BACKUP_RESTORED, file, about).await
     }
 
+    /// The owner wrote down how the shop is set up, for another shop (`data.setup_saved`).
+    pub async fn setup_saved(
+        &self,
+        ctx: &CommandContext,
+        file: &str,
+        products: u32,
+        costs: bool,
+    ) -> Result<(), AppError> {
+        ctx.authorize(Permission::SettingsEdit)?;
+        let ids = ctx.ids.as_ref();
+        let entry = AuditEntry::new(ids, audit::SETUP_SAVED, "data_export", file)
+            .with_metadata(serde_json::json!({ "file": file, "products": products, "costs": costs }));
+        let set = WriteSet::builder(ctx.write_context())
+            .outbox(OutboxDraft::audit_recorded(ids, &entry)?)
+            .audit(entry)
+            .build()?;
+        self.store.apply(set).await?;
+        Ok(())
+    }
+
     /// The owner exported all the business's data (`data.exported`): the file's name (never
     /// its folder), the tables and the rows.
     pub async fn data_exported(

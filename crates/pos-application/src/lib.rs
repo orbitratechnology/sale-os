@@ -38,6 +38,7 @@ pub mod scale;
 pub mod scan;
 pub mod settings;
 pub mod setup;
+pub mod shop_setup;
 pub mod staff;
 pub mod stock;
 pub mod sync;

@@ -5,6 +5,7 @@
     "sync_conflicts": "Changed in two places"
   },
   "audit": {
+    "all_data_exported": "All data exported",
     "amount": "Amount",
     "audit_entries": "Audit entries",
     "backup_copied": "Backup taken away",
@@ -71,6 +72,7 @@
     "sale_voided": "Sale voided",
     "service_charge_switched": "Service charge switched",
     "settings_changed": "Settings changed",
+    "setup_saved": "Shop's setup saved as a file",
     "shop_details_changed": "Shop details changed",
     "shop_set_up": "Shop set up",
     "sign_in_and_approvals": "Sign-in and approvals",
@@ -2104,6 +2106,31 @@
     "this_cannot_be_undone_the_till": "This cannot be undone: the till will not go back to practice mode.",
     "up_to_n_rates_now_more": "Up to %{n} rates now; more in settings. Not registered for VAT? Leave the rates empty: sales then carry no tax. Change it later in Settings → Taxes.",
     "use_the_usual_rate": "Use %{name} %{percent}%"
+  },
+  "setup_file": {
+    "another_shop": "Another shop like this one",
+    "another_shop_help": "Save how this shop is set up as one file. Your next shop or branch can start from it.",
+    "from_the_file": "From the setup file",
+    "how_to_use_it": "On the new shop's computer, phone or tablet, open Sale OS and choose “%{start}” on the first screen.",
+    "in_it": "In the file",
+    "it_is_damaged": "This file is damaged or not complete. Copy it again from where it was saved, or save a new one on the other till.",
+    "it_is_newer": "A newer Sale OS made this file. Update Sale OS on this device, then choose the file again.",
+    "it_is_too_large": "This file is too large to be a setup file. Save a new one on the other till.",
+    "kind_of_shop": "Kind of shop",
+    "not_a_setup_file": "This is not a setup file. Choose the file that was saved with “%{save}” in Settings, under Business.",
+    "not_in_it": "Not in the file",
+    "not_locked": "The file is not locked. Anyone who gets it can read your products and prices.",
+    "photos": "Photos",
+    "reading_it": "Reading the file…",
+    "save_this_setup": "Save this shop's setup",
+    "saved_as": "Saved as %{file}.",
+    "start_from_it": "Start from a setup file",
+    "start_without_it": "Start without the file",
+    "the_rest_comes_too": "Its taxes and settings come along too. You can change everything afterwards.",
+    "what_is_in_it": "The kind of shop and its colour, settings, taxes, categories, products with their prices, barcodes and photos, and deals.",
+    "what_is_not_in_it": "Sales, stock, staff and PINs, the shop's name, address, tax number and logo, its own lines on receipts and its greeting, printers and other devices, and your bank's QR code.",
+    "with_costs": "With what the goods cost you",
+    "with_costs_help": "Turn this on only if everyone who gets the file may know your cost prices."
   },
   "shell": {
     "another_cloud_account_already_has_this": "Another cloud account already has this business. Sign in with that account, or contact support.",

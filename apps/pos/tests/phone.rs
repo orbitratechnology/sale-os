@@ -388,6 +388,55 @@ fn help_with_a_device_fits_in_every_language() {
     assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
 }
 
+/// The first screen with a setup file.
+#[test]
+fn the_setup_file_fits_in_every_language() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("setup.zip");
+    {
+        let till = TestTill::stocked(At::Till);
+        till.files.choose(file.clone());
+        till.run(api::setup_file::shop_setup_save(&till.services, false))
+            .unwrap();
+    }
+    let mut problems = Vec::new();
+    for (width, height) in [(360.0, 740.0), (820.0, 1180.0), (1180.0, 820.0)] {
+        for language in ["en-LK", "si-LK", "ta-LK"] {
+            let mut look = |till: &TestTill, what: &str| {
+                for p in misplaced(till, width, height).into_iter().chain(small(till)) {
+                    problems.push(format!("{width}×{height} {language} {what}: {p}"));
+                }
+            };
+            let mut new = TestTill::keyed_with(
+                tempfile::tempdir().unwrap(),
+                Arc::new(MemoryDbKey::default()),
+                configured(width, height, language),
+            );
+            new.settle();
+            look(&new, "the first screen");
+            new.files.choose(file.clone());
+            new.press(&says(language, "setup_file", "start_from_it"));
+            new.see(&says(language, "setup_file", "from_the_file"));
+            new.settle();
+            look(&new, "what the file brings");
+            drop(new);
+
+            let mut till = device(width, height, language);
+            till.keys(&["ctrl+,"]);
+            till.settle();
+            let business = says(language, "common", "business");
+            till.press(&format!("text:{business} >> nth=0"));
+            till.settle();
+            look(&till, "the shop");
+            let save = says(language, "setup_file", "save_this_setup");
+            till.press(&format!("role:button[{save}]"));
+            till.settle();
+            look(&till, "the setup to save");
+        }
+    }
+    assert!(problems.is_empty(), "{}: {problems:#?}", problems.len());
+}
+
 /// Bringing a till back, and repairing a damaged one: seldom seen, and never at a good moment.
 #[test]
 fn bringing_a_till_back_fits_in_every_language() {

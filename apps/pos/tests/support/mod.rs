@@ -848,6 +848,7 @@ async fn product(
 
 fn shop() -> CreateWorkspaceInput {
     CreateWorkspaceInput {
+        from_setup_file: false,
         business_name: "Nuwan Stores".into(),
         shop_kind: None,
         colour: None,

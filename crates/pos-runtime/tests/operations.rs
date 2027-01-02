@@ -51,6 +51,10 @@ fn cases() -> Vec<(&'static str, Need, Value)> {
             SetupOnly,
             json!({"input": workspace_input("Again", "9999")}),
         ),
+        ("shop_setup_open", SetupOnly, json!({})),
+        ("shop_setup_forget", SetupOnly, json!({})),
+        // No dialog here, so the owner's is cancelled.
+        ("shop_setup_save", Perm(SettingsEdit), json!({"costs": false})),
         ("auth_list_users", Public, json!({})),
         ("auth_login", Public, json!({"userId": UNKNOWN_ID, "pin": "0000"})),
         ("auth_login_card", Public, json!({"card": "nobody has this card"})),
@@ -2183,6 +2187,102 @@ impl pos_runtime::FileDialog for ZipDialog {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let _ = tx.send(self.to.clone());
         rx
+    }
+}
+
+/// A dialog that saves to a path and opens a path.
+struct OneFile(std::path::PathBuf);
+
+impl pos_runtime::FileDialog for OneFile {
+    fn ask(
+        &self,
+        suggested: &str,
+        filter: (&str, &[&str]),
+    ) -> tokio::sync::oneshot::Receiver<Option<std::path::PathBuf>> {
+        assert!(suggested.starts_with("sale-os-setup-") && suggested.ends_with(".zip"));
+        self.open(filter)
+    }
+
+    fn open(&self, filter: (&str, &[&str])) -> tokio::sync::oneshot::Receiver<Option<std::path::PathBuf>> {
+        assert_eq!(filter, ("ZIP", ["zip"].as_slice()));
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let _ = tx.send(Some(self.0.clone()));
+        rx
+    }
+}
+
+/// ADR-044: one shop's setup is saved, and the next shop starts with it: looked at first, made at once.
+#[test]
+fn the_next_shop_starts_from_the_first_ones_file() {
+    let out = tempfile::tempdir().unwrap();
+    let path = out.path().join("setup.zip");
+    let till = || start_with(Some(Arc::new(OneFile(path.clone()))));
+    let (_dir, first) = till();
+    let mut input = workspace_input("First", "1234");
+    input["currencyCode"] = json!("LKR");
+    input["shopKind"] = json!("cafe");
+    let made = invoke(&first, "setup_create_workspace", json!({ "input": input })).unwrap();
+    invoke(
+        &first,
+        "auth_login",
+        json!({"userId": made["ownerUserId"], "pin": "1234"}),
+    )
+    .unwrap();
+    invoke(
+        &first,
+        "category_save",
+        json!({"categoryId": null, "name": "Drinks", "parentId": null, "icon": null, "colour": null, "baseVersion": null}),
+    )
+    .unwrap();
+    let saved = invoke(&first, "shop_setup_save", json!({"costs": false})).unwrap();
+    assert_eq!(
+        (&saved["fileName"], &saved["products"]),
+        (&json!("setup.zip"), &json!(0))
+    );
+    let audited = invoke(
+        &first,
+        "audit_list",
+        json!({"filter": {"action": "data.setup_saved", "userId": null, "from": null, "to": null}, "before": null, "limit": 10}),
+    )
+    .unwrap();
+    assert_eq!(audited["rows"].as_array().unwrap().len(), 1);
+
+    let (_dir, second) = till();
+    // Nothing was chosen yet.
+    let mut input = workspace_input("Second", "4321");
+    input["fromSetupFile"] = json!(true);
+    let create = json!({ "input": input });
+    assert_eq!(
+        invoke(&second, "setup_create_workspace", create.clone()).unwrap_err()["code"],
+        "NOT_FOUND"
+    );
+    let offer = invoke(&second, "shop_setup_open", json!({})).unwrap();
+    assert_eq!(offer["answer"], "ready");
+    assert_eq!(offer["shop"]["currencyCode"], "LKR");
+    assert_eq!(offer["shop"]["shopKind"], "cafe");
+    assert_eq!(offer["shop"]["categories"], 1);
+    let made = invoke(&second, "setup_create_workspace", create).unwrap();
+    invoke(
+        &second,
+        "auth_login",
+        json!({"userId": made["ownerUserId"], "pin": "4321"}),
+    )
+    .unwrap();
+    let categories = invoke(&second, "categories_list", json!({})).unwrap();
+    assert_eq!(categories.as_array().unwrap().len(), 1);
+    assert_eq!(
+        invoke(&second, "business_profile_get", json!({})).unwrap()["name"],
+        "Second"
+    );
+
+    let (_dir, third) = till();
+    for (bytes, answer) in [
+        (&b"holiday photos"[..], "notOurs"),
+        (&std::fs::read(&path).unwrap()[40..], "damaged"),
+    ] {
+        std::fs::write(&path, bytes).unwrap();
+        let offer = invoke(&third, "shop_setup_open", json!({})).unwrap();
+        assert_eq!((&offer["answer"], &offer["shop"]), (&json!(answer), &Value::Null));
     }
 }
 

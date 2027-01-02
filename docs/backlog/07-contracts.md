@@ -155,6 +155,8 @@ There are three contract surfaces. Each has one source of truth and is checked i
 | `recover_drive_sign_in` / `recover_drive_signed_in` | the same | `{ company }`; `→ { answer, found[] }` | BAK-011 |
 | `recover_check` / `recover_here` | the same, with the recovery key unless the device has it | `{ backupId, recoveryKey?, shopCode? } → { business, register, code, sales, lastReceipt?, lastSaleAt?, needsCloud, part }`; then the app starts again as that till. `shopCode`: from the main till, for one that had joined it | BAK-002, SYN-013 |
 | `repair_offer` / `repair_check` / `repair` | the data is damaged; `repair` with the PIN of an owner in the backup | `→ { till, salesSince, whole }`; `{ backupId, recoveryKey?, pin } → { salesBack, whole }` | BAK-003 |
+| `shop_setup_save` | SettingsEdit (owner) | `{ costs } → { path, fileName, products, photos } \| null`: Rust asks where to save (ZIP) and writes how the shop is set up, for another shop ([setup-file.md](../setup-file.md), ADR-044). `costs`: with what the goods cost. Audited `data.setup_saved` |
+| `shop_setup_open` / `shop_setup_forget` | nobody signed in; only where no shop is set up | `→ { answer: ready\|notOurs\|newer\|damaged\|tooLarge, shop } \| null`: Rust asks for the file, reads and checks all of it and keeps it for `setup_create_workspace` with `fromSetupFile`; `forget` lets go of it |
 | `data_export_full` | SettingsEdit (owner) | `{ password? } → { path, fileName, tables, rows } \| null`: Rust asks where to save (ZIP) and writes every table as CSV plus `manifest.json` (`docs/export-format.md`); no PIN hashes; audited `data.exported` (null: cancelled) | E19-T04 |
 | `diagnostics_export` | session | `{} → { path, fileName, files, integrityOk, stockDrift } \| null`: Rust asks where to save the ZIP (null: cancelled) | E19-T07 |
 | `dev_scanner_*`, `dev_printer_*`, `dev_payment_*`, `dev_network_*` | DevtoolsUse (debug builds) | Scenario controls | E07-T03, E13-T06, E10-T02, E17-T10 |
@@ -385,6 +387,6 @@ inventory.opening_posted, inventory.receipt_posted, inventory.adjustment_posted,
 receipt.reprinted, receipt.exported_pdf, print.unknown_resolved,
 device.saved, device.removed, device.test_printed, device.test_displayed, device.test_weighed, cash_drawer.opened,
 sale.payment_corrected, cash_session.opened, cash_session.closed, cash_session.dropped, cash_session.paid_in, cash_session.paid_out,
-report.exported, data.exported, backup.created, backup.copied, backup.restored, backup.event_restored, security.recovery_key_viewed, security.recovery_key_printed, security.recovery_key_changed,
+report.exported, data.exported, data.setup_saved, backup.created, backup.copied, backup.restored, backup.event_restored, security.recovery_key_viewed, security.recovery_key_printed, security.recovery_key_changed,
 sync.linked, sync.device_revoked, sync.conflict_resolved, sync.event_rejected
 ```

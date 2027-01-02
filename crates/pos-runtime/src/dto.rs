@@ -109,6 +109,9 @@ pub struct CreateWorkspaceInput {
     pub owner_name: String,
     pub owner_pin: String,
     pub tax_rates: Vec<TaxRateInput>,
+    /// With the setup file chosen before: its country, currency, taxes, settings and products.
+    #[serde(default)]
+    pub from_setup_file: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

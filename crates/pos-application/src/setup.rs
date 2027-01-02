@@ -10,6 +10,7 @@ use crate::records::{
     BusinessRecord, DeviceIdentity, LocationRecord, RegisterMode, RegisterRecord, SettingRecord, StaffRecord,
     TaxCategoryRecord, TaxRateRecord,
 };
+use crate::shop_setup::SetupFile;
 use crate::{LocalStore, OutboxDraft, WriteContext, WriteSet};
 use pos_domain::staff::{Pin, validate_display_name};
 use pos_domain::time::parse_time_zone;
@@ -107,8 +108,36 @@ impl SetupService {
     /// Creates the business, location, register `R01`, owner, tax defaults, default
     /// settings and device identity in **one** transaction. Refused once setup is done.
     pub async fn create_workspace(&self, input: CreateWorkspace) -> Result<Workspace, AppError> {
+        self.create(input, None).await
+    }
+
+    /// The same, with what another shop's setup file brings (ADR-044): its country, currency, taxes,
+    /// settings, categories, products and deals, in place of those of `input`. All of it in the same
+    /// transaction, so there is no shop with half of its products.
+    pub async fn create_from_file(
+        &self,
+        input: CreateWorkspace,
+        file: &SetupFile,
+    ) -> Result<Workspace, AppError> {
+        self.create(input, Some(file)).await
+    }
+
+    async fn create(
+        &self,
+        mut input: CreateWorkspace,
+        file: Option<&SetupFile>,
+    ) -> Result<Workspace, AppError> {
         if self.setup.device_identity().await?.is_some() {
             return Err(SetupError::AlreadyDone.into());
+        }
+        if let Some(SetupFile { setup, .. }) = file {
+            // Its prices are in its currency, with its tax in them or not.
+            input.country_code.clone_from(&setup.country_code);
+            input.currency_code.clone_from(&setup.currency_code);
+            input.prices_include_tax = setup.prices_include_tax;
+            input.shop_kind = setup.shop_kind().map(str::to_owned);
+            input.colour = setup.colour().map(str::to_owned);
+            input.tax_rates.clear();
         }
         let business_name = required(&input.business_name, "business name")?;
         let location_name = required(&input.location_name, "location name")?;
@@ -149,6 +178,9 @@ impl SetupService {
             location_id: LocationId::generate(ids),
             register_id: RegisterId::generate(ids),
         };
+        let mut brought = file
+            .map(|f| f.setup.brought(ids, register.business_id, now))
+            .transpose()?;
         let owner_id = UserId::generate(ids);
         let pin = input.owner_pin;
         let pin_hash = blocking(self.hasher.clone(), move |h| h.hash(&pin)).await?;
@@ -207,7 +239,7 @@ impl SetupService {
             created_at: now,
             updated_at: now,
         };
-        let rates: Vec<TaxRateRecord> = input
+        let mut rates: Vec<TaxRateRecord> = input
             .tax_rates
             .into_iter()
             .map(|r| TaxRateRecord {
@@ -223,7 +255,7 @@ impl SetupService {
                 updated_at: now,
             })
             .collect();
-        let category = TaxCategoryRecord {
+        let mut groups = vec![TaxCategoryRecord {
             tax_category_id: TaxCategoryId::generate(ids),
             business_id: register.business_id,
             name: "Standard".into(),
@@ -233,7 +265,11 @@ impl SetupService {
             version: 1,
             created_at: now,
             updated_at: now,
-        };
+        }];
+        if let Some(b) = &mut brought {
+            rates = std::mem::take(&mut b.rates);
+            groups = std::mem::take(&mut b.tax_categories);
+        }
 
         let ctx = WriteContext {
             business_id: register.business_id,
@@ -244,7 +280,12 @@ impl SetupService {
         };
         let business_event = OutboxDraft::business_updated(ids, &business)?;
         let created = AuditEntry::new(ids, audit::BUSINESS_CREATED, "business", register.business_id)
-            .with_metadata(serde_json::json!({ "registerCode": register_code }))
+            .with_metadata(match &brought {
+                None => serde_json::json!({ "registerCode": register_code }),
+                Some(b) => serde_json::json!({
+                    "registerCode": register_code, "fromSetupFile": true, "products": b.products.len(),
+                }),
+            })
             .linked_to(business_event.event_id);
         let mut b = WriteSet::builder(ctx)
             .outbox(business_event)
@@ -270,9 +311,30 @@ impl SetupService {
                 .outbox(OutboxDraft::tax_rate_upserted(ids, &r)?)
                 .put_tax_rate(r, None);
         }
-        b = b
-            .outbox(OutboxDraft::tax_category_upserted(ids, &category)?)
-            .put_tax_category(category, None);
+        for group in groups {
+            b = b
+                .outbox(OutboxDraft::tax_category_upserted(ids, &group)?)
+                .put_tax_category(group, None);
+        }
+        if let Some(from) = &mut brought {
+            for c in std::mem::take(&mut from.categories) {
+                b = b
+                    .outbox(OutboxDraft::category_upserted(ids, &c)?)
+                    .put_category(c, None);
+            }
+            for (at, p) in (0..).zip(std::mem::take(&mut from.products)) {
+                let id = p.id;
+                b = b
+                    .outbox(OutboxDraft::product_upserted(ids, &p)?)
+                    .put_product(p, None);
+                if let Some(jpeg) = file.and_then(|f| f.photos.get(&at)).cloned() {
+                    b = b.put_product_photo(id, Some(jpeg));
+                }
+            }
+            for d in std::mem::take(&mut from.deals) {
+                b = b.outbox(OutboxDraft::deal_upserted(ids, &d)?).put_deal(d, None);
+            }
+        }
         for (key, mut value) in crate::settings::defaults() {
             if let Some(starts) = shop_kind
                 .as_ref()
@@ -293,6 +355,9 @@ impl SetupService {
                 && let Some(colour) = &colour
             {
                 value = colour.clone();
+            }
+            if let Some(chosen) = brought.as_mut().and_then(|b| b.settings.remove(key)) {
+                value = chosen;
             }
             let s = SettingRecord {
                 business_id: register.business_id,

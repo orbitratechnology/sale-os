@@ -17,6 +17,7 @@ pub mod recover;
 pub mod report;
 pub mod restore;
 pub mod sale;
+pub mod setup_file;
 pub mod shop;
 pub mod sync;
 
@@ -36,5 +37,6 @@ pub use recover::*;
 pub use report::*;
 pub use restore::*;
 pub use sale::*;
+pub use setup_file::*;
 pub use shop::*;
 pub use sync::*;

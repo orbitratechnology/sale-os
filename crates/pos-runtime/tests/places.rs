@@ -65,6 +65,7 @@ impl Till {
         let made = api::app::setup_create_workspace(
             &s,
             CreateWorkspaceInput {
+                from_setup_file: false,
                 business_name: "Nuwan Stores".into(),
                 legal_name: None,
                 address_lines: Vec::new(),

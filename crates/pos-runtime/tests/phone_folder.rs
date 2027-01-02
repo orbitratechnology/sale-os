@@ -116,6 +116,7 @@ const PIN: &str = "1234";
 
 fn workspace() -> CreateWorkspaceInput {
     CreateWorkspaceInput {
+        from_setup_file: false,
         business_name: "Nuwan Stores".into(),
         shop_kind: None,
         colour: None,

@@ -97,6 +97,7 @@ actions! {
     CASH_PAID_OUT = "cash_session.paid_out",
     REPORT_EXPORTED = "report.exported",
     DATA_EXPORTED = "data.exported",
+    SETUP_SAVED = "data.setup_saved",
     BACKUP_CREATED = "backup.created",
     BACKUP_COPIED = "backup.copied",
     SECURITY_RECOVERY_KEY_VIEWED = "security.recovery_key_viewed",

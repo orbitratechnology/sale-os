@@ -34,6 +34,7 @@ mod receipt_queries;
 mod report_queries;
 mod return_queries;
 mod sales_queries;
+pub mod setup_file;
 mod stock_queries;
 mod stock_taken;
 mod store;

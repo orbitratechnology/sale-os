@@ -1,5 +1,6 @@
 //! The shop's details on receipts, its logo and this till's name.
 
+use super::setup_file::next_shop;
 use super::{Desk, fault};
 use crate::places;
 use crate::till::errors::describe;
@@ -331,6 +332,7 @@ fn details(b: Business) -> impl IntoElement {
             ),
         )
         .child(part(|| t!("settings.fixed_at_setup"), fixed(b)))
+        .child(next_shop(b.desk))
 }
 
 /// The logo, as it is and to change.

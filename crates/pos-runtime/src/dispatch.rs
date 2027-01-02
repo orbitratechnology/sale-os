@@ -44,6 +44,9 @@ fn bad_arguments(e: serde_json::Error) -> ApiError {
 commands! {
     app_bootstrap_state();
     setup_create_workspace(input: CreateWorkspaceInput);
+    shop_setup_save(costs: bool);
+    shop_setup_open();
+    shop_setup_forget();
     auth_list_users();
     auth_login(user_id: UserId, pin: String);
     auth_login_card(card: String);

@@ -70,6 +70,8 @@ pub struct AppServices {
     damaged: Arc<std::sync::atomic::AtomicBool>,
     /// A till being brought back here from a backup.
     pub(crate) recovering: tokio::sync::Mutex<crate::api::recover::Recovering>,
+    /// A setup file chosen for a new shop.
+    pub(crate) setup_file: crate::api::setup_file::Chosen,
     pub(crate) hasher: Arc<dyn PinHasher>,
     /// Restarts the app (after a restore). Set by the app; does nothing in tests.
     pub(crate) restart: Arc<dyn Fn() + Send + Sync>,
@@ -130,6 +132,7 @@ pub(crate) struct Services {
     pub mode: ModeService,
     pub settings: SettingsService,
     pub config: ConfigService,
+    pub shop_setup: pos_application::shop_setup::ShopSetupService,
     pub catalog: CatalogService,
     pub labels: LabelService,
     pub carts: Arc<CartService>,
@@ -452,6 +455,11 @@ impl AppServices {
                     store: a.clone(),
                     config: a.clone(),
                 },
+                shop_setup: pos_application::shop_setup::ShopSetupService {
+                    config: a.clone(),
+                    settings: a.clone(),
+                    catalog: a.clone(),
+                },
                 settings: SettingsService {
                     store: a.clone(),
                     settings: a.clone(),
@@ -704,6 +712,7 @@ impl AppServices {
             drives,
             damaged,
             recovering: tokio::sync::Mutex::default(),
+            setup_file: tokio::sync::Mutex::default(),
             hasher: for_recovery,
             restart: Arc::new(|| tracing::warn!("restart requested; no app to restart")),
             db_keys,

@@ -253,6 +253,7 @@ async fn shop(s: &AppServices, name: &str) {
     let made = api::app::setup_create_workspace(
         s,
         CreateWorkspaceInput {
+            from_setup_file: false,
             business_name: name.into(),
             legal_name: None,
             address_lines: Vec::new(),

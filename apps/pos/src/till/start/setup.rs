@@ -9,9 +9,9 @@ use crate::places;
 use crate::till::checkout::layout;
 use crate::till::errors::describe;
 use crate::till::join;
-use crate::till::money::percent_to_ppm;
+use crate::till::money::{percent_to_ppm, ppm_to_percent};
 use crate::till::shell::phone;
-use crate::till::shop::profile;
+use crate::till::shop::{profile, shop_name};
 use crate::till::state::till;
 use crate::ui::{self, Holds, Kind, Tone, icons};
 use nsh_base::theme;
@@ -19,6 +19,7 @@ use nsh_core::prelude::*;
 use pos_domain::catalog::{Glyph, Tint};
 use pos_domain::geo;
 use pos_runtime::api;
+use pos_runtime::api::setup_file::{self, SetupAnswerDto, SetupOfferDto, SetupShopDto};
 use pos_runtime::dto::{CreateWorkspaceInput, TaxRateInput};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +32,8 @@ enum Step {
 }
 
 const STEPS: [Step; 5] = [Step::Business, Step::Region, Step::Tax, Step::Owner, Step::Review];
+/// A setup file knows the country and the taxes.
+const WITH_A_FILE: [Step; 3] = [Step::Business, Step::Owner, Step::Review];
 const MOST_RATES: usize = 3;
 
 impl Step {
@@ -53,10 +56,6 @@ impl Step {
             Step::Review => icons::CLIPBOARD_LIST,
         }
     }
-
-    fn at(self) -> usize {
-        STEPS.iter().position(|s| *s == self).unwrap_or_default()
-    }
 }
 
 /// A tax rate being typed.
@@ -71,6 +70,8 @@ struct Rate {
 #[derive(Clone, Copy)]
 struct Draft {
     business: Signal<String>,
+    /// Its field.
+    named: ElementRef,
     /// What kind of shop it is; the checkout is laid out for it.
     kind: Signal<&'static str>,
     /// The shop's colour: everything is shown in it from then on. It is what suits the kind of shop
@@ -90,6 +91,8 @@ struct Draft {
     owner: Signal<String>,
     pin: Signal<String>,
     pin_again: Signal<String>,
+    /// What the chosen setup file brings, if there is one.
+    file: Signal<Option<SetupShopDto>>,
 }
 
 fn trimmed(s: Signal<String>) -> String {
@@ -110,6 +113,7 @@ impl Draft {
         let empty = || signal(String::new());
         Self {
             business: empty(),
+            named: element_ref(),
             kind: signal("other"),
             colour: signal("blue".to_owned()),
             picked: signal(false),
@@ -129,7 +133,37 @@ impl Draft {
             owner: empty(),
             pin: empty(),
             pin_again: empty(),
+            file: signal(None),
         }
+    }
+
+    fn steps(self) -> &'static [Step] {
+        if self.file.with(Option::is_some) {
+            &WITH_A_FILE
+        } else {
+            &STEPS
+        }
+    }
+
+    /// Where a step stands.
+    fn at(self, step: Step) -> usize {
+        self.steps().iter().position(|s| *s == step).unwrap_or_default()
+    }
+
+    /// The shop starts as the file says; its name and its owner are still typed.
+    fn takes(self, shop: SetupShopDto) {
+        batch(|| {
+            if let Some(colour) = &shop.colour {
+                brand::show(colour);
+                self.colour.set(colour.clone());
+                self.picked.set(true);
+            }
+            self.country.set(shop.country_code.clone());
+            self.timezone.set(shop.timezone.clone());
+            self.currency.set(shop.currency_code.clone());
+            self.prices_include_tax.set(shop.prices_include_tax);
+            self.file.set(Some(shop));
+        });
     }
 
     /// What is still wrong with a step.
@@ -190,6 +224,7 @@ impl Draft {
     fn input(self) -> CreateWorkspaceInput {
         let some = |s: String| (!s.is_empty()).then_some(s);
         CreateWorkspaceInput {
+            from_setup_file: self.file.with(Option::is_some),
             business_name: trimmed(self.business),
             legal_name: None,
             address_lines: self.address.with(|a| {
@@ -273,7 +308,11 @@ pub fn Setup() -> impl IntoElement {
         let input = draft.input();
         let first: Vec<(String, Glyph)> = untracked(|| {
             let all = profile(draft.kind.get()).categories;
-            let wanted = if draft.categories.get() { all } else { &[] };
+            let wanted = if draft.categories.get() && draft.file.with(Option::is_none) {
+                all
+            } else {
+                &[]
+            };
             wanted.iter().map(|(name, glyph)| (t!(*name), *glyph)).collect()
         });
         let pin = draft.pin.get_untracked();
@@ -320,7 +359,7 @@ pub fn Setup() -> impl IntoElement {
         if wrong.is_some() {
             return;
         }
-        match STEPS.get(now.at() + 1) {
+        match untracked(|| draft.steps().get(draft.at(now) + 1)) {
             Some(s) => step.set(*s),
             None => create(),
         }
@@ -328,13 +367,62 @@ pub fn Setup() -> impl IntoElement {
     let back = move || {
         batch(|| {
             problem.set(None);
-            if let Some(s) = step
-                .get_untracked()
-                .at()
-                .checked_sub(1)
-                .and_then(|i| STEPS.get(i))
-            {
+            let before = untracked(|| {
+                let at = draft.at(step.get()).checked_sub(1)?;
+                draft.steps().get(at)
+            });
+            if let Some(s) = before {
                 step.set(*s);
+            }
+        });
+    };
+
+    // How another shop is set up, from its file.
+    let reading = signal(false);
+    let choose_file = move || {
+        if reading.get_untracked() || busy.get_untracked() {
+            return;
+        }
+        batch(|| {
+            problem.set(None);
+            reading.set(true);
+        });
+        store.start(async move {
+            let answer = store
+                .ask(|s| async move { setup_file::shop_setup_open(&s).await })
+                .await;
+            let chosen = matches!(&answer, Ok(Some(offer)) if offer.shop.is_some());
+            batch(|| {
+                reading.set(false);
+                match answer {
+                    Ok(None) => {}
+                    Ok(Some(SetupOfferDto { shop: Some(shop), .. })) => {
+                        draft.takes(shop);
+                        step.set(Step::Business);
+                    }
+                    Ok(Some(SetupOfferDto { answer, .. })) => problem.set(Some(not_used(answer))),
+                    Err(e) => problem.set(Some(describe(&e))),
+                }
+            });
+            if chosen {
+                // The system's dialog gives the keyboard back to what had it, and that field is gone.
+                next_frame().await;
+                next_frame().await;
+                draft.named.focus();
+            }
+        });
+    };
+    let without_file = move || {
+        batch(|| {
+            draft.file.set(None);
+            step.set(Step::Business);
+        });
+        store.start(async move {
+            let gone = store
+                .ask(|s| async move { setup_file::shop_setup_forget(&s).await })
+                .await;
+            if let Err(e) = gone {
+                tracing::warn!(code = e.code.as_str(), "the setup file is still held");
             }
         });
     };
@@ -392,10 +480,28 @@ pub fn Setup() -> impl IntoElement {
                                             move || joining.set(true),
                                         )
                                         .flex_shrink(1.0),
+                                    )
+                                    .child(
+                                        ui::icon_button(
+                                            Kind::Secondary,
+                                            icons::FILE_TEXT,
+                                            || t!("setup_file.start_from_it"),
+                                            choose_file,
+                                        )
+                                        .flex_shrink(1.0),
                                     ),
-                            ),
+                            )
+                            .child(when(reading, || ui::muted(|| t!("setup_file.reading_it")))),
                     )
-                    .child(steps(step))
+                    .child(dynamic(move || {
+                        let shop = draft.file.get()?;
+                        Some(untracked(|| brings(&shop, without_file)).into_element())
+                    }))
+                    .child(dynamic(move || {
+                        // Another row of steps with a file.
+                        draft.file.with(Option::is_some);
+                        Some(untracked(|| steps(draft, step)).into_element())
+                    }))
                     .child(
                         ui::card()
                             .p_6()
@@ -409,7 +515,12 @@ pub fn Setup() -> impl IntoElement {
                             }))
                             .child(dynamic(move || {
                                 let now = step.get();
-                                Some(untracked(|| fields(draft, now, next)))
+                                // With a file they are others, and the first one takes the keyboard.
+                                draft.file.with(Option::is_some);
+                                // Made anew: the first field of a step takes the keyboard as it appears.
+                                Some(untracked(|| {
+                                    ui::anew().child(fields(draft, now, next)).into_element()
+                                }))
                             }))
                             .child(when(
                                 move || problem.with(Option::is_some),
@@ -452,12 +563,19 @@ pub fn Setup() -> impl IntoElement {
 }
 
 /// Where setup is up to: a bar per step, filled as they are done.
-fn steps(step: Signal<Step>) -> impl IntoElement {
+fn steps(draft: Draft, step: Signal<Step>) -> impl IntoElement {
+    let all = draft.steps();
     let bars = ui::row()
         .gap_2()
         .accessible(true)
-        .label(move || SharedString::from(t!("setup.step_n_of_m", n = step.get().at() + 1, m = STEPS.len())))
-        .children(STEPS.into_iter().map(move |s| {
+        .label(move || {
+            SharedString::from(t!(
+                "setup.step_n_of_m",
+                n = draft.at(step.get()) + 1,
+                m = all.len()
+            ))
+        })
+        .children(all.iter().copied().map(move |s| {
             view()
                 .flex_1()
                 .gap_1()
@@ -467,7 +585,7 @@ fn steps(step: Signal<Step>) -> impl IntoElement {
                         .rounded_full()
                         .bg(move || theme().border)
                         .style_when(
-                            move || s.at() <= step.get().at(),
+                            move || draft.at(s) <= draft.at(step.get()),
                             |s| s.bg(move || theme().primary),
                         ),
                 )
@@ -478,6 +596,46 @@ fn steps(step: Signal<Step>) -> impl IntoElement {
         .gap_1()
         .child(bars)
         .child(when(phone, move || ui::caption(move || step.get().name())))
+}
+
+/// Why a file is not used, and what to do.
+fn not_used(answer: SetupAnswerDto) -> String {
+    match answer {
+        SetupAnswerDto::NotOurs => t!(
+            "setup_file.not_a_setup_file",
+            save = t!("setup_file.save_this_setup")
+        ),
+        SetupAnswerDto::Newer => t!("setup_file.it_is_newer"),
+        SetupAnswerDto::TooLarge => t!("setup_file.it_is_too_large"),
+        SetupAnswerDto::Damaged | SetupAnswerDto::Ready => t!("setup_file.it_is_damaged"),
+    }
+}
+
+/// What comes from the setup file, before anything is made.
+fn brings(shop: &SetupShopDto, without: impl Fn() + 'static) -> impl IntoElement {
+    // Only what there is any of.
+    let counted = |name: fn() -> String, n: u32| (n > 0).then(|| ui::fact(name, n.to_string()));
+    let kind = shop.shop_kind.clone().filter(|kind| kind != "other");
+    ui::card()
+        .p_4()
+        .gap_3()
+        .child(ui::marked(
+            icons::FILE_TEXT,
+            Tint::Green,
+            ui::heading(|| t!("setup_file.from_the_file")).text_base(),
+        ))
+        .child(
+            view()
+                .children(
+                    kind.map(|kind| ui::fact(|| t!("setup_file.kind_of_shop"), move || shop_name(&kind))),
+                )
+                .children(counted(|| t!("common.products"), shop.products))
+                .children(counted(|| t!("setup_file.photos"), shop.photos))
+                .children(counted(|| t!("common.categories"), shop.categories))
+                .children(counted(|| t!("common.deals"), shop.deals)),
+        )
+        .child(ui::muted(|| t!("setup_file.the_rest_comes_too")))
+        .child(ui::button(Kind::Ghost, || t!("setup_file.start_without_it"), without).self_start())
 }
 
 /// What the kind of shop usually sells, to start with.
@@ -498,6 +656,45 @@ fn first_categories(draft: Draft) -> impl IntoElement {
     ))
 }
 
+/// What kind of shop it is, what it starts with and its colour; a setup file knows them.
+fn kind_and_colour(draft: Draft) -> impl IntoElement {
+    view()
+        .gap_4()
+        .child(
+            view()
+                .gap_2()
+                .child(ui::strong(|| t!("setup.kind_of_shop")))
+                .child(layout::shops(
+                    move || draft.kind.get().to_owned(),
+                    move |kind| {
+                        draft.kind.set(kind);
+                        if !draft.picked.get_untracked() {
+                            let colour = profile(kind).colour;
+                            brand::show(colour);
+                            draft.colour.set(colour.to_owned());
+                        }
+                    },
+                ))
+                .child(when(
+                    move || !profile(draft.kind.get()).categories.is_empty(),
+                    move || first_categories(draft),
+                )),
+        )
+        .child(
+            view()
+                .gap_2()
+                .child(ui::strong(|| t!("branding.colour")))
+                .child(ui::swatches(
+                    move || draft.colour.get(),
+                    move |colour| {
+                        brand::show(colour);
+                        draft.picked.set(true);
+                        draft.colour.set(colour.to_owned());
+                    },
+                )),
+        )
+}
+
 fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {
     let side_by_side = || view().flex_row().flex_wrap().gap_3();
     let wide = |e: ui::Entry| e.show().flex_1().min_w(px(180.0));
@@ -508,41 +705,13 @@ fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {
                 ui::entry(|| t!("common.business_name"), Holds::Name(80), draft.business)
                     .example(|| t!("setup.eg_business"))
                     .first(true)
+                    .held(&draft.named)
                     .go(next),
             )
-            .child(
-                view()
-                    .gap_2()
-                    .child(ui::strong(|| t!("setup.kind_of_shop")))
-                    .child(layout::shops(
-                        move || draft.kind.get().to_owned(),
-                        move |kind| {
-                            draft.kind.set(kind);
-                            if !draft.picked.get_untracked() {
-                                let colour = profile(kind).colour;
-                                brand::show(colour);
-                                draft.colour.set(colour.to_owned());
-                            }
-                        },
-                    ))
-                    .child(when(
-                        move || !profile(draft.kind.get()).categories.is_empty(),
-                        move || first_categories(draft),
-                    )),
-            )
-            .child(
-                view()
-                    .gap_2()
-                    .child(ui::strong(|| t!("branding.colour")))
-                    .child(ui::swatches(
-                        move || draft.colour.get(),
-                        move |colour| {
-                            brand::show(colour);
-                            draft.picked.set(true);
-                            draft.colour.set(colour.to_owned());
-                        },
-                    )),
-            )
+            .child(when(
+                move || draft.file.with(Option::is_none),
+                move || kind_and_colour(draft),
+            ))
             .child(ui::field(
                 || t!("setup.address_printed_on_receipts_one_line"),
                 ui::none,
@@ -742,7 +911,14 @@ fn fields(draft: Draft, step: Step, next: impl Fn() + Copy + 'static) -> View {
             } else {
                 t!("setup.tax_added_at_the_till")
             }];
-            tax.extend(draft.typed_rates().into_iter().map(|(n, p)| format!("{n} {p}%")));
+            match draft.file.get() {
+                Some(shop) => tax.extend(shop.tax_rates.iter().map(|r| match r.name.contains('%') {
+                    // "VAT 18%" says it already.
+                    true => r.name.clone(),
+                    false => format!("{} {}%", r.name, ppm_to_percent(r.rate_ppm)),
+                })),
+                None => tax.extend(draft.typed_rates().into_iter().map(|(n, p)| format!("{n} {p}%"))),
+            }
             body.child(line(|| t!("common.business"), trimmed(draft.business)))
                 .child(line(
                     || t!("setup.region"),

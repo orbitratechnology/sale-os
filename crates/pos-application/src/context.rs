@@ -134,6 +134,8 @@ pub enum AppError {
     #[error(transparent)]
     Setup(#[from] crate::setup::SetupError),
     #[error(transparent)]
+    SetupFile(#[from] crate::shop_setup::SetupFileError),
+    #[error(transparent)]
     Catalog(#[from] pos_domain::catalog::CatalogError),
     #[error(transparent)]
     Deal(#[from] pos_domain::deals::DealError),
@@ -200,6 +202,7 @@ impl HasErrorCode for AppError {
             AppError::DeviceConfig { .. } => ErrorCode::ValidationFailed,
             AppError::Device(_) => ErrorCode::DeviceUnavailable,
             AppError::Validation(_, code) => *code,
+            AppError::SetupFile(e) => e.error_code(),
             AppError::Internal(_) => ErrorCode::Internal,
         }
     }

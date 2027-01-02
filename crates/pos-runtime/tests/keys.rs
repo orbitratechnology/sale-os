@@ -75,6 +75,7 @@ impl Device {
 
 async fn shop(s: &AppServices) {
     let input = CreateWorkspaceInput {
+        from_setup_file: false,
         business_name: "Nuwan Stores".into(),
         legal_name: None,
         address_lines: Vec::new(),
